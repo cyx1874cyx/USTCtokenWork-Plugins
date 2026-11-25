@@ -18,6 +18,7 @@ const ANSWER_TIMEOUT_MS = 120000;
 const ANNOTATION_MAX_TOKENS = 8192;
 const ANNOTATION_RETRY_MAX_TOKENS = 16000;
 const MAX_TOKENS_MESSAGE = '模型推理超出长度上限，未能生成回答，请重试或缩短问题';
+const TRUNCATION_NOTE = '（回答因长度上限被截断，可重试获取完整内容）';
 const WEB_INTENT = /最新|进展|后续|影响因子|期刊|发表|引用|作者|团队|官网|新闻|联网|搜索|查一下|查查|网上|外部|背景|对比|区别|指南|政策|市场|价格|20(2[3-9]|3\d)|今年|去年/i;
 const webCache = new Map();
 
@@ -37,6 +38,36 @@ function normalizeRects(rects) {
 
 function cleanupText(value, max = 4000) {
 	return String(value ?? '').replace(/\r\n/g, '\n').slice(0, max);
+}
+
+/** 解析模型回复；被截断的 JSON 也尝试保留已写出的 shortAnswer。 */
+function parseAnnotationAnswer(raw, item) {
+	const text = String(raw ?? '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+	if (!text) return undefined;
+	let parsed;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		const match = text.startsWith('{') && text.match(/"shortAnswer"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+		if (match) {
+			try { parsed = { shortAnswer: JSON.parse(`"${match[1]}"`) }; } catch { parsed = { shortAnswer: text }; }
+		} else {
+			parsed = { shortAnswer: text };
+		}
+	}
+	const shortAnswer = cleanupText(parsed?.shortAnswer ?? text, 4000);
+	if (!shortAnswer) return undefined;
+	const basis = Array.isArray(parsed?.basis)
+		? parsed.basis.map((row) => ({ page: Math.max(1, Number(row?.page) || item.page), quote: cleanupText(row?.quote, 800) })).filter((row) => row.quote)
+		: [];
+	const sources = Array.isArray(parsed?.sources)
+		? parsed.sources.map((row) => {
+			const url = cleanupText(row?.url, 600);
+			if (!/^https?:\/\//i.test(url)) return null;
+			return { title: cleanupText(row?.title, 200) || url, url };
+		}).filter(Boolean).slice(0, 6)
+		: [];
+	return { shortAnswer, basis, sources };
 }
 
 export const annotationMethods = {
@@ -328,25 +359,40 @@ export const annotationMethods = {
 		}).catch(() => {});
 		try {
 			let answer;
+			let partial;
 			let maxTokens = ANNOTATION_MAX_TOKENS;
-			for (let attempt = 0; attempt < 2; attempt += 1) {
+			let transportRetried = false;
+			let budgetEscalated = false;
+			for (;;) {
 				try {
 					answer = await this.annotationAnswer(bundle, annotationId, { pageText, context, signal: controller.signal, maxTokens });
 					break;
 				} catch (error) {
 					if (controller.signal.aborted) return;
-					if (attempt === 0 && error?.code === 'ANNOTATION_MAX_TOKENS') {
-						maxTokens = ANNOTATION_RETRY_MAX_TOKENS;
-						continue;
+					if (error?.code === 'ANNOTATION_MAX_TOKENS') {
+						const salvaged = error.partial;
+						if (salvaged && (!partial || salvaged.shortAnswer.length > partial.shortAnswer.length)) partial = salvaged;
+						if (!budgetEscalated) {
+							budgetEscalated = true;
+							maxTokens = ANNOTATION_RETRY_MAX_TOKENS;
+							continue;
+						}
 					}
-					if (attempt === 0 && /transport|fetch failed|ECONN|network|socket/i.test(error?.message ?? '')) {
+					if (!transportRetried && /transport|fetch failed|ECONN|network|socket/i.test(error?.message ?? '')) {
+						transportRetried = true;
 						await new Promise((resolve) => setTimeout(resolve, 1500));
 						continue;
+					}
+					// 重试无法拿到完整回答时，保留截断前已生成的正文。
+					if (partial) {
+						answer = { ...partial, truncated: true };
+						break;
 					}
 					throw error;
 				}
 			}
 			if (!answer) return;
+			const answerText = answer.truncated ? answer.shortAnswer + TRUNCATION_NOTE : answer.shortAnswer;
 			await this.mutateAnnotationStore(bundle, (store) => {
 				const item = this.annotationItem(store, annotationId);
 				if (!item) return;
@@ -360,12 +406,12 @@ export const annotationMethods = {
 					item.status = 'answered';
 					item.error = '';
 					item.modelAnswer = answer.shortAnswer;
-					if (!item.edited) item.shortAnswer = answer.shortAnswer;
+					if (!item.edited) item.shortAnswer = answerText;
 					item.basis = answer.basis;
 					item.sources = answer.sources ?? [];
 				}
 				if (!Array.isArray(item.messages)) item.messages = [];
-				item.messages.push({ role: 'assistant', text: answer.shortAnswer, at: stamp() });
+				item.messages.push({ role: 'assistant', text: answerText, at: stamp() });
 				item.updatedAt = stamp();
 				return item;
 			});
@@ -504,28 +550,15 @@ export const annotationMethods = {
 			]);
 			const events = handle.agent.session.snapshotEvents();
 			const reason = events.filter((event) => event.type === 'turn/end').at(-1)?.data?.reason;
-			if (reason?.kind === 'max-tokens') throw Object.assign(Error(MAX_TOKENS_MESSAGE), { code: 'ANNOTATION_MAX_TOKENS' });
-			if (reason?.kind !== 'completed') throw Error(reason?.error?.message || '模型未返回结果');
 			const raw = (events.filter((event) => event.type === 'assistant/message').at(-1)?.data?.message?.content ?? [])
 				.filter((block) => block.type === 'text').map((block) => block.text).join('\n').trim();
-			const text = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-			let parsed;
-			try { parsed = JSON.parse(text); } catch {
-				parsed = { shortAnswer: text };
+			const parsed = parseAnnotationAnswer(raw, item);
+			if (reason?.kind === 'max-tokens') {
+				throw Object.assign(Error(MAX_TOKENS_MESSAGE), { code: 'ANNOTATION_MAX_TOKENS', partial: parsed });
 			}
-			const shortAnswer = cleanupText(parsed?.shortAnswer ?? text, 4000);
-			if (!shortAnswer) throw Error('模型返回空答案');
-			const basis = Array.isArray(parsed?.basis)
-				? parsed.basis.map((row) => ({ page: Math.max(1, Number(row?.page) || item.page), quote: cleanupText(row?.quote, 800) })).filter((row) => row.quote)
-				: [];
-			const sources = Array.isArray(parsed?.sources)
-				? parsed.sources.map((row) => {
-					const url = cleanupText(row?.url, 600);
-					if (!/^https?:\/\//i.test(url)) return null;
-					return { title: cleanupText(row?.title, 200) || url, url };
-				}).filter(Boolean).slice(0, 6)
-				: [];
-			return { shortAnswer, basis, sources };
+			if (reason?.kind !== 'completed') throw Error(reason?.error?.message || '模型未返回结果');
+			if (!parsed) throw Error('模型返回空答案');
+			return parsed;
 		} finally {
 			clearTimeout(timer);
 			signal?.removeEventListener?.('abort', abort);
