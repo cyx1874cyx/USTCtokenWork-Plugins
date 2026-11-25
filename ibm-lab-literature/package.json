@@ -1,0 +1,76 @@
+{
+  "name": "@ibm-lab/literature",
+  "version": "0.2.3",
+  "description": "iBM Lab 文献子插件：文献检索、精读、阅读器与综述任务。",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./workflows": "./lib/workflows.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./client": "./client/index.js",
+    "./package.json": "./package.json",
+    "./tools": "./lib/tools.js",
+    "./search-tools": "./lib/search-tools.js",
+    "./remote": "./lib/remote.js",
+    "./manual-capture": "./lib/manual-capture.js",
+    "./literature-sources": "./lib/literature-sources.js",
+    "./ppt-build-tool": "./lib/ppt-build-tool.js"
+  },
+  "files": [
+    "lib",
+    "client",
+    "native-bridge",
+    "test",
+    "skills",
+    "cordis.patch.yml",
+    "scripts",
+    "LICENSE",
+    "LICENSE.pdfjs",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build:client": "node scripts/build-client.mjs",
+    "check:client": "node scripts/build-client.mjs --check"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "zod": "^4.0.0",
+    "fast-xml-parser": "^5.2.5"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4",
+    "@deepseek-ai/dsh-home-paths": "*",
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-storage-domain": "*",
+    "@deepseek-ai/dsh-tools": "*",
+    "@deepseek-ai/dsh-typert-protocol": "*",
+    "dsh-lab-agent": ">=0.8.0-rc.17 <0.9.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": [
+        "./cordis.patch.yml"
+      ]
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ],
+      "platform": "web"
+    }
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.24.0"
+  }
+}

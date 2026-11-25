@@ -1,0 +1,299 @@
+{
+  "name": "dsh-lab-agent",
+  "version": "0.8.0-rc.19",
+  "description": "iBM Lab 通用科研助手：知识库问答、文献检索与精读、科研写作、实验设计和成果管理。",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./version-registry": {
+      "default": "./lib/version-registry.js"
+    },
+    "./python-env": {
+      "default": "./lib/python-env.js"
+    },
+    "./goal-profiles": {
+      "default": "./lib/goal-profiles.js"
+    },
+    "./note-templates": {
+      "default": "./lib/note-templates.js"
+    },
+    "./experiment-plan-templates": {
+      "default": "./lib/experiment-plan-templates.js"
+    },
+    "./plot-records": {
+      "default": "./lib/plot-records.js"
+    },
+    "./ppt-templates": {
+      "default": "./lib/ppt-templates.js"
+    },
+    "./artifact-download": {
+      "default": "./lib/artifact-download.js"
+    },
+    "./office-preview": {
+      "default": "./lib/office-preview.js"
+    },
+    "./chemistry": {
+      "default": "./lib/chemistry.js"
+    },
+    "./nmr": {
+      "default": "./lib/nmr.js"
+    },
+    "./synthesis": {
+      "default": "./lib/synthesis.js"
+    },
+    "./evidence-shot": {
+      "default": "./lib/evidence-shot.js"
+    },
+    "./user-action": {
+      "default": "./lib/user-action.js"
+    },
+    "./ketcher-assets": {
+      "default": "./lib/ketcher-assets.js"
+    },
+    "./pdf-viewer-assets": {
+      "default": "./lib/pdf-viewer-assets.js"
+    },
+    "./convert-tool": {
+      "default": "./lib/convert-tool.js"
+    },
+    "./memory-tool": {
+      "default": "./lib/memory-tool.js"
+    },
+    "./convert": {
+      "default": "./lib/convert.js"
+    },
+    "./remote": {
+      "default": "./lib/remote.js"
+    },
+    "./tokenworks-bridge": {
+      "default": "./lib/tokenworks-bridge.js"
+    },
+    "./llm-diag": {
+      "default": "./lib/llm-diag.js"
+    },
+    "./tasks-tool": {
+      "default": "./lib/tasks-tool.js"
+    },
+    "./literature-tools": {
+      "default": "./lib/literature-tools.js"
+    },
+    "./literature-ppt-build-tool": {
+      "default": "./lib/literature-ppt-build-tool.js"
+    },
+    "./capture-handoff": {
+      "default": "./lib/capture-handoff.js"
+    },
+    "./templates-tool": {
+      "default": "./lib/templates-tool.js"
+    },
+    "./runtime-tool": {
+      "default": "./lib/runtime-tool.js"
+    },
+    "./client": {
+      "default": "./client/index.js"
+    },
+    "./client-sdk": {
+      "default": "./client/src/sdk.js"
+    },
+    "./task-models": {
+      "default": "./src/task-models.js"
+    },
+    "./office-package": {
+      "default": "./src/office-package.js"
+    },
+    "./json-boundary": {
+      "default": "./src/json-boundary.js"
+    },
+    "./paths": {
+      "default": "./src/paths.js"
+    },
+    "./goal-profile": {
+      "default": "./src/goal-profile.js"
+    },
+    "./note-template": {
+      "default": "./src/note-template.js"
+    },
+    "./proposal-template": {
+      "default": "./src/proposal-template.js"
+    },
+    "./capture-model": {
+      "default": "./src/manual-capture.js"
+    },
+    "./artifact-integrity": {
+      "default": "./src/artifact-integrity.js"
+    },
+    "./core-domain": {
+      "default": "./lib/core/domain.js"
+    },
+    "./rag-core": {
+      "default": "./lib/rag/core.mjs"
+    },
+    "./project-context": {
+      "default": "./lib/project-context.js"
+    },
+    "./ppt-template-lint": {
+      "default": "./lib/ppt-template-lint.js"
+    },
+    "./pptx-*": {
+      "default": "./src/pptx-*.js"
+    },
+    "./plot/*": {
+      "default": "./src/plot/*.js"
+    },
+    "./nmr/*": {
+      "default": "./src/nmr/*.js"
+    },
+    "./chemistry/*": {
+      "default": "./src/chemistry/*.js"
+    },
+    "./reagents/*": {
+      "default": "./src/reagents/*.js"
+    },
+    "./invariant": {
+      "default": "./lib/invariant.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./synthesis-tool": {
+      "default": "./lib/synthesis-tool.js"
+    },
+    "./characterization": {
+      "default": "./lib/characterization.js"
+    },
+    "./characterization-schema": {
+      "default": "./src/characterization.js"
+    },
+    "./characterization-domain": {
+      "default": "./src/characterization-domain.js"
+    },
+    "./characterization-tool": {
+      "default": "./lib/characterization-tool.js"
+    },
+    "./core": {
+      "default": "./lib/core/index.js"
+    },
+    "./contracts": {
+      "default": "./src/contracts/index.js"
+    },
+    "./repositories": {
+      "default": "./lib/repositories/index.js"
+    },
+    "./runtime": {
+      "default": "./lib/runtime.js"
+    },
+    "./documents": {
+      "default": "./lib/documents.js"
+    },
+    "./design": {
+      "default": "./lib/design.js"
+    },
+    "./analysis": {
+      "default": "./lib/analysis.js"
+    },
+    "./runtime-remote": {
+      "default": "./lib/runtime-remote.js"
+    },
+    "./documents-remote": {
+      "default": "./lib/documents-remote.js"
+    },
+    "./design-remote": {
+      "default": "./lib/design-remote.js"
+    },
+    "./analysis-remote": {
+      "default": "./lib/analysis-remote.js"
+    },
+    "./scientific-desktop": {
+      "default": "./lib/scientific-desktop.js"
+    },
+    "./origin-mcp": {
+      "default": "./lib/origin-mcp.js"
+    },
+    "./capabilities": {
+      "default": "./lib/capabilities.js"
+    },
+    "./capture-phase": {
+      "default": "./lib/capture-phase.js"
+    },
+    "./plugin-settings": {
+      "default": "./lib/plugin-settings.js"
+    },
+    "./client-vendor/*": "./client/vendor/*",
+    "./doi": "./src/doi.js"
+  },
+  "files": [
+    "lib",
+    "src",
+    "client",
+    "electron-next",
+    "skills",
+    "vendor",
+    "python",
+    "scripts",
+    "presets",
+    "cordis.patch.yml",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "!client/dist",
+    "!scripts/migration",
+    "!scripts/preview",
+    "!scripts/dev-workbench.mjs",
+    "!scripts/start-workbench.ps1",
+    "!scripts/preview-supervisor.mjs",
+    "test"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": [
+        "./cordis.patch.yml",
+        "./presets/lab-research/preset.patch.yml"
+      ]
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ],
+      "platform": "web"
+    }
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.2.5",
+    "js-yaml": "^4.1.0",
+    "jszip": "^3.10.1",
+    "zod": "^4.0.0",
+    "semver": "^7.7.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://git.ustc.edu.cn/qbdeng2025/iBM-Lab-Agent.git"
+  },
+  "homepage": "https://git.ustc.edu.cn/qbdeng2025/iBM-Lab-Agent",
+  "bugs": {
+    "url": "https://git.ustc.edu.cn/qbdeng2025/iBM-Lab-Agent/-/issues"
+  },
+  "scripts": {
+    "build:client": "node scripts/build-client.mjs",
+    "check:client": "node scripts/build-client.mjs --check",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0"
+  }
+}

@@ -1,0 +1,19 @@
+# Release artifacts
+release/*.tgz
+
+# Prebuilt python payload
+dsh-lab-agent/python/wheels/
+dsh-lab-agent/python/vcrt/
+
+# Generated third-party client bundles (scripts/ketcher-shell, scripts/pdf-viewer-shell)
+dsh-lab-agent/client/assets/ketcher-standalone/
+dsh-lab-agent/client/assets/pdf-viewer-standalone/
+
+# Dependencies and caches
+node_modules/
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db

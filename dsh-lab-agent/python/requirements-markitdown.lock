@@ -1,0 +1,19 @@
+# markitdown 的格式依赖（跨平台精确 pin）。
+#
+# markitdown 本体刻意不写在这里：0.1.7 把 magika 列为无条件依赖，会连带
+# onnxruntime（约 61 MB）。受管 venv 的引导流程分三步：
+#   1) pip install -r requirements.lock        —— 基础依赖
+#   2) pip install -r 本文件                   —— PDF/DOCX/PPTX/XLS/XLSX/HTML 格式依赖
+#   3) pip install --no-deps markitdown==0.1.7
+#   4) 给 _markitdown.py 打「magika 可选」补丁（src/markitdown-patch.js）
+#
+# 版本与 python/requirements-linux.lock 的格式依赖组保持一致，改一处必须同步。
+beautifulsoup4==4.15.0
+cobble==0.1.4
+defusedxml==0.7.1
+mammoth==1.11.0
+markdownify==1.2.3
+soupsieve==2.9.2
+python-pptx==1.0.2
+XlsxWriter==3.3.1
+

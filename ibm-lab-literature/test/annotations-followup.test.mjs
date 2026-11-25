@@ -1,0 +1,202 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { annotationMethods } from "../lib/tasks/annotations.js";
+
+const projectId = "project-annotations";
+const bundleId = "bundle-annotations";
+const annotationId = "annotation-1";
+
+function annotation(overrides = {}) {
+	return {
+		id: annotationId,
+		source: "pdf",
+		page: 2,
+		kind: "text",
+		rects: [],
+		pin: { x: 0.4, y: 0.5 },
+		quote: "原文段落",
+		question: "原始问题",
+		shortAnswer: "原始回答",
+		modelAnswer: "原始回答",
+		draftAnswer: "",
+		basis: [],
+		sources: [],
+		status: "answered",
+		edited: false,
+		error: "",
+		messages: [
+			{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" },
+			{ role: "assistant", text: "原始回答", at: "2026-11-23T00:00:01.000Z" }
+		],
+		createdAt: "2026-11-23T00:00:00.000Z",
+		updatedAt: "2026-11-23T00:00:01.000Z",
+		...overrides
+	};
+}
+
+async function setup(t, item = annotation()) {
+	const entryDir = await mkdtemp(join(tmpdir(), "literature-annotations-"));
+	t.after(() => rm(entryDir, { recursive: true, force: true }));
+	const bundle = { id: bundleId, projectId, entryDir, pdfSha256: "pdf-sha", title: "Paper" };
+	const file = join(entryDir, "annotations.json");
+	await writeFile(file, JSON.stringify({
+		version: 1,
+		bundleId,
+		pdfSha256: "pdf-sha",
+		items: [item],
+		updatedAt: "2026-11-23T00:00:01.000Z"
+	}), "utf8");
+	const service = {
+		...annotationMethods,
+		readerBundle: () => bundle,
+		requireProject: () => ({ workspacePath: entryDir }),
+		ctx: { get: () => undefined },
+		annotationJobs: new Map()
+	};
+	return { service, entryDir, read: async () => JSON.parse(await readFile(file, "utf8")) };
+}
+
+async function settle(service, id = annotationId) {
+	for (let attempt = 0; attempt < 200; attempt += 1) {
+		if (!service.annotationJobs.has(id)) return;
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	throw new Error("annotation job did not settle");
+}
+
+test("a follow-up cannot be silently dropped while an answer is running", async (t) => {
+	const { service, read } = await setup(t);
+	service.annotationJobs.set(annotationId, new AbortController());
+	await assert.rejects(
+		service.annotationsAsk({ projectId, bundleId, annotationId, question: "会不会被静默丢弃？" }),
+		/还在生成回答/
+	);
+	const store = await read();
+	assert.equal(store.items[0].messages.length, 2);
+});
+
+test("two concurrent follow-ups cannot both enter the background job", async (t) => {
+	const { service, read } = await setup(t);
+	let release;
+	const gate = new Promise((resolve) => { release = resolve; });
+	service.annotationAnswer = async () => {
+		await gate;
+		return { shortAnswer: "第一条追问的回答", basis: [], sources: [] };
+	};
+	const first = await service.annotationsAsk({ projectId, bundleId, annotationId, question: "第一条追问" });
+	assert.equal(first.running, true);
+	await assert.rejects(
+		service.annotationsAsk({ projectId, bundleId, annotationId, question: "第二条追问" }),
+		/还在生成回答/
+	);
+	release();
+	await settle(service);
+	const store = await read();
+	assert.deepEqual(store.items[0].messages.map((message) => message.role), ["user", "assistant", "user", "assistant"]);
+	assert.equal(store.items[0].messages[2].text, "第一条追问");
+	assert.equal(store.items[0].messages[3].text, "第一条追问的回答");
+});
+
+test("a completed follow-up appends an answer without replacing the main answer", async (t) => {
+	const { service, read } = await setup(t);
+	service.annotationAnswer = async () => ({ shortAnswer: "追问回答", basis: [], sources: [] });
+	const returned = await service.annotationsAsk({
+		projectId,
+		bundleId,
+		annotationId,
+		question: "追问内容",
+		pageText: "第二页正文"
+	});
+	assert.equal(returned.running, true);
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.shortAnswer, "原始回答");
+	assert.equal(item.modelAnswer, "原始回答");
+	assert.equal(item.pendingFollow, false);
+	assert.equal(item.followupError, "");
+	assert.deepEqual(item.messages.map((message) => message.role), ["user", "assistant", "user", "assistant"]);
+	assert.equal(item.messages.at(-1).text, "追问回答");
+});
+
+test("a failed follow-up is visible and does not mark the main answer failed", async (t) => {
+	const { service, read } = await setup(t);
+	service.annotationAnswer = async () => { throw new Error("模型拒绝回答"); };
+	await service.annotationsAsk({ projectId, bundleId, annotationId, question: "追问内容" });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.error, "");
+	assert.equal(item.pendingFollow, false);
+	assert.equal(item.followupError, "模型拒绝回答");
+	assert.deepEqual(item.messages.map((message) => message.role), ["user", "assistant", "user"]);
+});
+
+test("list reports running state and does not leave a stale follow-up pending forever", async (t) => {
+	const { service } = await setup(t, annotation({ pendingFollow: true }));
+	const idle = await service.annotationsList({ projectId, bundleId });
+	assert.equal(idle.items[0].running, false);
+	assert.equal(idle.items[0].pendingFollow, false);
+	assert.equal(idle.items[0].followupError, "上次追问未完成，请重新发送");
+
+	service.annotationJobs.set(annotationId, new AbortController());
+	const active = await service.annotationsList({ projectId, bundleId });
+	assert.equal(active.items[0].running, true);
+	assert.equal(active.items[0].pendingFollow, true);
+	assert.equal(active.items[0].followupError, "");
+});
+
+test("a legacy note without a messages array can accept a follow-up", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		kind: "note",
+		question: "笔记内容",
+		shortAnswer: "笔记内容",
+		messages: undefined
+	}));
+	service.annotationAnswer = async () => ({ shortAnswer: "笔记追问回答", basis: [], sources: [] });
+	await service.annotationsAsk({ projectId, bundleId, annotationId, question: "笔记追问" });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.deepEqual(item.messages.map((message) => message.role), ["user", "assistant"]);
+	assert.equal(item.messages[0].text, "笔记追问");
+	assert.equal(item.messages[1].text, "笔记追问回答");
+});
+
+test("translation follow-ups use the normal Q&A prompt and the latest user message", async (t) => {
+	const { service } = await setup(t);
+	const item = annotation({
+		kind: "translation",
+		question: "翻译选区",
+		messages: [
+			{ role: "user", text: "翻译选区", at: "2026-11-23T00:00:00.000Z" },
+			{ role: "assistant", text: "译文", at: "2026-11-23T00:00:01.000Z" }
+		]
+	});
+	assert.match(service.annotationPrompt(item, { pageText: "page text" }), /只输出译文/);
+	item.messages.push({ role: "user", text: "这个方法适合临床吗？", at: "2026-11-23T00:00:02.000Z" });
+	const followUp = service.annotationPrompt(item, { pageText: "page text" });
+	assert.doesNotMatch(followUp, /只输出译文/);
+	assert.match(followUp, /读者当前问题：这个方法适合临床吗？/);
+	assert.equal(service.annotationQuestion(item), "这个方法适合临床吗？");
+});
+
+test("retrying the main question still updates the main answer", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		error: "旧错误",
+		shortAnswer: "",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	service.annotationAnswer = async () => ({ shortAnswer: "重试回答", basis: [], sources: [] });
+	const returned = await service.annotationsRetry({ projectId, bundleId, annotationId });
+	assert.equal(returned.running, true);
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.error, "");
+	assert.equal(item.shortAnswer, "重试回答");
+	assert.equal(item.messages.at(-1).text, "重试回答");
+});

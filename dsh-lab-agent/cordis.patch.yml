@@ -1,0 +1,74 @@
+# iBM Lab 母插件 — W0 文献组合（词元工坊适配暂存）
+#
+# 只挂载文献所需领域：core + runtime + documents + literature。
+# design/analysis/ui 不挂载；文献子插件 @ibm-lab/literature 负责具体插件前端。
+- insert:
+    # 裸包名 entry：client-modules 只按精确包名行解析 dsh.client 与
+    # exports["./client"]，子路径行名无法被识别为 client 包。
+    - id: lab-client
+      name: 'dsh-lab-agent'
+
+    - id: ibm-core
+      name: 'dsh-lab-agent/core'
+      inject: [storageDomain]
+      config:
+        projectsRoot: !!js dshHomePath('lab-agent/projects')
+
+    # 受管 Python venv：锁文件随包分发（python/requirements.lock），首次使用时
+    # 复制到 DSH_HOME 并从宿主自带 Python 创建 venv。
+    - id: lab-python-env
+      name: 'dsh-lab-agent/python-env'
+      config:
+        venvDir: !!js dshHomePath('lab-agent/.venv')
+        lockFile: !!js dshHomePath('lab-agent/requirements.lock')
+
+    - id: ibm-runtime
+      name: 'dsh-lab-agent/runtime'
+      inject: [ibmCore, labPython]
+      config:
+        venvDir: !!js dshHomePath('lab-agent/.venv')
+
+    - id: ibm-documents
+      name: 'dsh-lab-agent/documents'
+      inject: [ibmCore, ibmRuntime]
+
+    # Markitdown 文档转换（labConvert）：科研预设中的 lab_convert_document 依赖它。
+    - id: lab-convert
+      name: 'dsh-lab-agent/convert'
+      inject: [storageDomain, ibmRuntime]
+      config:
+        venvDir: !!js dshHomePath('lab-agent/.venv')
+        convertedDir: !!js dshHomePath('lab-agent/converted')
+
+    - id: lab-goal-profiles
+      name: 'dsh-lab-agent/goal-profiles'
+      inject: [storageDomain]
+
+    - id: lab-note-templates
+      name: 'dsh-lab-agent/note-templates'
+      inject: [storageDomain]
+
+    - id: lab-ppt-templates
+      name: 'dsh-lab-agent/ppt-templates'
+      inject: [storageDomain]
+      config:
+        templatesDir: !!js dshHomePath('lab-agent/templates')
+
+    - id: lab-remote
+      name: 'dsh-lab-agent/remote'
+      inject: [ibmCore]
+
+    # 词元工坊宿主适配（workspace ↔ 课题映射）：仅宿主提供 tokenworksBootstrap 时生效。
+    - id: ibm-tokenworks-bridge
+      name: 'dsh-lab-agent/tokenworks-bridge'
+      inject: [ibmCore]
+
+    - id: lab-artifact-download
+      name: 'dsh-lab-agent/artifact-download'
+      inject: [ibmCore, webServer]
+      config:
+        previewDir: !!js dshHomePath('lab-agent/previews')
+
+    - id: lab-pdf-viewer-assets
+      name: 'dsh-lab-agent/pdf-viewer-assets'
+      inject: [webServer]

@@ -1,0 +1,351 @@
+﻿方法	母客户端声明	宿主桥补挂	母lib_remote注册	文献Remote注册	母前端字面引用文件(排除声明和桥)	子前端字面引用文件
+browser_operation_claim	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+browser_operation_complete	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+capabilities	1	0	1	0	dsh-lab-agent/client/src/components-project.js|dsh-lab-agent/client/src/components-settings.js|dsh-lab-agent/client/src/components-templates.js|dsh-lab-agent/client/src/project-file-home.js	
+cas_login_entry	1	0	1	0		
+cas_policy	1	0	1	0		
+cas_prepare_query	1	0	1	0		
+characterization_bind_session	1	0	1	0	dsh-lab-agent/client/src/apply.js	
+characterization_dispatch_failed	1	0	1	0	dsh-lab-agent/client/src/components-characterization.js|dsh-lab-agent/client/src/components-nmr.js	
+characterization_list	1	0	1	0	dsh-lab-agent/client/src/components-characterization.js|dsh-lab-agent/client/src/components-nmr.js|dsh-lab-agent/client/src/components-plotting.js|dsh-lab-agent/client/src/project-task-session.js	
+characterization_nmr_cancel	1	0	1	0	dsh-lab-agent/client/src/components-nmr.js	
+characterization_nmr_save	1	0	1	0	dsh-lab-agent/client/src/components-nmr.js	
+characterization_nmr_simulation_dispatch_failed	1	0	1	0	dsh-lab-agent/client/src/components-nmr.js	
+characterization_nmr_simulation_start	1	0	1	0	dsh-lab-agent/client/src/components-nmr.js	
+characterization_nmr_simulations	1	0	1	0		
+characterization_nmr_start	1	0	1	0	dsh-lab-agent/client/src/components-nmr.js	
+characterization_nmr_structure	1	0	1	0	dsh-lab-agent/client/src/components-nmr.js	
+characterization_remove	1	0	1	0	dsh-lab-agent/client/src/components-characterization.js|dsh-lab-agent/client/src/components-nmr.js|dsh-lab-agent/client/src/components-plotting.js	
+characterization_retry	1	0	1	0	dsh-lab-agent/client/src/components-characterization.js	
+characterization_submit	1	0	1	0	dsh-lab-agent/client/src/components-characterization.js	
+chem_entities	1	0	1	0		
+chem_entity_create	1	0	1	0		
+chem_formula	1	0	1	0		
+chem_metrics	1	0	1	0		
+chem_plan_create	1	0	1	0		
+chem_plan_status	1	0	1	0		
+chem_plan_validate	1	0	1	0		
+chem_plans	1	0	1	0		
+chem_properties	1	0	1	0		
+convert_available	1	0	1	0	dsh-lab-agent/client/src/components-settings.js	
+convert_runs	1	0	1	0		
+convert_upload	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+desktop_artifact	1	0	1	0	dsh-lab-agent/client/src/desktop-client.js	
+desktop_browser	1	0	1	0	dsh-lab-agent/client/src/desktop-client.js|dsh-lab-agent/client/src/scientific-browser.js	ibm-lab-literature/client/src/lit-panel.js
+desktop_pet	1	0	1	0	dsh-lab-agent/client/src/components-settings.js	
+desktop_status	1	0	1	0	dsh-lab-agent/client/src/components-settings.js|dsh-lab-agent/client/src/desktop-client.js	ibm-lab-literature/client/src/lit-panel.js
+experiment_plan_templates_archive	1	0	1	0		
+experiment_plan_templates_copy	1	0	1	0		
+experiment_plan_templates_create	1	0	1	0		
+experiment_plan_templates_delete	1	0	1	0		
+experiment_plan_templates_list	1	0	1	0		
+experiment_plan_templates_resolve	1	0	1	0		
+experiment_plan_templates_update	1	0	1	0		
+goals_copy	1	0	1	0		
+goals_create	1	0	1	0		
+goals_delete	1	0	1	0		
+goals_list	1	0	1	0	dsh-lab-agent/client/src/components-project.js|dsh-lab-agent/client/src/project-file-home.js	
+goals_requirements	1	0	1	0		
+goals_resolve	1	0	1	0		
+goals_update	1	0	1	0		
+journal_cover_get	1	0	0	1		ibm-lab-literature/client/src/journal-cover.js
+journal_covers_sync	1	0	0	1		ibm-lab-literature/client/src/journal-cover.js|ibm-lab-literature/client/src/search-tasks-panel.js
+knowledge_attach	1	0	1	0	dsh-lab-agent/client/src/components-knowledge.js	
+knowledge_chat_bind	1	0	1	0	dsh-lab-agent/client/src/apply.js|dsh-lab-agent/client/src/components-knowledge.js	
+knowledge_chat_state	1	0	1	0	dsh-lab-agent/client/src/components-knowledge.js|dsh-lab-agent/client/src/workbench.js	
+knowledge_open_source	1	0	1	0	dsh-lab-agent/client/src/components-knowledge.js	
+knowledge_prepare	1	0	1	0		
+knowledge_search	1	0	1	0		
+knowledge_state	1	0	1	0	dsh-lab-agent/client/src/components-knowledge.js	
+knowledge_sync	1	0	1	0	dsh-lab-agent/client/src/components-knowledge.js	
+knowledge_upload	1	0	1	0	dsh-lab-agent/client/src/components-knowledge.js	
+literature_configure	1	0	0	1		
+literature_connect	1	0	0	1		
+literature_download_cancel	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+literature_download_create	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+literature_download_retry	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+literature_downloads	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+literature_sources	0	1	0	1		
+literature_status	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+literature_verify	1	0	0	1		
+manual_capture_bridge_install	1	0	0	1	dsh-lab-agent/client/src/tokenworks-literature-pane.js	
+manual_capture_bridge_status	1	0	0	1		
+manual_capture_browser	1	0	0	1	dsh-lab-agent/client/src/tokenworks-literature-pane.js	ibm-lab-literature/client/src/lit-panel.js
+manual_capture_browser_batch	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+manual_capture_cancel	1	0	0	1	dsh-lab-agent/client/src/components-literature.js|dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/components-literature.js|ibm-lab-literature/client/src/lit-panel.js
+manual_capture_claim_agent	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+manual_capture_create	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+manual_capture_desktop_action_claim	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+manual_capture_desktop_status_update	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js
+manual_capture_get	1	0	0	1	dsh-lab-agent/client/src/components-project.js|dsh-lab-agent/client/src/tokenworks-literature-pane.js	ibm-lab-literature/client/src/lit-panel.js
+manual_capture_list	1	0	0	1	dsh-lab-agent/client/src/components-literature.js	ibm-lab-literature/client/src/components-literature.js|ibm-lab-literature/client/src/lit-panel.js
+manual_capture_recreate	1	0	0	1	dsh-lab-agent/client/src/components-literature.js|dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/components-literature.js|ibm-lab-literature/client/src/lit-panel.js
+nmr_approve	1	0	1	0		
+nmr_calculate	1	0	1	0		
+nmr_create	1	0	1	0		
+nmr_get	1	0	1	0		
+nmr_integrals	1	0	1	0		
+nmr_list	1	0	1	0		
+nmr_reopen	1	0	1	0		
+nmr_verify	1	0	1	0		
+nmr_written_back	1	0	1	0		
+note_templates_copy	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+note_templates_create	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+note_templates_delete	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+note_templates_import_markdown	1	0	1	0		
+note_templates_list	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/review/review-api.js
+note_templates_parse_markdown	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+note_templates_parse_skeleton	1	0	1	0		
+note_templates_prompt	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+note_templates_requirements	1	0	1	0		
+note_templates_resolve	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	ibm-lab-literature/client/src/review/review-api.js
+note_templates_set_default	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+note_templates_skeleton_brief	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+note_templates_update	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+plot_image_save	1	0	1	0	dsh-lab-agent/client/src/plot-image-editor.js	
+plot_layout_create	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_layout_restore	1	0	1	0	dsh-lab-agent/client/src/plot-layout-editor.js	
+plot_layout_save	1	0	1	0	dsh-lab-agent/client/src/plot-layout-editor.js	
+plot_origin_connection	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_records_bind_session	1	0	1	0	dsh-lab-agent/client/src/apply.js	
+plot_records_create	1	0	1	0	dsh-lab-agent/client/src/components-core.js	
+plot_records_list	1	0	1	0	dsh-lab-agent/client/src/components-characterization.js|dsh-lab-agent/client/src/components-core.js|dsh-lab-agent/client/src/components-plotting.js|dsh-lab-agent/client/src/project-task-session.js	
+plot_records_remove	1	0	1	0	dsh-lab-agent/client/src/components-core.js	
+plot_records_update	1	0	1	0	dsh-lab-agent/client/src/components-characterization.js|dsh-lab-agent/client/src/components-core.js|dsh-lab-agent/client/src/components-plotting.js	
+plot_workspace_auto_layout	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_workspace_discard	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_workspace_edit	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_workspace_preview	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_workspace_recommend	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_workspace_refine	1	0	1	0		
+plot_workspace_render	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_workspace_restore	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plot_workspace_upload	1	0	1	0	dsh-lab-agent/client/src/components-plotting.js	
+plugins_catalog	1	0	1	0		
+plugins_install	1	0	1	0	dsh-lab-agent/client/src/workbench.js	
+plugins_install_status	1	0	1	0	dsh-lab-agent/client/src/workbench.js	
+plugins_list	1	0	1	0	dsh-lab-agent/client/src/workbench.js	
+plugins_set_enabled	1	0	1	0	dsh-lab-agent/client/src/workbench.js	
+plugins_set_order	1	0	1	0	dsh-lab-agent/client/src/workbench.js	
+project_file_upload	1	0	1	0	dsh-lab-agent/client/src/components-characterization.js|dsh-lab-agent/client/src/components-literature.js|dsh-lab-agent/client/src/components-nmr.js|dsh-lab-agent/client/src/components-templates.js	ibm-lab-literature/client/src/components-literature.js
+projects_bind_session	1	0	1	0	dsh-lab-agent/client/src/apply.js	
+projects_bind_workspace	1	0	1	0	dsh-lab-agent/client/src/apply.js	
+projects_binding	1	0	1	0	dsh-lab-agent/client/src/apply.js	
+projects_by_cwd	1	0	1	0	dsh-lab-agent/client/src/components-literature.js|dsh-lab-agent/client/src/hero-project.js|dsh-lab-agent/client/src/lib.js|dsh-lab-agent/client/src/tokenworks-literature-pane.js	ibm-lab-literature/client/src/components-literature.js
+projects_by_session	1	0	1	0	dsh-lab-agent/client/src/components-literature.js|dsh-lab-agent/client/src/lib.js|dsh-lab-agent/client/src/project-task-session.js|dsh-lab-agent/client/src/workbench.js	ibm-lab-literature/client/src/components-literature.js
+projects_by_workspace	1	0	1	0		
+projects_choose_file	1	0	1	0	dsh-lab-agent/client/src/project-file-home.js	
+projects_create	1	0	1	0	dsh-lab-agent/client/src/components-project.js|dsh-lab-agent/client/src/project-file-home.js|dsh-lab-agent/client/src/tokenworks-literature-pane.js	
+projects_delete	1	0	1	0	dsh-lab-agent/client/src/apply.js	
+projects_draft_read	1	0	1	0		
+projects_draft_write	1	0	1	0		
+projects_ensure_workspace	1	0	1	0	dsh-lab-agent/client/src/apply.js	
+projects_get	1	0	1	0	dsh-lab-agent/client/src/apply.js|dsh-lab-agent/client/src/project-task-session.js|dsh-lab-agent/client/src/workbench.js	
+projects_list	1	0	1	0	dsh-lab-agent/client/src/components-project.js|dsh-lab-agent/client/src/hero-project.js|dsh-lab-agent/client/src/project-file-home.js	
+projects_memory	1	0	1	0		
+projects_memory_update	1	0	1	0	dsh-lab-agent/client/src/components-project.js	
+projects_open_file	1	0	1	0	dsh-lab-agent/client/src/project-file-home.js	
+projects_watch	1	0	1	0	dsh-lab-agent/client/src/project-live-updates.js	
+projects_workspace	1	0	1	0	dsh-lab-agent/client/src/components-project.js|dsh-lab-agent/client/src/tokenworks-literature-pane.js	
+python_preflight	1	0	1	0		
+reagents_choose_source	1	0	1	0	dsh-lab-agent/client/src/components-reagents.js	
+reagents_open_source	1	0	1	0	dsh-lab-agent/client/src/components-reagents.js	
+reagents_search	1	0	1	0	dsh-lab-agent/client/src/components-reagents.js	
+review_add_pending_to_reading	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_archive	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_attach_material	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_attach_proposal_docx	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_bind_session	1	0	0	1	dsh-lab-agent/client/src/apply.js	ibm-lab-literature/client/src/review/review-api.js
+review_cancel	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_create	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_delete	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_delete_direction_report	1	0	0	1		
+review_delete_search_task	1	0	0	1		
+review_delete_work_package	1	0	0	1		
+review_download_export	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_evaluate_style	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_events	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_export	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_export_paper_list	1	0	0	1		
+review_export_proposal	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_get	1	0	0	1	dsh-lab-agent/client/src/project-task-session.js	ibm-lab-literature/client/src/review/review-api.js
+review_get_direction_report	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_get_download_list	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_get_outline	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_get_proposal	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_get_revision	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_get_section_context	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_get_skeleton	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_grouping	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/search-tasks-panel.js
+review_integrate	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_link_paper	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_link_search	1	0	0	1		
+review_list	1	0	0	1	dsh-lab-agent/client/src/tokenworks-literature-pane.js	ibm-lab-literature/client/src/review/review-api.js|ibm-lab-literature/client/src/review/review-panel.js
+review_list_direction_reports	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_list_evidence	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_list_exports	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_list_gaps	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_list_papers	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_list_revisions	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_list_skeletons	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_list_work_packages	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_mark_material_unavailable	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_overview	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_pause	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_plan_work_packages	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_read_section_body	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_record_gap	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_refresh_annotations	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_rename	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_requirements_history	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_resolve_gap	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_resume	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_retry_material_parse	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_retry_step	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_revise_section_style	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_save_direction_report	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_save_evidence	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_save_proposal	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_save_section_revision	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_set_paper_selection	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_set_skeleton	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_start	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_submit_direction_report	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_submit_work_package	1	0	0	1		
+review_synthesize_proposal	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_templates_list	1	0	0	1		
+review_undo_search_round	1	0	0	1		
+review_update_evidence	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_update_outline	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_update_requirements	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_update_work_package	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_upload_material	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+review_validate_proposal	1	0	0	1		ibm-lab-literature/client/src/review/review-api.js
+runtime_environment	1	0	1	0	dsh-lab-agent/client/src/components-settings.js	
+search_tasks_add_to_reading	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/search-tasks-panel.js
+search_tasks_bind_session	1	0	0	1	dsh-lab-agent/client/src/apply.js	
+search_tasks_database_keys	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+search_tasks_delete	1	0	0	1		ibm-lab-literature/client/src/search-tasks-panel.js
+search_tasks_diagnose	1	0	0	1		
+search_tasks_enrich_abstracts	1	0	0	1		
+search_tasks_export_ris	1	0	0	1		ibm-lab-literature/client/src/search-tasks-panel.js
+search_tasks_get_keys	1	0	0	1		
+search_tasks_import_ris	1	0	0	1		
+search_tasks_list	1	0	0	1	dsh-lab-agent/client/src/project-task-session.js	ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/review/review-api.js|ibm-lab-literature/client/src/search-tasks-panel.js
+search_tasks_patch_candidate	1	0	0	1		ibm-lab-literature/client/src/search-tasks-panel.js
+search_tasks_public_sources_test	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+search_tasks_save	1	0	0	1		ibm-lab-literature/client/src/search-tasks-panel.js
+search_tasks_save_database_key	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+search_tasks_save_key	1	0	0	1		
+search_tasks_save_wos_key	1	0	0	1		
+search_tasks_scopus_search	1	0	0	1		ibm-lab-literature/client/src/search-tasks-panel.js
+search_tasks_scopus_test	1	0	0	1		
+search_tasks_test_databases	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+search_tasks_wos_search	1	0	0	1		
+search_tasks_wos_test	1	0	0	1		
+synth_compound_resolve_dual	1	0	1	0		
+synth_compound_resolve_first	1	0	1	0		
+synth_evidence	1	0	1	0		
+synth_evidence_add	1	0	1	0		
+synth_evidence_list	1	0	1	0		
+synth_evidence_review	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_extraction_capability	1	0	1	0		
+synth_extraction_job_create	1	0	1	0		
+synth_extraction_job_update	1	0	1	0		
+synth_extraction_jobs	1	0	1	0		
+synth_plan_from_route	1	0	1	0		
+synth_review_batch_complete	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_review_batch_create	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_review_batch_get	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_review_uncertain_apply	1	0	1	0		
+synth_route_assess	1	0	1	0		
+synth_route_create	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_route_delete	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_route_detail	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_route_revision	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_route_status	1	0	1	0		
+synth_route_step	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_route_update_step	1	0	1	0		
+synth_routes	1	0	1	0		
+synth_step_alternatives	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_step_assess	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_step_resolve_dual	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_step_resolve_smiles	0	0	1	0		
+synth_step_review	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_step_set_structure	1	0	1	0	dsh-lab-agent/client/src/components-workspace.js	
+synth_target_create	1	0	1	0		
+synth_targets	1	0	1	0		
+tasks_annotations_adopt	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_annotations_ask	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_annotations_create	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_annotations_delete	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_annotations_delete_followup	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_annotations_dismiss	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_annotations_list	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_annotations_retry	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_annotations_update	1	0	0	1		ibm-lab-literature/client/src/reader/reader-annotations.js
+tasks_bundle_create	1	0	0	1		
+tasks_bundle_delete	1	0	0	1		
+tasks_entry_naming	1	0	0	1		
+tasks_journal_metrics	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/search-tasks-panel.js
+tasks_overview	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_ppt_download	1	0	0	1		
+tasks_presentation_complete	1	0	0	1		
+tasks_presentation_create	1	0	0	1		
+tasks_presentation_review	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_presentation_validate	1	0	0	1		
+tasks_provenance	1	0	0	1		
+tasks_reader_asset	1	0	0	1		ibm-lab-literature/client/src/reader/reader-tab.js
+tasks_reader_chunk	1	0	0	1		ibm-lab-literature/client/src/reader/reader-tab.js
+tasks_reader_close	1	0	0	1		ibm-lab-literature/client/src/reader/reader-material.js|ibm-lab-literature/client/src/reader/reader-pdf-ui.js
+tasks_reader_materials	1	0	0	1		ibm-lab-literature/client/src/reader/reader-material.js|ibm-lab-literature/client/src/reader/reader-pdf-ui.js
+tasks_reader_open	1	0	0	1		ibm-lab-literature/client/src/reader/reader-material.js|ibm-lab-literature/client/src/reader/reader-pdf-ui.js
+tasks_reader_zip_pdf	1	0	0	1		ibm-lab-literature/client/src/reader/reader-pdf-ui.js
+tasks_reading_bind_session	1	0	0	1	dsh-lab-agent/client/src/apply.js	
+tasks_reading_classify	1	0	0	1		
+tasks_reading_conversation	1	0	0	1	dsh-lab-agent/client/src/project-task-session.js	
+tasks_reading_folder_delete	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_reading_folder_save	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_reading_folders	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/search-tasks-panel.js
+tasks_reading_move	1	0	0	1	dsh-lab-agent/client/src/reading-interactions.js	ibm-lab-literature/client/src/reading-interactions.js
+tasks_reading_pdf_retry	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_reading_pdf_upload	1	0	0	1	dsh-lab-agent/client/src/components-project.js	
+tasks_reading_pdf_upload_abort	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+tasks_reading_pdf_upload_begin	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+tasks_reading_pdf_upload_chunk	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+tasks_reading_pdf_upload_finish	1	0	0	1		ibm-lab-literature/client/src/lit-panel.js
+tasks_reading_si_upload	1	1	0	1		ibm-lab-literature/client/src/lit-panel.js
+tasks_report_complete	1	0	0	1		
+tasks_report_create	1	0	0	1		
+tasks_report_delete	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_report_download	1	0	0	1		
+tasks_report_review	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_report_validate	1	0	0	1		
+tasks_review_details	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_review_download	1	0	0	1		
+tasks_review_inputs	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_review_presentation_register	1	0	0	1		
+tasks_review_register	1	0	0	1		
+tasks_search_create	1	0	0	1		
+tasks_search_delete	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_search_import_ris	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_search_ris	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js
+tasks_searches	1	0	0	1		
+tasks_translation_bind	1	0	0	1	dsh-lab-agent/client/src/apply.js	
+tasks_translation_cancel	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/reader/reader-pdf-ui.js
+tasks_translation_create	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/reader/reader-pdf-ui.js
+tasks_translation_finish	1	0	0	1	dsh-lab-agent/client/src/components-project.js	ibm-lab-literature/client/src/lit-panel.js|ibm-lab-literature/client/src/reader/reader-pdf-ui.js
+tasks_translation_image	1	0	0	1		
+tasks_translation_read	1	0	0	1		ibm-lab-literature/client/src/reader/reader-pdf-ui.js
+templates_archive	1	0	1	0		
+templates_confirm	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+templates_delete	1	0	1	0		
+templates_guide	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+templates_import	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+templates_list	1	0	1	0	dsh-lab-agent/client/src/components-project.js|dsh-lab-agent/client/src/components-templates.js|dsh-lab-agent/client/src/project-file-home.js	
+templates_preview	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+templates_resolve	1	0	1	0		
+templates_update_meta	1	0	1	0	dsh-lab-agent/client/src/components-templates.js	
+templates_validate	1	0	1	0		
+versions_list	1	0	1	0	dsh-lab-agent/client/src/components-settings.js	
+versions_resolve	1	0	1	0		

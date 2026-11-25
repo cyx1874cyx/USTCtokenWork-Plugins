@@ -1,0 +1,131 @@
+import { useState } from 'react';
+import { h } from './h.js';
+import { OVERVIEW_BANNER } from './overview-banner.js';
+
+const ICONS = {
+	book: 'M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H4V4Zm9 3a3 3 0 0 1 3-3h5v15h-4a4 4 0 0 0-4 2',
+	layers: 'm12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+	flask: 'M9 3h6M10 3v6L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 15h8',
+	wave: 'M2 13h4l2-8 3 15 3-17 3 12h5',
+	chart: 'M4 3v17h17M7 15l4-5 4 3 5-8',
+	pen: 'm4 16 12-12 4 4L8 20l-5 1 1-5ZM13 7l4 4',
+	folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
+	file: 'M14 3H5v18h14V8l-5-5Zm0 0v6h5',
+	plus: 'M12 5v14M5 12h14',
+	check: 'm5 12 4 4 10-10'
+};
+
+function Svg({ name, size = 18 }) {
+	return h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: ICONS[name] }));
+}
+
+export const OVERVIEW_TOOLS = [
+	{ id: 'literature', plugin: 'literature', title: '文献阅读', desc: '文献检索、精读、PPT 与阅读记录', icon: 'book' },
+	{ id: 'knowledge', plugin: 'knowledge', title: 'RAG 知识库', desc: '项目内索引与带来源的问答', icon: 'layers' },
+	{ id: 'reagents', plugin: 'reagents', title: '试剂管理', desc: 'Excel 试剂清单检索与选择', icon: 'flask' },
+	{ id: 'characterization', plugin: 'nmr', title: '核磁解析', desc: 'Mnova 处理、标峰与模拟谱', icon: 'wave' },
+	{ id: 'plotting', plugin: 'plotting', title: '科研绘图', desc: 'Origin 图稿生成与编辑', icon: 'chart' },
+	{ id: 'polishing', plugin: 'polishing', title: '论文润色', desc: '润色工作台', icon: 'pen', dev: true }
+];
+
+function folderBase(path) {
+	const parts = String(path || '').split(/[\\/]+/).filter(Boolean);
+	return parts.at(-1) || '课题文件夹';
+}
+
+function TreeRow({ level = 0, icon, children, badge, strong }) {
+	return h('div', { className: 'ib-overview-tree-row', 'data-level': level },
+		h('span', { className: 'ib-overview-tree-icon' }, icon ? h(Svg, { name: icon, size: 15 }) : null),
+		h('span', { className: 'ib-overview-tree-label', 'data-strong': strong || undefined }, children),
+		badge ? h('span', { className: 'ib-overview-entry-badge' }, badge) : null);
+}
+
+export function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder }) {
+	const enabledCount = rows.filter(row => row.enabled).length;
+	const toolRow = tool => rows.find(row => row.id === tool.plugin);
+	return h('div', { className: 'ib-overview' },
+		h('div', { className: 'ib-overview-head' },
+			h('div', null,
+				h('div', { className: 'ib-wb-breadcrumb' }, '工作台', h('span', null, '/'), '课题概览'),
+				h('h1', null, '课题概览'),
+				h('p', null, '从一个课题开始，连接你的科研工作。')),
+			h('div', { className: 'ib-overview-actions' },
+				h('button', { type: 'button', className: 'ib-btn', 'data-primary': true, onClick: onCreate }, h(Svg, { name: 'plus', size: 16 }), '新建课题'),
+				h('button', { type: 'button', className: 'ib-btn', onClick: onChoose }, h(Svg, { name: 'folder', size: 16 }), '选择课题'))),
+		h('div', { className: 'ib-overview-grid' },
+			h('div', { className: 'ib-overview-main' },
+				h('img', { className: 'ib-overview-banner', src: OVERVIEW_BANNER, alt: '欢迎使用 iBM Lab：让科研工作，有条不紊', draggable: false }),
+				h('section', { className: 'ib-overview-card' },
+					h('div', { className: 'ib-overview-tools-head' },
+						h('div', null,
+							h('h2', null, '按需扩展你的科研工具'),
+							h('p', null, '选择需要的功能，构建自己的科研工作台。')),
+						h('span', { className: 'ib-overview-installed' }, '已安装 ', h('b', null, String(enabledCount)))),
+					h('div', { className: 'ib-overview-tools' }, OVERVIEW_TOOLS.map(tool => {
+						const row = toolRow(tool);
+						const installed = row?.installed === true;
+						const enabled = row?.enabled === true;
+						const installing = installingId === tool.plugin;
+						const status = tool.dev ? '开发中' : installing ? '添加中' : enabled ? '已安装' : installed ? '未启用' : '未安装';
+						return h('article', { key: tool.id, className: 'ib-overview-tool', 'data-tool': tool.id, 'data-state': status },
+							h('div', { className: 'ib-overview-tool-top' },
+								h('span', { className: 'ib-overview-tool-icon' }, h(Svg, { name: tool.icon, size: 21 })),
+								h('div', { className: 'ib-overview-tool-copy' },
+									h('div', { className: 'ib-overview-tool-title' }, h('h3', null, tool.title), h('span', { className: 'ib-overview-status' }, status)),
+									h('p', null, tool.desc))),
+							h('div', { className: 'ib-overview-tool-foot' },
+								tool.dev
+									? h('button', { type: 'button', className: 'ib-overview-add', disabled: true }, '敬请期待')
+									: enabled && !row?.updateAvailable
+										? h('button', { type: 'button', className: 'ib-overview-add', disabled: true }, '已添加')
+										: h('button', { type: 'button', className: 'ib-overview-add', 'data-add': tool.plugin, disabled: installing, onClick: () => onAdd(row ?? { id: tool.plugin, name: tool.title, installed: false }) }, h(Svg, { name: 'plus', size: 14 }), installing ? '处理中…' : row?.updateAvailable ? '更新到 ' + row.availableVersion : '添加')));
+					})))),
+			h('aside', { className: 'ib-overview-card ib-overview-org' },
+				h('h2', null, '课题如何组织？'),
+				h('p', null, '一个课题文件，关联一个资料文件夹。'),
+				h('div', { className: 'ib-overview-tree' },
+					h('div', { className: 'ib-overview-tree-title' }, '目录示例'),
+					h('div', { className: 'ib-overview-tree-row', 'data-level': 0 },
+						h('span', { className: 'ib-overview-tree-icon' }, '▾'),
+						h('span', { className: 'ib-overview-tree-label', 'data-strong': true }, folderBase(project?.workspacePath) + ' /')),
+					h(TreeRow, { level: 1, icon: 'file', strong: true, badge: '课题入口' }, `${project?.name || '课题名称'}.ibmproject`),
+					h(TreeRow, { level: 1, icon: 'folder' }, '文献资料 /'),
+					h(TreeRow, { level: 1, icon: 'folder' }, '实验数据 /'),
+					h(TreeRow, { level: 1, icon: 'folder' }, '分析结果 /'),
+					h(TreeRow, { level: 1, icon: 'folder' }, '图表与文稿 /')),
+				h('div', { className: 'ib-overview-org-notes' },
+					h('div', null, h(Svg, { name: 'file', size: 15 }), h('span', null, h('b', null, '.ibmproject'), ' · 记录课题信息与关联')),
+					h('div', null, h(Svg, { name: 'folder', size: 15 }), h('span', null, h('b', null, '所属文件夹'), ' · 集中存放研究资料'))),
+				h('div', { className: 'ib-overview-org-tip' }, h(Svg, { name: 'check', size: 16 }), '打开课题文件，即可进入对应的研究空间。'),
+				h('button', {
+					type: 'button', className: 'ib-btn ib-overview-open-folder',
+					disabled: !project?.workspacePath,
+					title: project?.workspacePath || '请先打开或新建课题',
+					onClick: onOpenFolder
+				}, h(Svg, { name: 'folder', size: 16 }), '打开课题文件夹 ↗'))));
+}
+
+export function CreateProjectModal({ onClose, onCreate }) {
+	const [name, setName] = useState('');
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState('');
+	const submit = async event => {
+		event.preventDefault();
+		if (!name.trim() || busy) return;
+		setBusy(true); setError('');
+		try {
+			const project = await onCreate(name.trim());
+			if (project) onClose();
+		} catch (reason) { setError(reason.message); }
+		finally { setBusy(false); }
+	};
+	return h('div', { className: 'ib-overview-modal', role: 'presentation', onClick: event => { if (event.target === event.currentTarget && !busy) onClose(); } },
+		h('form', { className: 'ib-overview-modal-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': '新建课题', onSubmit: submit },
+			h('h2', null, '新建课题'),
+			h('p', null, '输入课题名称，选择保存位置后创建；每个课题使用独立文件夹。'),
+			h('input', { autoFocus: true, value: name, maxLength: 120, disabled: busy, placeholder: '输入课题名称', onChange: event => setName(event.target.value) }),
+			error ? h('div', { className: 'ib-error', role: 'alert' }, error) : null,
+			h('div', { className: 'ib-overview-modal-actions' },
+				h('button', { type: 'button', className: 'ib-btn', disabled: busy, onClick: onClose }, '取消'),
+				h('button', { type: 'submit', className: 'ib-btn', 'data-primary': true, disabled: busy || !name.trim() }, busy ? '正在创建…' : '选择保存位置并创建…'))));
+}

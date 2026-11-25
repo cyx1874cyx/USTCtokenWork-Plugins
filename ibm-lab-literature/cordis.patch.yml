@@ -1,0 +1,33 @@
+# iBM Lab 文献子插件 — 组合入口
+#
+# 文献领域全部服务、工具与 Remote 接口都在本插件内注册；母插件只提供
+# ibmCore / ibmRuntime / ibmDocuments / labGoals / labTemplates /
+# labNoteTemplates / webServer 等运行时与共享服务。
+- insert:
+    - id: lab-literature
+      name: '@ibm-lab/literature'
+      inject: [ibmCore, ibmRuntime, ibmDocuments, labGoals, labTemplates, labNoteTemplates]
+
+    - id: lab-literature-sources
+      name: '@ibm-lab/literature/literature-sources'
+      inject: [storageDomain, webServer]
+      config:
+        sessionsDir: !!js dshHomePath('lab-agent/literature-sessions')
+        downloadsDir: !!js dshHomePath('lab-agent/literature-downloads')
+        institutionPortalUrl: 'https://wvpn.ustc.edu.cn/'
+
+    - id: lab-capture
+      name: '@ibm-lab/literature/manual-capture'
+      inject: [storageDomain, labLiteratureTasks, webServer]
+
+    - id: lab-literature-remote
+      name: '@ibm-lab/literature/remote'
+      inject: [labLiteratureTasks]
+
+    - id: lab-literature-tools
+      name: '@ibm-lab/literature/tools'
+      inject: [tools, ibmCore, labLiteratureTasks, systemPrompt, labNoteTemplates]
+
+    - id: lab-ppt-build-tool
+      name: '@ibm-lab/literature/ppt-build-tool'
+      inject: [tools, labTemplates, labLiteratureTasks]

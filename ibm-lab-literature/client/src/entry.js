@@ -1,0 +1,24 @@
+import { registerProjectPanel } from "dsh-lab-agent/client-sdk";
+import { buildDescriptors } from "../../lib/remote-contract.js";
+import { LiteratureProjectPanel } from "./project-panel.js";
+import { registerReaderTab } from "./reader/reader-tab.js";
+import { registerLiteratureEntry } from "./tokenworks-literature-pane.js";
+import { NS, dictionaries } from "./tokenworks-locale.js";
+
+export const inject = ["remote", "sidebarRightTabs", "slots"];
+
+export async function apply(ctx) {
+	const unmount = await ctx.remote.$mount({ package: "@ibm-lab/literature", descriptors: buildDescriptors() });
+	ctx.effect(() => unmount, "literature.remote");
+	registerReaderTab(ctx);
+	ctx.effect(() => registerProjectPanel({ id: "literature", label: "文献资料", render: LiteratureProjectPanel }), "literature.panel");
+	ctx.inject(["remote.lab", "accountMenuEntries", "sessions", "sidebarRight", "locale"], surface => {
+		surface.effect(() => surface.locale.register(NS, dictionaries));
+		const call = async (method, request) => {
+			const result = request === undefined ? await surface.remote.lab[method]() : await surface.remote.lab[method](request);
+			if (!result.ok) throw new Error(result.error?.message || result.error?.code || method);
+			return result.value;
+		};
+		registerLiteratureEntry(surface, call, surface.locale.bind(NS));
+	});
+}

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "plugins": {
+    "literature": {
+      "package": "@ibm-lab/literature",
+      "version": "0.2.3",
+      "sources": [
+        {
+          "id": "release",
+          "url": "./ibm-lab-literature-0.2.3.tgz"
+        }
+      ]
+    }
+  }
+}
