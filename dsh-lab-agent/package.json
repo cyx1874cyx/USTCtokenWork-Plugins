@@ -1,6 +1,6 @@
 {
   "name": "dsh-lab-agent",
-  "version": "0.8.0-rc.19",
+  "version": "0.8.0-rc.20",
   "description": "iBM Lab 通用科研助手：知识库问答、文献检索与精读、科研写作、实验设计和成果管理。",
   "private": true,
   "type": "module",
@@ -290,7 +290,9 @@
   },
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
+    "build:setup": "node scripts/build-mother-setup.mjs",
     "check:client": "node scripts/build-client.mjs --check",
+    "check:setup": "node scripts/build-mother-setup.mjs --check",
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {

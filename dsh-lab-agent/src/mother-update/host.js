@@ -3,12 +3,57 @@
  * Kept free of Electron imports so the updater can run with plain Node.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import semver from "semver";
 
 export const MOTHER_PACKAGE = "dsh-lab-agent";
+export const LOCK_STALE_MS = 15 * 60 * 1000;
+
+export function pidAlive(pid) {
+	try {
+		process.kill(Number(pid), 0);
+		return true;
+	} catch (error) {
+		return error.code === "EPERM";
+	}
+}
+
+/** A live owner keeps the lock; a lock without a live owner expires after the stale window. */
+export function lockActive(lock, now = Date.now()) {
+	if (!lock || typeof lock !== "object") return false;
+	if (lock.pid && pidAlive(lock.pid)) return true;
+	const started = Date.parse(lock.startedAt ?? "");
+	return Number.isFinite(started) && now - started < LOCK_STALE_MS;
+}
+
+/** Exclusive lock creation; the loser must not touch the winner's state. */
+export async function acquireLock(path, value) {
+	await mkdir(dirname(path), { recursive: true });
+	let handle;
+	try {
+		handle = await open(path, "wx", 0o600);
+	} catch (error) {
+		if (error.code === "EEXIST") return false;
+		throw error;
+	}
+	try {
+		await handle.writeFile(JSON.stringify(value, null, 2) + "\n", "utf8");
+	} finally {
+		await handle.close();
+	}
+	return true;
+}
+
+/** Remove a lock only when the caller owns its nonce. */
+export async function releaseLock(path, nonce) {
+	if (!nonce) return false;
+	const lock = readJsonFile(path, null);
+	if (lock?.nonce !== nonce) return false;
+	await rm(path, { force: true });
+	return true;
+}
 
 export function resolveDshHome(explicit) {
 	return resolve(explicit || process.env.DSH_HOME || join(homedir(), ".dsh"));
@@ -38,6 +83,14 @@ export async function writeJsonAtomic(path, value, options = {}) {
 	if (options.mode !== undefined) {
 		try { await chmod(path, options.mode); } catch { /* Windows may not support POSIX modes. */ }
 	}
+}
+
+/** Read the catalog public key from inline config, environment, or the configured PEM file. */
+export async function readPublicKey(config = {}) {
+	if (typeof config.publicKey === "string" && config.publicKey.trim()) return config.publicKey;
+	if (process.env.IBM_LAB_MOTHER_PUBLIC_KEY) return process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
+	if (typeof config.publicKeyFile === "string" && config.publicKeyFile.trim()) return readFile(config.publicKeyFile, "utf8");
+	return undefined;
 }
 
 export function readUpdaterConfig(home) {

@@ -1,4 +1,5 @@
 862317393adaecf87f485f8aa00c8458f3d26bcaf8597fedc9a94800792946d7  dsh-lab-agent-0.8.0-rc.19.tgz
+99a439b9f0129cf38c146c85a9cfb8bd45b6fb55f1d59eb1f19e4b4dfc83149b  dsh-lab-agent-0.8.0-rc.20.tgz
 0dfcb153f4b2039e6faa77ce793afa136d7d34c677d480dae86beabf434507ce  ibm-lab-literature-0.2.1.tgz
 3fccf5624d4c22eee3c9620aa06c6a79be85d5d98ec30a029fed8e8e50a4dc24  ibm-lab-literature-0.2.2.tgz
 0caa0d1b327a46397f9b53dfdb1530d9782414f3f6585661661b1bd5f4c546a2  ibm-lab-literature-0.2.3.tgz

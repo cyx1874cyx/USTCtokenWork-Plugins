@@ -14,7 +14,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { readPackageManifest } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
-import { readJson, writeJsonAtomic } from "../src/mother-update/host.js";
+import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
 import { extractPackageArchive } from "../electron-next/release-runtime.mjs";
 
@@ -41,11 +41,14 @@ const activePath = join(stateDir, "active.json");
 await log("更新器启动：" + planPath);
 let result;
 try {
-	const currentLock = await readJson(lockPath, null);
-	if (currentLock?.nonce && currentLock.nonce !== plan.nonce && currentLock.startedAt && Date.now() - Date.parse(currentLock.startedAt) < 15 * 60 * 1000) {
-		throw new Error("另一个更新任务正在进行：" + currentLock.nonce);
+	const existing = await readJson(lockPath, null);
+	if (existing && existing.nonce !== plan.nonce && lockActive(existing)) throw new Error("另一个更新任务正在进行：" + existing.nonce);
+	if (existing && existing.nonce !== plan.nonce) await releaseLock(lockPath, existing.nonce);
+	if (!(await acquireLock(lockPath, { pid: process.pid, nonce: plan.nonce, startedAt: new Date().toISOString() }))) {
+		const owner = await readJson(lockPath, null);
+		if (owner?.nonce !== plan.nonce) throw new Error("另一个更新任务正在进行：" + (owner?.nonce ?? "unknown"));
+		await writeJsonAtomic(lockPath, { pid: process.pid, nonce: plan.nonce, startedAt: new Date().toISOString() });
 	}
-	await writeJsonAtomic(lockPath, { pid: process.pid, nonce: plan.nonce, startedAt: new Date().toISOString() });
 	if (plan.actions.includes("mother")) {
 		await writeJsonAtomic(pendingPath, {
 			schema: 1,
@@ -62,8 +65,9 @@ try {
 	result = { schema: 1, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: error?.message ?? String(error), log: logPath };
 }
 await writeJsonAtomic(resultPath, result);
-await rm(lockPath, { force: true });
-await rm(pendingPath, { force: true });
+const pending = await readJson(pendingPath, null);
+if (!pending || pending.nonce === plan.nonce) await rm(pendingPath, { force: true });
+await releaseLock(lockPath, plan.nonce);
 await log("更新结束：" + result.status + " / " + (result.message ?? ""));
 process.exit(result.status === "failed" ? 1 : 0);
 
@@ -73,18 +77,8 @@ async function run(plan) {
 	await mkdir(cacheDir, { recursive: true });
 	await mkdir(stagingDir, { recursive: true });
 
-	let extensionError = null;
-	if (plan.actions.includes("extension")) {
-		try {
-			await applyExtension(plan, cacheDir, stagingDir);
-		} catch (error) {
-			extensionError = error;
-			await log("扩展更新失败：" + error.message);
-		}
-	}
-
 	if (!plan.actions.includes("mother")) {
-		if (extensionError) throw extensionError;
+		await applyExtension(plan, cacheDir, stagingDir);
 		return { schema: 1, status: "success", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "浏览器扩展已更新，请重启浏览器或重新加载扩展。", log: logPath, browserReloadRequired: true };
 	}
 
@@ -103,30 +97,37 @@ async function run(plan) {
 
 	await stopHost(plan.host.pid);
 	await log("宿主已停止，开始安装 " + plan.toVersion);
+	const startSince = Date.now();
 	try {
 		await installMotherPackage({ cli: plan.cli, profile: plan.profile, profileDir: plan.profileDir, tarball, log });
 		await activateBundle(plan.profileDir, plan.package, log);
 		await verifyInstalledVersion(plan.profileDir, plan.toVersion);
 		await startHost(plan.restart);
-		await waitForActive({ version: plan.toVersion, nonce: plan.nonce, since: Date.now() - 5000, timeoutMs: 120000 });
+		await waitForActive({ version: plan.toVersion, nonce: plan.nonce, since: startSince, notPid: plan.host.pid, timeoutMs: 120000 });
 		await log("新版本已启动：" + plan.toVersion);
 	} catch (error) {
 		await log("安装或启动失败，开始回滚：" + error.message);
 		try {
 			await stopHostByName(plan);
 			await restoreProfile(plan, backupDir);
+			const rollbackSince = Date.now();
 			await startHost(plan.restart);
-			await waitForActive({ version: plan.fromVersion, nonce: null, since: Date.now() - 5000, timeoutMs: 120000 });
+			await waitForActive({ version: plan.fromVersion, nonce: null, since: rollbackSince, notPid: plan.host.pid, timeoutMs: 120000 });
 			await log("已回滚到 " + plan.fromVersion);
-			return { schema: 1, status: "rolled-back", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败，已回滚到 " + plan.fromVersion + "：" + error.message, log: logPath, browserReloadRequired: plan.actions.includes("extension") };
+			return { schema: 1, status: "rolled-back", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败，已回滚到 " + plan.fromVersion + "：" + error.message, log: logPath, browserReloadRequired: false };
 		} catch (rollbackError) {
 			await log("回滚失败：" + rollbackError.message);
-			return { schema: 1, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败且回滚失败：" + error.message + "；回滚：" + rollbackError.message, log: logPath, browserReloadRequired: plan.actions.includes("extension") };
+			return { schema: 1, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败且回滚失败：" + error.message + "；回滚：" + rollbackError.message, log: logPath, browserReloadRequired: false };
 		}
 	}
 
-	if (extensionError) {
-		return { schema: 1, status: "partial", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "母插件已更新，但浏览器扩展更新失败：" + extensionError.message, log: logPath, browserReloadRequired: true };
+	if (plan.actions.includes("extension")) {
+		try {
+			await applyExtension(plan, cacheDir, stagingDir);
+		} catch (error) {
+			await log("扩展更新失败：" + error.message);
+			return { schema: 1, status: "partial", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "母插件已更新，但浏览器扩展更新失败：" + error.message, log: logPath, browserReloadRequired: false };
+		}
 	}
 	return { schema: 1, status: "success", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "母插件已更新到 " + plan.toVersion + "。" + (plan.actions.includes("extension") ? "浏览器扩展已更新，请重启浏览器或重新加载扩展。" : ""), log: logPath, browserReloadRequired: plan.actions.includes("extension") };
 }
@@ -219,7 +220,7 @@ async function restoreProfile(plan, backupDir) {
 
 async function stopHost(pid) {
 	if (!pid) return;
-	if (!(await waitForExit(pid, 8000))) {
+	if (!(await waitForExit(pid, 3000))) {
 		await log("宿主未在等待时间内退出，发送终止信号");
 		await killTree(pid);
 		if (!(await waitForExit(pid, 5000))) throw new Error("无法停止宿主进程 " + pid);
@@ -251,7 +252,8 @@ function alive(pid) {
 
 async function killTree(pid) {
 	if (process.platform === "win32") {
-		await runCommand(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", "taskkill /PID " + Number(pid) + " /T /F"], { timeoutMs: 20000 }).catch(() => {});
+		// Do not use /T: the updater is a detached child of the host and must survive the stop.
+		await runCommand(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", "taskkill /PID " + Number(pid) + " /F"], { timeoutMs: 20000 }).catch(() => {});
 		return;
 	}
 	try { process.kill(pid, "SIGTERM"); } catch {}
@@ -261,22 +263,24 @@ async function killTree(pid) {
 
 async function startHost(restart) {
 	const env = { ...process.env, ...(restart.env ?? {}) };
-	if (process.platform === "win32" && /\.(cmd|bat)$/i.test(restart.command)) {
-		const line = [restart.command, ...(restart.args ?? [])].map(quoteCmd).join(" ");
-		spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { cwd: restart.cwd, env, detached: true, stdio: "ignore", windowsHide: true }).unref();
-		return;
-	}
-	spawn(restart.command, restart.args ?? [], { cwd: restart.cwd, env, detached: true, stdio: "ignore", windowsHide: true }).unref();
+	const child = process.platform === "win32" && /\.(cmd|bat)$/i.test(restart.command)
+		? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${[restart.command, ...(restart.args ?? [])].map(quoteCmd).join(" ")}"`], { cwd: restart.cwd, env, detached: true, stdio: "ignore", windowsHide: true })
+		: spawn(restart.command, restart.args ?? [], { cwd: restart.cwd, env, detached: true, stdio: "ignore", windowsHide: true });
+	await new Promise((resolvePromise, reject) => {
+		child.once("spawn", resolvePromise);
+		child.once("error", reject);
+	});
+	child.on("error", error => void log("宿主启动错误：" + (error?.message ?? String(error))));
+	child.unref();
 	await log("已请求启动宿主：" + restart.command);
 }
 
-async function waitForActive({ version, nonce, since, timeoutMs }) {
+async function waitForActive({ version, nonce, since, notPid, timeoutMs }) {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		const active = await readJson(activePath, null);
 		const started = active?.startedAt ? Date.parse(active.startedAt) : 0;
-		if (active?.version === version && started >= since && (nonce === null || active.nonce === nonce)) return active;
-		if (active?.version === version && nonce === null) return active;
+		if (active?.version === version && started >= since && active.pid && active.pid !== notPid && (nonce === null || active.nonce === nonce)) return active;
 		await delay(500);
 	}
 	throw new Error("等待宿主启动超时（目标版本 " + version + "）");

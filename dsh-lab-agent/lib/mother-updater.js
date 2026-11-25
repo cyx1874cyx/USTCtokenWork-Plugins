@@ -14,11 +14,15 @@ import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { MOTHER_PACKAGE, evaluateUpdate, readMotherCatalog, selectArtifact } from "../src/mother-update/catalog.js";
 import {
+	acquireLock,
 	isDesktopManaged,
+	lockActive,
 	profileNameOf,
 	readHostVersion,
 	readJson,
+	readPublicKey,
 	readUpdaterConfig,
+	releaseLock,
 	resolveDshCli,
 	resolveDshHome,
 	resolveRestart,
@@ -28,7 +32,6 @@ import { PluginSettingsBackend } from "./plugin-settings.js";
 
 const packageManifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const updaterScript = fileURLToPath(new URL("../scripts/mother-update.mjs", import.meta.url));
-const LOCK_STALE_MS = 15 * 60 * 1000;
 
 export class MotherUpdateError extends Error {
 	constructor(code, message, details) {
@@ -82,20 +85,17 @@ export class MotherUpdater {
 		return packageManifest.version;
 	}
 
-	async publicKey() {
-		if (this.config.publicKey) return this.config.publicKey;
-		if (process.env.IBM_LAB_MOTHER_PUBLIC_KEY) return process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
-		if (this.config.publicKeyFile) return readFile(this.config.publicKeyFile, "utf8");
-		return undefined;
+	async publicKey(config) {
+		return readPublicKey(config ?? (await this.updateConfig()));
 	}
 
 	async catalog() {
-		const config = { ...readUpdaterConfig(this.home), ...this.config };
+		const config = await this.updateConfig();
 		return readMotherCatalog({
 			home: this.home,
 			channel: config.channel,
 			catalog: config.catalog,
-			publicKey: await this.publicKey()
+			publicKey: await this.publicKey(config)
 		});
 	}
 
@@ -145,7 +145,7 @@ export class MotherUpdater {
 		const result = await readJson(this.resultPath, null);
 		let pending = await readJson(this.pendingPath, null);
 		const lock = await readJson(this.lockPath, null);
-		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && (!lock?.pid || !pidAlive(lock.pid))) {
+		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
 			await writeJsonAtomic(this.resultPath, {
 				schema: 1,
 				status: "failed",
@@ -157,7 +157,7 @@ export class MotherUpdater {
 				message: "更新器已超时退出，已清理未完成的更新"
 			});
 			await rm(this.pendingPath, { force: true });
-			await rm(this.lockPath, { force: true });
+			await releaseLock(this.lockPath, pending.nonce);
 			pending = null;
 		}
 		const canUpdateMother = update.updateAvailable && mode !== "desktop";
@@ -219,8 +219,9 @@ export class MotherUpdater {
 		const mode = isDesktopManaged({ home: this.home, profileDir }) ? "desktop" : "profile";
 		if (actions.includes("mother") && mode === "desktop") throw new MotherUpdateError("desktop-managed", "当前为桌面安装版，母插件由安装包管理；请使用完整安装包更新。");
 		if (!profileDir) throw new MotherUpdateError("profile-missing", "找不到可更新的 DSH profile");
-		const lock = await readJson(this.lockPath, null);
-		if (lock?.startedAt && Date.now() - Date.parse(lock.startedAt) < LOCK_STALE_MS && (!lock.pid || pidAlive(lock.pid))) throw new MotherUpdateError("updating", "已有更新任务正在进行，请稍后再试");
+		const existing = await readJson(this.lockPath, null);
+		if (lockActive(existing)) throw new MotherUpdateError("updating", "已有更新任务正在进行，请稍后再试");
+		if (existing) await releaseLock(this.lockPath, existing.nonce);
 
 		const config = await this.updateConfig();
 		const catalog = await this.catalog();
@@ -252,19 +253,14 @@ export class MotherUpdater {
 			restart
 		};
 		await mkdir(this.stateDir, { recursive: true });
-		const planPath = join(this.stateDir, "plan-" + nonce + ".json");
-		await writeJsonAtomic(planPath, plan);
-		await writeJsonAtomic(this.lockPath, { pid: process.pid, nonce, startedAt: new Date().toISOString() });
+		if (!(await acquireLock(this.lockPath, { pid: process.pid, nonce, startedAt: new Date().toISOString() }))) throw new MotherUpdateError("updating", "已有更新任务正在进行，请稍后再试");
 		try {
-			await this.launch(planPath);
+			const planPath = join(this.stateDir, "plan-" + nonce + ".json");
+			await writeJsonAtomic(planPath, plan);
+			await this.launch(planPath, nonce);
 		} catch (error) {
-			await rm(this.lockPath, { force: true });
-			throw new MotherUpdateError("launch-failed", "无法启动更新器：" + (error?.message ?? String(error)));
-		}
-		if (actions.includes("mother")) {
-			setTimeout(() => {
-				try { process.exit(0); } catch { /* updater will stop the host if this fails */ }
-			}, 2000).unref?.();
+			await releaseLock(this.lockPath, nonce);
+			throw error instanceof MotherUpdateError ? error : new MotherUpdateError("launch-failed", "无法启动更新器：" + (error?.message ?? String(error)));
 		}
 		return {
 			status: "updating",
@@ -273,11 +269,11 @@ export class MotherUpdater {
 			fromVersion: plan.fromVersion,
 			toVersion: plan.toVersion,
 			restartRequired: actions.includes("mother"),
-			message: actions.includes("mother") ? "更新器已启动，宿主即将重启完成安装。" : "扩展更新器已启动，完成后请重启浏览器。"
+			message: actions.includes("mother") ? "更新器已启动，校验和备份完成后会自动停止并重启宿主。" : "扩展更新器已启动，完成后请重启浏览器。"
 		};
 	}
 
-	async launch(planPath) {
+	async launch(planPath, nonce) {
 		if (!existsSync(updaterScript)) throw new Error("更新器脚本不存在：" + updaterScript);
 		const env = { ...process.env };
 		if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
@@ -293,6 +289,7 @@ export class MotherUpdater {
 			child.once("error", reject);
 		});
 		child.on("error", error => {
+			void releaseLock(this.lockPath, nonce).catch(() => {});
 			void writeJsonAtomic(this.resultPath, {
 				schema: 1,
 				status: "failed",
@@ -301,7 +298,8 @@ export class MotherUpdater {
 			}).catch(() => {});
 		});
 		child.once("exit", code => {
-			if (code !== 0 && !existsSync(this.resultPath)) {
+			if (!existsSync(this.resultPath)) {
+				void releaseLock(this.lockPath, nonce).catch(() => {});
 				void writeJsonAtomic(this.resultPath, {
 					schema: 1,
 					status: "failed",
@@ -321,13 +319,4 @@ function publicArtifact(artifact) {
 function artifactPlan(artifact) {
 	if (!artifact) throw new MotherUpdateError("artifact-missing", "更新目录没有可下载的产物");
 	return publicArtifact(artifact);
-}
-
-function pidAlive(pid) {
-	try {
-		process.kill(Number(pid), 0);
-		return true;
-	} catch (error) {
-		return error.code === "EPERM";
-	}
 }

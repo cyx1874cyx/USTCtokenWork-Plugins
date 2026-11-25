@@ -15,8 +15,9 @@ import {
 	verifyArtifactFile,
 	verifyCatalogSignature
 } from "../src/mother-update/catalog.js";
-import { activateBundle } from "../src/mother-update/dsh-cli.js";
-import { resolveDshCli } from "../src/mother-update/host.js";
+import { activateBundle, installMotherCommand } from "../src/mother-update/dsh-cli.js";
+import { acquireLock, lockActive, readPublicKey, releaseLock, resolveDshCli } from "../src/mother-update/host.js";
+import { MotherUpdater } from "../lib/mother-updater.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
 const artifact = (overrides = {}) => ({ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64), ...overrides });
@@ -133,4 +134,71 @@ test("extension zips extract without traversal", async t => {
 	assert.equal(JSON.parse(await readFile(join(root, "manifest.json"), "utf8")).version, "0.11.0");
 	assert.equal(await readFile(join(root, "assets", "app.js"), "utf8"), "console.log(1)");
 	await mkdir(join(root, "nested"), { recursive: true });
+});
+
+test("cmd CLI keeps cmd.exe switches outside the DSH command", () => {
+	const cmd = { kind: "cmd", command: "cmd.exe", args: ["/d", "/s", "/c"], target: "C:\\DSH\\dsh.cmd" };
+	const windows = installMotherCommand(cmd, "ibm-lab", "C:\\tmp\\pkg.tgz");
+	assert.equal(windows.command, "cmd.exe");
+	assert.deepEqual(windows.args.slice(0, 3), ["/d", "/s", "/c"]);
+	assert.match(windows.args[3], /^"C:\\DSH\\dsh\.cmd plugin --profile ibm-lab add C:\\tmp\\pkg\.tgz"$/);
+
+	const node = installMotherCommand({ kind: "node", command: "node.exe", args: ["dsh.js"] }, "ibm-lab", "pkg.tgz");
+	assert.deepEqual(node.args, ["dsh.js", "plugin", "--profile", "ibm-lab", "add", "pkg.tgz"]);
+});
+
+test("update locks are exclusive and owner-scoped", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	const lock = nonce => ({ nonce, pid: process.pid, startedAt: new Date().toISOString() });
+	assert.equal(await acquireLock(path, lock("a")), true);
+	assert.equal(await acquireLock(path, lock("b")), false);
+	assert.equal(await releaseLock(path, "b"), false);
+	assert.equal(await releaseLock(path, "a"), true);
+	assert.equal(await acquireLock(path, lock("b")), true);
+	assert.equal(lockActive(lock("b")), true);
+	assert.equal(lockActive({ nonce: "old", startedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() }), false);
+});
+
+test("public key files written by setup are used by later updates", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-key-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const file = join(root, "public.pem");
+	await writeFile(file, "test-public-key");
+	assert.equal(await readPublicKey({ publicKeyFile: file }), "test-public-key");
+	assert.equal(await readPublicKey({ publicKey: "inline-key", publicKeyFile: file }), "inline-key");
+	const previous = process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
+	delete process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
+	try {
+		assert.equal(await readPublicKey({}), undefined);
+	} finally {
+		if (previous === undefined) delete process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
+		else process.env.IBM_LAB_MOTHER_PUBLIC_KEY = previous;
+	}
+});
+
+test("updater reads the signed catalog and public key from updater.json", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-config-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const home = join(root, "home");
+	await mkdir(join(home, "lab-agent"), { recursive: true });
+	const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+	const keyFile = join(root, "public.pem");
+	await writeFile(keyFile, publicKey.export({ type: "spki", format: "pem" }));
+	const raw = {
+		schema: 1,
+		channel: "rc",
+		package: "dsh-lab-agent",
+		version: "0.8.0-rc.21",
+		host: { min: "0.2.0-rc.1" },
+		modes: { profile: { package: "dsh-lab-agent", artifacts: [artifact()] } }
+	};
+	raw.signatureAlgorithm = "ed25519";
+	raw.signature = sign(null, Buffer.from(stableStringify(signatureBody(raw)), "utf8"), privateKey).toString("base64");
+	const catalogFile = join(root, "mother.json");
+	await writeFile(catalogFile, JSON.stringify(raw));
+	await writeFile(join(home, "lab-agent", "updater.json"), JSON.stringify({ catalog: catalogFile, publicKeyFile: keyFile }));
+	const updater = new MotherUpdater(null, { home });
+	assert.equal((await updater.catalog()).version, "0.8.0-rc.21");
 });

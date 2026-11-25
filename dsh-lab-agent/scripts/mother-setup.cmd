@@ -3,12 +3,24 @@ setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
 
 set "SCRIPT=%~dp0mother-setup.mjs"
+if not exist "%SCRIPT%" set "SCRIPT=%~dp0mother-setup.src.mjs"
+if not exist "%SCRIPT%" (
+  echo [ERROR] 缺少 mother-setup.mjs。请从发布包中完整解压后运行。
+  exit /b 1
+)
+
 set "NODE=node"
 where node.exe >nul 2>nul
 if errorlevel 1 (
+  if defined DSH_HOME (
+    for /d %%D in ("%DSH_HOME%\dsh-runtimes\*") do (
+      if exist "%%D\dependencies\node\bin\node.exe" set "NODE=%%D\dependencies\node\bin\node.exe"
+    )
+  )
   for /d %%D in ("%USERPROFILE%\.dsh\dsh-runtimes\*") do (
     if exist "%%D\dependencies\node\bin\node.exe" set "NODE=%%D\dependencies\node\bin\node.exe"
   )
+  if exist "%ProgramFiles%\iBM Lab Agent\node\node.exe" set "NODE=%ProgramFiles%\iBM Lab Agent\node\node.exe"
 )
 if "%NODE%"=="node" (
   where node.exe >nul 2>nul
