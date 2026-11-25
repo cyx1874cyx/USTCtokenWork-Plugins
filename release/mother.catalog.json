@@ -2,23 +2,23 @@
   "schema": 1,
   "channel": "rc",
   "package": "dsh-lab-agent",
-  "version": "0.8.0-rc.20",
-  "publishedAt": "2026-11-25T05:18:00.000Z",
+  "version": "0.8.0-rc.21",
+  "publishedAt": "2026-11-25T16:09:46.659Z",
   "host": {
     "min": "0.2.0-rc.1"
   },
   "mandatory": false,
-  "rollbackTo": "0.8.0-rc.19",
-  "notes": "母插件 0.8.0-rc.20：浏览器主动捕获、检索来源降级、文献子包 0.2.4 与浏览器扩展 0.11.0。",
+  "rollbackTo": "0.8.0-rc.20",
+  "notes": "母插件 0.8.0-rc.21：修复 OTA 回滚丢失 @scope 依赖、扩展目录误判，并避免延迟启动的宿主被回滚遗漏。",
   "modes": {
     "profile": {
       "package": "dsh-lab-agent",
       "artifacts": [
         {
           "id": "release",
-          "url": "./dsh-lab-agent-0.8.0-rc.20.tgz",
-          "size": 230028987,
-          "sha256": "504b524b8c60a19264ae678dd83d2333e82ebd794dc023e83ea3f33bca384c30"
+          "url": "./dsh-lab-agent-0.8.0-rc.21.tgz",
+          "size": 230050224,
+          "sha256": "6dbfd2e55c1015f46effaf2c9f202e39686877a4016c74d1040bb3f2c1fe3846"
         }
       ]
     }

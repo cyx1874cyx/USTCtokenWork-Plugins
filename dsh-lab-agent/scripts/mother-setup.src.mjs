@@ -15,7 +15,7 @@ import semver from "semver";
 import { readPackageManifest, readMotherCatalog, selectArtifact, hashFile } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
-import { assertExtensionTarget } from "../src/mother-update/extension.js";
+import { assertExtensionTarget, describeExtension } from "../src/mother-update/extension.js";
 import { readJson, readUpdaterConfig, resolveCatalogLocation, resolveDshCli, resolveDshHome, writeJsonAtomic } from "../src/mother-update/host.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
 import { extractPackageArchive } from "../electron-next/release-runtime.mjs";
@@ -198,7 +198,7 @@ async function installExtension(artifact, version, cacheDir) {
 	const source = extensionRoot(staging);
 	const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
 	if (version && manifest.version !== version) throw new Error("扩展包版本不匹配：" + manifest.version + "，期望 " + version);
-	await writeJsonAtomic(join(source, "extension.json"), { schema: 1, version: version ?? manifest.version, installedAt: new Date().toISOString(), source: artifact.url });
+	await writeJsonAtomic(join(source, "extension.json"), { schema: 1, ...describeExtension(manifest), version: version ?? manifest.version, installedAt: new Date().toISOString(), source: artifact.url });
 	const backup = target + ".backup-" + Date.now();
 	const existed = existsSync(target);
 	await mkdir(resolve(target, ".."), { recursive: true });

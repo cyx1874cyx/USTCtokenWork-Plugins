@@ -58,7 +58,8 @@ export async function restoreProfile(plan, backupDir, packageName = "dsh-lab-age
 		for (const container of layout.containers ?? []) {
 			for (const link of container.links ?? []) {
 				if (!isAbsolute(link.target)) throw new Error("回滚备份包含无效的依赖链接：" + link.target);
-				const linkPath = join(container.path, link.name);
+				const linkPath = join(container.path, ...(link.path ?? link.name).split("/"));
+				await mkdir(dirname(linkPath), { recursive: true });
 				await removeEntry(linkPath);
 				await symlink(link.target, linkPath, process.platform === "win32" ? "junction" : "dir");
 			}
@@ -76,7 +77,10 @@ export async function restoreProfile(plan, backupDir, packageName = "dsh-lab-age
 }
 
 function containerOf(packageTarget) {
-	return basename(dirname(packageTarget)) === "node_modules" ? dirname(packageTarget) : null;
+	const parent = dirname(packageTarget);
+	if (basename(parent) === "node_modules") return parent;
+	if (basename(parent).startsWith("@") && basename(dirname(parent)) === "node_modules") return dirname(parent);
+	return null;
 }
 
 async function collectContainer(container, backupDir, list, seen) {
@@ -93,16 +97,25 @@ async function collectContainer(container, backupDir, list, seen) {
 	list.push({ path, store, links });
 	const entries = await readdir(path, { withFileTypes: true });
 	for (const entry of entries) {
-		if (!entry.isSymbolicLink()) continue;
-		const linkPath = join(path, entry.name);
-		const target = resolve(dirname(linkPath), await readlink(linkPath));
-		let isDirectory = false;
-		try { isDirectory = (await stat(target)).isDirectory(); } catch { /* a broken link is not restorable */ }
-		if (!isDirectory) continue;
-		links.push({ name: entry.name, target });
-		const dependencyContainer = containerOf(target);
-		if (dependencyContainer) await collectContainer(dependencyContainer, backupDir, list, seen);
+		if (entry.isSymbolicLink()) {
+			await collectLink(path, entry.name, links, backupDir, list, seen);
+		} else if (entry.isDirectory() && entry.name.startsWith("@")) {
+			for (const scoped of await readdir(join(path, entry.name), { withFileTypes: true })) {
+				if (scoped.isSymbolicLink()) await collectLink(path, entry.name + "/" + scoped.name, links, backupDir, list, seen);
+			}
+		}
 	}
+}
+
+async function collectLink(container, relativePath, links, backupDir, list, seen) {
+	const linkPath = join(container, ...relativePath.split("/"));
+	const target = resolve(dirname(linkPath), await readlink(linkPath));
+	let isDirectory = false;
+	try { isDirectory = (await stat(target)).isDirectory(); } catch { /* a broken link is not restorable */ }
+	if (!isDirectory) return;
+	links.push({ path: relativePath, target });
+	const dependencyContainer = containerOf(target);
+	if (dependencyContainer) await collectContainer(dependencyContainer, backupDir, list, seen);
 }
 
 async function removeEntry(path) {

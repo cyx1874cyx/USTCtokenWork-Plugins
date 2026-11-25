@@ -20,7 +20,7 @@ import {
 import { activateBundle, installMotherCommand, installMotherPackage } from "../src/mother-update/dsh-cli.js";
 import { acquireLock, lockActive, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli } from "../src/mother-update/host.js";
 import { MotherUpdater } from "../lib/mother-updater.js";
-import { assertExtensionTarget } from "../src/mother-update/extension.js";
+import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
@@ -236,16 +236,29 @@ test("extension targets must be empty or a previous extension install", async t 
 	const empty = join(root, "empty");
 	await mkdir(empty);
 	assertExtensionTarget(empty);
+	const manifest = { manifest_version: 3, version: "0.11.0", key: "test-extension-key" };
+	const keyHash = extensionKeyHash(manifest);
 	const installed = join(root, "installed");
 	await mkdir(installed);
+	await writeFile(join(installed, "manifest.json"), JSON.stringify(manifest));
 	await writeFile(join(installed, "extension.json"), JSON.stringify({ schema: 1, version: "0.11.0" }));
-	assertExtensionTarget(installed);
+	assertExtensionTarget(installed, { keyHash });
+	const legacy = join(root, "legacy");
+	await mkdir(legacy);
+	await writeFile(join(legacy, "manifest.json"), JSON.stringify(manifest));
+	assertExtensionTarget(legacy, { keyHash });
+	const fakeMarker = join(root, "fake-marker");
+	await mkdir(fakeMarker);
+	await writeFile(join(fakeMarker, "notes.txt"), "keep me");
+	await writeFile(join(fakeMarker, "extension.json"), JSON.stringify({ schema: 1 }));
+	assert.throws(() => assertExtensionTarget(fakeMarker, { keyHash }), /缺少可识别的 manifest/);
 	const unrelated = join(root, "unrelated");
 	await mkdir(unrelated);
 	await writeFile(join(unrelated, "notes.txt"), "keep me");
-	assert.throws(() => assertExtensionTarget(unrelated), /不是本扩展/);
+	await writeFile(join(unrelated, "manifest.json"), JSON.stringify({ manifest_version: 3, key: "other-key" }));
+	assert.throws(() => assertExtensionTarget(unrelated, { keyHash }), /不是本扩展/);
 	await writeFile(join(root, "file"), "x");
-	assert.throws(() => assertExtensionTarget(join(root, "file")), /不是目录/);
+	assert.throws(() => assertExtensionTarget(join(root, "file"), { keyHash }), /不是目录/);
 });
 
 test("local catalog paths are persisted as absolute paths", () => {
@@ -263,26 +276,30 @@ test("profile restore reloads pnpm dependencies after old versions are pruned", 
 	const containers = {
 		mother: join(virtual, "dsh-lab-agent@old", "node_modules"),
 		dep: join(virtual, "fixture-dep@1", "node_modules"),
-		nested: join(virtual, "nested-dep@1", "node_modules")
+		nested: join(virtual, "nested-dep@1", "node_modules"),
+		scoped: join(virtual, "@scope+scoped-dep@1", "node_modules")
 	};
 	const backup = join(root, "backup");
-	await writePackage(join(containers.mother, "dsh-lab-agent"), { name: "dsh-lab-agent", version: "0.8.0-rc.19", main: "index.js", dependencies: { "fixture-dep": "1.0.0" } }, "module.exports = require('fixture-dep');\n");
+	await writePackage(join(containers.mother, "dsh-lab-agent"), { name: "dsh-lab-agent", version: "0.8.0-rc.19", main: "index.js", dependencies: { "fixture-dep": "1.0.0", "@scope/scoped-dep": "1.0.0" } }, "module.exports = require('fixture-dep') + '-' + require('@scope/scoped-dep');\n");
 	await writePackage(join(containers.dep, "fixture-dep"), { name: "fixture-dep", version: "1.0.0", main: "index.js", dependencies: { "nested-dep": "1.0.0" } }, "module.exports = require('nested-dep');\n");
 	await writePackage(join(containers.nested, "nested-dep"), { name: "nested-dep", version: "1.0.0", main: "index.js" }, "module.exports = 'dep-ok';\n");
+	await writePackage(join(containers.scoped, "@scope/scoped-dep"), { name: "@scope/scoped-dep", version: "1.0.0", main: "index.js" }, "module.exports = 'scoped-ok';\n");
 	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab" }));
 	const linkType = process.platform === "win32" ? "junction" : "dir";
 	await symlink(join(containers.dep, "fixture-dep"), join(containers.mother, "fixture-dep"), linkType);
 	await symlink(join(containers.nested, "nested-dep"), join(containers.dep, "nested-dep"), linkType);
+	await mkdir(join(containers.mother, "@scope"), { recursive: true });
+	await symlink(join(containers.scoped, "@scope/scoped-dep"), join(containers.mother, "@scope", "scoped-dep"), linkType);
 	await symlink(join(containers.mother, "dsh-lab-agent"), join(modules, "dsh-lab-agent"), linkType);
 	const entry = join(modules, "dsh-lab-agent", "index.js");
-	assert.equal(loadInNewProcess(entry), "dep-ok");
+	assert.equal(loadInNewProcess(entry), "dep-ok-scoped-ok");
 
 	const plan = { profileDir };
 	await snapshotProfile(plan, backup);
-	for (const name of ["dsh-lab-agent@old", "fixture-dep@1", "nested-dep@1"]) await rm(join(virtual, name), { recursive: true, force: true });
+	for (const name of ["dsh-lab-agent@old", "fixture-dep@1", "nested-dep@1", "@scope+scoped-dep@1"]) await rm(join(virtual, name), { recursive: true, force: true });
 	await unlink(join(modules, "dsh-lab-agent")).catch(() => {});
 	await restoreProfile(plan, backup);
-	assert.equal(loadInNewProcess(entry), "dep-ok");
+	assert.equal(loadInNewProcess(entry), "dep-ok-scoped-ok");
 	assert.equal((await lstat(join(modules, "dsh-lab-agent"))).isSymbolicLink(), true);
 });
 

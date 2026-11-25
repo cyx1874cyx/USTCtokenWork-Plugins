@@ -14,7 +14,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { readPackageManifest } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
-import { assertExtensionTarget } from "../src/mother-update/extension.js";
+import { assertExtensionTarget, describeExtension } from "../src/mother-update/extension.js";
 import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
@@ -113,6 +113,7 @@ async function run(plan) {
 		try {
 			await stopStartedHost(startedHost);
 			await stopHostByName(plan);
+			if (startedHost) await stopLateRestart(plan, startSince);
 			await restoreProfile(plan, backupDir);
 			const rollbackSince = Date.now();
 			const rollbackHost = await startHost(plan.restart);
@@ -186,6 +187,7 @@ async function applyExtension(plan, cacheDir, stagingDir) {
 	await log("扩展暂存校验通过：" + manifest.version + "（" + (manifest.name ?? "extension") + "）");
 	await writeJsonAtomic(join(source, "extension.json"), {
 		schema: 1,
+		...describeExtension(manifest),
 		version: plan.extension.version,
 		installedAt: new Date().toISOString(),
 		source: plan.extension.url
@@ -236,6 +238,26 @@ async function killProcessTree(pid) {
 async function stopHostByName(plan) {
 	const active = await readJson(join(plan.home, "lab-agent", "updates", "active.json"), null);
 	if (active?.pid && active.pid !== process.pid) await stopHost(active.pid);
+}
+
+/**
+ * A launcher script may exit before the real host writes active.json, so a dead
+ * launcher PID does not prove the restarted host is gone. Give a late marker a
+ * short window and stop whatever annotated itself as a restarted host, so the
+ * rollback never rewrites files under a live process.
+ */
+async function stopLateRestart(plan, since) {
+	const deadline = Date.now() + 8000;
+	while (Date.now() < deadline) {
+		const active = await readJson(activePath, null);
+		const started = active?.startedAt ? Date.parse(active.startedAt) : 0;
+		if (active?.pid && active.pid !== plan.host.pid && active.pid !== process.pid && started >= since) {
+			await log("检测到延迟写入启动标记的宿主 PID " + active.pid);
+			await stopHost(active.pid);
+			return;
+		}
+		await delay(400);
+	}
 }
 
 async function waitForExit(pid, timeoutMs) {

@@ -12328,18 +12328,28 @@ async function downloadArtifact(artifact, target, { log: log2 = () => {
 }
 
 // src/mother-update/extension.js
+import { createHash as createHash2 } from "node:crypto";
 import { existsSync as existsSync2, readFileSync as readFileSync2, readdirSync, statSync } from "node:fs";
 import { join as join3 } from "node:path";
-function assertExtensionTarget(target) {
+var EXTENSION_ID = "ibm-lab-literature-capture";
+var EXTENSION_KEY_SHA256 = "5d8bd4cb75c7ae3086f2686b6749ba1de558e2ff4ea0f278816d84ad809e12ea";
+function extensionKeyHash(manifest) {
+  return typeof manifest?.key === "string" && manifest.key ? createHash2("sha256").update(manifest.key).digest("hex") : null;
+}
+function describeExtension(manifest) {
+  return { id: EXTENSION_ID, manifestKeyHash: extensionKeyHash(manifest) };
+}
+function assertExtensionTarget(target, { keyHash = EXTENSION_KEY_SHA256 } = {}) {
   if (!existsSync2(target)) return;
   if (!statSync(target).isDirectory()) throw new Error("\u6269\u5C55\u76EE\u6807\u4E0D\u662F\u76EE\u5F55\uFF1A" + target);
   if (!readdirSync(target).length) return;
+  let manifest;
   try {
-    const marker = JSON.parse(readFileSync2(join3(target, "extension.json"), "utf8"));
-    if (marker?.schema === 1) return;
+    manifest = JSON.parse(readFileSync2(join3(target, "manifest.json"), "utf8"));
   } catch {
+    throw new Error("\u6269\u5C55\u76EE\u6807\u76EE\u5F55\u975E\u7A7A\uFF0C\u4E14\u7F3A\u5C11\u53EF\u8BC6\u522B\u7684 manifest.json\uFF1A" + target);
   }
-  throw new Error("\u6269\u5C55\u76EE\u6807\u76EE\u5F55\u975E\u7A7A\uFF0C\u4E14\u4E0D\u662F\u672C\u6269\u5C55\u7684\u5B89\u88C5\u76EE\u5F55\uFF1A" + target);
+  if (extensionKeyHash(manifest) !== keyHash) throw new Error("\u6269\u5C55\u76EE\u6807\u76EE\u5F55\u975E\u7A7A\uFF0C\u4E14\u4E0D\u662F\u672C\u6269\u5C55\u7684\u5B89\u88C5\u76EE\u5F55\uFF1A" + target);
 }
 
 // src/mother-update/zip.js
@@ -15654,7 +15664,7 @@ async function installExtension(artifact, version, cacheDir) {
   const source = extensionRoot(staging);
   const manifest = JSON.parse(await readFile4(join6(source, "manifest.json"), "utf8"));
   if (version && manifest.version !== version) throw new Error("\u6269\u5C55\u5305\u7248\u672C\u4E0D\u5339\u914D\uFF1A" + manifest.version + "\uFF0C\u671F\u671B " + version);
-  await writeJsonAtomic(join6(source, "extension.json"), { schema: 1, version: version ?? manifest.version, installedAt: (/* @__PURE__ */ new Date()).toISOString(), source: artifact.url });
+  await writeJsonAtomic(join6(source, "extension.json"), { schema: 1, ...describeExtension(manifest), version: version ?? manifest.version, installedAt: (/* @__PURE__ */ new Date()).toISOString(), source: artifact.url });
   const backup = target + ".backup-" + Date.now();
   const existed = existsSync5(target);
   await mkdir4(resolve5(target, ".."), { recursive: true });
