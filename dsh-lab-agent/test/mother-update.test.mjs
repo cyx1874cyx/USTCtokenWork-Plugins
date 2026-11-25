@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { lstat, mkdtemp, readFile, rm, symlink, writeFile, mkdir } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, symlink, unlink, writeFile, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import JSZip from "jszip";
 import {
@@ -185,6 +186,29 @@ test("update locks are exclusive and owner-scoped", async t => {
 	assert.equal(lockActive({ nonce: "old", startedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() }), false);
 });
 
+test("early updater exit releases the lock for this nonce", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-early-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	await mkdir(updater.stateDir, { recursive: true });
+	const nonce = "early-exit-nonce";
+	await writeFile(updater.resultPath, JSON.stringify({ schema: 1, nonce: "old", status: "success" }));
+	assert.equal(await acquireLock(updater.lockPath, { pid: process.pid, nonce, startedAt: new Date().toISOString() }), true);
+	const planPath = join(updater.stateDir, "bad-plan.json");
+	await writeFile(planPath, "{}");
+	await updater.launch(planPath, nonce);
+	const deadline = Date.now() + 10000;
+	let result = null;
+	while (Date.now() < deadline) {
+		try { result = JSON.parse(await readFile(updater.resultPath, "utf8")); } catch {}
+		if (result?.nonce === nonce) break;
+		await new Promise(resolvePromise => setTimeout(resolvePromise, 100));
+	}
+	assert.equal(result?.nonce, nonce);
+	assert.equal(result?.status, "failed");
+	await assert.rejects(() => readFile(updater.lockPath, "utf8"), /ENOENT/);
+});
+
 test("public key files written by setup are used by later updates", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-key-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
@@ -208,26 +232,37 @@ test("local catalog paths are persisted as absolute paths", () => {
 	assert.equal(resolveCatalogLocation(undefined), undefined);
 });
 
-test("profile snapshots dereference pnpm package links", async t => {
+test("profile restore keeps pnpm dependency resolution working", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-profile-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const profileDir = join(root, "profile");
-	const store = join(root, "store", "dsh-lab-agent");
+	const modules = join(profileDir, "node_modules");
+	const container = join(modules, ".pnpm", "dsh-lab-agent@old", "node_modules");
+	const packageDir = join(container, "dsh-lab-agent");
+	const depDir = join(modules, ".pnpm", "dep@1", "node_modules", "dep");
 	const backup = join(root, "backup");
-	await mkdir(store, { recursive: true });
-	await mkdir(join(profileDir, "node_modules"), { recursive: true });
-	await writeFile(join(store, "package.json"), JSON.stringify({ name: "dsh-lab-agent", version: "0.8.0-rc.19" }));
-	await writeFile(join(store, "index.js"), "export default 1;\n");
+	await mkdir(packageDir, { recursive: true });
+	await mkdir(depDir, { recursive: true });
+	await writeFile(join(packageDir, "package.json"), JSON.stringify({ name: "dsh-lab-agent", version: "0.8.0-rc.19", main: "index.js", dependencies: { dep: "1.0.0" } }));
+	await writeFile(join(packageDir, "index.js"), "module.exports = require('dep');\n");
+	await writeFile(join(depDir, "package.json"), JSON.stringify({ name: "dep", version: "1.0.0", main: "index.js" }));
+	await writeFile(join(depDir, "index.js"), "module.exports = 'dep-ok';\n");
 	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab" }));
-	await symlink(store, join(profileDir, "node_modules", "dsh-lab-agent"), process.platform === "win32" ? "junction" : "dir");
+	const linkType = process.platform === "win32" ? "junction" : "dir";
+	await symlink(depDir, join(container, "dep"), linkType);
+	await symlink(packageDir, join(modules, "dsh-lab-agent"), linkType);
+	const entry = join(modules, "dsh-lab-agent", "index.js");
+	const load = suffix => import(pathToFileURL(entry).href + "?" + suffix).then(module => module.default);
+	assert.equal(await load("before"), "dep-ok");
 
 	const plan = { profileDir };
 	await snapshotProfile(plan, backup);
-	await rm(store, { recursive: true, force: true });
+	await rm(join(modules, ".pnpm", "dsh-lab-agent@old"), { recursive: true, force: true });
+	await unlink(join(modules, "dsh-lab-agent")).catch(() => {});
 	await restoreProfile(plan, backup);
-	const restored = JSON.parse(await readFile(join(profileDir, "node_modules", "dsh-lab-agent", "package.json"), "utf8"));
-	assert.equal(restored.version, "0.8.0-rc.19");
-	assert.equal((await lstat(join(profileDir, "node_modules", "dsh-lab-agent"))).isSymbolicLink(), false);
+	assert.equal(await load("after"), "dep-ok");
+	assert.equal(JSON.parse(await readFile(join(modules, "dsh-lab-agent", "package.json"), "utf8")).version, "0.8.0-rc.19");
+	assert.equal((await lstat(join(modules, "dsh-lab-agent"))).isSymbolicLink(), true);
 });
 
 test("updater reads the signed catalog and public key from updater.json", async t => {

@@ -15505,7 +15505,7 @@ var channel = arg("--channel") ?? "rc";
 var catalogLocation = resolveCatalogLocation(arg("--catalog"));
 var publicKeyFile = arg("--public-key-file") ? resolve5(arg("--public-key-file")) : void 0;
 var publicKey = publicKeyFile ? await readFile4(publicKeyFile, "utf8") : process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
-var extensionDir = arg("--extension-dir") ?? join5(home, "lab-agent", "extension");
+var extensionDir = resolve5(arg("--extension-dir") ?? join5(home, "lab-agent", "extension"));
 var log = (message) => process.stdout.write("[" + (/* @__PURE__ */ new Date()).toISOString() + "] " + message + "\n");
 await main().catch((error) => {
   process.stderr.write("\u5B89\u88C5\u5931\u8D25\uFF1A" + (error?.stack ?? error?.message ?? String(error)) + "\n");

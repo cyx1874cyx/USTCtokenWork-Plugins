@@ -63,7 +63,7 @@ try {
 	result = await run(plan);
 } catch (error) {
 	await log("更新失败：" + (error?.stack ?? error?.message ?? String(error)));
-	result = { schema: 1, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: error?.message ?? String(error), log: logPath };
+	result = { schema: 1, nonce: plan.nonce, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: error?.message ?? String(error), log: logPath };
 }
 await writeJsonAtomic(resultPath, result);
 const pending = await readJson(pendingPath, null);
@@ -80,7 +80,7 @@ async function run(plan) {
 
 	if (!plan.actions.includes("mother")) {
 		await applyExtension(plan, cacheDir, stagingDir);
-		return { schema: 1, status: "success", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "浏览器扩展已更新，请重启浏览器或重新加载扩展。", log: logPath, browserReloadRequired: true };
+		return { schema: 1, nonce: plan.nonce, status: "success", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "浏览器扩展已更新，请重启浏览器或重新加载扩展。", log: logPath, browserReloadRequired: true };
 	}
 
 	const tarball = join(cacheDir, safeName(plan.mother.url, plan.mother.version + ".tgz"));
@@ -122,10 +122,10 @@ async function run(plan) {
 				throw rollbackStartError;
 			}
 			await log("已回滚到 " + plan.fromVersion);
-			return { schema: 1, status: "rolled-back", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败，已回滚到 " + plan.fromVersion + "：" + error.message, log: logPath, browserReloadRequired: false };
+			return { schema: 1, nonce: plan.nonce, status: "rolled-back", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败，已回滚到 " + plan.fromVersion + "：" + error.message, log: logPath, browserReloadRequired: false };
 		} catch (rollbackError) {
 			await log("回滚失败：" + rollbackError.message);
-			return { schema: 1, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败且回滚失败：" + error.message + "；回滚：" + rollbackError.message, log: logPath, browserReloadRequired: false };
+			return { schema: 1, nonce: plan.nonce, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败且回滚失败：" + error.message + "；回滚：" + rollbackError.message, log: logPath, browserReloadRequired: false };
 		}
 	}
 
@@ -134,10 +134,10 @@ async function run(plan) {
 			await applyExtension(plan, cacheDir, stagingDir);
 		} catch (error) {
 			await log("扩展更新失败：" + error.message);
-			return { schema: 1, status: "partial", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "母插件已更新，但浏览器扩展更新失败：" + error.message, log: logPath, browserReloadRequired: false };
+			return { schema: 1, nonce: plan.nonce, status: "partial", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "母插件已更新，但浏览器扩展更新失败：" + error.message, log: logPath, browserReloadRequired: false };
 		}
 	}
-	return { schema: 1, status: "success", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "母插件已更新到 " + plan.toVersion + "。" + (plan.actions.includes("extension") ? "浏览器扩展已更新，请重启浏览器或重新加载扩展。" : ""), log: logPath, browserReloadRequired: plan.actions.includes("extension") };
+	return { schema: 1, nonce: plan.nonce, status: "success", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "母插件已更新到 " + plan.toVersion + "。" + (plan.actions.includes("extension") ? "浏览器扩展已更新，请重启浏览器或重新加载扩展。" : ""), log: logPath, browserReloadRequired: plan.actions.includes("extension") };
 }
 
 function validatePlan(plan) {
@@ -160,8 +160,7 @@ function validatePlan(plan) {
 	if (plan.actions.includes("extension")) {
 		if (!plan.extension) throw new Error("更新计划缺少扩展产物");
 		validateArtifact(plan.extension);
-		const relExt = relative(resolve(plan.home), resolve(plan.extension.targetDir));
-		if (relExt.startsWith("..") || isAbsolute(relExt)) throw new Error("扩展目录不在 DSH_HOME 内");
+		if (typeof plan.extension.targetDir !== "string" || !isAbsolute(plan.extension.targetDir)) throw new Error("扩展目录必须是绝对路径");
 	}
 }
 

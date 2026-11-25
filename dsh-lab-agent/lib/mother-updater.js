@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { MOTHER_PACKAGE, evaluateUpdate, readMotherCatalog, selectArtifact } from "../src/mother-update/catalog.js";
@@ -73,7 +73,7 @@ export class MotherUpdater {
 	}
 
 	get extensionDir() {
-		return this.config.extensionDir || process.env.IBM_LAB_EXTENSION_DIR || join(this.home, "lab-agent", "extension");
+		return resolve(this.config.extensionDir || process.env.IBM_LAB_EXTENSION_DIR || join(this.home, "lab-agent", "extension"));
 	}
 
 	get profileDir() {
@@ -118,6 +118,7 @@ export class MotherUpdater {
 			if (pending?.nonce && pending?.toVersion === this.packageVersion) {
 				await writeJsonAtomic(this.resultPath, {
 					schema: 1,
+					nonce: pending.nonce,
 					status: "success",
 					fromVersion: pending.fromVersion,
 					toVersion: pending.toVersion,
@@ -148,6 +149,7 @@ export class MotherUpdater {
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
 			await writeJsonAtomic(this.resultPath, {
 				schema: 1,
+				nonce: pending.nonce,
 				status: "failed",
 				fromVersion: pending.fromVersion,
 				toVersion: pending.toVersion,
@@ -184,7 +186,7 @@ export class MotherUpdater {
 		if (!available) return { installed: false, currentVersion: null, availableVersion: null, updateAvailable: false, artifact: null, reason: "not-published" };
 		let installed = null;
 		try {
-			const marker = JSON.parse(readFileSync(join(config.extensionDir || this.extensionDir, "extension.json"), "utf8"));
+			const marker = JSON.parse(readFileSync(join(resolve(config.extensionDir || this.extensionDir), "extension.json"), "utf8"));
 			installed = typeof marker?.version === "string" ? marker.version : null;
 		} catch {
 			installed = null;
@@ -247,7 +249,7 @@ export class MotherUpdater {
 			toVersion: actions.includes("mother") ? update.availableVersion : this.packageVersion,
 			actions,
 			mother: actions.includes("mother") ? { version: update.availableVersion, ...artifactPlan(update.artifact) } : null,
-			extension: actions.includes("extension") ? { version: catalog.extension.version, targetDir: config.extensionDir || this.extensionDir, ...artifactPlan(extension.artifact) } : null,
+			extension: actions.includes("extension") ? { version: catalog.extension.version, targetDir: resolve(config.extensionDir || this.extensionDir), ...artifactPlan(extension.artifact) } : null,
 			host: { pid: process.pid, execPath: process.execPath, argv: process.argv.slice(0, 2), cwd: process.cwd() },
 			cli,
 			restart
@@ -292,21 +294,25 @@ export class MotherUpdater {
 			void releaseLock(this.lockPath, nonce).catch(() => {});
 			void writeJsonAtomic(this.resultPath, {
 				schema: 1,
+				nonce,
 				status: "failed",
 				finishedAt: new Date().toISOString(),
 				message: "更新器启动失败：" + (error?.message ?? String(error))
 			}).catch(() => {});
 		});
 		child.once("exit", code => {
-			if (!existsSync(this.resultPath)) {
-				void releaseLock(this.lockPath, nonce).catch(() => {});
-				void writeJsonAtomic(this.resultPath, {
+			void (async () => {
+				await releaseLock(this.lockPath, nonce);
+				const result = await readJson(this.resultPath, null);
+				if (result?.nonce === nonce) return;
+				await writeJsonAtomic(this.resultPath, {
 					schema: 1,
+					nonce,
 					status: "failed",
 					finishedAt: new Date().toISOString(),
 					message: "更新器异常退出，退出码 " + code
-				}).catch(() => {});
-			}
+				});
+			})().catch(error => this.ctx?.logger?.warn?.("mother updater: exit cleanup failed", error));
 		});
 		child.unref();
 	}

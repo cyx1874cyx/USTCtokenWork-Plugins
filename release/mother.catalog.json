@@ -17,8 +17,8 @@
         {
           "id": "release",
           "url": "./dsh-lab-agent-0.8.0-rc.20.tgz",
-          "size": 230027177,
-          "sha256": "de2c247c866f28b8942b4bdc75cf252f1fdcf80e934f622e9943776aece8e75b"
+          "size": 230027379,
+          "sha256": "2358f896ec1e145191de44d0a940a7020e6fd14f2f88b762caa127908a7b9428"
         }
       ]
     }

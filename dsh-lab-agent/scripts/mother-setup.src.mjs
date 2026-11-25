@@ -57,7 +57,7 @@ const channel = arg("--channel") ?? "rc";
 const catalogLocation = resolveCatalogLocation(arg("--catalog"));
 const publicKeyFile = arg("--public-key-file") ? resolve(arg("--public-key-file")) : undefined;
 const publicKey = publicKeyFile ? await readFile(publicKeyFile, "utf8") : process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
-const extensionDir = arg("--extension-dir") ?? join(home, "lab-agent", "extension");
+const extensionDir = resolve(arg("--extension-dir") ?? join(home, "lab-agent", "extension"));
 
 const log = message => process.stdout.write("[" + new Date().toISOString() + "] " + message + "\n");
 
