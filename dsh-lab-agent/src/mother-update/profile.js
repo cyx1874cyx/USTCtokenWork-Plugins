@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { cp, lstat, mkdir, rm, unlink } from "node:fs/promises";
+import { cp, lstat, mkdir, realpath, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 const PROFILE_FILES = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
@@ -18,7 +18,10 @@ export async function snapshotProfile(plan, backupDir, packageName = "dsh-lab-ag
 	}
 	const packageDir = join(plan.profileDir, "node_modules", ...packageName.split("/"));
 	if (!existsSync(packageDir)) throw new Error("找不到已安装的 " + packageName + "：" + packageDir);
-	await cp(packageDir, join(backupDir, packageName), { recursive: true, force: true, dereference: true });
+	// Resolve a pnpm link to its real package directory, then copy that tree
+	// without following dependency links (which may contain cycles).
+	const source = await realpath(packageDir);
+	await cp(source, join(backupDir, packageName), { recursive: true, force: true, dereference: false });
 }
 
 export async function restoreProfile(plan, backupDir, packageName = "dsh-lab-agent") {
@@ -26,7 +29,7 @@ export async function restoreProfile(plan, backupDir, packageName = "dsh-lab-age
 	const backupPackage = join(backupDir, packageName);
 	if (!existsSync(backupPackage)) throw new Error("回滚备份缺少 " + packageName + "：" + backupPackage);
 	await removeEntry(packageDir);
-	await cp(backupPackage, packageDir, { recursive: true, force: true, dereference: true });
+	await cp(backupPackage, packageDir, { recursive: true, force: true });
 	for (const name of PROFILE_FILES) {
 		const file = join(backupDir, name);
 		if (existsSync(file)) await cp(file, join(plan.profileDir, name));
