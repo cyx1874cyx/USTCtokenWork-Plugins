@@ -15,6 +15,7 @@ import { readPackageManifest } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
 import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
+import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
 import { extractPackageArchive } from "../electron-next/release-runtime.mjs";
 
@@ -98,21 +99,28 @@ async function run(plan) {
 	await stopHost(plan.host.pid);
 	await log("宿主已停止，开始安装 " + plan.toVersion);
 	const startSince = Date.now();
+	let startedHost = null;
 	try {
 		await installMotherPackage({ cli: plan.cli, profile: plan.profile, profileDir: plan.profileDir, tarball, log });
 		await activateBundle(plan.profileDir, plan.package, log);
 		await verifyInstalledVersion(plan.profileDir, plan.toVersion);
-		await startHost(plan.restart);
+		startedHost = await startHost(plan.restart);
 		await waitForActive({ version: plan.toVersion, nonce: plan.nonce, since: startSince, notPid: plan.host.pid, timeoutMs: 120000 });
 		await log("新版本已启动：" + plan.toVersion);
 	} catch (error) {
 		await log("安装或启动失败，开始回滚：" + error.message);
 		try {
+			await stopStartedHost(startedHost);
 			await stopHostByName(plan);
 			await restoreProfile(plan, backupDir);
 			const rollbackSince = Date.now();
-			await startHost(plan.restart);
-			await waitForActive({ version: plan.fromVersion, nonce: null, since: rollbackSince, notPid: plan.host.pid, timeoutMs: 120000 });
+			const rollbackHost = await startHost(plan.restart);
+			try {
+				await waitForActive({ version: plan.fromVersion, nonce: null, since: rollbackSince, notPid: plan.host.pid, timeoutMs: 120000 });
+			} catch (rollbackStartError) {
+				await stopStartedHost(rollbackHost);
+				throw rollbackStartError;
+			}
 			await log("已回滚到 " + plan.fromVersion);
 			return { schema: 1, status: "rolled-back", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: "更新失败，已回滚到 " + plan.fromVersion + "：" + error.message, log: logPath, browserReloadRequired: false };
 		} catch (rollbackError) {
@@ -175,6 +183,12 @@ async function applyExtension(plan, cacheDir, stagingDir) {
 	const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
 	if (manifest.version !== plan.extension.version) throw new Error("扩展包版本不匹配：" + manifest.version + "，期望 " + plan.extension.version);
 	await log("扩展暂存校验通过：" + manifest.version + "（" + (manifest.name ?? "extension") + "）");
+	await writeJsonAtomic(join(source, "extension.json"), {
+		schema: 1,
+		version: plan.extension.version,
+		installedAt: new Date().toISOString(),
+		source: plan.extension.url
+	});
 	const backup = target + ".backup-" + Date.now();
 	const existed = existsSync(target);
 	await mkdir(resolve(target, ".."), { recursive: true });
@@ -186,37 +200,10 @@ async function applyExtension(plan, cacheDir, stagingDir) {
 		throw error;
 	}
 	await rm(staging, { recursive: true, force: true });
-	await writeJsonAtomic(join(target, "extension.json"), {
-		schema: 1,
-		version: plan.extension.version,
-		installedAt: new Date().toISOString(),
-		source: plan.extension.url
-	});
-	if (existed) await rm(backup, { recursive: true, force: true });
+	if (existed) await rm(backup, { recursive: true, force: true }).catch(error => log("旧扩展备份清理失败：" + error.message));
 	await log("浏览器扩展已写入：" + target);
 }
 
-async function snapshotProfile(plan, backupDir) {
-	await rm(backupDir, { recursive: true, force: true });
-	await mkdir(backupDir, { recursive: true });
-	for (const name of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
-		const file = join(plan.profileDir, name);
-		if (existsSync(file)) await cp(file, join(backupDir, name));
-	}
-	const packageDir = join(plan.profileDir, "node_modules", "dsh-lab-agent");
-	if (!existsSync(packageDir)) throw new Error("找不到已安装的 dsh-lab-agent：" + packageDir);
-	await cp(packageDir, join(backupDir, "dsh-lab-agent"), { recursive: true, force: true });
-}
-
-async function restoreProfile(plan, backupDir) {
-	const packageDir = join(plan.profileDir, "node_modules", "dsh-lab-agent");
-	await rm(packageDir, { recursive: true, force: true });
-	await cp(join(backupDir, "dsh-lab-agent"), packageDir, { recursive: true, force: true });
-	for (const name of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
-		const file = join(backupDir, name);
-		if (existsSync(file)) await cp(file, join(plan.profileDir, name));
-	}
-}
 
 async function stopHost(pid) {
 	if (!pid) return;
@@ -225,6 +212,24 @@ async function stopHost(pid) {
 		await killTree(pid);
 		if (!(await waitForExit(pid, 5000))) throw new Error("无法停止宿主进程 " + pid);
 	}
+}
+
+async function stopStartedHost(child) {
+	if (!child?.pid || child.exitCode !== null) return;
+	if (await waitForExit(child.pid, 1500)) return;
+	await log("停止未确认启动的新宿主 PID " + child.pid);
+	await killProcessTree(child.pid);
+	if (!(await waitForExit(child.pid, 5000))) throw new Error("无法停止新宿主进程 " + child.pid);
+}
+
+async function killProcessTree(pid) {
+	if (process.platform === "win32") {
+		await runCommand(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", "taskkill /PID " + Number(pid) + " /T /F"], { timeoutMs: 20000 }).catch(() => {});
+		return;
+	}
+	try { process.kill(-pid, "SIGTERM"); } catch {}
+	await delay(2000);
+	try { process.kill(-pid, "SIGKILL"); } catch {}
 }
 
 async function stopHostByName(plan) {
@@ -264,7 +269,7 @@ async function killTree(pid) {
 async function startHost(restart) {
 	const env = { ...process.env, ...(restart.env ?? {}) };
 	const child = process.platform === "win32" && /\.(cmd|bat)$/i.test(restart.command)
-		? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${[restart.command, ...(restart.args ?? [])].map(quoteCmd).join(" ")}"`], { cwd: restart.cwd, env, detached: true, stdio: "ignore", windowsHide: true })
+		? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${[restart.command, ...(restart.args ?? [])].map(quoteCmd).join(" ")}"`], { cwd: restart.cwd, env, detached: true, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true })
 		: spawn(restart.command, restart.args ?? [], { cwd: restart.cwd, env, detached: true, stdio: "ignore", windowsHide: true });
 	await new Promise((resolvePromise, reject) => {
 		child.once("spawn", resolvePromise);
@@ -273,6 +278,7 @@ async function startHost(restart) {
 	child.on("error", error => void log("宿主启动错误：" + (error?.message ?? String(error))));
 	child.unref();
 	await log("已请求启动宿主：" + restart.command);
+	return child;
 }
 
 async function waitForActive({ version, nonce, since, notPid, timeoutMs }) {
@@ -280,7 +286,9 @@ async function waitForActive({ version, nonce, since, notPid, timeoutMs }) {
 	while (Date.now() < deadline) {
 		const active = await readJson(activePath, null);
 		const started = active?.startedAt ? Date.parse(active.startedAt) : 0;
-		if (active?.version === version && started >= since && active.pid && active.pid !== notPid && (nonce === null || active.nonce === nonce)) return active;
+		const fresh = Boolean(active?.pid && active.pid !== notPid && started >= since);
+		if (fresh && active.version !== version) throw new Error("新宿主版本不匹配：" + active.version + "，期望 " + version);
+		if (fresh && (nonce === null || active.nonce === nonce)) return active;
 		await delay(500);
 	}
 	throw new Error("等待宿主启动超时（目标版本 " + version + "）");

@@ -12172,6 +12172,10 @@ async function writeJsonAtomic(path, value, options = {}) {
     }
   }
 }
+function resolveCatalogLocation(value) {
+  if (!value) return void 0;
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : resolve2(value);
+}
 function readUpdaterConfig(home2) {
   const file = join(resolveDshHome(home2), "lab-agent", "updater.json");
   const parsed = readJsonFile(file, {});
@@ -12232,7 +12236,7 @@ async function installMotherPackage({ cli, profile: profile2, profileDir: profil
   const command = installMotherCommand(cli, profile2, tarball);
   const childEnv = { ...env };
   if (cli.electronRunAsNode) childEnv.ELECTRON_RUN_AS_NODE = "1";
-  return runCommand(command.command, command.args, { cwd: profileDir2, env: childEnv, timeoutMs, log: log2 });
+  return runCommand(command.command, command.args, { cwd: profileDir2, env: childEnv, timeoutMs, log: log2, windowsVerbatimArguments: cli.kind === "cmd" });
 }
 async function activateBundle(profileDir2, packageName, log2 = () => {
 }) {
@@ -12260,6 +12264,7 @@ async function runCommand(command, args, options = {}) {
       cwd: options.cwd,
       env: options.env ?? process.env,
       windowsHide: true,
+      windowsVerbatimArguments: options.windowsVerbatimArguments === true,
       stdio: ["ignore", "pipe", "pipe"]
     });
     let output = "";
@@ -15497,6 +15502,7 @@ var home = resolveDshHome(arg("--home"));
 var profile = arg("--profile") ?? "ibm-lab";
 var profileDir = join5(home, "profiles", profile);
 var channel = arg("--channel") ?? "rc";
+var catalogLocation = resolveCatalogLocation(arg("--catalog"));
 var publicKeyFile = arg("--public-key-file") ? resolve5(arg("--public-key-file")) : void 0;
 var publicKey = publicKeyFile ? await readFile4(publicKeyFile, "utf8") : process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
 var extensionDir = arg("--extension-dir") ?? join5(home, "lab-agent", "extension");
@@ -15506,7 +15512,7 @@ await main().catch((error) => {
   process.exit(1);
 });
 async function main() {
-  const catalog = await readMotherCatalog({ home, channel, catalog: arg("--catalog"), publicKey });
+  const catalog = await readMotherCatalog({ home, channel, catalog: catalogLocation, publicKey });
   const artifact = selectArtifact(catalog, "profile");
   if (!artifact) throw new Error("\u66F4\u65B0\u76EE\u5F55\u6CA1\u6709 profile \u6A21\u5F0F\u7684\u6BCD\u63D2\u4EF6\u4EA7\u7269");
   const extensionArtifact = await resolveExtensionArtifact(catalog);
@@ -15545,7 +15551,7 @@ async function main() {
   await writeJsonAtomic(configFile, {
     ...existing,
     channel,
-    ...arg("--catalog") ? { catalog: arg("--catalog") } : {},
+    ...catalogLocation ? { catalog: catalogLocation } : {},
     ...publicKeyFile ? { publicKeyFile } : {},
     extensionDir
   });
@@ -15631,6 +15637,7 @@ async function installExtension(artifact, version, cacheDir) {
   const source = extensionRoot(staging);
   const manifest = JSON.parse(await readFile4(join5(source, "manifest.json"), "utf8"));
   if (version && manifest.version !== version) throw new Error("\u6269\u5C55\u5305\u7248\u672C\u4E0D\u5339\u914D\uFF1A" + manifest.version + "\uFF0C\u671F\u671B " + version);
+  await writeJsonAtomic(join5(source, "extension.json"), { schema: 1, version: version ?? manifest.version, installedAt: (/* @__PURE__ */ new Date()).toISOString(), source: artifact.url });
   const target = resolve5(extensionDir);
   const backup = target + ".backup-" + Date.now();
   const existed = existsSync4(target);
@@ -15643,8 +15650,7 @@ async function installExtension(artifact, version, cacheDir) {
     throw error;
   }
   await rm2(staging, { recursive: true, force: true });
-  await writeJsonAtomic(join5(target, "extension.json"), { schema: 1, version: version ?? manifest.version, installedAt: (/* @__PURE__ */ new Date()).toISOString(), source: artifact.url });
-  if (existed) await rm2(backup, { recursive: true, force: true });
+  if (existed) await rm2(backup, { recursive: true, force: true }).catch((error) => log("\u65E7\u6269\u5C55\u5907\u4EFD\u6E05\u7406\u5931\u8D25\uFF1A" + error.message));
   log("\u6D4F\u89C8\u5668\u6269\u5C55\u5DF2\u5B89\u88C5\uFF1A" + target);
 }
 function selectedPluginIds() {

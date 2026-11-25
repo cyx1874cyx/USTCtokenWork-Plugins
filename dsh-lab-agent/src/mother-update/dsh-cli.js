@@ -13,6 +13,8 @@ export function installMotherCommand(cli, profile, tarball) {
 	const commandArgs = ["plugin", "--profile", profile, "add", tarball];
 	if (cli.kind === "cmd") {
 		const line = [cli.target, ...commandArgs].map(quoteCmd).join(" ");
+		// cmd.exe parses its own command line; Node's CRT-style quote escaping
+		// would otherwise turn the quotes into literal backslash sequences.
 		return { command: cli.command, args: [...(cli.args ?? []), `"${line}"`] };
 	}
 	return { command: cli.command, args: [...(cli.args ?? []), ...commandArgs] };
@@ -22,7 +24,7 @@ export async function installMotherPackage({ cli, profile, profileDir, tarball, 
 	const command = installMotherCommand(cli, profile, tarball);
 	const childEnv = { ...env };
 	if (cli.electronRunAsNode) childEnv.ELECTRON_RUN_AS_NODE = "1";
-	return runCommand(command.command, command.args, { cwd: profileDir, env: childEnv, timeoutMs, log });
+	return runCommand(command.command, command.args, { cwd: profileDir, env: childEnv, timeoutMs, log, windowsVerbatimArguments: cli.kind === "cmd" });
 }
 
 export async function activateBundle(profileDir, packageName, log = () => {}) {
@@ -53,6 +55,7 @@ export async function runCommand(command, args, options = {}) {
 			cwd: options.cwd,
 			env: options.env ?? process.env,
 			windowsHide: true,
+			windowsVerbatimArguments: options.windowsVerbatimArguments === true,
 			stdio: ["ignore", "pipe", "pipe"]
 		});
 		let output = "";

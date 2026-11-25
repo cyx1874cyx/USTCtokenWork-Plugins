@@ -85,6 +85,12 @@ export async function writeJsonAtomic(path, value, options = {}) {
 	}
 }
 
+/** Persist local catalog paths as absolute; HTTPS URLs stay unchanged. */
+export function resolveCatalogLocation(value) {
+	if (!value) return undefined;
+	return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : resolve(value);
+}
+
 /** Read the catalog public key from inline config, environment, or the configured PEM file. */
 export async function readPublicKey(config = {}) {
 	if (typeof config.publicKey === "string" && config.publicKey.trim()) return config.publicKey;

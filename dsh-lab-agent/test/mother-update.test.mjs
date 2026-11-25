@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdtemp, readFile, rm, symlink, writeFile, mkdir } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import JSZip from "jszip";
 import {
@@ -15,9 +15,10 @@ import {
 	verifyArtifactFile,
 	verifyCatalogSignature
 } from "../src/mother-update/catalog.js";
-import { activateBundle, installMotherCommand } from "../src/mother-update/dsh-cli.js";
-import { acquireLock, lockActive, readPublicKey, releaseLock, resolveDshCli } from "../src/mother-update/host.js";
+import { activateBundle, installMotherCommand, installMotherPackage } from "../src/mother-update/dsh-cli.js";
+import { acquireLock, lockActive, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli } from "../src/mother-update/host.js";
 import { MotherUpdater } from "../lib/mother-updater.js";
+import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
 const artifact = (overrides = {}) => ({ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64), ...overrides });
@@ -147,6 +148,29 @@ test("cmd CLI keeps cmd.exe switches outside the DSH command", () => {
 	assert.deepEqual(node.args, ["dsh.js", "plugin", "--profile", "ibm-lab", "add", "pkg.tgz"]);
 });
 
+test("cmd install reaches dsh.cmd with plugin arguments", { skip: process.platform !== "win32" }, async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-cmd-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const profileDir = join(root, "profile dir");
+	await mkdir(profileDir, { recursive: true });
+	const output = join(root, "args.txt");
+	const script = join(root, "fake dsh.cmd");
+	await writeFile(script, "@echo off\r\n> \"%FAKE_OUT%\" echo %*\r\n");
+	const tarball = join(root, "pkg file.tgz");
+	await installMotherPackage({
+		cli: { kind: "cmd", command: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c"], target: script },
+		profile: "ibm-lab",
+		profileDir,
+		tarball,
+		env: { ...process.env, FAKE_OUT: output },
+		timeoutMs: 15000
+	});
+	const text = await readFile(output, "utf8");
+	assert.match(text, /plugin --profile ibm-lab add/);
+	assert.match(text, /pkg file\.tgz/);
+	assert.doesNotMatch(text, /\/d\s/);
+});
+
 test("update locks are exclusive and owner-scoped", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
@@ -176,6 +200,34 @@ test("public key files written by setup are used by later updates", async t => {
 		if (previous === undefined) delete process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
 		else process.env.IBM_LAB_MOTHER_PUBLIC_KEY = previous;
 	}
+});
+
+test("local catalog paths are persisted as absolute paths", () => {
+	assert.equal(resolveCatalogLocation("release/mother.catalog.json"), resolve("release/mother.catalog.json"));
+	assert.equal(resolveCatalogLocation("https://example.com/mother/rc.json"), "https://example.com/mother/rc.json");
+	assert.equal(resolveCatalogLocation(undefined), undefined);
+});
+
+test("profile snapshots dereference pnpm package links", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-profile-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const profileDir = join(root, "profile");
+	const store = join(root, "store", "dsh-lab-agent");
+	const backup = join(root, "backup");
+	await mkdir(store, { recursive: true });
+	await mkdir(join(profileDir, "node_modules"), { recursive: true });
+	await writeFile(join(store, "package.json"), JSON.stringify({ name: "dsh-lab-agent", version: "0.8.0-rc.19" }));
+	await writeFile(join(store, "index.js"), "export default 1;\n");
+	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab" }));
+	await symlink(store, join(profileDir, "node_modules", "dsh-lab-agent"), process.platform === "win32" ? "junction" : "dir");
+
+	const plan = { profileDir };
+	await snapshotProfile(plan, backup);
+	await rm(store, { recursive: true, force: true });
+	await restoreProfile(plan, backup);
+	const restored = JSON.parse(await readFile(join(profileDir, "node_modules", "dsh-lab-agent", "package.json"), "utf8"));
+	assert.equal(restored.version, "0.8.0-rc.19");
+	assert.equal((await lstat(join(profileDir, "node_modules", "dsh-lab-agent"))).isSymbolicLink(), false);
 });
 
 test("updater reads the signed catalog and public key from updater.json", async t => {

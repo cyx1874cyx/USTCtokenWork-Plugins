@@ -15,7 +15,7 @@ import semver from "semver";
 import { readPackageManifest, readMotherCatalog, selectArtifact, hashFile } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
-import { readJson, readUpdaterConfig, resolveDshCli, resolveDshHome, writeJsonAtomic } from "../src/mother-update/host.js";
+import { readJson, readUpdaterConfig, resolveCatalogLocation, resolveDshCli, resolveDshHome, writeJsonAtomic } from "../src/mother-update/host.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
 import { extractPackageArchive } from "../electron-next/release-runtime.mjs";
 
@@ -54,6 +54,7 @@ const home = resolveDshHome(arg("--home"));
 const profile = arg("--profile") ?? "ibm-lab";
 const profileDir = join(home, "profiles", profile);
 const channel = arg("--channel") ?? "rc";
+const catalogLocation = resolveCatalogLocation(arg("--catalog"));
 const publicKeyFile = arg("--public-key-file") ? resolve(arg("--public-key-file")) : undefined;
 const publicKey = publicKeyFile ? await readFile(publicKeyFile, "utf8") : process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
 const extensionDir = arg("--extension-dir") ?? join(home, "lab-agent", "extension");
@@ -66,7 +67,7 @@ await main().catch(error => {
 });
 
 async function main() {
-	const catalog = await readMotherCatalog({ home, channel, catalog: arg("--catalog"), publicKey });
+	const catalog = await readMotherCatalog({ home, channel, catalog: catalogLocation, publicKey });
 	const artifact = selectArtifact(catalog, "profile");
 	if (!artifact) throw new Error("更新目录没有 profile 模式的母插件产物");
 	const extensionArtifact = await resolveExtensionArtifact(catalog);
@@ -112,7 +113,7 @@ async function main() {
 	await writeJsonAtomic(configFile, {
 		...existing,
 		channel,
-		...(arg("--catalog") ? { catalog: arg("--catalog") } : {}),
+		...(catalogLocation ? { catalog: catalogLocation } : {}),
 		...(publicKeyFile ? { publicKeyFile } : {}),
 		extensionDir
 	});
@@ -194,6 +195,7 @@ async function installExtension(artifact, version, cacheDir) {
 	const source = extensionRoot(staging);
 	const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
 	if (version && manifest.version !== version) throw new Error("扩展包版本不匹配：" + manifest.version + "，期望 " + version);
+	await writeJsonAtomic(join(source, "extension.json"), { schema: 1, version: version ?? manifest.version, installedAt: new Date().toISOString(), source: artifact.url });
 	const target = resolve(extensionDir);
 	const backup = target + ".backup-" + Date.now();
 	const existed = existsSync(target);
@@ -206,8 +208,7 @@ async function installExtension(artifact, version, cacheDir) {
 		throw error;
 	}
 	await rm(staging, { recursive: true, force: true });
-	await writeJsonAtomic(join(target, "extension.json"), { schema: 1, version: version ?? manifest.version, installedAt: new Date().toISOString(), source: artifact.url });
-	if (existed) await rm(backup, { recursive: true, force: true });
+	if (existed) await rm(backup, { recursive: true, force: true }).catch(error => log("旧扩展备份清理失败：" + error.message));
 	log("浏览器扩展已安装：" + target);
 }
 
