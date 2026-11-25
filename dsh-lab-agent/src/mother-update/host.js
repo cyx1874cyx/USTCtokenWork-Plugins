@@ -23,7 +23,7 @@ export function pidAlive(pid) {
 /** A live owner keeps the lock; a lock without a live owner expires after the stale window. */
 export function lockActive(lock, now = Date.now()) {
 	if (!lock || typeof lock !== "object") return false;
-	if (lock.pid && pidAlive(lock.pid)) return true;
+	if (lock.pid) return pidAlive(lock.pid);
 	const started = Date.parse(lock.startedAt ?? "");
 	return Number.isFinite(started) && now - started < LOCK_STALE_MS;
 }
