@@ -67,6 +67,90 @@ async function settle(service, id = annotationId) {
 	throw new Error("annotation job did not settle");
 }
 
+function completedTurn(text) {
+	return [
+		{ type: "assistant/message", data: { message: { content: [{ type: "text", text }] } } },
+		{ type: "turn/end", data: { reason: { kind: "completed" } } }
+	];
+}
+
+function lengthCappedTurn() {
+	return [{ type: "turn/end", data: { reason: { kind: "max-tokens" } } }];
+}
+
+/** 模拟宿主 agents：按顺序返回每次调用的事件，并记录每次的 token 预算。 */
+function fakeModelContext(turns) {
+	const budgets = [];
+	return {
+		budgets,
+		ctx: {
+			get(name) {
+				if (name === "agents") {
+					return {
+						async create(options) {
+							options.setup?.({
+								tools: { restrict() {}, presentAs() {} },
+								systemPrompt: { getSectionOrder: () => 0, section() {} }
+							});
+							budgets.push(options.agentOptions.maxTokens);
+							const events = turns.shift() ?? [];
+							return {
+								agent: {
+									followup() {},
+									whenIdle: async () => {},
+									session: { snapshotEvents: () => events }
+								},
+								dispose: async () => {}
+							};
+						}
+					};
+				}
+				if (name === "agentDefaultModel") {
+					return { currentSelection: () => ({ provider: "test-provider", model: "test-model" }) };
+				}
+				return undefined;
+			}
+		}
+	};
+}
+
+test("a length-capped answer retries once with a larger token budget", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx, budgets } = fakeModelContext([
+		lengthCappedTurn(),
+		completedTurn('{"shortAnswer":"重试后的回答","basis":[],"sources":[]}')
+	]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	assert.deepEqual(budgets, [8192, 16000]);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.error, "");
+	assert.equal(item.shortAnswer, "重试后的回答");
+	assert.equal(item.messages.at(-1).text, "重试后的回答");
+});
+
+test("length-capped follow-ups report a length-limit error instead of no reply", async (t) => {
+	const { service, read } = await setup(t);
+	const { ctx, budgets } = fakeModelContext([lengthCappedTurn(), lengthCappedTurn()]);
+	service.ctx = ctx;
+	await service.annotationsAsk({ projectId, bundleId, annotationId, question: "为什么没有回复" });
+	await settle(service);
+	assert.deepEqual(budgets, [8192, 16000]);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.error, "");
+	assert.equal(item.pendingFollow, false);
+	assert.equal(item.followupError, "模型推理超出长度上限，未能生成回答，请重试或缩短问题");
+	assert.deepEqual(item.messages.map((message) => message.role), ["user", "assistant", "user"]);
+});
+
 test("a follow-up cannot be silently dropped while an answer is running", async (t) => {
 	const { service, read } = await setup(t);
 	service.annotationJobs.set(annotationId, new AbortController());

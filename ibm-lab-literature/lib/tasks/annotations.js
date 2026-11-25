@@ -14,6 +14,10 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 
 const MAX_PAGE_TEXT = 15000;
 const ANSWER_TIMEOUT_MS = 120000;
+// 推理模型的思考内容也计入输出预算，预算过小会在产出正文前被截断。
+const ANNOTATION_MAX_TOKENS = 8192;
+const ANNOTATION_RETRY_MAX_TOKENS = 16000;
+const MAX_TOKENS_MESSAGE = '模型推理超出长度上限，未能生成回答，请重试或缩短问题';
 const WEB_INTENT = /最新|进展|后续|影响因子|期刊|发表|引用|作者|团队|官网|新闻|联网|搜索|查一下|查查|网上|外部|背景|对比|区别|指南|政策|市场|价格|20(2[3-9]|3\d)|今年|去年/i;
 const webCache = new Map();
 
@@ -324,12 +328,17 @@ export const annotationMethods = {
 		}).catch(() => {});
 		try {
 			let answer;
+			let maxTokens = ANNOTATION_MAX_TOKENS;
 			for (let attempt = 0; attempt < 2; attempt += 1) {
 				try {
-					answer = await this.annotationAnswer(bundle, annotationId, { pageText, context, signal: controller.signal });
+					answer = await this.annotationAnswer(bundle, annotationId, { pageText, context, signal: controller.signal, maxTokens });
 					break;
 				} catch (error) {
 					if (controller.signal.aborted) return;
+					if (attempt === 0 && error?.code === 'ANNOTATION_MAX_TOKENS') {
+						maxTokens = ANNOTATION_RETRY_MAX_TOKENS;
+						continue;
+					}
 					if (attempt === 0 && /transport|fetch failed|ECONN|network|socket/i.test(error?.message ?? '')) {
 						await new Promise((resolve) => setTimeout(resolve, 1500));
 						continue;
@@ -422,7 +431,7 @@ export const annotationMethods = {
 		].filter(Boolean).join('\n\n');
 	},
 
-	async annotationAnswer(bundle, annotationId, { pageText = '', context = '', signal } = {}) {
+	async annotationAnswer(bundle, annotationId, { pageText = '', context = '', signal, maxTokens = ANNOTATION_MAX_TOKENS } = {}) {
 		const store = await this.readAnnotationStore(bundle);
 		const item = this.annotationItem(store, annotationId);
 		if (!item) return undefined;
@@ -453,7 +462,7 @@ export const annotationMethods = {
 		const handle = await agents.create({
 			sessionId: 'session-' + randomUUID(),
 			meta: { cwd: project.workspacePath },
-			agentOptions: { ...selection, maxTokens: 1200 },
+			agentOptions: { ...selection, maxTokens },
 			setup: (ctx) => {
 				ctx.tools.restrict({ allow: [] });
 				ctx.tools.presentAs?.('native');
@@ -494,8 +503,9 @@ export const annotationMethods = {
 				})
 			]);
 			const events = handle.agent.session.snapshotEvents();
-			const end = events.filter((event) => event.type === 'turn/end').at(-1);
-			if (end?.data?.reason?.kind !== 'completed') throw Error(end?.data?.reason?.error?.message || '模型未返回结果');
+			const reason = events.filter((event) => event.type === 'turn/end').at(-1)?.data?.reason;
+			if (reason?.kind === 'max-tokens') throw Object.assign(Error(MAX_TOKENS_MESSAGE), { code: 'ANNOTATION_MAX_TOKENS' });
+			if (reason?.kind !== 'completed') throw Error(reason?.error?.message || '模型未返回结果');
 			const raw = (events.filter((event) => event.type === 'assistant/message').at(-1)?.data?.message?.content ?? [])
 				.filter((block) => block.type === 'text').map((block) => block.text).join('\n').trim();
 			const text = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
