@@ -83,5 +83,5 @@ if (process.env.IB_LAB_BUILD_STDOUT === "1" && !checkOnly) {
   const pending=runtimeEntry+"."+process.pid+".tmp";
   await writeFile(pending, body, "utf8");
   await rename(pending,runtimeEntry);
-  console.log(`[build:client] esbuild 构建（多模块 → 单文件）→ ${runtimeEntry}（${body.length} 字节）→ ${outFile}`);
+  console.log(`[build:client] esbuild 构建（多模块 → 单文件）→ ${runtimeEntry}（${body.length} 字节）`);
 }

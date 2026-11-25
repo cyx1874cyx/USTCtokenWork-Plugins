@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "channel": "rc",
+  "package": "dsh-lab-agent",
+  "version": "0.8.0-rc.20",
+  "publishedAt": "2026-11-25T05:18:00.000Z",
+  "host": {
+    "min": "0.2.0-rc.1"
+  },
+  "mandatory": false,
+  "rollbackTo": "0.8.0-rc.19",
+  "notes": "母插件 0.8.0-rc.20：浏览器主动捕获、检索来源降级、文献子包 0.2.4 与浏览器扩展 0.11.0。",
+  "modes": {
+    "profile": {
+      "package": "dsh-lab-agent",
+      "artifacts": [
+        {
+          "id": "release",
+          "url": "./dsh-lab-agent-0.8.0-rc.20.tgz",
+          "size": 229900146,
+          "sha256": "d2d86a04e37cf5bfe67f345bc2f35a85dac2b8af8bfa7561952d16c72e931b5f"
+        }
+      ]
+    }
+  },
+  "extension": {
+    "version": "0.11.0",
+    "artifacts": [
+      {
+        "id": "edge",
+        "url": "./ibm-literature-capture-edge-0.11.0.zip",
+        "size": 43909,
+        "sha256": "8eaf14754d4a8dc78198a81b983f7385456114eed4acd525032b1326a2e2496c"
+      }
+    ]
+  }
+}

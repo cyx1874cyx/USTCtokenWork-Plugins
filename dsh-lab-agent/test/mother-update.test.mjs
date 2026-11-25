@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import JSZip from "jszip";
+import {
+	ensureBundleSelected,
+	evaluateUpdate,
+	loadMotherCatalog,
+	normalizeCatalog,
+	stableStringify,
+	signatureBody,
+	verifyArtifactFile,
+	verifyCatalogSignature
+} from "../src/mother-update/catalog.js";
+import { activateBundle } from "../src/mother-update/dsh-cli.js";
+import { resolveDshCli } from "../src/mother-update/host.js";
+import { extractZipTo } from "../src/mother-update/zip.js";
+
+const artifact = (overrides = {}) => ({ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64), ...overrides });
+
+test("mother catalog compares prerelease versions and host range", () => {
+	const catalog = {
+		package: "dsh-lab-agent",
+		version: "0.8.0-rc.21",
+		host: { min: "0.2.1-rc.1", max: "0.2.2" },
+		modes: { profile: { artifacts: [artifact()] }, desktop: { artifacts: [artifact()] } }
+	};
+	const compatible = evaluateUpdate({ catalog, currentVersion: "0.8.0-rc.20", hostVersion: "0.2.1-rc.4", mode: "profile" });
+	assert.equal(compatible.hasNewer, true);
+	assert.equal(compatible.hostCompatible, true);
+	assert.equal(compatible.updateAvailable, true);
+	assert.equal(compatible.availableVersion, "0.8.0-rc.21");
+	const oldHost = evaluateUpdate({ catalog, currentVersion: "0.8.0-rc.20", hostVersion: "0.2.0-rc.2", mode: "profile" });
+	assert.equal(oldHost.updateAvailable, false);
+	assert.equal(oldHost.reason, "host-incompatible");
+	const latest = evaluateUpdate({ catalog, currentVersion: "0.8.0-rc.21", hostVersion: "0.2.1-rc.4", mode: "profile" });
+	assert.equal(latest.updateAvailable, false);
+	assert.equal(latest.reason, "latest");
+	const desktopMissing = evaluateUpdate({ catalog: { ...catalog, modes: { profile: { artifacts: [artifact()] } } }, currentVersion: "0.8.0-rc.20", hostVersion: "0.2.1-rc.4", mode: "desktop" });
+	assert.equal(desktopMissing.reason, "artifact-missing");
+});
+
+test("catalog normalizes relative and remote artifact URLs", async () => {
+	const local = normalizeCatalog({ schema: 1, package: "dsh-lab-agent", version: "0.8.0-rc.21", modes: { profile: { artifacts: [artifact()] } } }, "H:/repo/mother/rc.json", false);
+	assert.match(local.modes.profile.artifacts[0].url, /mother[\\/]dsh-lab-agent\.tgz$/);
+	const remote = normalizeCatalog({ schema: 1, package: "dsh-lab-agent", version: "0.8.0-rc.21", modes: { profile: { artifacts: [artifact()] } } }, "https://example.org/mother/rc.json", true);
+	assert.equal(remote.modes.profile.artifacts[0].url, "https://example.org/mother/dsh-lab-agent.tgz");
+	assert.throws(() => normalizeCatalog({ schema: 1, package: "dsh-lab-agent", version: "0.8.0-rc.21", modes: { profile: { artifacts: [artifact({ url: "http://example.org/a.tgz" })] } } }, "https://example.org/mother/rc.json", true), /HTTPS/);
+	assert.throws(() => normalizeCatalog({ schema: 1, package: "dsh-lab-agent", version: "not-a-version", modes: {} }, "rc.json", false), /版本/);
+});
+
+test("artifact verification checks both size and SHA-256", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-artifact-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const file = join(root, "artifact.tgz");
+	const bytes = Buffer.from("hello");
+	await writeFile(file, bytes);
+	const sha256 = createHash("sha256").update(bytes).digest("hex");
+	await verifyArtifactFile(file, { size: bytes.length, sha256 });
+	await assert.rejects(() => verifyArtifactFile(file, { size: bytes.length + 1, sha256 }), /大小/);
+	await assert.rejects(() => verifyArtifactFile(file, { size: bytes.length, sha256: "b".repeat(64) }), /SHA-256/);
+});
+
+test("bundle activation adds the package once", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-profile-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const manifest = { name: "p", dsh: { profile: { bundles: ["@deepseek-ai/dsh-base"] } } };
+	const first = ensureBundleSelected(manifest, "dsh-lab-agent");
+	assert.equal(first.changed, true);
+	assert.deepEqual(first.manifest.dsh.profile.bundles, ["@deepseek-ai/dsh-base", "dsh-lab-agent"]);
+	const second = ensureBundleSelected(first.manifest, "dsh-lab-agent");
+	assert.equal(second.changed, false);
+	await writeFile(join(root, "package.json"), JSON.stringify(manifest));
+	assert.equal(await activateBundle(root, "dsh-lab-agent"), true);
+	const written = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+	assert.ok(written.dsh.profile.bundles.includes("dsh-lab-agent"));
+});
+
+test("ed25519 catalog signatures cover the catalog body", () => {
+	const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+	const catalog = { schema: 1, package: "dsh-lab-agent", version: "0.8.0-rc.21", signatureAlgorithm: "ed25519" };
+	const signature = sign(null, Buffer.from(stableStringify(signatureBody(catalog)), "utf8"), privateKey).toString("base64");
+	const signed = { ...catalog, signature };
+	assert.deepEqual(verifyCatalogSignature(signed, publicKey.export({ type: "spki", format: "pem" })), { signed: true, algorithm: "ed25519" });
+	assert.throws(() => verifyCatalogSignature({ ...signed, version: "0.8.0-rc.22" }, publicKey.export({ type: "spki", format: "pem" })), /签名/);
+	assert.throws(() => verifyCatalogSignature(signed, undefined), /公钥/);
+	assert.throws(() => verifyCatalogSignature(catalog, publicKey.export({ type: "spki", format: "pem" })), /未签名/);
+});
+
+test("signed catalogs are verified before relative URLs are normalized", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-signed-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+	const raw = {
+		schema: 1,
+		channel: "rc",
+		package: "dsh-lab-agent",
+		version: "0.8.0-rc.21",
+		modes: { profile: { artifacts: [{ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64) }] } }
+	};
+	raw.signatureAlgorithm = "ed25519";
+	raw.signature = sign(null, Buffer.from(stableStringify(signatureBody(raw)), "utf8"), privateKey).toString("base64");
+	const file = join(root, "mother.json");
+	await writeFile(file, JSON.stringify(raw));
+	const loaded = await loadMotherCatalog(file, fetch, publicKey.export({ type: "spki", format: "pem" }));
+	assert.match(loaded.modes.profile.artifacts[0].url, /dsh-lab-agent\.tgz$/);
+	await assert.rejects(() => loadMotherCatalog(file, fetch, generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" })), /签名/);
+});
+
+test("dsh CLI discovery ignores the setup script and accepts dsh entry points", () => {
+	const exists = path => /dsh\.cmd$/i.test(path) || /@deepseek-ai[\\/]dsh[\\/]bin[\\/]dsh\.js$/i.test(path);
+	const fromArgs = resolveDshCli({ execPath: "C:/node/node.exe", argv: ["node", "H:/app/@deepseek-ai/dsh/bin/dsh.js"], resourcesPath: undefined, env: {}, platform: "win32", exists });
+	assert.equal(fromArgs.kind, "node");
+	assert.match(fromArgs.args[0], /dsh\.js$/);
+	const setup = resolveDshCli({ execPath: "C:/node/node.exe", argv: ["node", "H:/pkg/scripts/mother-setup.mjs"], resourcesPath: undefined, env: {}, platform: "linux", exists: () => true });
+	assert.equal(setup, null);
+	const cmd = resolveDshCli({ execPath: "C:/node/node.exe", argv: ["node", "x.js"], resourcesPath: "C:/DSH", env: {}, platform: "win32", exists });
+	assert.equal(cmd.kind, "cmd");
+	assert.match(cmd.target, /dsh\.cmd$/);
+});
+
+test("extension zips extract without traversal", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-zip-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const zip = new JSZip();
+	zip.file("manifest.json", JSON.stringify({ manifest_version: 3, version: "0.11.0" }));
+	zip.file("assets/app.js", "console.log(1)");
+	const buffer = await zip.generateAsync({ type: "nodebuffer" });
+	await extractZipTo(buffer, root);
+	assert.equal(JSON.parse(await readFile(join(root, "manifest.json"), "utf8")).version, "0.11.0");
+	assert.equal(await readFile(join(root, "assets", "app.js"), "utf8"), "console.log(1)");
+	await mkdir(join(root, "nested"), { recursive: true });
+});

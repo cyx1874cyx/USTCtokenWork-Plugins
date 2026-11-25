@@ -21,6 +21,7 @@ import { featureSnapshot } from "../src/contracts/features.js";
 import {ReagentCatalog} from '../src/reagents/catalog.js';
 import {PluginSettingsBackend} from './plugin-settings.js';
 import {SubpluginInstaller} from './subplugin-installer.js';
+import {MotherUpdater} from './mother-updater.js';
 
 
 import {labAgentRoot} from '../src/paths.js';
@@ -57,6 +58,8 @@ export class LabRemoteService extends TypertRemoteService {
 		this.config = config ?? {};
 		// 运行 @Remote 装饰器注册的 initializer（以实例为 this）
 		for (const init of REMOTE_INITIALIZERS) init.call(this);
+		this.motherUpdater = new MotherUpdater(ctx, this.config.motherUpdate ?? {});
+		void this.motherUpdater.markActive();
 	}
 
 	require(name) {
@@ -429,6 +432,10 @@ export class LabRemoteService extends TypertRemoteService {
  async plugins_catalog(){return cleanJson(await this.subpluginsService().catalog());}
  async plugins_install(request){return cleanJson(await this.subpluginsService().install(request));}
  async plugins_install_status(request){return cleanJson(await this.subpluginsService().status(request));}
+ motherUpdaterService(){this.motherUpdater ??= new MotherUpdater(this.ctx, this.config.motherUpdate ?? {});return this.motherUpdater;}
+ async mother_update_check(){return cleanJson(await this.motherUpdaterService().check());}
+ async mother_update_apply(request){return cleanJson(await this.motherUpdaterService().apply(request));}
+ async mother_update_status(){return cleanJson(await this.motherUpdaterService().status());}
  async characterization_submit(request) {
   if(request.kind==='plot'){
    const plot=this.plotPlugin();
@@ -749,6 +756,7 @@ const REMOTE_INITIALIZERS = [
 	...['reagents_search','reagents_choose_source','reagents_open_source'].flatMap(name=>markRemote(LabRemoteService.prototype,name)),
 	...markRemote(LabRemoteService.prototype, 'projects_watch'),
 	...['plugins_list','plugins_set_enabled','plugins_set_order','plugins_catalog','plugins_install','plugins_install_status'].flatMap(name=>markRemote(LabRemoteService.prototype,name)),
+	...['mother_update_check','mother_update_apply','mother_update_status'].flatMap(name=>markRemote(LabRemoteService.prototype,name)),
 	...['projects_choose_file', 'projects_open_file', 'projects_draft_read', 'projects_draft_write'].flatMap(name => markRemote(LabRemoteService.prototype, name)),
 	...markRemote(LabRemoteService.prototype, "capabilities"),
 	...markRemote(LabRemoteService.prototype, "desktop_status"),

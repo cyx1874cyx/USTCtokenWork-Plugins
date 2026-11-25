@@ -30,9 +30,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// ../../build/ibm-lab-agent/node_modules/jszip/dist/jszip.min.js
+// node_modules/.pnpm/jszip@3.10.2/node_modules/jszip/dist/jszip.min.js
 var require_jszip_min = __commonJS({
-  "../../build/ibm-lab-agent/node_modules/jszip/dist/jszip.min.js"(exports, module2) {
+  "node_modules/.pnpm/jszip@3.10.2/node_modules/jszip/dist/jszip.min.js"(exports, module2) {
     !function(e) {
       if ("object" == typeof exports && "undefined" != typeof module2) module2.exports = e();
       else if ("function" == typeof define && define.amd) define([], e);
@@ -4982,15 +4982,107 @@ function DesktopPetSettings({ call }) {
     h("p", null, "支持微信文献元数据、正文/SI 捕获、文献精读、PPT 制作、合成路线登记、核磁标峰与 Origin 绘图。只显示正在执行的任务；等待开始、等待确认及已结束的任务不显示。")
   );
 }
+function MotherUpdates({ call }) {
+  const [state4, setState] = (0, import_react3.useState)(null);
+  const [busy, setBusy] = (0, import_react3.useState)(false);
+  const [error62, setError] = (0, import_react3.useState)("");
+  const [message, setMessage] = (0, import_react3.useState)("");
+  const load2 = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setState(await call("mother_update_check"));
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  (0, import_react3.useEffect)(() => {
+    void load2();
+  }, [call]);
+  const apply2 = async (actions) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const value = await call("mother_update_apply", { actions });
+      setMessage(value?.message ?? "更新器已启动。");
+      if (!actions.includes("mother")) {
+        setTimeout(() => {
+          void load2();
+        }, 3e3);
+        setTimeout(() => {
+          void load2();
+        }, 9e3);
+      }
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const update = state4?.update;
+  const extension = state4?.extension;
+  const result = state4?.result;
+  const versionText = (value) => value ?? "未知";
+  return h(
+    "div",
+    { "data-ibm-mother-updates": true },
+    h("p", null, "母插件更新由独立更新器完成：下载并校验后停止宿主、安装新版本、重启并检查；失败会自动回滚。浏览器扩展更新后需要重启浏览器或重新加载扩展。"),
+    error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null,
+    message ? h("p", { role: "status" }, message) : null,
+    h(
+      "div",
+      { className: "ib-card" },
+      h("h3", null, "母插件 dsh-lab-agent"),
+      state4 ? h(
+        "div",
+        null,
+        h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(state4.currentVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(state4.catalogVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "宿主版本"), h("span", null, versionText(state4.hostVersion) + (state4.hostVersionSource ? "（" + state4.hostVersionSource + "）" : ""))),
+        h("div", { className: "ib-row" }, h("b", null, "安装形态"), h("span", null, state4.mode === "desktop" ? "桌面安装版" : "DSH profile")),
+        update?.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4.canUpdateMother, onClick: () => void apply2(["mother"]) }, busy ? "处理中…" : "更新到 " + update.availableVersion)) : h("p", null, state4.mode === "desktop" ? state4.motherBlockedReason ?? "桌面安装版请使用完整安装包更新。" : update?.reason === "host-incompatible" ? "当前宿主版本不在该版本的兼容范围内。" : update?.reason === "artifact-missing" ? "目录没有当前形态可用的安装包。" : "已是最新版本。"),
+        state4.mode === "desktop" ? h("p", null, "提示：浏览器扩展仍可在此更新。") : null,
+        update?.notes ? h("details", null, h("summary", null, "更新说明"), h("pre", null, update.notes)) : null
+      ) : h("p", null, busy ? "检查中…" : "尚未读取更新信息。"),
+      h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", disabled: busy, onClick: () => void load2() }, busy ? "检查中…" : "重新检查"))
+    ),
+    h(
+      "div",
+      { className: "ib-card" },
+      h("h3", null, "浏览器捕获扩展"),
+      extension ? h(
+        "div",
+        null,
+        h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(extension.currentVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(extension.availableVersion))),
+        extension.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4?.canUpdateExtension, onClick: () => void apply2(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展")) : h("p", null, extension.installed ? "扩展已是最新版本。" : "目录没有可安装的扩展。"),
+        h("p", null, "扩展以开发者模式加载时，更新后请到 edge://extensions 或 chrome://extensions 重新加载，或重启浏览器。")
+      ) : h("p", null, "尚未读取扩展信息。")
+    ),
+    result ? h(
+      "div",
+      { className: "ib-card" },
+      h("h3", null, "上次更新"),
+      h("div", { className: "ib-row" }, h("b", null, "结果"), h("span", null, result.status === "success" ? "成功" : result.status === "rolled-back" ? "已回滚" : result.status === "partial" ? "部分成功" : "失败")),
+      h("div", { className: "ib-row" }, h("b", null, "时间"), h("span", null, result.finishedAt ? new Date(result.finishedAt).toLocaleString() : "未知")),
+      h("p", null, result.message ?? ""),
+      result.log ? h("small", null, "日志：" + result.log) : null
+    ) : null,
+    state4?.pending ? h("div", { className: "ib-card" }, h("h3", null, "更新进行中"), h("p", null, "更新器正在处理 " + (state4.pending.fromVersion ?? "") + " → " + (state4.pending.toVersion ?? "") + "。宿主重启后会自动检查结果。")) : null
+  );
+}
 function PluginSettings({ call }) {
   const [tab, setTab] = (0, import_react3.useState)("templates");
   return h(
     "section",
     { className: "ib-settings", "data-ibm-plugin-settings": true },
     h("h2", null, "iBM 插件设置"),
-    h("p", null, "管理全局模板、运行诊断与桌面宠物。模板设置适用于所有课题。"),
-    h("div", { className: "ib-tm-tabs" }, [["templates", "模板管理"], ["diagnostics", "诊断与版本"], ["pet", "桌面宠物"]].map(([key3, text]) => h("button", { key: key3, className: "ib-tm-tab", "data-active": tab === key3, onClick: () => setTab(key3) }, text))),
-    tab === "templates" ? h(Templates, { call }) : tab === "pet" ? h(DesktopPetSettings, { call }) : h(Diagnostics, { call })
+    h("p", null, "管理全局模板、运行诊断、桌面宠物与母插件更新。模板设置适用于所有课题。"),
+    h("div", { className: "ib-tm-tabs" }, [["templates", "模板管理"], ["diagnostics", "诊断与版本"], ["pet", "桌面宠物"], ["updates", "母插件更新"]].map(([key3, text]) => h("button", { key: key3, className: "ib-tm-tab", "data-active": tab === key3, onClick: () => setTab(key3) }, text))),
+    tab === "templates" ? h(Templates, { call }) : tab === "pet" ? h(DesktopPetSettings, { call }) : tab === "updates" ? h(MotherUpdates, { call }) : h(Diagnostics, { call })
   );
 }
 function registerPluginSettings(ctx) {
@@ -5019,6 +5111,8 @@ var withoutRequest = [
   "note_templates_skeleton_brief",
   "plugins_catalog",
   "plugins_list",
+  "mother_update_check",
+  "mother_update_status",
   "projects_list",
   "python_preflight",
   "runtime_environment",
@@ -5116,6 +5210,7 @@ var withRequest = [
   "plot_workspace_upload",
   "plugins_install",
   "plugins_install_status",
+  "mother_update_apply",
   "plugins_set_enabled",
   "plugins_set_order",
   "project_file_upload",
@@ -6219,7 +6314,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
 var import_react17 = require("react");
 var import_react_dom6 = require("react-dom");
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/external.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
   $brand: () => $brand,
@@ -6482,7 +6577,7 @@ __export(external_exports, {
   xor: () => xor
 });
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/index.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/index.js
 var core_exports2 = {};
 __export(core_exports2, {
   $ZodAny: () => $ZodAny,
@@ -6799,7 +6894,7 @@ __export(core_exports2, {
   withParser: () => withParser
 });
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/util.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -6870,6 +6965,7 @@ __export(util_exports, {
   required: () => required,
   safeExtend: () => safeExtend,
   shallowClone: () => shallowClone,
+  sizeCaps: () => sizeCaps,
   slugify: () => slugify,
   stringifyPrimitive: () => stringifyPrimitive,
   toZod: () => toZod,
@@ -7389,6 +7485,18 @@ function prefixIssues(path, issues) {
 function unwrapMessage(message) {
   return typeof message === "string" ? message : message?.message;
 }
+function sizeCaps(defChecks) {
+  const caps = [];
+  for (const ch of defChecks ?? []) {
+    const d = ch._zod.def;
+    if (!/_(length|size)$|_equals$/.test(d.check))
+      break;
+    const max = d.maximum ?? d.length ?? d.size;
+    if (max >= 0)
+      caps.push([max, ch]);
+  }
+  return caps;
+}
 function attachSchema(issues, start, inst) {
   var _a3;
   for (let i = start; i < issues.length; i++) {
@@ -7642,7 +7750,7 @@ function constantCatch(value) {
   return fn;
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/core.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/core.js
 var _a;
 var NEVER = /* @__PURE__ */ Object.freeze({
   status: "aborted"
@@ -7764,7 +7872,7 @@ function config(newConfig) {
   return globalConfig;
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/errors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/errors.js
 function _getMessage() {
   const internals = this._zod;
   internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -7956,7 +8064,7 @@ function prettifyError(error62) {
   return lines.join("\n");
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/parse.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
   return { callee: params?.callee ?? callee, Err: params?.Err };
 }
@@ -8116,7 +8224,7 @@ var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 };
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync($ZodRealError);
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/regexes.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js
 var regexes_exports = {};
 __export(regexes_exports, {
   anyString: () => anyString,
@@ -8288,7 +8396,7 @@ var sha512_hex = /^[0-9a-fA-F]{128}$/;
 var sha512_base64 = /* @__PURE__ */ fixedBase64(86, "==");
 var sha512_base64url = /* @__PURE__ */ fixedBase64url(86);
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/checks.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a3;
   inst._zod ?? (inst._zod = {});
@@ -8764,7 +8872,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/doc.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/doc.js
 var Doc = class {
   constructor(args = [], closed = {}) {
     this.content = [];
@@ -8805,14 +8913,14 @@ ${content.join("\n")}
   }
 };
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/versions.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 6,
-  patch: 5
+  patch: 7
 };
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/schemas.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a3;
   inst ?? (inst = {});
@@ -9565,6 +9673,31 @@ var $ZodDate = /* @__PURE__ */ $constructor("$ZodDate", (inst, def) => {
     return payload;
   };
 });
+function capSize(inst, size) {
+  const caps = sizeCaps(inst._zod.def.checks);
+  if (!caps.length)
+    return;
+  const cap = Math.min(...caps.map((c) => c[0]));
+  const parse3 = inst._zod.parse;
+  inst._zod.parse = (payload, ctx) => {
+    const n = size(payload.value);
+    if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
+      for (const [max, ch] of sizeCaps(inst._zod.def.checks)) {
+        if (n > max && ch._zod.def.when(payload)) {
+          const start = payload.issues.length;
+          ch._zod.check(payload);
+          payload.issues[start].continue = false;
+          attachSchema(payload.issues, start, inst);
+          return payload;
+        }
+      }
+    }
+    return parse3(payload, ctx);
+  };
+}
+var arraySize = (input3) => Array.isArray(input3) ? input3.length : -1;
+var mapSize = (input3) => input3 instanceof Map ? input3.size : -1;
+var setSize = (input3) => input3 instanceof Set ? input3.size : -1;
 function handleArrayResult(result, final, index2) {
   if (result.issues.length) {
     final.issues.push(...prefixIssues(index2, result.issues));
@@ -9608,6 +9741,7 @@ var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
     }
     return payload;
   };
+  capSize(inst, arraySize);
 });
 function handlePropertyResult(result, final, key3, input3, optin, optout) {
   const isPresent = key3 in input3;
@@ -10564,6 +10698,7 @@ var $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
       return Promise.all(proms).then(() => payload);
     return payload;
   };
+  capSize(inst, mapSize);
 });
 function handleMapResult(keyResult, valueResult, final, key3, input3, inst, ctx) {
   if (keyResult.issues.length) {
@@ -10630,6 +10765,7 @@ var $ZodSet = /* @__PURE__ */ $constructor("$ZodSet", (inst, def) => {
       return Promise.all(proms).then(() => payload);
     return payload;
   };
+  capSize(inst, setSize);
 });
 function handleSetResult(result, final) {
   if (result.issues.length) {
@@ -11226,7 +11362,7 @@ function handleRefineResult(result, payload, input3, inst) {
   }
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/memoizer.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
 var $ZodCyclicError = class extends Error {
   constructor() {
     super(`Cannot parse a reference cycle that closes through a transform`);
@@ -11503,7 +11639,7 @@ function isBackEdge(ctx, value) {
   return backEdges !== void 0 && isRef(value) && backEdges.has(value);
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/index.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/index.js
 var locales_exports = {};
 __export(locales_exports, {
   ar: () => ar_default,
@@ -11571,7 +11707,7 @@ __export(locales_exports, {
   zhTW: () => zh_TW_default
 });
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ar.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ar.js
 var error = () => {
   const Sizable = {
     string: { unit: "حرف", verb: "أن يحوي" },
@@ -11683,7 +11819,7 @@ function ar_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/az.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/az.js
 var error2 = () => {
   const Sizable = {
     string: { unit: "simvol", verb: "olmalıdır" },
@@ -11794,7 +11930,7 @@ function az_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/be.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/be.js
 function getBelarusianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -11963,7 +12099,7 @@ function be_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/bg.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/bg.js
 var error4 = () => {
   const Sizable = {
     string: { unit: "символа", verb: "да съдържа" },
@@ -12089,7 +12225,7 @@ function bg_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/bn.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/bn.js
 var error5 = () => {
   const Sizable = {
     string: { unit: "অক্ষর", verb: "থাকতে হবে" },
@@ -12203,7 +12339,7 @@ function bn_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ca.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ca.js
 var error6 = () => {
   const Sizable = {
     string: { unit: "caràcters", verb: "contenir" },
@@ -12317,7 +12453,7 @@ function ca_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ckb.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ckb.js
 var error7 = () => {
   const Sizable = {
     string: { unit: "پیت", verb: "بێت" },
@@ -12450,7 +12586,7 @@ function ckb_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/cs.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/cs.js
 var error8 = () => {
   const Sizable = {
     string: { unit: "znaků", verb: "mít" },
@@ -12567,7 +12703,7 @@ function cs_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/da.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/da.js
 var error9 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "havde" },
@@ -12688,7 +12824,7 @@ function da_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/de.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/de.js
 var error10 = () => {
   const Sizable = {
     string: { unit: "Zeichen", verb: "zu haben" },
@@ -12802,7 +12938,7 @@ function de_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/el.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/el.js
 var error11 = () => {
   const Sizable = {
     string: { unit: "χαρακτήρες", verb: "να έχει" },
@@ -12915,7 +13051,7 @@ function el_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/en.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/en.js
 var error12 = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -13040,7 +13176,7 @@ function en_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/eo.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/eo.js
 var error13 = () => {
   const Sizable = {
     string: { unit: "karaktrojn", verb: "havi" },
@@ -13155,7 +13291,7 @@ function eo_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/es.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/es.js
 var error14 = () => {
   const Sizable = {
     string: { unit: "caracteres", verb: "tener" },
@@ -13292,7 +13428,7 @@ function es_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/fa.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fa.js
 var error15 = () => {
   const Sizable = {
     string: { unit: "کاراکتر", verb: "داشته باشد" },
@@ -13412,7 +13548,7 @@ function fa_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/fi.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fi.js
 var error16 = () => {
   const Sizable = {
     string: { unit: "merkkiä", subject: "merkkijonon" },
@@ -13530,7 +13666,7 @@ function fi_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/fr.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fr.js
 var error17 = () => {
   const Sizable = {
     string: { unit: "caractères", verb: "avoir" },
@@ -13660,7 +13796,7 @@ function fr_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/fr-CA.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fr-CA.js
 var error18 = () => {
   const Sizable = {
     string: { unit: "caractères", verb: "avoir" },
@@ -13773,7 +13909,7 @@ function fr_CA_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/gu.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/gu.js
 var error19 = () => {
   const Sizable = {
     string: { unit: "અક્ષર", verb: "હોવા જોઈએ" },
@@ -13887,7 +14023,7 @@ function gu_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/he.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/he.js
 var error20 = () => {
   const TypeNames = {
     string: { label: "מחרוזת", gender: "f" },
@@ -14089,7 +14225,7 @@ function he_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/hi.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hi.js
 var error21 = () => {
   const Sizable = {
     string: { unit: "अक्षर", verb: "रखने के लिए" },
@@ -14201,7 +14337,7 @@ function hi_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/hr.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hr.js
 var error22 = () => {
   const Sizable = {
     string: { unit: "znakova", verb: "imati" },
@@ -14328,7 +14464,7 @@ function hr_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/hu.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hu.js
 var error23 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "legyen" },
@@ -14442,7 +14578,7 @@ function hu_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/hy.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hy.js
 function getArmenianPlural(count, one, many) {
   return Math.abs(count) === 1 ? one : many;
 }
@@ -14601,7 +14737,7 @@ function hy_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/id.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/id.js
 var error25 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "memiliki" },
@@ -14713,7 +14849,7 @@ function id_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/is.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/is.js
 var error26 = () => {
   const Sizable = {
     string: { unit: "stafi", verb: "að hafa" },
@@ -14828,7 +14964,7 @@ function is_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/it.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/it.js
 var error27 = () => {
   const Sizable = {
     string: { unit: "caratteri", verb: "avere" },
@@ -14942,7 +15078,7 @@ function it_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ja.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ja.js
 var error28 = () => {
   const Sizable = {
     string: { unit: "文字", verb: "である" },
@@ -15055,7 +15191,7 @@ function ja_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ka.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ka.js
 var error29 = () => {
   const Sizable = {
     string: { unit: "სიმბოლო", verb: "უნდა შეიცავდეს" },
@@ -15173,7 +15309,7 @@ function ka_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/km.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/km.js
 var error30 = () => {
   const Sizable = {
     string: { unit: "តួអក្សរ", verb: "គួរមាន" },
@@ -15289,12 +15425,12 @@ function km_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/kh.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/kh.js
 function kh_default() {
   return km_default();
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/kn.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/kn.js
 var error31 = () => {
   const Sizable = {
     string: { unit: "ಅಕ್ಷರಗಳು", verb: "ಹೊಂದಲು" },
@@ -15410,7 +15546,7 @@ function kn_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ko.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ko.js
 var error32 = () => {
   const Sizable = {
     string: { unit: "문자", verb: "to have" },
@@ -15527,7 +15663,7 @@ function ko_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/lt.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/lt.js
 var capitalizeFirstCharacter = (text) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
@@ -15735,7 +15871,7 @@ function lt_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/mk.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/mk.js
 var error34 = () => {
   const Sizable = {
     string: { unit: "знаци", verb: "да имаат" },
@@ -15850,7 +15986,7 @@ function mk_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ms.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ms.js
 var error35 = () => {
   const Sizable = {
     string: { unit: "aksara", verb: "mempunyai" },
@@ -15963,7 +16099,7 @@ function ms_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ne.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ne.js
 var error36 = () => {
   const Sizable = {
     string: { unit: "अक्षर", verb: "हुनुपर्छ" },
@@ -16075,7 +16211,7 @@ function ne_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/nl.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/nl.js
 var error37 = () => {
   const Sizable = {
     string: { unit: "tekens", verb: "heeft" },
@@ -16191,7 +16327,7 @@ function nl_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/nn.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/nn.js
 var error38 = () => {
   const Sizable = {
     string: { unit: "teikn", verb: "å ha" },
@@ -16305,7 +16441,7 @@ function nn_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/no.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/no.js
 var error39 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "å ha" },
@@ -16419,7 +16555,7 @@ function no_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ota.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ota.js
 var error40 = () => {
   const Sizable = {
     string: { unit: "harf", verb: "olmalıdır" },
@@ -16534,7 +16670,7 @@ function ota_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ps.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ps.js
 var error41 = () => {
   const Sizable = {
     string: { unit: "توکي", verb: "ولري" },
@@ -16654,7 +16790,7 @@ function ps_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/pl.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pl.js
 var error42 = () => {
   const Sizable = {
     string: { unit: "znaków", verb: "mieć" },
@@ -16769,7 +16905,7 @@ function pl_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/pt.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pt.js
 var error43 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -16913,7 +17049,7 @@ function pt_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/pt-BR.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pt-BR.js
 var error44 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -17058,7 +17194,7 @@ function pt_BR_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ro.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ro.js
 var error45 = () => {
   const Sizable = {
     string: { unit: "caractere", verb: "să aibă" },
@@ -17181,7 +17317,7 @@ function ro_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ru.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ru.js
 function getRussianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -17350,7 +17486,7 @@ function ru_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/sk.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sk.js
 var error47 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "mať" },
@@ -17467,7 +17603,7 @@ function sk_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/sl.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sl.js
 var error48 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "imeti" },
@@ -17582,7 +17718,7 @@ function sl_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/sv.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sv.js
 var error49 = () => {
   const Sizable = {
     string: { unit: "tecken", verb: "att ha" },
@@ -17698,7 +17834,7 @@ function sv_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ta.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ta.js
 var error50 = () => {
   const Sizable = {
     string: { unit: "எழுத்துக்கள்", verb: "கொண்டிருக்க வேண்டும்" },
@@ -17814,7 +17950,7 @@ function ta_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/tg.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tg.js
 var error51 = () => {
   const Sizable = {
     string: { unit: "аломат", verb: "дошта бошад" },
@@ -17931,7 +18067,7 @@ function tg_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/th.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/th.js
 var error52 = () => {
   const Sizable = {
     string: { unit: "ตัวอักษร", verb: "ควรมี" },
@@ -18047,7 +18183,7 @@ function th_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/tk.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tk.js
 var error53 = () => {
   const Sizable = {
     string: { unit: "simwol", verb: "bolmaly" },
@@ -18155,7 +18291,7 @@ function tk_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/tr.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tr.js
 var error54 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "olmalı" },
@@ -18266,7 +18402,7 @@ function tr_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/uk.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/uk.js
 var error55 = () => {
   const Sizable = {
     string: { unit: "символів", verb: "матиме" },
@@ -18380,12 +18516,12 @@ function uk_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ua.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ua.js
 function ua_default() {
   return uk_default();
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/ur.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ur.js
 var error56 = () => {
   const Sizable = {
     string: { unit: "حروف", verb: "ہونا" },
@@ -18501,7 +18637,7 @@ function ur_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/uz.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/uz.js
 var error57 = () => {
   const Sizable = {
     string: { unit: "belgi", verb: "bo‘lishi kerak" },
@@ -18615,7 +18751,7 @@ function uz_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/vi.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/vi.js
 var error58 = () => {
   const Sizable = {
     string: { unit: "ký tự", verb: "có" },
@@ -18729,7 +18865,7 @@ function vi_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/zh-CN.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/zh-CN.js
 var error59 = () => {
   const Sizable = {
     string: { unit: "字符", verb: "包含" },
@@ -18844,7 +18980,7 @@ function zh_CN_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/zh-TW.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/zh-TW.js
 var error60 = () => {
   const Sizable = {
     string: { unit: "字元", verb: "擁有" },
@@ -18957,7 +19093,7 @@ function zh_TW_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/locales/yo.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/yo.js
 var error61 = () => {
   const Sizable = {
     string: { unit: "àmi", verb: "ní" },
@@ -19070,7 +19206,7 @@ function yo_default() {
   };
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/registries.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = /* @__PURE__ */ Symbol("ZodOutput");
 var $input = /* @__PURE__ */ Symbol("ZodInput");
@@ -19120,7 +19256,7 @@ function registry() {
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/compile.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/compile.js
 var INVALID = Symbol.for("zod.compile.invalid");
 var FALLBACK_FLAG = Symbol.for("zod.compile.fallback");
 var ZodCompileAsyncError = class extends Error {
@@ -20155,9 +20291,15 @@ function generateNullableCheck(doc, ctx, schema, accessor, buildsValue = true) {
   doc.write(`}`);
   return outputVar;
 }
+function generateSizeGate(doc, schema, size) {
+  for (const [max, check4] of sizeCaps(schema._zod.def.checks)) {
+    doc.write(`if (${size} > ${numericOperand(max, check4._zod.def.check)}) return INVALID;`);
+  }
+}
 function generateArrayCheck(doc, ctx, schema, accessor, buildsValue = true) {
   const def = schema._zod.def;
   doc.write(`if (!Array.isArray(${accessor})) return INVALID;`);
+  generateSizeGate(doc, schema, `${accessor}.length`);
   const outputVar = buildsValue ? newVar(ctx) : null;
   const iVar = newVar(ctx);
   const elemVar = newVar(ctx);
@@ -20557,6 +20699,7 @@ function literalPropertyKey(ctx, key3) {
 function generateMapCheck(doc, ctx, schema, accessor) {
   const def = schema._zod.def;
   doc.write(`if (!(${accessor} instanceof Map)) return INVALID;`);
+  generateSizeGate(doc, schema, `${accessor}.size`);
   const outputVar = newVar(ctx);
   const kVar = newVar(ctx);
   const valVar = newVar(ctx);
@@ -20573,6 +20716,7 @@ function generateMapCheck(doc, ctx, schema, accessor) {
 function generateSetCheck(doc, ctx, schema, accessor) {
   const def = schema._zod.def;
   doc.write(`if (!(${accessor} instanceof Set)) return INVALID;`);
+  generateSizeGate(doc, schema, `${accessor}.size`);
   const outputVar = newVar(ctx);
   const valVar = newVar(ctx);
   doc.write(`const ${outputVar} = new Set();`);
@@ -20717,7 +20861,7 @@ function generateTransformCheck(doc, ctx, schema, accessor) {
   return accessor;
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/api.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
   if (def.checks)
     def.checks = [...def.checks];
@@ -21776,7 +21920,7 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
   return inst;
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/to-json-schema.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source of sources) {
     for (const key3 of Reflect.ownKeys(source)) {
@@ -22306,7 +22450,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   return finalize(ctx, schema);
 };
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/json-schema-processors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key3, value) => {
   if (agg[key3] === void 0 || value > agg[key3])
     agg[key3] = value;
@@ -23054,7 +23198,7 @@ function toJSONSchema(input3, params) {
   return finalize(ctx, input3);
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/json-schema-generator.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-generator.js
 var JSONSchemaGenerator = class {
   /** @deprecated Access via ctx instead */
   get metadataRegistry() {
@@ -23132,10 +23276,10 @@ var JSONSchemaGenerator = class {
   }
 };
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/json-schema.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema.js
 var json_schema_exports = {};
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/schemas.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -23316,7 +23460,7 @@ __export(schemas_exports2, {
   xor: () => xor
 });
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/checks.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/checks.js
 var checks_exports2 = {};
 __export(checks_exports2, {
   endsWith: () => _endsWith,
@@ -23351,7 +23495,7 @@ __export(checks_exports2, {
   uppercase: () => _uppercase
 });
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/errors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key3, make) {
   Object.defineProperty(proto, key3, {
@@ -23397,7 +23541,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, void 0
   Parent: Error
 });
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/parse.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -23411,7 +23555,7 @@ var safeDecode2 = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync2 = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync2 = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/schemas.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
   if (!globalConfig.localeError)
     config(en_default());
@@ -24876,7 +25020,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/compat.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/compat.js
 var ZodIssueCode = {
   invalid_type: "invalid_type",
   too_big: "too_big",
@@ -24902,7 +25046,7 @@ var ZodFirstPartyTypeKind;
 /* @__PURE__ */ (function(ZodFirstPartyTypeKind2) {
 })(ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {}));
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/iso.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/iso.js
 var iso_exports = {};
 __export(iso_exports, {
   ZodISODate: () => ZodISODate,
@@ -24927,7 +25071,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/from-json-schema.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/from-json-schema.js
 var z = {
   ...schemas_exports2,
   ...checks_exports2,
@@ -25660,7 +25804,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/core/visit.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/visit.js
 var RESOLVING = Symbol("z.visit/resolving");
 function visit(schema, fnOrHandlers) {
   const fn = typeof fnOrHandlers === "function" ? fnOrHandlers : (node2, rewritten) => {
@@ -25815,7 +25959,7 @@ function visit(schema, fnOrHandlers) {
   return run(schema);
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/deep-partial.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/deep-partial.js
 function deepPartial(schema) {
   return visit(schema, {
     object: (s) => s.partial(),
@@ -25827,7 +25971,7 @@ function deepPartial(schema) {
   });
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/in-out.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/in-out.js
 function withChecks(side, checks) {
   if (!checks?.length)
     return side;
@@ -25857,7 +26001,7 @@ function output(schema) {
   });
 }
 
-// ../../build/ibm-lab-agent/node_modules/zod/v4/classic/coerce.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
 var coerce_exports = {};
 __export(coerce_exports, {
   bigint: () => bigint3,
@@ -27307,11 +27451,11 @@ function LayoutEditor({ row: row2, rows, projectId, call, onSaved, onClose }) {
     return clone2(row2.layout.doc);
   });
   const [name, setName] = (0, import_react16.useState)(row2.topic), [dpi, setDpi] = (0, import_react16.useState)(row2.layout.dpi), [selected, setSelected] = (0, import_react16.useState)([]), [history, setHistory] = (0, import_react16.useState)([]), [future, setFuture] = (0, import_react16.useState)([]), [busy, setBusy] = (0, import_react16.useState)(false), [error62, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)(""), [adding, setAdding] = (0, import_react16.useState)(false), [columns, setColumns] = (0, import_react16.useState)(2), [gap, setGap] = (0, import_react16.useState)(6), [reference, setReference] = (0, import_react16.useState)("selection"), [zoom, setZoom] = (0, import_react16.useState)(0), [rulers, setRulers] = (0, import_react16.useState)(true), [marquee, setMarquee] = (0, import_react16.useState)(null), [historyIndex, setHistoryIndex] = (0, import_react16.useState)("");
-  const stage = (0, import_react16.useRef)(null), svg = (0, import_react16.useRef)(null), drag = (0, import_react16.useRef)(null), current = (0, import_react16.useRef)(doc), selection = (0, import_react16.useRef)(selected), inFlight = (0, import_react16.useRef)(false), revision = (0, import_react16.useRef)(row2.layout.revision), [size, setSize] = (0, import_react16.useState)({ w: 700, h: 500 });
+  const stage = (0, import_react16.useRef)(null), svg = (0, import_react16.useRef)(null), drag = (0, import_react16.useRef)(null), current = (0, import_react16.useRef)(doc), selection = (0, import_react16.useRef)(selected), inFlight = (0, import_react16.useRef)(false), revision = (0, import_react16.useRef)(row2.layout.revision), [size, setSize2] = (0, import_react16.useState)({ w: 700, h: 500 });
   current.current = doc;
   selection.current = selected;
   (0, import_react16.useEffect)(() => {
-    const node2 = stage.current, fit2 = () => setSize({ w: node2.clientWidth, h: node2.clientHeight });
+    const node2 = stage.current, fit2 = () => setSize2({ w: node2.clientWidth, h: node2.clientHeight });
     fit2();
     const observer = new ResizeObserver(fit2);
     observer.observe(node2);
