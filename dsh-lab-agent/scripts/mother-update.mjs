@@ -14,6 +14,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { readPackageManifest } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
+import { assertExtensionTarget } from "../src/mother-update/extension.js";
 import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
@@ -171,9 +172,10 @@ function validateArtifact(artifact) {
 }
 
 async function applyExtension(plan, cacheDir, stagingDir) {
+	const target = resolve(plan.extension.targetDir);
+	assertExtensionTarget(target);
 	const zipPath = join(cacheDir, safeName(plan.extension.url, "extension-" + plan.extension.version + ".zip"));
 	await downloadArtifact(plan.extension, zipPath, { log });
-	const target = resolve(plan.extension.targetDir);
 	const staging = join(stagingDir, "extension");
 	await rm(staging, { recursive: true, force: true });
 	await mkdir(staging, { recursive: true });

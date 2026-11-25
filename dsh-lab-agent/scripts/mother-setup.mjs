@@ -2526,7 +2526,7 @@ var require_BufferList = __commonJS({
         this.head = this.tail = null;
         this.length = 0;
       };
-      BufferList.prototype.join = function join6(s) {
+      BufferList.prototype.join = function join7(s) {
         if (this.length === 0) return "";
         var p = this.head;
         var ret = "" + p.data;
@@ -11988,9 +11988,9 @@ var require_lib3 = __commonJS({
 // scripts/mother-setup.src.mjs
 var import_semver3 = __toESM(require_semver2(), 1);
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync4 } from "node:fs";
+import { existsSync as existsSync5 } from "node:fs";
 import { cp as cp2, mkdir as mkdir4, readFile as readFile4, rename as rename2, rm as rm2, stat as stat2, writeFile as writeFile3 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname5, join as join5, resolve as resolve5 } from "node:path";
+import { basename as basename2, dirname as dirname5, join as join6, resolve as resolve5 } from "node:path";
 
 // src/mother-update/catalog.js
 var import_semver = __toESM(require_semver2(), 1);
@@ -12327,11 +12327,26 @@ async function downloadArtifact(artifact, target, { log: log2 = () => {
   return target;
 }
 
+// src/mother-update/extension.js
+import { existsSync as existsSync2, readFileSync as readFileSync2, readdirSync, statSync } from "node:fs";
+import { join as join3 } from "node:path";
+function assertExtensionTarget(target) {
+  if (!existsSync2(target)) return;
+  if (!statSync(target).isDirectory()) throw new Error("\u6269\u5C55\u76EE\u6807\u4E0D\u662F\u76EE\u5F55\uFF1A" + target);
+  if (!readdirSync(target).length) return;
+  try {
+    const marker = JSON.parse(readFileSync2(join3(target, "extension.json"), "utf8"));
+    if (marker?.schema === 1) return;
+  } catch {
+  }
+  throw new Error("\u6269\u5C55\u76EE\u6807\u76EE\u5F55\u975E\u7A7A\uFF0C\u4E14\u4E0D\u662F\u672C\u6269\u5C55\u7684\u5B89\u88C5\u76EE\u5F55\uFF1A" + target);
+}
+
 // src/mother-update/zip.js
 var import_jszip = __toESM(require_lib3(), 1);
-import { existsSync as existsSync2, readdirSync } from "node:fs";
+import { existsSync as existsSync3, readdirSync as readdirSync2 } from "node:fs";
 import { mkdir as mkdir3, writeFile as writeFile2 } from "node:fs/promises";
-import { isAbsolute, join as join3, relative, resolve as resolve3 } from "node:path";
+import { isAbsolute, join as join4, relative, resolve as resolve3 } from "node:path";
 async function extractZipTo(buffer, destination) {
   const zip = await import_jszip.default.loadAsync(buffer);
   const root = resolve3(destination);
@@ -12347,18 +12362,18 @@ async function extractZipTo(buffer, destination) {
   return root;
 }
 function extensionRoot(directory) {
-  if (existsSync2(join3(directory, "manifest.json"))) return directory;
-  const directories = readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  if (existsSync3(join4(directory, "manifest.json"))) return directory;
+  const directories = readdirSync2(directory, { withFileTypes: true }).filter((entry) => entry.isDirectory());
   if (directories.length === 1) {
-    const candidate = join3(directory, directories[0].name);
-    if (existsSync2(join3(candidate, "manifest.json"))) return candidate;
+    const candidate = join4(directory, directories[0].name);
+    if (existsSync3(join4(candidate, "manifest.json"))) return candidate;
   }
   return directory;
 }
 
 // electron-next/release-runtime.mjs
-import { cpSync, existsSync as existsSync3, mkdirSync, readFileSync as readFileSync2, writeFileSync, lstatSync, realpathSync, renameSync, symlinkSync, mkdtempSync } from "node:fs";
-import { dirname as dirname4, join as join4, resolve as resolve4, relative as relative2, isAbsolute as isAbsolute2 } from "node:path";
+import { cpSync, existsSync as existsSync4, mkdirSync, readFileSync as readFileSync3, writeFileSync, lstatSync, realpathSync, renameSync, symlinkSync, mkdtempSync } from "node:fs";
+import { dirname as dirname4, join as join5, resolve as resolve4, relative as relative2, isAbsolute as isAbsolute2 } from "node:path";
 import { gunzipSync } from "node:zlib";
 
 // node_modules/.pnpm/js-yaml@4.3.2/node_modules/js-yaml/dist/js-yaml.mjs
@@ -15500,12 +15515,12 @@ if (flag("--help") || flag("-h")) {
 }
 var home = resolveDshHome(arg("--home"));
 var profile = arg("--profile") ?? "ibm-lab";
-var profileDir = join5(home, "profiles", profile);
+var profileDir = join6(home, "profiles", profile);
 var channel = arg("--channel") ?? "rc";
 var catalogLocation = resolveCatalogLocation(arg("--catalog"));
 var publicKeyFile = arg("--public-key-file") ? resolve5(arg("--public-key-file")) : void 0;
 var publicKey = publicKeyFile ? await readFile4(publicKeyFile, "utf8") : process.env.IBM_LAB_MOTHER_PUBLIC_KEY;
-var extensionDir = resolve5(arg("--extension-dir") ?? join5(home, "lab-agent", "extension"));
+var extensionDir = resolve5(arg("--extension-dir") ?? join6(home, "lab-agent", "extension"));
 var log = (message) => process.stdout.write("[" + (/* @__PURE__ */ new Date()).toISOString() + "] " + message + "\n");
 await main().catch((error) => {
   process.stderr.write("\u5B89\u88C5\u5931\u8D25\uFF1A" + (error?.stack ?? error?.message ?? String(error)) + "\n");
@@ -15530,10 +15545,10 @@ async function main() {
     return;
   }
   await stopRunningHost(arg("--stop-pid"));
-  const cacheDir = join5(home, "lab-agent", "updates", "setup", catalog.version);
-  const tarball = join5(cacheDir, safeName(artifact.url, catalog.package + "-" + catalog.version + ".tgz"));
+  const cacheDir = join6(home, "lab-agent", "updates", "setup", catalog.version);
+  const tarball = join6(cacheDir, safeName(artifact.url, catalog.package + "-" + catalog.version + ".tgz"));
   await downloadArtifact(artifact, tarball, { log });
-  const stagedDir = join5(cacheDir, "staging");
+  const stagedDir = join6(cacheDir, "staging");
   await rm2(stagedDir, { recursive: true, force: true });
   await extractPackageArchive(await readFile4(tarball), stagedDir);
   const staged = await readPackageManifest(stagedDir);
@@ -15546,7 +15561,7 @@ async function main() {
   const pluginFailures = await installSelectedPlugins(cli, catalog.version, cacheDir);
   if (pluginFailures.length) log("\u4EE5\u4E0B\u5B50\u63D2\u4EF6\u672A\u5B89\u88C5\u6210\u529F\uFF1A" + pluginFailures.join("\uFF1B"));
   if (extensionArtifact) await installExtension(extensionArtifact, catalog.extension?.version ?? null, cacheDir);
-  const configFile = join5(home, "lab-agent", "updater.json");
+  const configFile = join6(home, "lab-agent", "updater.json");
   const existing = readUpdaterConfig(home);
   await writeJsonAtomic(configFile, {
     ...existing,
@@ -15562,7 +15577,7 @@ function resolveCli() {
   const configured = arg("--cli");
   if (configured) {
     const path = resolve5(configured);
-    if (!existsSync4(path)) throw new Error("--cli \u6307\u5B9A\u7684\u8DEF\u5F84\u4E0D\u5B58\u5728\uFF1A" + path);
+    if (!existsSync5(path)) throw new Error("--cli \u6307\u5B9A\u7684\u8DEF\u5F84\u4E0D\u5B58\u5728\uFF1A" + path);
     if (/\.(cmd|bat)$/i.test(path)) return { kind: "cmd", command: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c"], target: path };
     if (/\.(js|mjs|cjs)$/i.test(path)) return { kind: "node", command: process.execPath, args: [path] };
     return { kind: "exe", command: path, args: [] };
@@ -15573,8 +15588,8 @@ function resolveCli() {
 }
 async function ensureProfile(profileDir2, profile2) {
   await mkdir4(profileDir2, { recursive: true });
-  const manifestFile = join5(profileDir2, "package.json");
-  if (!existsSync4(manifestFile)) {
+  const manifestFile = join6(profileDir2, "package.json");
+  if (!existsSync5(manifestFile)) {
     await writeJsonAtomic(manifestFile, {
       name: "dsh-profile-" + profile2,
       private: true,
@@ -15582,11 +15597,11 @@ async function ensureProfile(profileDir2, profile2) {
       dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"] } }
     }, { mode: 420 });
   }
-  if (!existsSync4(join5(profileDir2, "cordis.yml"))) await writeFile3(join5(profileDir2, "cordis.yml"), "[]\n");
-  if (!existsSync4(join5(profileDir2, "pnpm-workspace.yaml"))) await writeFile3(join5(profileDir2, "pnpm-workspace.yaml"), "packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n");
+  if (!existsSync5(join6(profileDir2, "cordis.yml"))) await writeFile3(join6(profileDir2, "cordis.yml"), "[]\n");
+  if (!existsSync5(join6(profileDir2, "pnpm-workspace.yaml"))) await writeFile3(join6(profileDir2, "pnpm-workspace.yaml"), "packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n");
 }
 async function stopRunningHost(stopPid) {
-  const active = await readJson(join5(home, "lab-agent", "updates", "active.json"), null);
+  const active = await readJson(join6(home, "lab-agent", "updates", "active.json"), null);
   const pid = stopPid ? Number(stopPid) : active?.pid;
   if (!pid || !alive(pid)) return;
   if (!stopPid) throw new Error("\u68C0\u6D4B\u5230 DSH \u6B63\u5728\u8FD0\u884C\uFF08PID " + pid + "\uFF09\u3002\u8BF7\u5148\u9000\u51FA DSH\uFF0C\u6216\u52A0 --stop-pid " + pid);
@@ -15614,7 +15629,7 @@ async function resolveExtensionArtifact(catalog) {
   const local = arg("--extension-zip");
   if (local) {
     const path = resolve5(local);
-    if (!existsSync4(path)) throw new Error("--extension-zip \u4E0D\u5B58\u5728\uFF1A" + path);
+    if (!existsSync5(path)) throw new Error("--extension-zip \u4E0D\u5B58\u5728\uFF1A" + path);
     const information = await stat2(path);
     const sha256 = arg("--extension-sha256") ?? await hashFile(path);
     return { id: "extension-local", url: path, size: information.size, sha256 };
@@ -15628,19 +15643,20 @@ async function resolveExtensionArtifact(catalog) {
   return artifact;
 }
 async function installExtension(artifact, version, cacheDir) {
-  const zipPath = join5(cacheDir, safeName(artifact.url, "extension.zip"));
+  const target = resolve5(extensionDir);
+  assertExtensionTarget(target);
+  const zipPath = join6(cacheDir, safeName(artifact.url, "extension.zip"));
   await downloadArtifact(artifact, zipPath, { log });
-  const staging = join5(cacheDir, "extension-staging");
+  const staging = join6(cacheDir, "extension-staging");
   await rm2(staging, { recursive: true, force: true });
   await mkdir4(staging, { recursive: true });
   await extractZipTo(await readFile4(zipPath), staging);
   const source = extensionRoot(staging);
-  const manifest = JSON.parse(await readFile4(join5(source, "manifest.json"), "utf8"));
+  const manifest = JSON.parse(await readFile4(join6(source, "manifest.json"), "utf8"));
   if (version && manifest.version !== version) throw new Error("\u6269\u5C55\u5305\u7248\u672C\u4E0D\u5339\u914D\uFF1A" + manifest.version + "\uFF0C\u671F\u671B " + version);
-  await writeJsonAtomic(join5(source, "extension.json"), { schema: 1, version: version ?? manifest.version, installedAt: (/* @__PURE__ */ new Date()).toISOString(), source: artifact.url });
-  const target = resolve5(extensionDir);
+  await writeJsonAtomic(join6(source, "extension.json"), { schema: 1, version: version ?? manifest.version, installedAt: (/* @__PURE__ */ new Date()).toISOString(), source: artifact.url });
   const backup = target + ".backup-" + Date.now();
-  const existed = existsSync4(target);
+  const existed = existsSync5(target);
   await mkdir4(resolve5(target, ".."), { recursive: true });
   if (existed) await rename2(target, backup);
   try {
@@ -15664,7 +15680,7 @@ function selectedPluginIds() {
 async function readSubpluginCatalog(motherVersion) {
   const configured = arg("--subplugin-catalog") ?? process.env.IBM_LAB_SUBPLUGIN_CATALOG;
   const locations = configured ? [configured] : [
-    join5(home, "lab-agent", "subplugins.catalog.json"),
+    join6(home, "lab-agent", "subplugins.catalog.json"),
     "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/" + motherVersion + ".json",
     "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/" + motherVersion + ".json"
   ];
@@ -15732,19 +15748,19 @@ async function installSelectedPlugins(cli, motherVersion, cacheDir) {
   return failures;
 }
 async function installPlugin(cli, id, plugin, cacheDir) {
-  const installedFile = join5(profileDir, "node_modules", ...plugin.package.split("/"), "package.json");
-  if (existsSync4(installedFile)) {
+  const installedFile = join6(profileDir, "node_modules", ...plugin.package.split("/"), "package.json");
+  if (existsSync5(installedFile)) {
     const installed = JSON.parse(await readFile4(installedFile, "utf8"));
     if (import_semver3.default.valid(installed.version) && import_semver3.default.gte(installed.version, plugin.version)) {
       log("\u5B50\u63D2\u4EF6\u5DF2\u662F\u6700\u65B0\uFF1A" + plugin.package + "@" + installed.version);
       return;
     }
   }
-  const folder = join5(cacheDir, "plugins", id.replace(/[^A-Za-z0-9._-]/g, "_"));
+  const folder = join6(cacheDir, "plugins", id.replace(/[^A-Za-z0-9._-]/g, "_"));
   const artifact = plugin.sources[0];
-  const tarball = join5(folder, safeName(artifact.url, plugin.package.replace("/", "-") + "-" + plugin.version + ".tgz"));
+  const tarball = join6(folder, safeName(artifact.url, plugin.package.replace("/", "-") + "-" + plugin.version + ".tgz"));
   await downloadArtifact({ ...artifact, sha256: artifact.sha256 ?? plugin.sha256, size: artifact.size ?? plugin.size }, tarball, { log });
-  const staging = join5(folder, "staging");
+  const staging = join6(folder, "staging");
   await rm2(staging, { recursive: true, force: true });
   await extractPackageArchive(await readFile4(tarball), staging);
   const manifest = await readPackageManifest(staging);

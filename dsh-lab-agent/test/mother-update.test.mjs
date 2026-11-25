@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { lstat, mkdtemp, readFile, rm, symlink, unlink, writeFile, mkdir } from "node:fs/promises";
@@ -19,6 +20,7 @@ import {
 import { activateBundle, installMotherCommand, installMotherPackage } from "../src/mother-update/dsh-cli.js";
 import { acquireLock, lockActive, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli } from "../src/mother-update/host.js";
 import { MotherUpdater } from "../lib/mother-updater.js";
+import { assertExtensionTarget } from "../src/mother-update/extension.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
@@ -226,44 +228,101 @@ test("public key files written by setup are used by later updates", async t => {
 	}
 });
 
+test("extension targets must be empty or a previous extension install", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-ext-target-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const missing = join(root, "missing");
+	assertExtensionTarget(missing);
+	const empty = join(root, "empty");
+	await mkdir(empty);
+	assertExtensionTarget(empty);
+	const installed = join(root, "installed");
+	await mkdir(installed);
+	await writeFile(join(installed, "extension.json"), JSON.stringify({ schema: 1, version: "0.11.0" }));
+	assertExtensionTarget(installed);
+	const unrelated = join(root, "unrelated");
+	await mkdir(unrelated);
+	await writeFile(join(unrelated, "notes.txt"), "keep me");
+	assert.throws(() => assertExtensionTarget(unrelated), /不是本扩展/);
+	await writeFile(join(root, "file"), "x");
+	assert.throws(() => assertExtensionTarget(join(root, "file")), /不是目录/);
+});
+
 test("local catalog paths are persisted as absolute paths", () => {
 	assert.equal(resolveCatalogLocation("release/mother.catalog.json"), resolve("release/mother.catalog.json"));
 	assert.equal(resolveCatalogLocation("https://example.com/mother/rc.json"), "https://example.com/mother/rc.json");
 	assert.equal(resolveCatalogLocation(undefined), undefined);
 });
 
-test("profile restore keeps pnpm dependency resolution working", async t => {
+test("profile restore reloads pnpm dependencies after old versions are pruned", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-profile-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const profileDir = join(root, "profile");
 	const modules = join(profileDir, "node_modules");
-	const container = join(modules, ".pnpm", "dsh-lab-agent@old", "node_modules");
-	const packageDir = join(container, "dsh-lab-agent");
-	const depDir = join(modules, ".pnpm", "dep@1", "node_modules", "dep");
+	const virtual = join(modules, ".pnpm");
+	const containers = {
+		mother: join(virtual, "dsh-lab-agent@old", "node_modules"),
+		dep: join(virtual, "fixture-dep@1", "node_modules"),
+		nested: join(virtual, "nested-dep@1", "node_modules")
+	};
 	const backup = join(root, "backup");
-	await mkdir(packageDir, { recursive: true });
-	await mkdir(depDir, { recursive: true });
-	await writeFile(join(packageDir, "package.json"), JSON.stringify({ name: "dsh-lab-agent", version: "0.8.0-rc.19", main: "index.js", dependencies: { dep: "1.0.0" } }));
-	await writeFile(join(packageDir, "index.js"), "module.exports = require('dep');\n");
-	await writeFile(join(depDir, "package.json"), JSON.stringify({ name: "dep", version: "1.0.0", main: "index.js" }));
-	await writeFile(join(depDir, "index.js"), "module.exports = 'dep-ok';\n");
+	await writePackage(join(containers.mother, "dsh-lab-agent"), { name: "dsh-lab-agent", version: "0.8.0-rc.19", main: "index.js", dependencies: { "fixture-dep": "1.0.0" } }, "module.exports = require('fixture-dep');\n");
+	await writePackage(join(containers.dep, "fixture-dep"), { name: "fixture-dep", version: "1.0.0", main: "index.js", dependencies: { "nested-dep": "1.0.0" } }, "module.exports = require('nested-dep');\n");
+	await writePackage(join(containers.nested, "nested-dep"), { name: "nested-dep", version: "1.0.0", main: "index.js" }, "module.exports = 'dep-ok';\n");
 	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab" }));
 	const linkType = process.platform === "win32" ? "junction" : "dir";
-	await symlink(depDir, join(container, "dep"), linkType);
-	await symlink(packageDir, join(modules, "dsh-lab-agent"), linkType);
+	await symlink(join(containers.dep, "fixture-dep"), join(containers.mother, "fixture-dep"), linkType);
+	await symlink(join(containers.nested, "nested-dep"), join(containers.dep, "nested-dep"), linkType);
+	await symlink(join(containers.mother, "dsh-lab-agent"), join(modules, "dsh-lab-agent"), linkType);
 	const entry = join(modules, "dsh-lab-agent", "index.js");
-	const load = suffix => import(pathToFileURL(entry).href + "?" + suffix).then(module => module.default);
-	assert.equal(await load("before"), "dep-ok");
+	assert.equal(loadInNewProcess(entry), "dep-ok");
 
 	const plan = { profileDir };
 	await snapshotProfile(plan, backup);
-	await rm(join(modules, ".pnpm", "dsh-lab-agent@old"), { recursive: true, force: true });
+	for (const name of ["dsh-lab-agent@old", "fixture-dep@1", "nested-dep@1"]) await rm(join(virtual, name), { recursive: true, force: true });
 	await unlink(join(modules, "dsh-lab-agent")).catch(() => {});
 	await restoreProfile(plan, backup);
-	assert.equal(await load("after"), "dep-ok");
-	assert.equal(JSON.parse(await readFile(join(modules, "dsh-lab-agent", "package.json"), "utf8")).version, "0.8.0-rc.19");
+	assert.equal(loadInNewProcess(entry), "dep-ok");
 	assert.equal((await lstat(join(modules, "dsh-lab-agent"))).isSymbolicLink(), true);
 });
+
+test("profile restore supports an external pnpm virtual store", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-external-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const profileDir = join(root, "profile");
+	const modules = join(profileDir, "node_modules");
+	const store = join(root, "virtual-store");
+	const container = join(store, "dsh-lab-agent@old", "node_modules");
+	const packageDir = join(container, "dsh-lab-agent");
+	const backup = join(root, "backup");
+	await mkdir(modules, { recursive: true });
+	await writePackage(packageDir, { name: "dsh-lab-agent", version: "0.8.0-rc.19", main: "index.js" }, "module.exports = 'external-ok';\n");
+	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab" }));
+	const linkType = process.platform === "win32" ? "junction" : "dir";
+	await symlink(packageDir, join(modules, "dsh-lab-agent"), linkType);
+	const entry = join(modules, "dsh-lab-agent", "index.js");
+	assert.equal(loadInNewProcess(entry), "external-ok");
+
+	const plan = { profileDir };
+	await snapshotProfile(plan, backup);
+	await rm(store, { recursive: true, force: true });
+	await unlink(join(modules, "dsh-lab-agent")).catch(() => {});
+	await restoreProfile(plan, backup);
+	assert.equal(loadInNewProcess(entry), "external-ok");
+	assert.equal((await lstat(join(modules, "dsh-lab-agent"))).isSymbolicLink(), true);
+});
+
+async function writePackage(directory, manifest, source) {
+	await mkdir(directory, { recursive: true });
+	await writeFile(join(directory, "package.json"), JSON.stringify(manifest));
+	await writeFile(join(directory, "index.js"), source);
+}
+
+function loadInNewProcess(entry) {
+	const url = pathToFileURL(entry).href;
+	const code = "import(" + JSON.stringify(url) + ").then(module => process.stdout.write(String(module.default)))";
+	return execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" }).trim();
+}
 
 test("updater reads the signed catalog and public key from updater.json", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-config-"));
