@@ -48,14 +48,17 @@ function parseAnnotationAnswer(raw, item) {
 	try {
 		parsed = JSON.parse(text);
 	} catch {
-		const match = text.startsWith('{') && text.match(/"shortAnswer"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-		if (match) {
-			try { parsed = { shortAnswer: JSON.parse(`"${match[1]}"`) }; } catch { parsed = { shortAnswer: text }; }
+		if (text.startsWith('{') || text.startsWith('[')) {
+			// JSON 被截断时只接受可解码的 shortAnswer，避免把半截 JSON 当回答展示。
+			const match = text.match(/"shortAnswer"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+			if (match) {
+				try { parsed = { shortAnswer: JSON.parse(`"${match[1]}"`) }; } catch { parsed = undefined; }
+			}
 		} else {
 			parsed = { shortAnswer: text };
 		}
 	}
-	const shortAnswer = cleanupText(parsed?.shortAnswer ?? text, 4000);
+	const shortAnswer = cleanupText(typeof parsed === 'string' ? parsed : parsed?.shortAnswer, 4000);
 	if (!shortAnswer) return undefined;
 	const basis = Array.isArray(parsed?.basis)
 		? parsed.basis.map((row) => ({ page: Math.max(1, Number(row?.page) || item.page), quote: cleanupText(row?.quote, 800) })).filter((row) => row.quote)
@@ -273,6 +276,7 @@ export const annotationMethods = {
 			if (!target) throw Error('批注不存在或已删除');
 			target.shortAnswer = text;
 			target.edited = true;
+			target.truncated = false;
 			target.status = 'answered';
 			target.updatedAt = stamp();
 			return target;
@@ -293,6 +297,7 @@ export const annotationMethods = {
 				target.status = 'pending';
 				target.error = '';
 				target.draftAnswer = '';
+				target.truncated = false;
 				target.updatedAt = stamp();
 				return target;
 			});
@@ -315,6 +320,7 @@ export const annotationMethods = {
 			target.modelAnswer = target.draftAnswer;
 			target.draftAnswer = '';
 			target.edited = false;
+			target.truncated = false;
 			target.status = 'answered';
 			target.updatedAt = stamp();
 			return target;
@@ -405,6 +411,7 @@ export const annotationMethods = {
 				} else {
 					item.status = 'answered';
 					item.error = '';
+					item.truncated = answer.truncated === true;
 					item.modelAnswer = answer.shortAnswer;
 					if (!item.edited) item.shortAnswer = answerText;
 					item.basis = answer.basis;

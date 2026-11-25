@@ -180,6 +180,7 @@ test("a truncated answer keeps its generated text when the larger-budget retry i
 	assert.equal(item.error, "");
 	assert.equal(item.modelAnswer, "已经写完的正文");
 	assert.equal(item.shortAnswer, "已经写完的正文（回答因长度上限被截断，可重试获取完整内容）");
+	assert.equal(item.truncated, true);
 	assert.equal(item.messages.at(-1).role, "assistant");
 	assert.equal(item.messages.at(-1).text, item.shortAnswer);
 });
@@ -221,6 +222,66 @@ test("a network retry does not consume the larger-budget retry", async (t) => {
 	assert.equal(item.status, "answered");
 	assert.equal(item.error, "");
 	assert.equal(item.shortAnswer, "第三次成功");
+});
+
+test("a mid-string truncation is not written back as raw JSON", async (t) => {
+	for (const raw of ['{"shortAnswer":"实验结果显示', "{"]) {
+		const { service, read } = await setup(t, annotation({
+			status: "failed",
+			shortAnswer: "",
+			modelAnswer: "",
+			error: "旧错误",
+			messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+		}));
+		const { ctx } = fakeModelContext([truncatedAnswerTurn(raw), lengthCappedTurn()]);
+		service.ctx = ctx;
+		await service.annotationsRetry({ projectId, bundleId, annotationId });
+		await settle(service);
+		const item = (await read()).items[0];
+		assert.equal(item.status, "failed", raw);
+		assert.equal(item.shortAnswer, "", raw);
+		assert.equal(item.truncated, false, raw);
+		assert.equal(item.error, "模型推理超出长度上限，未能生成回答，请重试或缩短问题", raw);
+		assert.deepEqual(item.messages.map((message) => message.role), ["user"], raw);
+	}
+});
+
+test("retrying a truncated answer clears the truncation flag before regenerating", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "answered",
+		truncated: true,
+		shortAnswer: "部分正文（回答因长度上限被截断，可重试获取完整内容）",
+		modelAnswer: "部分正文"
+	}));
+	let release;
+	const gate = new Promise((resolve) => { release = resolve; });
+	service.annotationAnswer = async () => {
+		await gate;
+		return { shortAnswer: "完整回答", basis: [], sources: [] };
+	};
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	const pending = (await read()).items[0];
+	assert.equal(pending.truncated, false);
+	assert.ok(pending.status === "pending" || pending.status === "running");
+	release();
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.truncated, false);
+	assert.equal(item.shortAnswer, "完整回答");
+});
+
+test("editing a truncated answer clears the truncation flag", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "answered",
+		truncated: true,
+		shortAnswer: "部分正文（回答因长度上限被截断，可重试获取完整内容）"
+	}));
+	await service.annotationsUpdate({ projectId, bundleId, annotationId, shortAnswer: "手工补全的回答" });
+	const item = (await read()).items[0];
+	assert.equal(item.truncated, false);
+	assert.equal(item.edited, true);
+	assert.equal(item.shortAnswer, "手工补全的回答");
 });
 
 test("a follow-up cannot be silently dropped while an answer is running", async (t) => {

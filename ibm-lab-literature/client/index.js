@@ -51401,6 +51401,7 @@ var annotationStatusText = (item) => {
   if (item.status === "pending") return "待生成";
   if (item.status === "running") return "生成中…";
   if (item.status === "failed") return "生成失败，可重试";
+  if (item.truncated) return "回答已截断，可重试";
   return item.edited ? "已手动编辑" : "已回答";
 };
 var mergeHighlightRects = (rects = []) => {
@@ -52251,7 +52252,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
           item.sources.map((row, sourceIndex) => h("a", { key: sourceIndex, href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.title || row.url))
         ) : null,
         item.error ? h("div", { className: "ib-anno-card-error" }, item.error) : null,
-        item.status === "failed" ? h("button", { type: "button", className: "ib-anno-retry", onClick: (event) => {
+        item.status === "failed" || item.truncated ? h("button", { type: "button", className: "ib-anno-retry", onClick: (event) => {
           event.stopPropagation();
           void retry(item);
         } }, "重试") : null,
