@@ -51183,7 +51183,7 @@ function createPdfScrollSync({ flowFor, linked, onPosition, requestFrame = (call
 
 // client/src/reader/reader-pdf-flow.js
 var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, onWheelZoom, failed }) {
-  const viewerElement = (0, import_react22.useRef)(), engine = (0, import_react22.useRef)(), drag = (0, import_react22.useRef)(), frame = (0, import_react22.useRef)(0), current = (0, import_react22.useRef)();
+  const viewerElement = (0, import_react22.useRef)(), engine = (0, import_react22.useRef)(), drag = (0, import_react22.useRef)(), frame = (0, import_react22.useRef)(0), current = (0, import_react22.useRef)(), wheel = (0, import_react22.useRef)({ amount: 0, time: 0 });
   current.current = { active, zoom, failed, onLayout, onLoading, onError, onWheelZoom };
   const report = (0, import_react22.useCallback)(() => {
     const flow = scrollRef.current, props = current.current, view = engine.current?.viewer;
@@ -51312,7 +51312,14 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
     const onWheel = (event) => {
       if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
       event.preventDefault();
-      current.current.onWheelZoom?.(event.deltaY < 0 ? 1 : -1);
+      const amount = event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1), state4 = wheel.current, now = performance.now();
+      if (now - state4.time > 400 || state4.amount && Math.sign(state4.amount) !== Math.sign(amount)) state4.amount = 0;
+      state4.time = now;
+      state4.amount += amount;
+      if (Math.abs(state4.amount) < 80) return;
+      const direction = state4.amount < 0 ? 1 : -1;
+      state4.amount = 0;
+      current.current.onWheelZoom?.(direction);
     };
     flow.addEventListener("wheel", onWheel, { passive: false });
     return () => flow.removeEventListener("wheel", onWheel);
