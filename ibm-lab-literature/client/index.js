@@ -51182,9 +51182,9 @@ function createPdfScrollSync({ flowFor, linked, onPosition, requestFrame = (call
 }
 
 // client/src/reader/reader-pdf-flow.js
-var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, failed }) {
+var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, onWheelZoom, failed }) {
   const viewerElement = (0, import_react22.useRef)(), engine = (0, import_react22.useRef)(), drag = (0, import_react22.useRef)(), frame = (0, import_react22.useRef)(0), current = (0, import_react22.useRef)();
-  current.current = { active, zoom, failed, onLayout, onLoading, onError };
+  current.current = { active, zoom, failed, onLayout, onLoading, onError, onWheelZoom };
   const report = (0, import_react22.useCallback)(() => {
     const flow = scrollRef.current, props = current.current, view = engine.current?.viewer;
     if (!props.active || !flow?.clientHeight) {
@@ -51306,6 +51306,17 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
     observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, [scrollRef, resize]);
+  (0, import_react22.useEffect)(() => {
+    const flow = scrollRef.current;
+    if (!flow) return;
+    const onWheel = (event) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
+      event.preventDefault();
+      current.current.onWheelZoom?.(event.deltaY < 0 ? 1 : -1);
+    };
+    flow.addEventListener("wheel", onWheel, { passive: false });
+    return () => flow.removeEventListener("wheel", onWheel);
+  }, [scrollRef]);
   (0, import_react22.useLayoutEffect)(() => {
     if (active) resize();
     report();
@@ -59888,6 +59899,16 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     scroll.current.move(side, scroll.current.capture(side));
     setZoom((old) => linked ? { original: value, zh: value } : { ...old, [side]: value });
   };
+  const zoomRef = (0, import_react25.useRef)(zoom);
+  zoomRef.current = zoom;
+  const wheelZoom = (side, direction) => {
+    if (direction < 0 && zoomRef.current[side] <= 0.5 || direction > 0 && zoomRef.current[side] >= 3) return;
+    scroll.current.move(side, scroll.current.capture(side));
+    setZoom((old) => {
+      const next = Math.max(0.5, Math.min(3, Math.round((old[side] + direction * 0.25) * 100) / 100));
+      return next === old[side] ? old : linked ? { original: next, zh: next } : { ...old, [side]: next };
+    });
+  };
   const navigate = (side, number) => {
     const d = panePdf(side), n = Math.max(1, Math.min(d?.numPages ?? 1, number || 1));
     scroll.current.move(side, { page: n, fraction: 0 });
@@ -59941,7 +59962,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     );
   };
   const pane = (side) => {
-    const active = mode === "dual" || mode === side || side === "original" && ["report", "ppt"].includes(mode), material = selected(side), props = { side, zoom: zoom[side], active, scrollRef: side === "zh" ? right : left, onScroll, onError, hand, textLayer, onLayout, onLoading };
+    const active = mode === "dual" || mode === side || side === "original" && ["report", "ppt"].includes(mode), material = selected(side), props = { side, zoom: zoom[side], active, scrollRef: side === "zh" ? right : left, onScroll, onError, hand, textLayer, onLayout, onLoading, onWheelZoom: (direction) => wheelZoom(side, direction) };
     const body = h(
       "div",
       { className: "ib-pdf-body" },
