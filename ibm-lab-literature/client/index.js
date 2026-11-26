@@ -51312,14 +51312,14 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
     const onWheel = (event) => {
       if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
       event.preventDefault();
-      const amount = event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1), state4 = wheel.current, now = performance.now();
-      if (now - state4.time > 400 || state4.amount && Math.sign(state4.amount) !== Math.sign(amount)) state4.amount = 0;
+      const delta = -event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1), state4 = wheel.current, now = performance.now();
+      if (now - state4.time > 400 || state4.amount && Math.sign(state4.amount) !== Math.sign(delta)) state4.amount = 0;
       state4.time = now;
-      state4.amount += amount;
-      if (Math.abs(state4.amount) < 80) return;
-      const direction = state4.amount < 0 ? 1 : -1;
-      state4.amount = 0;
-      current.current.onWheelZoom?.(direction);
+      state4.amount += delta;
+      const steps = Math.trunc(state4.amount / 80);
+      if (!steps) return;
+      state4.amount -= steps * 80;
+      current.current.onWheelZoom?.(steps);
     };
     flow.addEventListener("wheel", onWheel, { passive: false });
     return () => flow.removeEventListener("wheel", onWheel);
@@ -59908,11 +59908,12 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   };
   const zoomRef = (0, import_react25.useRef)(zoom);
   zoomRef.current = zoom;
-  const wheelZoom = (side, direction) => {
-    if (direction < 0 && zoomRef.current[side] <= 0.5 || direction > 0 && zoomRef.current[side] >= 3) return;
+  const wheelZoom = (side, steps) => {
+    const direction = Math.sign(steps);
+    if (!direction || direction < 0 && zoomRef.current[side] <= 0.5 || direction > 0 && zoomRef.current[side] >= 3) return;
     scroll.current.move(side, scroll.current.capture(side));
     setZoom((old) => {
-      const next = Math.max(0.5, Math.min(3, Math.round((old[side] + direction * 0.25) * 100) / 100));
+      const next = Math.max(0.5, Math.min(3, Math.round((old[side] + steps * 0.25) * 100) / 100));
       return next === old[side] ? old : linked ? { original: next, zh: next } : { ...old, [side]: next };
     });
   };
@@ -59969,7 +59970,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     );
   };
   const pane = (side) => {
-    const active = mode === "dual" || mode === side || side === "original" && ["report", "ppt"].includes(mode), material = selected(side), props = { side, zoom: zoom[side], active, scrollRef: side === "zh" ? right : left, onScroll, onError, hand, textLayer, onLayout, onLoading, onWheelZoom: (direction) => wheelZoom(side, direction) };
+    const active = mode === "dual" || mode === side || side === "original" && ["report", "ppt"].includes(mode), material = selected(side), props = { side, zoom: zoom[side], active, scrollRef: side === "zh" ? right : left, onScroll, onError, hand, textLayer, onLayout, onLoading, onWheelZoom: (steps) => wheelZoom(side, steps) };
     const body = h(
       "div",
       { className: "ib-pdf-body" },

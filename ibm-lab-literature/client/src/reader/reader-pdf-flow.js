@@ -49,16 +49,16 @@ export const PdfFlow=React.memo(function PdfFlow({doc,side,zoom,active,scrollRef
  },[doc,side,scrollRef,resize,schedule,report,textLayer]);
  useEffect(()=>{const observer=new ResizeObserver(resize);observer.observe(scrollRef.current);return()=>observer.disconnect();},[scrollRef,resize]);
  // Ctrl/⌘+滚轮缩放：React 的 onWheel 在根节点是 passive 的，必须用原生监听才能拦截浏览器缩放。
- // 高精度滚轮和触控板会把一次滚动拆成多个小事件，累计滚动量越过阈值才缩放一档，避免一次手势跳多档。
+ // 高精度滚轮和触控板会把一次滚动拆成多个小事件：累计归一化滚动量，按完整阈值换档并保留余量，缩放幅度不随事件拆分方式变化。
  useEffect(()=>{
   const flow=scrollRef.current;if(!flow)return;
   const onWheel=event=>{
    if(!(event.ctrlKey||event.metaKey)||!event.deltaY)return;event.preventDefault();
-   const amount=event.deltaY*(event.deltaMode===1?40:event.deltaMode===2?800:1),state=wheel.current,now=performance.now();
-   if(now-state.time>400||state.amount&&Math.sign(state.amount)!==Math.sign(amount))state.amount=0;
-   state.time=now;state.amount+=amount;
-   if(Math.abs(state.amount)<80)return;
-   const direction=state.amount<0?1:-1;state.amount=0;current.current.onWheelZoom?.(direction);
+   const delta=-event.deltaY*(event.deltaMode===1?40:event.deltaMode===2?800:1),state=wheel.current,now=performance.now();
+   if(now-state.time>400||state.amount&&Math.sign(state.amount)!==Math.sign(delta))state.amount=0;
+   state.time=now;state.amount+=delta;
+   const steps=Math.trunc(state.amount/80);if(!steps)return;
+   state.amount-=steps*80;current.current.onWheelZoom?.(steps);
   };
   flow.addEventListener('wheel',onWheel,{passive:false});
   return()=>flow.removeEventListener('wheel',onWheel);
