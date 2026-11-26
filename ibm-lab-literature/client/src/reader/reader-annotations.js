@@ -12,6 +12,7 @@ const annotationStatusText = (item) => {
 	if (item.status === 'pending') return '待生成';
 	if (item.status === 'running') return '生成中…';
 	if (item.status === 'failed') return '生成失败，可重试';
+	if (item.truncated) return '回答已截断，可重试';
 	return item.edited ? '已手动编辑' : '已回答';
 };
 
@@ -785,7 +786,7 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 					h('div', { className: 'ib-anno-sources-title' }, '网络来源'),
 					item.sources.map((row, sourceIndex) => h('a', { key: sourceIndex, href: row.url, target: '_blank', rel: 'noopener noreferrer' }, row.title || row.url))) : null,
 				item.error ? h('div', { className: 'ib-anno-card-error' }, item.error) : null,
-				item.status === 'failed' ? h('button', { type: 'button', className: 'ib-anno-retry', onClick: (event) => { event.stopPropagation(); void retry(item); } }, '重试') : null,
+				item.status === 'failed' || item.truncated ? h('button', { type: 'button', className: 'ib-anno-retry', onClick: (event) => { event.stopPropagation(); void retry(item); } }, '重试') : null,
 				h('div', { className: 'ib-anno-mini-hint' }, item.kind === 'translation' ? 'Del 删除' : 'Enter 追问 · Del 删除')),
 			follows.length || composingId === item.id ? h('div', { className: 'ib-anno-follow-block', 'data-collapsed': collapsed ? 'true' : undefined },
 				h('button', { type: 'button', className: 'ib-anno-follow-toggle', title: collapsed ? '展开追问' : '收起追问', onClick: (event) => { event.stopPropagation(); if (!active) { select(); return; } setCollapsedFollows((old) => ({ ...old, [item.id]: !old[item.id] })); } }, h('span', { className: 'ib-anno-hline' }), `${follows.length} 条追问`),
