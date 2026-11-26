@@ -34,6 +34,8 @@ export const PdfFlow=React.memo(function PdfFlow({doc,side,zoom,active,scrollRef
    const {PDFViewer,PDFLinkService,EventBus,RenderingStates}=await loadPdfViewer();if(!alive)return;
    const first=await doc.getPage(1);if(!alive)return;
    const flow=scrollRef.current,eventBus=new EventBus(),linkService=new PDFLinkService({eventBus});
+   // 图、表、参考文献号带的是文内 Dest 链接；点击时 pdf.js 默认会滚到目标位置，阅读器里应保持当前位置不动。
+   linkService.goToDestination=async()=>{};
    const view=new PDFViewer({container:flow,viewer:viewerElement.current,eventBus,linkService,abortSignal:lifecycle.signal,annotationEditorMode:-1,annotationMode:1,textLayerMode:textLayer?1:0,maxCanvasPixels:1500000,enableDetailCanvas:false,enableAutoLinking:false,minDurationToUpdateCanvas:100,removePageBorders:true});
    engine.current={viewer:view,finished:RenderingStates.FINISHED,pageWidth:first.getViewport({scale:1}).width};flow.dataset.pdfEngine='PDF.js 5.4.624';
    const markPage=(number,state)=>{const page=view.getPageView(number-1);if(!page)return;page.div.dataset.pdfState=state;page.div.dataset.pdfReady=String(state==='ready');page.div.dataset.pdfPage=String(number);page.div.classList.add('ib-pdf-page');page.div.querySelector('.textLayer')?.classList.add('ib-reader-text-layer');};
