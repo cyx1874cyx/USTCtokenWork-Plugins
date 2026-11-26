@@ -250,6 +250,47 @@ test("a mid-string truncation keeps the readable prefix instead of raw JSON", as
 	assert.doesNotMatch(item.shortAnswer, /shortAnswer|[{[]/);
 });
 
+test("an incomplete unicode escape is not stored as literal text", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		modelAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx } = fakeModelContext([
+		truncatedAnswerTurn('{"shortAnswer":"\\u4'),
+		lengthCappedTurn()
+	]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "failed");
+	assert.equal(item.shortAnswer, "");
+	assert.equal(item.truncated, false);
+	assert.equal(item.error, "模型推理超出长度上限，未能生成回答，请重试或缩短问题");
+});
+
+test("an unterminated JSON answer is marked truncated even when the turn completes", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		modelAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx } = fakeModelContext([completedTurn('{"shortAnswer":"unfinished')]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.truncated, true);
+	assert.equal(item.modelAnswer, "unfinished");
+	assert.equal(item.shortAnswer, "unfinished（回答因长度上限被截断，可重试获取完整内容）");
+});
+
 test("a JSON fragment without answer text is not treated as an answer", async (t) => {
 	const { service, read } = await setup(t, annotation({
 		status: "failed",
@@ -460,6 +501,7 @@ test("retrying the main question still updates the main answer", async (t) => {
 	const item = (await read()).items[0];
 	assert.equal(item.status, "answered");
 	assert.equal(item.error, "");
+	assert.equal(item.truncated, false);
 	assert.equal(item.shortAnswer, "重试回答");
 	assert.equal(item.messages.at(-1).text, "重试回答");
 });

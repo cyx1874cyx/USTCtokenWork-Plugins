@@ -40,36 +40,52 @@ function cleanupText(value, max = 4000) {
 	return String(value ?? '').replace(/\r\n/g, '\n').slice(0, max);
 }
 
-/** 解析模型回复；被截断的 JSON 也尝试保留已写出的 shortAnswer。 */
+/** 解码可能被截断的 JSON 字符串内容；只返回成功解码的字符，遇到残缺转义即停止。 */
 function decodePartialJsonString(value) {
 	let candidate = value;
 	for (let attempt = 0; attempt < 8 && candidate; attempt += 1) {
 		try { return JSON.parse(`"${candidate}"`); } catch { candidate = candidate.slice(0, -1); }
 	}
-	return value
-		.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-		.replace(/\\n/g, '\n')
-		.replace(/\\r/g, '\r')
-		.replace(/\\t/g, '\t')
-		.replace(/\\"/g, '"')
-		.replace(/\\\\/g, '\\');
+	const simple = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+	let decoded = '';
+	for (let index = 0; index < value.length; index += 1) {
+		const char = value[index];
+		if (char !== '\\') { decoded += char; continue; }
+		const next = value[index + 1];
+		if (next === undefined) break;
+		if (next === 'u') {
+			const hex = value.slice(index + 2, index + 6);
+			if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
+			decoded += String.fromCharCode(parseInt(hex, 16));
+			index += 5;
+			continue;
+		}
+		if (!(next in simple)) break;
+		decoded += simple[next];
+		index += 1;
+	}
+	return decoded;
 }
 
 function parseAnnotationAnswer(raw, item) {
 	const text = String(raw ?? '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
 	if (!text) return undefined;
 	let parsed;
+	let recovered = false;
 	try {
 		parsed = JSON.parse(text);
 	} catch {
 		if (text.startsWith('{') || text.startsWith('[')) {
-			// 截断 JSON 只保留可读正文：优先完整字符串，其次未闭合字符串的可读前缀。
+			// 截断 JSON 只保留可读正文：优先完整字符串，其次未闭合字符串的成功解码前缀。
 			const closed = text.match(/"shortAnswer"\s*:\s*"((?:[^"\\]|\\.)*)"/);
 			const open = closed ? null : text.match(/"shortAnswer"\s*:\s*"([\s\S]*)$/);
 			const candidate = closed?.[1] ?? open?.[1];
 			if (candidate) {
 				const decoded = decodePartialJsonString(candidate);
-				if (decoded) parsed = { shortAnswer: decoded };
+				if (decoded) {
+					parsed = { shortAnswer: decoded };
+					recovered = true;
+				}
 			}
 		} else {
 			parsed = { shortAnswer: text };
@@ -87,7 +103,7 @@ function parseAnnotationAnswer(raw, item) {
 			return { title: cleanupText(row?.title, 200) || url, url };
 		}).filter(Boolean).slice(0, 6)
 		: [];
-	return { shortAnswer, basis, sources };
+	return { shortAnswer, basis, sources, ...recovered ? { truncated: true } : {} };
 }
 
 export const annotationMethods = {
