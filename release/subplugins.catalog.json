@@ -3,11 +3,11 @@
   "plugins": {
     "literature": {
       "package": "@ibm-lab/literature",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "sources": [
         {
           "id": "release",
-          "url": "./ibm-lab-literature-0.2.3.tgz"
+          "url": "./ibm-lab-literature-0.2.4.tgz"
         }
       ]
     }

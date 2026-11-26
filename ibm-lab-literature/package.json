@@ -1,6 +1,6 @@
 {
   "name": "@ibm-lab/literature",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "iBM Lab 文献子插件：文献检索、精读、阅读器与综述任务。",
   "private": true,
   "type": "module",
@@ -47,7 +47,7 @@
     "@deepseek-ai/dsh-storage-domain": "*",
     "@deepseek-ai/dsh-tools": "*",
     "@deepseek-ai/dsh-typert-protocol": "*",
-    "dsh-lab-agent": ">=0.8.0-rc.17 <0.9.0"
+    "dsh-lab-agent": ">=0.8.0-rc.20 <0.9.0"
   },
   "dsh": {
     "bundle": {
