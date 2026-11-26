@@ -54,7 +54,7 @@ export const PdfFlow=React.memo(function PdfFlow({doc,side,zoom,active,scrollRef
   const flow=scrollRef.current;if(!flow)return;
   const onWheel=event=>{
    if(!(event.ctrlKey||event.metaKey)||!event.deltaY)return;event.preventDefault();
-   const delta=-event.deltaY*(event.deltaMode===1?40:event.deltaMode===2?800:1),state=wheel.current,now=performance.now();
+   const delta=-event.deltaY*(event.deltaMode===1?40:event.deltaMode===2?80:1),state=wheel.current,now=performance.now();
    if(now-state.time>400||state.amount&&Math.sign(state.amount)!==Math.sign(delta))state.amount=0;
    state.time=now;state.amount+=delta;
    const steps=Math.trunc(state.amount/80);if(!steps)return;

@@ -51312,7 +51312,7 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
     const onWheel = (event) => {
       if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
       event.preventDefault();
-      const delta = -event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1), state4 = wheel.current, now = performance.now();
+      const delta = -event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 80 : 1), state4 = wheel.current, now = performance.now();
       if (now - state4.time > 400 || state4.amount && Math.sign(state4.amount) !== Math.sign(delta)) state4.amount = 0;
       state4.time = now;
       state4.amount += delta;
