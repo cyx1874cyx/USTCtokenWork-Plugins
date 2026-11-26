@@ -37,6 +37,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const [leaderHost,setLeaderHost]=useState(null);
  const [railHost,setRailHost]=useState(null);
  const onDocument=useCallback((side,pdf)=>setMaterialDocs(old=>({...old,[side]:pdf})),[]);
+ const paneMaterials=materials.filter(row=>!row.officeKind),paneLabel=row=>row.translationId?(row.kind==='si'?'SI 翻译稿':'翻译稿'):row.kind==='si'?'SI':'正文';
  const [host]=useState(()=>{const el=document.createElement('div');el.className='ib-reader-host';return el;});
  const slot=useRef(),left=useRef(),right=useRef(),fullscreen=useRef(),extraDocs=useRef(new Set()),leases=useRef(new Set()),ownsFullscreen=useRef(false);
  const preferences=useRef();preferences.current={mode,linked,pdfLinked:!materials.some(row=>Object.values(choices).includes(row.id)&&row.format!=='pdf')};
@@ -58,7 +59,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
   }).catch(()=>{});}
  },[mode,host]);
  useEffect(()=>{const opened=event=>{if(event.detail.address===key)setRefresh(value=>value+1);};window.addEventListener('ibm-reader-open',opened);return()=>window.removeEventListener('ibm-reader-open',opened);},[key]);
- useEffect(()=>{let alive=true;setMaterials([]);setMaterialDocs({});void call('tasks_reader_materials',request).then(result=>{if(!alive)return;const list=result.materials??[];setMaterials(list);setChoices({original:list.find(row=>row.id===(request.kind??'pdf'))?.id??list[0]?.id??'pdf',zh:list.find(row=>row.translationId&&row.kind===request.kind)?.id??list.find(row=>row.id!==(request.kind??'pdf'))?.id??request.kind??'pdf'});}).catch(onError);return()=>{alive=false;};},[key,refresh,state.translation?.status]);
+ useEffect(()=>{let alive=true;setMaterials([]);setMaterialDocs({});void call('tasks_reader_materials',request).then(result=>{if(!alive)return;const list=result.materials??[],panes=list.filter(row=>!row.officeKind);setMaterials(list);setChoices({original:panes.find(row=>row.id===(request.kind??'pdf'))?.id??panes[0]?.id??'pdf',zh:panes.find(row=>row.translationId&&row.kind===request.kind)?.id??panes.find(row=>row.id!==(request.kind??'pdf'))?.id??request.kind??'pdf'});}).catch(onError);return()=>{alive=false;};},[key,refresh,state.translation?.status]);
  useEffect(()=>{
   let alive=true,task,port,range,opened;scroll.current.reset();setState({loading:true});setDoc(null);setZhDoc(null);setMode(readerPreferredMode(key));setError('');setZhError('');setWantTranslation(false);setTranslationAttempt(0);setPages({original:1,zh:1});setZoom({original:1,zh:1});
   void(async()=>{
@@ -114,7 +115,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const search=async()=>{const side=mode==='dual'?scroll.current.lastSide:mode==='zh'?'zh':'original',pdf=panePdf(side);if(!pdf||!query.trim())return;for(let i=0;i<pdf.numPages;i++){const n=(pages[side]+i-1)%pdf.numPages+1,content=await(await pdf.getPage(n)).getTextContent();if(content.items.map(x=>x.str??'').join(' ').toLowerCase().includes(query.toLowerCase())){navigate(side,n);return;}}setError('没有找到该文本');};
  const button=(label,onClick,disabled=false,active=false,title=label)=>h('button',{type:'button',className:'ib-act','data-active':active||undefined,onClick,disabled,title,'aria-label':typeof title==='string'?title:undefined},label);
  const selected=side=>mode==='dual'?materials.find(row=>row.id===choices[side]):side==='original'&&['report','ppt'].includes(mode)?materials.find(row=>row.officeKind===(mode==='ppt'?'pptx':'docx')):null;
- const builtin=side=>{const material=selected(side);return !material||(side==='original'?material.id===(request.kind??'pdf'):material.translationId===readingId&&material.kind===request.kind);};
+ const builtin=side=>{const material=selected(side);return !material||(side==='original'?material.id===(request.kind??'pdf')&&!material.translationId:Boolean(material.translationId)&&material.translationId===readingId&&material.kind===request.kind);};
  const panePdf=side=>builtin(side)?side==='zh'?zhDoc:doc:materialDocs[side];
  const office=side=>selected(side)&&selected(side).format!=='pdf';
  const modeLoading=mode==='dual'?viewLoading.original||viewLoading.zh:viewLoading[mode==='zh'?'zh':'original'];
@@ -123,7 +124,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const controlPdf=panePdf(controlSide),controlMaterial=selected(controlSide),controlZoom=zoom[controlSide];
  const toolbar=side=>{
   const pdf=panePdf(side),material=selected(side);
-  const selector=mode==='dual'?h('select',{className:'ib-material-select','aria-label':side+' 阅读材料',value:choices[side],onChange:event=>{const id=event.target.value;setChoices(old=>({...old,[side]:id}));setPages(old=>({...old,[side]:1}));scroll.current.move(side,{page:1,fraction:0});setViewLoading(old=>({...old,[side]:true}));}},materials.map(row=>h('option',{key:row.id,value:row.id},row.label))):h('span',{className:'ib-pdf-language'},material?.label??(side==='zh'?'中文 PDF':'原文 PDF'));
+  const selector=mode==='dual'?h('select',{className:'ib-material-select','aria-label':side+' 阅读材料',value:choices[side],onChange:event=>{const id=event.target.value;setChoices(old=>({...old,[side]:id}));setPages(old=>({...old,[side]:1}));scroll.current.move(side,{page:1,fraction:0});setViewLoading(old=>({...old,[side]:true}));}},paneMaterials.map(row=>h('option',{key:row.id,value:row.id},paneLabel(row)))):h('span',{className:'ib-pdf-language'},material?.label??(side==='zh'?'中文 PDF':'原文 PDF'));
   return h('div',{className:'ib-pdf-toolbar',role:'toolbar','aria-label':(material?.label??side)+' 阅读工具'},
    selector,
    h('div',{className:'ib-toolbar-group'},button(icon('minus'),()=>zoomTo(side,Math.max(.5,zoom[side]-.25)),zoom[side]<=.5,false,'缩小'),h('select',{'aria-label':side+' 缩放',value:zoom[side],onChange:event=>zoomTo(side,Number(event.target.value))},Array.from({length:11},(_,i)=>.5+i*.25).map(n=>h('option',{key:n,value:n},n===1?'适合宽度':Math.round(n*100)+'%'))),button(icon('plus'),()=>zoomTo(side,Math.min(3,zoom[side]+.25)),zoom[side]>=3,false,'放大')),
@@ -136,17 +137,17 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
   const body=h('div',{className:'ib-pdf-body'},
    h('div',{className:'ib-pdf-viewport'},
     builtin(side)?h(PdfFlow,{...props,doc:side==='zh'?zhDoc:doc,failed:side==='zh'&&!!zhError}):h(PdfMaterial,{key:material.id,material,request,onDocument,...props}),
-    side==='original'&&state.format==='pdf'?h(ReaderAnnotations,{call,request,doc,flowRef:left,zoom:zoom.original,active:mode==='original'||mode==='dual',enabled:annotationsOn||regionMode||annotationDraftOpen||textLayer,panelVisible:annotationsOn,textLayer,onCreated:()=>setAnnotationsOn(true),onDraftChange:setAnnotationDraftOpen,hand,regionMode,openTocSignal:tocSignal,page:pages.original,railHost,onRegionDone:()=>selectTool('hand')}):null,
+    side==='original'&&builtin('original')&&state.format==='pdf'?h(ReaderAnnotations,{call,request,doc,flowRef:left,zoom:zoom.original,active:mode==='original'||mode==='dual',enabled:annotationsOn||regionMode||annotationDraftOpen||textLayer,panelVisible:annotationsOn,textLayer,onCreated:()=>setAnnotationsOn(true),onDraftChange:setAnnotationDraftOpen,hand,regionMode,openTocSignal:tocSignal,page:pages.original,railHost,onRegionDone:()=>selectTool('hand')}):null,
     h('span',{className:'ib-pdf-page-indicator'},pages[side]+' / '+(panePdf(side)?.numPages??'…'))),
-   side==='original'&&state.format==='pdf'?h('div',{className:'ib-anno-rail-host',ref:setRailHost}):null);
+   side==='original'&&builtin('original')&&state.format==='pdf'?h('div',{className:'ib-anno-rail-host',ref:setRailHost}):null);
   return h('section',{className:'ib-pdf-pane',key:side,hidden:!active,'aria-busy':active&&viewLoading[side]},body);
  };
- const content=h('div',{ref:fullscreen,className:'ib-reader'+(mode==='dual'?' ib-reader-fullscreen':''),'data-reader-mode':mode,'data-anno':annotationsOn?'true':'false'},
+ const content=h('div',{ref:fullscreen,className:'ib-reader'+(mode==='dual'?' ib-reader-fullscreen':''),'data-reader-mode':mode,'data-anno':annotationsOn&&(mode!=='dual'||builtin('original'))?'true':'false'},
   state.loading?loading('正在读取已归档文献…'):state.error&&!['report','ppt'].includes(mode)?h('div',{className:'ib-reader-error',role:'alert'},'无法打开文献：'+state.error):h(React.Fragment,null,
    h('header',{className:'ib-reader-header'},h('span',{title:state.title},state.title),mode==='dual'?button('退出全屏',exitDual):null),
    h('nav',{className:'ib-reader-controls','aria-label':'阅读工具栏'},
     h('div',{className:'ib-reader-tabs'},modeButton('原文','original'),modeButton('中文','zh',!readingId),modeButton('精读','report',!materials.some(row=>row.officeKind==='docx')),modeButton('PPT','ppt',!materials.some(row=>row.officeKind==='pptx'))),
-    modeButton('双语对照','dual',!materials.length),
+    modeButton('双栏对照','dual',paneMaterials.length<2),
     translation?.status!=='completed'?button(['queued','running'].includes(translation?.status)?'翻译中…':'翻译',()=>void translate(),busy||state.sourceFormat!=='pdf'||['queued','running'].includes(translation?.status)):null,
     ['queued','running'].includes(translation?.status)?button('取消翻译',async()=>{try{const result=await call('tasks_translation_cancel',{...request,translationId:tid});setState(old=>({...old,translation:result.translation}));}catch(error){onError(error);}}):null,
     mode==='dual'?h('label',{className:'ib-reader-check'},h('input',{type:'checkbox',checked:linked,onChange:e=>{const value=e.target.checked;preferences.current.linked=value;setLinked(value);if(value)scroll.current.move(scroll.current.lastSide,scroll.current.capture());}}),'关联'):null,

@@ -1087,7 +1087,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 									h('button', {
 										className: 'ib-icon-btn', 'aria-label':'翻译', 'data-kind': 'translation', 'data-done': translationDone ? 'true' : 'false', 'data-busy': translationBusy ? 'true' : undefined,
 										'aria-busy': translationBusy, disabled: !bundlePdfUrl || translationBusy, onClick: translateEntry,
-										title: translationBusy ? '翻译进行中，可在正文侧栏查看进度' : translationDone ? '在侧栏阅读已完成的中文译文' : '全文翻译并在侧栏进行中文/双语对照阅读'
+										title: translationBusy ? '翻译进行中，可在正文侧栏查看进度' : translationDone ? '在侧栏阅读已完成的中文译文' : '全文翻译并在侧栏进行中文/双栏对照阅读'
 									}, translationBusy ? h(SpinSvg, null) : h(TranslateSvg,null)),
 									h("button", {
 										className: "ib-icon-btn", "aria-label":"精读", "data-kind": "reading", "data-done": readingDone ? "true" : "false", "data-busy": readingBusy ? "true" : undefined, "aria-busy": readingBusy,

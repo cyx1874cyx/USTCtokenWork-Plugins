@@ -50994,7 +50994,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
                   "aria-busy": translationBusy,
                   disabled: !bundlePdfUrl || translationBusy,
                   onClick: translateEntry,
-                  title: translationBusy ? "翻译进行中，可在正文侧栏查看进度" : translationDone ? "在侧栏阅读已完成的中文译文" : "全文翻译并在侧栏进行中文/双语对照阅读"
+                  title: translationBusy ? "翻译进行中，可在正文侧栏查看进度" : translationDone ? "在侧栏阅读已完成的中文译文" : "全文翻译并在侧栏进行中文/双栏对照阅读"
                 }, translationBusy ? h(SpinSvg, null) : h(TranslateSvg2, null)),
                 h("button", {
                   className: "ib-icon-btn",
@@ -59639,6 +59639,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   const [leaderHost, setLeaderHost] = (0, import_react25.useState)(null);
   const [railHost, setRailHost] = (0, import_react25.useState)(null);
   const onDocument = (0, import_react25.useCallback)((side, pdf) => setMaterialDocs((old) => ({ ...old, [side]: pdf })), []);
+  const paneMaterials = materials.filter((row) => !row.officeKind), paneLabel = (row) => row.translationId ? row.kind === "si" ? "SI 翻译稿" : "翻译稿" : row.kind === "si" ? "SI" : "正文";
   const [host2] = (0, import_react25.useState)(() => {
     const el = document.createElement("div");
     el.className = "ib-reader-host";
@@ -59693,9 +59694,9 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     setMaterialDocs({});
     void call("tasks_reader_materials", request).then((result) => {
       if (!alive) return;
-      const list = result.materials ?? [];
+      const list = result.materials ?? [], panes = list.filter((row) => !row.officeKind);
       setMaterials(list);
-      setChoices({ original: list.find((row) => row.id === (request.kind ?? "pdf"))?.id ?? list[0]?.id ?? "pdf", zh: list.find((row) => row.translationId && row.kind === request.kind)?.id ?? list.find((row) => row.id !== (request.kind ?? "pdf"))?.id ?? request.kind ?? "pdf" });
+      setChoices({ original: panes.find((row) => row.id === (request.kind ?? "pdf"))?.id ?? panes[0]?.id ?? "pdf", zh: panes.find((row) => row.translationId && row.kind === request.kind)?.id ?? panes.find((row) => row.id !== (request.kind ?? "pdf"))?.id ?? request.kind ?? "pdf" });
     }).catch(onError);
     return () => {
       alive = false;
@@ -59938,7 +59939,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   const selected = (side) => mode === "dual" ? materials.find((row) => row.id === choices[side]) : side === "original" && ["report", "ppt"].includes(mode) ? materials.find((row) => row.officeKind === (mode === "ppt" ? "pptx" : "docx")) : null;
   const builtin = (side) => {
     const material = selected(side);
-    return !material || (side === "original" ? material.id === (request.kind ?? "pdf") : material.translationId === readingId && material.kind === request.kind);
+    return !material || (side === "original" ? material.id === (request.kind ?? "pdf") && !material.translationId : Boolean(material.translationId) && material.translationId === readingId && material.kind === request.kind);
   };
   const panePdf = (side) => builtin(side) ? side === "zh" ? zhDoc : doc : materialDocs[side];
   const office = (side) => selected(side) && selected(side).format !== "pdf";
@@ -59954,7 +59955,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       setPages((old) => ({ ...old, [side]: 1 }));
       scroll.current.move(side, { page: 1, fraction: 0 });
       setViewLoading((old) => ({ ...old, [side]: true }));
-    } }, materials.map((row) => h("option", { key: row.id, value: row.id }, row.label))) : h("span", { className: "ib-pdf-language" }, material?.label ?? (side === "zh" ? "中文 PDF" : "原文 PDF"));
+    } }, paneMaterials.map((row) => h("option", { key: row.id, value: row.id }, paneLabel(row)))) : h("span", { className: "ib-pdf-language" }, material?.label ?? (side === "zh" ? "中文 PDF" : "原文 PDF"));
     return h(
       "div",
       { className: "ib-pdf-toolbar", role: "toolbar", "aria-label": (material?.label ?? side) + " 阅读工具" },
@@ -59974,16 +59975,16 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
         "div",
         { className: "ib-pdf-viewport" },
         builtin(side) ? h(PdfFlow, { ...props, doc: side === "zh" ? zhDoc : doc, failed: side === "zh" && !!zhError }) : h(PdfMaterial, { key: material.id, material, request, onDocument, ...props }),
-        side === "original" && state4.format === "pdf" ? h(ReaderAnnotations, { call, request, doc, flowRef: left, zoom: zoom.original, active: mode === "original" || mode === "dual", enabled: annotationsOn || regionMode || annotationDraftOpen || textLayer, panelVisible: annotationsOn, textLayer, onCreated: () => setAnnotationsOn(true), onDraftChange: setAnnotationDraftOpen, hand, regionMode, openTocSignal: tocSignal, page: pages.original, railHost, onRegionDone: () => selectTool("hand") }) : null,
+        side === "original" && builtin("original") && state4.format === "pdf" ? h(ReaderAnnotations, { call, request, doc, flowRef: left, zoom: zoom.original, active: mode === "original" || mode === "dual", enabled: annotationsOn || regionMode || annotationDraftOpen || textLayer, panelVisible: annotationsOn, textLayer, onCreated: () => setAnnotationsOn(true), onDraftChange: setAnnotationDraftOpen, hand, regionMode, openTocSignal: tocSignal, page: pages.original, railHost, onRegionDone: () => selectTool("hand") }) : null,
         h("span", { className: "ib-pdf-page-indicator" }, pages[side] + " / " + (panePdf(side)?.numPages ?? "…"))
       ),
-      side === "original" && state4.format === "pdf" ? h("div", { className: "ib-anno-rail-host", ref: setRailHost }) : null
+      side === "original" && builtin("original") && state4.format === "pdf" ? h("div", { className: "ib-anno-rail-host", ref: setRailHost }) : null
     );
     return h("section", { className: "ib-pdf-pane", key: side, hidden: !active, "aria-busy": active && viewLoading[side] }, body);
   };
   const content = h(
     "div",
-    { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn ? "true" : "false" },
+    { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn && (mode !== "dual" || builtin("original")) ? "true" : "false" },
     state4.loading ? loading("正在读取已归档文献…") : state4.error && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-error", role: "alert" }, "无法打开文献：" + state4.error) : h(
       import_react25.default.Fragment,
       null,
@@ -59992,7 +59993,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
         "nav",
         { className: "ib-reader-controls", "aria-label": "阅读工具栏" },
         h("div", { className: "ib-reader-tabs" }, modeButton("原文", "original"), modeButton("中文", "zh", !readingId), modeButton("精读", "report", !materials.some((row) => row.officeKind === "docx")), modeButton("PPT", "ppt", !materials.some((row) => row.officeKind === "pptx"))),
-        modeButton("双语对照", "dual", !materials.length),
+        modeButton("双栏对照", "dual", paneMaterials.length < 2),
         translation?.status !== "completed" ? button(["queued", "running"].includes(translation?.status) ? "翻译中…" : "翻译", () => void translate(), busy || state4.sourceFormat !== "pdf" || ["queued", "running"].includes(translation?.status)) : null,
         ["queued", "running"].includes(translation?.status) ? button("取消翻译", async () => {
           try {
