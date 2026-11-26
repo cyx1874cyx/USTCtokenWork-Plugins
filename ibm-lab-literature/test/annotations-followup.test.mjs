@@ -86,10 +86,11 @@ function truncatedAnswerTurn(text) {
 }
 
 /** 模拟宿主 agents：按顺序返回每次调用的事件，并记录每次的 token 预算。 */
-function fakeModelContext(turns) {
+function fakeModelContext(turns, prompts = []) {
 	const budgets = [];
 	return {
 		budgets,
+		prompts,
 		ctx: {
 			get(name) {
 				if (name === "agents") {
@@ -105,7 +106,9 @@ function fakeModelContext(turns) {
 							const events = next ?? [];
 							return {
 								agent: {
-									followup() {},
+									followup(message) {
+										prompts.push((message?.content ?? []).map((block) => block?.text ?? "").join("\n"));
+									},
 									whenIdle: async () => {},
 									session: { snapshotEvents: () => events }
 								},
@@ -224,26 +227,69 @@ test("a network retry does not consume the larger-budget retry", async (t) => {
 	assert.equal(item.shortAnswer, "第三次成功");
 });
 
-test("a mid-string truncation is not written back as raw JSON", async (t) => {
-	for (const raw of ['{"shortAnswer":"实验结果显示', "{"]) {
-		const { service, read } = await setup(t, annotation({
-			status: "failed",
-			shortAnswer: "",
-			modelAnswer: "",
-			error: "旧错误",
-			messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
-		}));
-		const { ctx } = fakeModelContext([truncatedAnswerTurn(raw), lengthCappedTurn()]);
-		service.ctx = ctx;
-		await service.annotationsRetry({ projectId, bundleId, annotationId });
-		await settle(service);
-		const item = (await read()).items[0];
-		assert.equal(item.status, "failed", raw);
-		assert.equal(item.shortAnswer, "", raw);
-		assert.equal(item.truncated, false, raw);
-		assert.equal(item.error, "模型推理超出长度上限，未能生成回答，请重试或缩短问题", raw);
-		assert.deepEqual(item.messages.map((message) => message.role), ["user"], raw);
-	}
+test("a mid-string truncation keeps the readable prefix instead of raw JSON", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		modelAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx } = fakeModelContext([
+		truncatedAnswerTurn('{"shortAnswer":"实验结果显示'),
+		lengthCappedTurn()
+	]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.truncated, true);
+	assert.equal(item.modelAnswer, "实验结果显示");
+	assert.equal(item.shortAnswer, "实验结果显示（回答因长度上限被截断，可重试获取完整内容）");
+	assert.doesNotMatch(item.shortAnswer, /shortAnswer|[{[]/);
+});
+
+test("a JSON fragment without answer text is not treated as an answer", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		modelAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx } = fakeModelContext([truncatedAnswerTurn("{"), lengthCappedTurn()]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "failed");
+	assert.equal(item.shortAnswer, "");
+	assert.equal(item.truncated, false);
+	assert.equal(item.error, "模型推理超出长度上限，未能生成回答，请重试或缩短问题");
+	assert.deepEqual(item.messages.map((message) => message.role), ["user"]);
+});
+
+test("retrying the main question after a follow-up asks the original question", async (t) => {
+	const { service, read } = await setup(t);
+	const { ctx, prompts } = fakeModelContext([
+		completedTurn('{"shortAnswer":"追问回答","basis":[],"sources":[]}'),
+		completedTurn('{"shortAnswer":"主问题重答","basis":[],"sources":[]}')
+	]);
+	service.ctx = ctx;
+	await service.annotationsAsk({ projectId, bundleId, annotationId, question: "这是追问 Q2" });
+	await settle(service);
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	assert.equal(prompts.length, 2);
+	assert.match(prompts[0], /读者当前问题：这是追问 Q2/);
+	assert.match(prompts[1], /读者当前问题：原始问题/);
+	assert.doesNotMatch(prompts[1], /这是追问 Q2/);
+	const item = (await read()).items[0];
+	assert.equal(item.question, "原始问题");
+	assert.equal(item.shortAnswer, "主问题重答");
+	assert.equal(item.modelAnswer, "主问题重答");
+	assert.equal(item.messages.at(-1).text, "主问题重答");
 });
 
 test("retrying a truncated answer clears the truncation flag before regenerating", async (t) => {

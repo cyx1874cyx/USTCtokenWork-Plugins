@@ -41,6 +41,20 @@ function cleanupText(value, max = 4000) {
 }
 
 /** 解析模型回复；被截断的 JSON 也尝试保留已写出的 shortAnswer。 */
+function decodePartialJsonString(value) {
+	let candidate = value;
+	for (let attempt = 0; attempt < 8 && candidate; attempt += 1) {
+		try { return JSON.parse(`"${candidate}"`); } catch { candidate = candidate.slice(0, -1); }
+	}
+	return value
+		.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+		.replace(/\\n/g, '\n')
+		.replace(/\\r/g, '\r')
+		.replace(/\\t/g, '\t')
+		.replace(/\\"/g, '"')
+		.replace(/\\\\/g, '\\');
+}
+
 function parseAnnotationAnswer(raw, item) {
 	const text = String(raw ?? '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
 	if (!text) return undefined;
@@ -49,10 +63,13 @@ function parseAnnotationAnswer(raw, item) {
 		parsed = JSON.parse(text);
 	} catch {
 		if (text.startsWith('{') || text.startsWith('[')) {
-			// JSON 被截断时只接受可解码的 shortAnswer，避免把半截 JSON 当回答展示。
-			const match = text.match(/"shortAnswer"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-			if (match) {
-				try { parsed = { shortAnswer: JSON.parse(`"${match[1]}"`) }; } catch { parsed = undefined; }
+			// 截断 JSON 只保留可读正文：优先完整字符串，其次未闭合字符串的可读前缀。
+			const closed = text.match(/"shortAnswer"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+			const open = closed ? null : text.match(/"shortAnswer"\s*:\s*"([\s\S]*)$/);
+			const candidate = closed?.[1] ?? open?.[1];
+			if (candidate) {
+				const decoded = decodePartialJsonString(candidate);
+				if (decoded) parsed = { shortAnswer: decoded };
 			}
 		} else {
 			parsed = { shortAnswer: text };
@@ -123,13 +140,21 @@ export const annotationMethods = {
 		return store.items.find((item) => item.id === annotationId);
 	},
 
-	/** 当前要回答的问题：取最后一条用户消息；笔记类没有消息时退回原始问题。 */
-	annotationQuestion(item) {
+	/** 当前要回答的问题：主模式取首个用户问题，追问模式取最后一条用户消息。 */
+	annotationQuestion(item, { mode = 'followup' } = {}) {
 		const messages = Array.isArray(item?.messages) ? item.messages : [];
-		for (let index = messages.length - 1; index >= 0; index -= 1) {
-			if (messages[index]?.role !== 'user') continue;
-			const text = cleanupText(messages[index].text, 2000);
-			if (text) return text;
+		if (mode === 'main') {
+			for (const message of messages) {
+				if (message?.role !== 'user') continue;
+				const text = cleanupText(message.text, 2000);
+				if (text) return text;
+			}
+		} else {
+			for (let index = messages.length - 1; index >= 0; index -= 1) {
+				if (messages[index]?.role !== 'user') continue;
+				const text = cleanupText(messages[index].text, 2000);
+				if (text) return text;
+			}
 		}
 		return cleanupText(item?.question, 2000);
 	},
@@ -371,7 +396,7 @@ export const annotationMethods = {
 			let budgetEscalated = false;
 			for (;;) {
 				try {
-					answer = await this.annotationAnswer(bundle, annotationId, { pageText, context, signal: controller.signal, maxTokens });
+					answer = await this.annotationAnswer(bundle, annotationId, { pageText, context, signal: controller.signal, maxTokens, mode: runMode });
 					break;
 				} catch (error) {
 					if (controller.signal.aborted) return;
@@ -446,12 +471,16 @@ export const annotationMethods = {
 		}
 	},
 
-	annotationPrompt(item, { pageText = '', context = '', webResults = [] } = {}) {
+	annotationPrompt(item, { pageText = '', context = '', webResults = [], mode = 'followup' } = {}) {
 		const messages = Array.isArray(item.messages) ? item.messages : [];
-		const history = messages.map((message) => `${message.role === 'assistant' ? '助手' : '读者'}：${cleanupText(message.text, 2000)}`).join('\n');
+		// 主问题重试用原始问题重新生成，不带追问对话，避免把追问答案写回主卡片。
+		const historyMessages = mode === 'main'
+			? messages.slice(0, messages.findIndex((message) => message.role === 'user') + 1)
+			: messages;
+		const history = historyMessages.map((message) => `${message.role === 'assistant' ? '助手' : '读者'}：${cleanupText(message.text, 2000)}`).join('\n');
 		const excerpt = cleanupText(pageText, MAX_PAGE_TEXT);
-		const asked = this.annotationQuestion(item);
-		const userTurns = messages.filter((message) => message.role === 'user').length;
+		const asked = this.annotationQuestion(item, { mode });
+		const userTurns = historyMessages.filter((message) => message.role === 'user').length;
 		const web = (webResults ?? []).slice(0, 6).map((row, index) => `${index + 1}. ${row.title || row.url}\n${row.url}${row.snippet ? '\n摘要：' + cleanupText(row.snippet, 500) : ''}`).join('\n\n');
 		if (item.kind === 'translation' && userTurns <= 1) {
 			return [
@@ -484,11 +513,11 @@ export const annotationMethods = {
 		].filter(Boolean).join('\n\n');
 	},
 
-	async annotationAnswer(bundle, annotationId, { pageText = '', context = '', signal, maxTokens = ANNOTATION_MAX_TOKENS } = {}) {
+	async annotationAnswer(bundle, annotationId, { pageText = '', context = '', signal, maxTokens = ANNOTATION_MAX_TOKENS, mode = 'followup' } = {}) {
 		const store = await this.readAnnotationStore(bundle);
 		const item = this.annotationItem(store, annotationId);
 		if (!item) return undefined;
-		const asked = this.annotationQuestion(item);
+		const asked = this.annotationQuestion(item, { mode });
 		if (!asked) return undefined;
 		const agents = this.ctx.get('agents');
 		const selection = this.ctx.get('agentDefaultModel')?.currentSelection();
@@ -526,7 +555,7 @@ export const annotationMethods = {
 				});
 			}
 		});
-		const prompt = this.annotationPrompt(item, { pageText, context, webResults });
+		const prompt = this.annotationPrompt(item, { pageText, context, webResults, mode });
 		const content = [{ type: 'text', text: prompt }];
 		if (item.cropPath) {
 			try {
