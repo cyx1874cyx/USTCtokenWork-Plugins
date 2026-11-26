@@ -67,6 +67,310 @@ async function settle(service, id = annotationId) {
 	throw new Error("annotation job did not settle");
 }
 
+function completedTurn(text) {
+	return [
+		{ type: "assistant/message", data: { message: { content: [{ type: "text", text }] } } },
+		{ type: "turn/end", data: { reason: { kind: "completed" } } }
+	];
+}
+
+function lengthCappedTurn() {
+	return [{ type: "turn/end", data: { reason: { kind: "max-tokens" } } }];
+}
+
+function truncatedAnswerTurn(text) {
+	return [
+		{ type: "assistant/message", data: { message: { content: [{ type: "text", text }] } } },
+		{ type: "turn/end", data: { reason: { kind: "max-tokens" } } }
+	];
+}
+
+/** 模拟宿主 agents：按顺序返回每次调用的事件，并记录每次的 token 预算。 */
+function fakeModelContext(turns, prompts = []) {
+	const budgets = [];
+	return {
+		budgets,
+		prompts,
+		ctx: {
+			get(name) {
+				if (name === "agents") {
+					return {
+						async create(options) {
+							options.setup?.({
+								tools: { restrict() {}, presentAs() {} },
+								systemPrompt: { getSectionOrder: () => 0, section() {} }
+							});
+							budgets.push(options.agentOptions.maxTokens);
+							const next = turns.shift();
+							if (next instanceof Error) throw next;
+							const events = next ?? [];
+							return {
+								agent: {
+									followup(message) {
+										prompts.push((message?.content ?? []).map((block) => block?.text ?? "").join("\n"));
+									},
+									whenIdle: async () => {},
+									session: { snapshotEvents: () => events }
+								},
+								dispose: async () => {}
+							};
+						}
+					};
+				}
+				if (name === "agentDefaultModel") {
+					return { currentSelection: () => ({ provider: "test-provider", model: "test-model" }) };
+				}
+				return undefined;
+			}
+		}
+	};
+}
+
+test("a length-capped answer retries once with a larger token budget", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx, budgets } = fakeModelContext([
+		lengthCappedTurn(),
+		completedTurn('{"shortAnswer":"重试后的回答","basis":[],"sources":[]}')
+	]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	assert.deepEqual(budgets, [8192, 16000]);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.error, "");
+	assert.equal(item.shortAnswer, "重试后的回答");
+	assert.equal(item.messages.at(-1).text, "重试后的回答");
+});
+
+test("length-capped follow-ups report a length-limit error instead of no reply", async (t) => {
+	const { service, read } = await setup(t);
+	const { ctx, budgets } = fakeModelContext([lengthCappedTurn(), lengthCappedTurn()]);
+	service.ctx = ctx;
+	await service.annotationsAsk({ projectId, bundleId, annotationId, question: "为什么没有回复" });
+	await settle(service);
+	assert.deepEqual(budgets, [8192, 16000]);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.error, "");
+	assert.equal(item.pendingFollow, false);
+	assert.equal(item.followupError, "模型推理超出长度上限，未能生成回答，请重试或缩短问题");
+	assert.deepEqual(item.messages.map((message) => message.role), ["user", "assistant", "user"]);
+});
+
+test("a truncated answer keeps its generated text when the larger-budget retry is also truncated", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx, budgets } = fakeModelContext([
+		truncatedAnswerTurn('{"shortAnswer":"已经写完的正文","basis":[{"page":2,"quote":"原'),
+		lengthCappedTurn()
+	]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	assert.deepEqual(budgets, [8192, 16000]);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.error, "");
+	assert.equal(item.modelAnswer, "已经写完的正文");
+	assert.equal(item.shortAnswer, "已经写完的正文（回答因长度上限被截断，可重试获取完整内容）");
+	assert.equal(item.truncated, true);
+	assert.equal(item.messages.at(-1).role, "assistant");
+	assert.equal(item.messages.at(-1).text, item.shortAnswer);
+});
+
+test("a truncated follow-up keeps its generated text with a truncation note", async (t) => {
+	const { service, read } = await setup(t);
+	const { ctx } = fakeModelContext([
+		truncatedAnswerTurn('{"shortAnswer":"追问的部分回答","basis":['),
+		lengthCappedTurn()
+	]);
+	service.ctx = ctx;
+	await service.annotationsAsk({ projectId, bundleId, annotationId, question: "继续说说" });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.pendingFollow, false);
+	assert.equal(item.followupError, "");
+	assert.equal(item.messages.at(-1).role, "assistant");
+	assert.match(item.messages.at(-1).text, /追问的部分回答（回答因长度上限被截断/);
+});
+
+test("a network retry does not consume the larger-budget retry", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx, budgets } = fakeModelContext([
+		new Error("fetch failed"),
+		lengthCappedTurn(),
+		completedTurn('{"shortAnswer":"第三次成功","basis":[],"sources":[]}')
+	]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	assert.deepEqual(budgets, [8192, 8192, 16000]);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.error, "");
+	assert.equal(item.shortAnswer, "第三次成功");
+});
+
+test("a mid-string truncation keeps the readable prefix instead of raw JSON", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		modelAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx } = fakeModelContext([
+		truncatedAnswerTurn('{"shortAnswer":"实验结果显示'),
+		lengthCappedTurn()
+	]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.truncated, true);
+	assert.equal(item.modelAnswer, "实验结果显示");
+	assert.equal(item.shortAnswer, "实验结果显示（回答因长度上限被截断，可重试获取完整内容）");
+	assert.doesNotMatch(item.shortAnswer, /shortAnswer|[{[]/);
+});
+
+test("an incomplete unicode escape is not stored as literal text", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		modelAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx } = fakeModelContext([
+		truncatedAnswerTurn('{"shortAnswer":"\\u4'),
+		lengthCappedTurn()
+	]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "failed");
+	assert.equal(item.shortAnswer, "");
+	assert.equal(item.truncated, false);
+	assert.equal(item.error, "模型推理超出长度上限，未能生成回答，请重试或缩短问题");
+});
+
+test("an unterminated JSON answer is marked truncated even when the turn completes", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		modelAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx } = fakeModelContext([completedTurn('{"shortAnswer":"unfinished')]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.truncated, true);
+	assert.equal(item.modelAnswer, "unfinished");
+	assert.equal(item.shortAnswer, "unfinished（回答因长度上限被截断，可重试获取完整内容）");
+});
+
+test("a JSON fragment without answer text is not treated as an answer", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "failed",
+		shortAnswer: "",
+		modelAnswer: "",
+		error: "旧错误",
+		messages: [{ role: "user", text: "原始问题", at: "2026-11-23T00:00:00.000Z" }]
+	}));
+	const { ctx } = fakeModelContext([truncatedAnswerTurn("{"), lengthCappedTurn()]);
+	service.ctx = ctx;
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "failed");
+	assert.equal(item.shortAnswer, "");
+	assert.equal(item.truncated, false);
+	assert.equal(item.error, "模型推理超出长度上限，未能生成回答，请重试或缩短问题");
+	assert.deepEqual(item.messages.map((message) => message.role), ["user"]);
+});
+
+test("retrying the main question after a follow-up asks the original question", async (t) => {
+	const { service, read } = await setup(t);
+	const { ctx, prompts } = fakeModelContext([
+		completedTurn('{"shortAnswer":"追问回答","basis":[],"sources":[]}'),
+		completedTurn('{"shortAnswer":"主问题重答","basis":[],"sources":[]}')
+	]);
+	service.ctx = ctx;
+	await service.annotationsAsk({ projectId, bundleId, annotationId, question: "这是追问 Q2" });
+	await settle(service);
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	await settle(service);
+	assert.equal(prompts.length, 2);
+	assert.match(prompts[0], /读者当前问题：这是追问 Q2/);
+	assert.match(prompts[1], /读者当前问题：原始问题/);
+	assert.doesNotMatch(prompts[1], /这是追问 Q2/);
+	const item = (await read()).items[0];
+	assert.equal(item.question, "原始问题");
+	assert.equal(item.shortAnswer, "主问题重答");
+	assert.equal(item.modelAnswer, "主问题重答");
+	assert.equal(item.messages.at(-1).text, "主问题重答");
+});
+
+test("retrying a truncated answer clears the truncation flag before regenerating", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "answered",
+		truncated: true,
+		shortAnswer: "部分正文（回答因长度上限被截断，可重试获取完整内容）",
+		modelAnswer: "部分正文"
+	}));
+	let release;
+	const gate = new Promise((resolve) => { release = resolve; });
+	service.annotationAnswer = async () => {
+		await gate;
+		return { shortAnswer: "完整回答", basis: [], sources: [] };
+	};
+	await service.annotationsRetry({ projectId, bundleId, annotationId });
+	const pending = (await read()).items[0];
+	assert.equal(pending.truncated, false);
+	assert.ok(pending.status === "pending" || pending.status === "running");
+	release();
+	await settle(service);
+	const item = (await read()).items[0];
+	assert.equal(item.status, "answered");
+	assert.equal(item.truncated, false);
+	assert.equal(item.shortAnswer, "完整回答");
+});
+
+test("editing a truncated answer clears the truncation flag", async (t) => {
+	const { service, read } = await setup(t, annotation({
+		status: "answered",
+		truncated: true,
+		shortAnswer: "部分正文（回答因长度上限被截断，可重试获取完整内容）"
+	}));
+	await service.annotationsUpdate({ projectId, bundleId, annotationId, shortAnswer: "手工补全的回答" });
+	const item = (await read()).items[0];
+	assert.equal(item.truncated, false);
+	assert.equal(item.edited, true);
+	assert.equal(item.shortAnswer, "手工补全的回答");
+});
+
 test("a follow-up cannot be silently dropped while an answer is running", async (t) => {
 	const { service, read } = await setup(t);
 	service.annotationJobs.set(annotationId, new AbortController());
@@ -197,6 +501,7 @@ test("retrying the main question still updates the main answer", async (t) => {
 	const item = (await read()).items[0];
 	assert.equal(item.status, "answered");
 	assert.equal(item.error, "");
+	assert.equal(item.truncated, false);
 	assert.equal(item.shortAnswer, "重试回答");
 	assert.equal(item.messages.at(-1).text, "重试回答");
 });

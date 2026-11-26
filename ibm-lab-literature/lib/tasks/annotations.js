@@ -14,6 +14,11 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 
 const MAX_PAGE_TEXT = 15000;
 const ANSWER_TIMEOUT_MS = 120000;
+// 推理模型的思考内容也计入输出预算，预算过小会在产出正文前被截断。
+const ANNOTATION_MAX_TOKENS = 8192;
+const ANNOTATION_RETRY_MAX_TOKENS = 16000;
+const MAX_TOKENS_MESSAGE = '模型推理超出长度上限，未能生成回答，请重试或缩短问题';
+const TRUNCATION_NOTE = '（回答因长度上限被截断，可重试获取完整内容）';
 const WEB_INTENT = /最新|进展|后续|影响因子|期刊|发表|引用|作者|团队|官网|新闻|联网|搜索|查一下|查查|网上|外部|背景|对比|区别|指南|政策|市场|价格|20(2[3-9]|3\d)|今年|去年/i;
 const webCache = new Map();
 
@@ -33,6 +38,72 @@ function normalizeRects(rects) {
 
 function cleanupText(value, max = 4000) {
 	return String(value ?? '').replace(/\r\n/g, '\n').slice(0, max);
+}
+
+/** 解码可能被截断的 JSON 字符串内容；只返回成功解码的字符，遇到残缺转义即停止。 */
+function decodePartialJsonString(value) {
+	let candidate = value;
+	for (let attempt = 0; attempt < 8 && candidate; attempt += 1) {
+		try { return JSON.parse(`"${candidate}"`); } catch { candidate = candidate.slice(0, -1); }
+	}
+	const simple = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+	let decoded = '';
+	for (let index = 0; index < value.length; index += 1) {
+		const char = value[index];
+		if (char !== '\\') { decoded += char; continue; }
+		const next = value[index + 1];
+		if (next === undefined) break;
+		if (next === 'u') {
+			const hex = value.slice(index + 2, index + 6);
+			if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
+			decoded += String.fromCharCode(parseInt(hex, 16));
+			index += 5;
+			continue;
+		}
+		if (!(next in simple)) break;
+		decoded += simple[next];
+		index += 1;
+	}
+	return decoded;
+}
+
+function parseAnnotationAnswer(raw, item) {
+	const text = String(raw ?? '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+	if (!text) return undefined;
+	let parsed;
+	let recovered = false;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		if (text.startsWith('{') || text.startsWith('[')) {
+			// 截断 JSON 只保留可读正文：优先完整字符串，其次未闭合字符串的成功解码前缀。
+			const closed = text.match(/"shortAnswer"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+			const open = closed ? null : text.match(/"shortAnswer"\s*:\s*"([\s\S]*)$/);
+			const candidate = closed?.[1] ?? open?.[1];
+			if (candidate) {
+				const decoded = decodePartialJsonString(candidate);
+				if (decoded) {
+					parsed = { shortAnswer: decoded };
+					recovered = true;
+				}
+			}
+		} else {
+			parsed = { shortAnswer: text };
+		}
+	}
+	const shortAnswer = cleanupText(typeof parsed === 'string' ? parsed : parsed?.shortAnswer, 4000);
+	if (!shortAnswer) return undefined;
+	const basis = Array.isArray(parsed?.basis)
+		? parsed.basis.map((row) => ({ page: Math.max(1, Number(row?.page) || item.page), quote: cleanupText(row?.quote, 800) })).filter((row) => row.quote)
+		: [];
+	const sources = Array.isArray(parsed?.sources)
+		? parsed.sources.map((row) => {
+			const url = cleanupText(row?.url, 600);
+			if (!/^https?:\/\//i.test(url)) return null;
+			return { title: cleanupText(row?.title, 200) || url, url };
+		}).filter(Boolean).slice(0, 6)
+		: [];
+	return { shortAnswer, basis, sources, ...recovered ? { truncated: true } : {} };
 }
 
 export const annotationMethods = {
@@ -85,13 +156,21 @@ export const annotationMethods = {
 		return store.items.find((item) => item.id === annotationId);
 	},
 
-	/** 当前要回答的问题：取最后一条用户消息；笔记类没有消息时退回原始问题。 */
-	annotationQuestion(item) {
+	/** 当前要回答的问题：主模式取首个用户问题，追问模式取最后一条用户消息。 */
+	annotationQuestion(item, { mode = 'followup' } = {}) {
 		const messages = Array.isArray(item?.messages) ? item.messages : [];
-		for (let index = messages.length - 1; index >= 0; index -= 1) {
-			if (messages[index]?.role !== 'user') continue;
-			const text = cleanupText(messages[index].text, 2000);
-			if (text) return text;
+		if (mode === 'main') {
+			for (const message of messages) {
+				if (message?.role !== 'user') continue;
+				const text = cleanupText(message.text, 2000);
+				if (text) return text;
+			}
+		} else {
+			for (let index = messages.length - 1; index >= 0; index -= 1) {
+				if (messages[index]?.role !== 'user') continue;
+				const text = cleanupText(messages[index].text, 2000);
+				if (text) return text;
+			}
 		}
 		return cleanupText(item?.question, 2000);
 	},
@@ -238,6 +317,7 @@ export const annotationMethods = {
 			if (!target) throw Error('批注不存在或已删除');
 			target.shortAnswer = text;
 			target.edited = true;
+			target.truncated = false;
 			target.status = 'answered';
 			target.updatedAt = stamp();
 			return target;
@@ -258,6 +338,7 @@ export const annotationMethods = {
 				target.status = 'pending';
 				target.error = '';
 				target.draftAnswer = '';
+				target.truncated = false;
 				target.updatedAt = stamp();
 				return target;
 			});
@@ -280,6 +361,7 @@ export const annotationMethods = {
 			target.modelAnswer = target.draftAnswer;
 			target.draftAnswer = '';
 			target.edited = false;
+			target.truncated = false;
 			target.status = 'answered';
 			target.updatedAt = stamp();
 			return target;
@@ -324,20 +406,40 @@ export const annotationMethods = {
 		}).catch(() => {});
 		try {
 			let answer;
-			for (let attempt = 0; attempt < 2; attempt += 1) {
+			let partial;
+			let maxTokens = ANNOTATION_MAX_TOKENS;
+			let transportRetried = false;
+			let budgetEscalated = false;
+			for (;;) {
 				try {
-					answer = await this.annotationAnswer(bundle, annotationId, { pageText, context, signal: controller.signal });
+					answer = await this.annotationAnswer(bundle, annotationId, { pageText, context, signal: controller.signal, maxTokens, mode: runMode });
 					break;
 				} catch (error) {
 					if (controller.signal.aborted) return;
-					if (attempt === 0 && /transport|fetch failed|ECONN|network|socket/i.test(error?.message ?? '')) {
+					if (error?.code === 'ANNOTATION_MAX_TOKENS') {
+						const salvaged = error.partial;
+						if (salvaged && (!partial || salvaged.shortAnswer.length > partial.shortAnswer.length)) partial = salvaged;
+						if (!budgetEscalated) {
+							budgetEscalated = true;
+							maxTokens = ANNOTATION_RETRY_MAX_TOKENS;
+							continue;
+						}
+					}
+					if (!transportRetried && /transport|fetch failed|ECONN|network|socket/i.test(error?.message ?? '')) {
+						transportRetried = true;
 						await new Promise((resolve) => setTimeout(resolve, 1500));
 						continue;
+					}
+					// 重试无法拿到完整回答时，保留截断前已生成的正文。
+					if (partial) {
+						answer = { ...partial, truncated: true };
+						break;
 					}
 					throw error;
 				}
 			}
 			if (!answer) return;
+			const answerText = answer.truncated ? answer.shortAnswer + TRUNCATION_NOTE : answer.shortAnswer;
 			await this.mutateAnnotationStore(bundle, (store) => {
 				const item = this.annotationItem(store, annotationId);
 				if (!item) return;
@@ -350,13 +452,14 @@ export const annotationMethods = {
 				} else {
 					item.status = 'answered';
 					item.error = '';
+					item.truncated = answer.truncated === true;
 					item.modelAnswer = answer.shortAnswer;
-					if (!item.edited) item.shortAnswer = answer.shortAnswer;
+					if (!item.edited) item.shortAnswer = answerText;
 					item.basis = answer.basis;
 					item.sources = answer.sources ?? [];
 				}
 				if (!Array.isArray(item.messages)) item.messages = [];
-				item.messages.push({ role: 'assistant', text: answer.shortAnswer, at: stamp() });
+				item.messages.push({ role: 'assistant', text: answerText, at: stamp() });
 				item.updatedAt = stamp();
 				return item;
 			});
@@ -384,12 +487,16 @@ export const annotationMethods = {
 		}
 	},
 
-	annotationPrompt(item, { pageText = '', context = '', webResults = [] } = {}) {
+	annotationPrompt(item, { pageText = '', context = '', webResults = [], mode = 'followup' } = {}) {
 		const messages = Array.isArray(item.messages) ? item.messages : [];
-		const history = messages.map((message) => `${message.role === 'assistant' ? '助手' : '读者'}：${cleanupText(message.text, 2000)}`).join('\n');
+		// 主问题重试用原始问题重新生成，不带追问对话，避免把追问答案写回主卡片。
+		const historyMessages = mode === 'main'
+			? messages.slice(0, messages.findIndex((message) => message.role === 'user') + 1)
+			: messages;
+		const history = historyMessages.map((message) => `${message.role === 'assistant' ? '助手' : '读者'}：${cleanupText(message.text, 2000)}`).join('\n');
 		const excerpt = cleanupText(pageText, MAX_PAGE_TEXT);
-		const asked = this.annotationQuestion(item);
-		const userTurns = messages.filter((message) => message.role === 'user').length;
+		const asked = this.annotationQuestion(item, { mode });
+		const userTurns = historyMessages.filter((message) => message.role === 'user').length;
 		const web = (webResults ?? []).slice(0, 6).map((row, index) => `${index + 1}. ${row.title || row.url}\n${row.url}${row.snippet ? '\n摘要：' + cleanupText(row.snippet, 500) : ''}`).join('\n\n');
 		if (item.kind === 'translation' && userTurns <= 1) {
 			return [
@@ -422,11 +529,11 @@ export const annotationMethods = {
 		].filter(Boolean).join('\n\n');
 	},
 
-	async annotationAnswer(bundle, annotationId, { pageText = '', context = '', signal } = {}) {
+	async annotationAnswer(bundle, annotationId, { pageText = '', context = '', signal, maxTokens = ANNOTATION_MAX_TOKENS, mode = 'followup' } = {}) {
 		const store = await this.readAnnotationStore(bundle);
 		const item = this.annotationItem(store, annotationId);
 		if (!item) return undefined;
-		const asked = this.annotationQuestion(item);
+		const asked = this.annotationQuestion(item, { mode });
 		if (!asked) return undefined;
 		const agents = this.ctx.get('agents');
 		const selection = this.ctx.get('agentDefaultModel')?.currentSelection();
@@ -453,7 +560,7 @@ export const annotationMethods = {
 		const handle = await agents.create({
 			sessionId: 'session-' + randomUUID(),
 			meta: { cwd: project.workspacePath },
-			agentOptions: { ...selection, maxTokens: 1200 },
+			agentOptions: { ...selection, maxTokens },
 			setup: (ctx) => {
 				ctx.tools.restrict({ allow: [] });
 				ctx.tools.presentAs?.('native');
@@ -464,7 +571,7 @@ export const annotationMethods = {
 				});
 			}
 		});
-		const prompt = this.annotationPrompt(item, { pageText, context, webResults });
+		const prompt = this.annotationPrompt(item, { pageText, context, webResults, mode });
 		const content = [{ type: 'text', text: prompt }];
 		if (item.cropPath) {
 			try {
@@ -494,28 +601,16 @@ export const annotationMethods = {
 				})
 			]);
 			const events = handle.agent.session.snapshotEvents();
-			const end = events.filter((event) => event.type === 'turn/end').at(-1);
-			if (end?.data?.reason?.kind !== 'completed') throw Error(end?.data?.reason?.error?.message || '模型未返回结果');
+			const reason = events.filter((event) => event.type === 'turn/end').at(-1)?.data?.reason;
 			const raw = (events.filter((event) => event.type === 'assistant/message').at(-1)?.data?.message?.content ?? [])
 				.filter((block) => block.type === 'text').map((block) => block.text).join('\n').trim();
-			const text = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-			let parsed;
-			try { parsed = JSON.parse(text); } catch {
-				parsed = { shortAnswer: text };
+			const parsed = parseAnnotationAnswer(raw, item);
+			if (reason?.kind === 'max-tokens') {
+				throw Object.assign(Error(MAX_TOKENS_MESSAGE), { code: 'ANNOTATION_MAX_TOKENS', partial: parsed });
 			}
-			const shortAnswer = cleanupText(parsed?.shortAnswer ?? text, 4000);
-			if (!shortAnswer) throw Error('模型返回空答案');
-			const basis = Array.isArray(parsed?.basis)
-				? parsed.basis.map((row) => ({ page: Math.max(1, Number(row?.page) || item.page), quote: cleanupText(row?.quote, 800) })).filter((row) => row.quote)
-				: [];
-			const sources = Array.isArray(parsed?.sources)
-				? parsed.sources.map((row) => {
-					const url = cleanupText(row?.url, 600);
-					if (!/^https?:\/\//i.test(url)) return null;
-					return { title: cleanupText(row?.title, 200) || url, url };
-				}).filter(Boolean).slice(0, 6)
-				: [];
-			return { shortAnswer, basis, sources };
+			if (reason?.kind !== 'completed') throw Error(reason?.error?.message || '模型未返回结果');
+			if (!parsed) throw Error('模型返回空答案');
+			return parsed;
 		} finally {
 			clearTimeout(timer);
 			signal?.removeEventListener?.('abort', abort);
