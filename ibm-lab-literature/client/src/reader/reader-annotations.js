@@ -155,7 +155,6 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 			setSubmitting(false);
 		}
 	};	const [inflowHost, setInflowHost] = useState(null);
-	const userDeselectedRef = useRef(false);
 	const openItemRef = useRef(null);
 	const [menuId, setMenuId] = useState(null);
 	const [collapsedFollows, setCollapsedFollows] = useState({});
@@ -293,14 +292,6 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 	}, [alignLeader, alignCards, openId]);
 
 	useEffect(() => {
-		if (openId || userDeselectedRef.current || !items.length) return;
-		const current = items.find((item) => item.page === page);
-		const chosen = current ?? items[0];
-		openItemRef.current = chosen;
-		setOpenId(chosen.id);
-	}, [items, openId, page]);
-
-	useEffect(() => {
 		const host = marginHost;
 		const flow = flowRef.current;
 		if (!host || !flow) return undefined;
@@ -398,7 +389,6 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 				
 				setComposingId(null);
 				setFollowDraft('');
-				userDeselectedRef.current = true;
 			}
 		};
 		document.addEventListener('mousedown', onDown);
@@ -680,7 +670,6 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 	const openAtPin = useCallback((item) => {
 		const pageEl = pageElement(item.page);
 		if (!pageEl || !item.pin) return false;
-		userDeselectedRef.current = false;
 		openItemRef.current = item;
 		setOpenId(item.id);
 		return true;
@@ -760,7 +749,7 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 	const compactCard = (item, index, follows) => {
 		const setEntry = (node) => { if (node) entryRefs.current.set(item.id, node); else entryRefs.current.delete(item.id); };
 		const active = openId === item.id;
-		const select = () => { userDeselectedRef.current = false; openItemRef.current = item; setOpenId(item.id); setSelectedFollow(null);  setMenuId(null); setCollapsedFollows((old) => ({ ...old, [item.id]: false })); };
+		const select = () => { openItemRef.current = item; setOpenId(item.id); setSelectedFollow(null);  setMenuId(null); setCollapsedFollows((old) => ({ ...old, [item.id]: false })); };
 		const startFollow = () => {
 			if (item.running) { setError('上一条回答还在生成，请稍候再追问'); return; }
 			select();
@@ -768,7 +757,7 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 			setFollowDraft('');
 		};
 		const collapsed = !active || (collapsedFollows[item.id] && composingId !== item.id);
-		return h('div', { key: item.id, ref: setEntry, className: 'ib-anno-entry' },
+		return h('div', { key: item.id, ref: setEntry, className: 'ib-anno-entry', 'data-collapsed': active ? undefined : 'true' },
 			h('div', {
 				ref: active ? panelCardRef : null,
 				className: `ib-anno-mini-card${active ? ' ib-anno-mini-active' : ''}`,
@@ -941,6 +930,12 @@ export const annotationStyles = `
 .ib-anno-mini-card{position:relative;display:block;width:100%;box-sizing:border-box;text-align:left;background:#fff;border:1px solid #e2e8ee;border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit;outline:none}
 .ib-anno-mini-card:hover{border-color:#b7d8d0}
 .ib-anno-mini-active{box-shadow:0 0 0 2px #9fc7bd}
+.ib-anno-entry[data-collapsed=true] .ib-anno-mini-a,
+.ib-anno-entry[data-collapsed=true] .ib-anno-sources,
+.ib-anno-entry[data-collapsed=true] .ib-anno-card-error,
+.ib-anno-entry[data-collapsed=true] .ib-anno-retry,
+.ib-anno-entry[data-collapsed=true] .ib-anno-mini-hint,
+.ib-anno-entry[data-collapsed=true] .ib-anno-follow-block{display:none}
 .ib-anno-mini-meta{font-size:10px;color:#9aa6b2;margin:-2px 0 6px}
 .ib-anno-mini-hint{margin-top:7px;font-size:10px;color:#9aa6b2}
 .ib-anno-retry{margin-top:6px;border:1px solid #d7dfe8;background:#fff;border-radius:6px;padding:3px 10px;color:#137c72;cursor:pointer;font:inherit}
