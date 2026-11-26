@@ -51575,7 +51575,6 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     }
   };
   const [inflowHost, setInflowHost] = (0, import_react24.useState)(null);
-  const userDeselectedRef = (0, import_react24.useRef)(false);
   const openItemRef = (0, import_react24.useRef)(null);
   const [menuId, setMenuId] = (0, import_react24.useState)(null);
   const [collapsedFollows, setCollapsedFollows] = (0, import_react24.useState)({});
@@ -51725,13 +51724,6 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     return () => observer.disconnect();
   }, [alignLeader, alignCards, openId]);
   (0, import_react24.useEffect)(() => {
-    if (openId || userDeselectedRef.current || !items.length) return;
-    const current = items.find((item) => item.page === page);
-    const chosen = current ?? items[0];
-    openItemRef.current = chosen;
-    setOpenId(chosen.id);
-  }, [items, openId, page]);
-  (0, import_react24.useEffect)(() => {
     const host2 = marginHost;
     const flow2 = flowRef.current;
     if (!host2 || !flow2) return void 0;
@@ -51836,7 +51828,6 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
         setSelectedFollow(null);
         setComposingId(null);
         setFollowDraft("");
-        userDeselectedRef.current = true;
       }
     };
     document.addEventListener("mousedown", onDown);
@@ -52137,7 +52128,6 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
   const openAtPin = (0, import_react24.useCallback)((item) => {
     const pageEl = pageElement(item.page);
     if (!pageEl || !item.pin) return false;
-    userDeselectedRef.current = false;
     openItemRef.current = item;
     setOpenId(item.id);
     return true;
@@ -52222,7 +52212,6 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     };
     const active2 = openId === item.id;
     const select = () => {
-      userDeselectedRef.current = false;
       openItemRef.current = item;
       setOpenId(item.id);
       setSelectedFollow(null);
@@ -52241,7 +52230,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     const collapsed = !active2 || collapsedFollows[item.id] && composingId !== item.id;
     return h(
       "div",
-      { key: item.id, ref: setEntry, className: "ib-anno-entry" },
+      { key: item.id, ref: setEntry, className: "ib-anno-entry", "data-collapsed": active2 ? void 0 : "true" },
       h(
         "div",
         {
@@ -52511,6 +52500,12 @@ var annotationStyles = `
 .ib-anno-mini-card{position:relative;display:block;width:100%;box-sizing:border-box;text-align:left;background:#fff;border:1px solid #e2e8ee;border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit;outline:none}
 .ib-anno-mini-card:hover{border-color:#b7d8d0}
 .ib-anno-mini-active{box-shadow:0 0 0 2px #9fc7bd}
+.ib-anno-entry[data-collapsed=true] .ib-anno-mini-a,
+.ib-anno-entry[data-collapsed=true] .ib-anno-sources,
+.ib-anno-entry[data-collapsed=true] .ib-anno-card-error,
+.ib-anno-entry[data-collapsed=true] .ib-anno-retry,
+.ib-anno-entry[data-collapsed=true] .ib-anno-mini-hint,
+.ib-anno-entry[data-collapsed=true] .ib-anno-follow-block{display:none}
 .ib-anno-mini-meta{font-size:10px;color:#9aa6b2;margin:-2px 0 6px}
 .ib-anno-mini-hint{margin-top:7px;font-size:10px;color:#9aa6b2}
 .ib-anno-retry{margin-top:6px;border:1px solid #d7dfe8;background:#fff;border-radius:6px;padding:3px 10px;color:#137c72;cursor:pointer;font:inherit}
