@@ -5,6 +5,7 @@ import { useProjectViewValue } from "./project-view-state.js";
 import { followProjectUpdates } from "./project-live-updates.js";
 import { when } from "./lib.js";
 import { CharacterizationPanel } from "./components-characterization.js";
+import { MotherUpdates } from "./components-updates.js";
 import { projectPanelFor, subscribeProjectPanels } from "./panel-registry.js";
 import { usePluginSwitches } from "./plugin-switch-hook.js";
 import { isPluginEnabled } from "./plugin-switches.js";
@@ -99,6 +100,9 @@ export function Project({ call, project, onBack, onDelete, onStartChat, activeTa
 					h("button", { className: "ib-btn", "aria-expanded": memoryOpen, onClick: () => setMemoryOpen(!memoryOpen) }, "核心记忆"),
 					workbench ? h('button', { className: 'ib-btn', onClick: onBack }, '关闭项目') : h("button", { className: "ib-btn", "data-danger": true, disabled: deleting || launching, onClick: () => void remove() }, deleting ? "正在删除…" : "删除课题")) : null,
 				memoryOpen ? h("div", { className: "ib-memory-drawer", role: "dialog", "aria-label": "核心记忆" }, h("button", { className: "ib-btn ib-memory-close", onClick: () => setMemoryOpen(false) }, "收起（保留编辑）"), h("section", { className: "ib-card" }, h("div", { className: "ib-card-head" }, h("span", { className: "ib-card-title" }, "课题核心记忆.md"), h("span", { className: "ib-chip" }, `当前 v${data.memory?.version || "—"}`)), h("textarea", { value: draft, spellCheck: false, onChange: (event) => { memoryDirty.current = true; setDraft(event.target.value); try { sessionStorage.setItem(`ib-memory-draft:${project.id}`, event.target.value); } catch { /* storage may be disabled */ } } }), h("div", { className: "ib-save" }, h("input", { value: note, placeholder: "本次修改说明，例如：补充第二阶段实验结果", onChange: (event) => setNote(event.target.value) }), h("button", { className: "ib-btn", "data-primary": true, disabled: saving || draft === data.memory?.markdown, onClick: () => void save() }, saving ? "提交中…" : "提交新版本"))), h("aside", { className: "ib-card ib-help" }, h("strong", null, "这份 Markdown 有什么用？"), "它是该课题的长期核心记忆。科研助手会读取已提交的版本。未提交的编辑会保留在当前窗口，返回后可继续修改。", h("div", { className: "ib-history" }, (data.memoryHistory || []).slice(0, 6).map((version) => h("div", { className: "ib-version", key: version.id }, h("span", null, h("b", null, `v${version.version}`), ` · ${version.changeNote}`), h("span", null, when(version.createdAt))))))) : null,
+				!contentOnly ? h("details", { className: "ib-card ib-plugin-updates", style: { margin: "0 0 14px" } },
+					h("summary", { style: { cursor: "pointer", fontWeight: 650 } }, "插件更新（母插件与浏览器扩展）"),
+					h("div", { style: { marginTop: 12 } }, h(MotherUpdates, { call }))) : null,
 				// 单行标签页（选中态用下划线表达），右侧只留一个刷新入口。
 				!contentOnly ? !workbench ? h("div", { className: "ib-tabs" },
 					tabs.map(([id, label]) => h("button", { className: "ib-tab", "data-active": activeTab === id ? "true" : undefined, disabled: !available[id], title: available[id] ? undefined : "此功能未启用", key: id, onClick: () => setTab(id) }, label)),
