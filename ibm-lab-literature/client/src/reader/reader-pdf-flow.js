@@ -65,7 +65,10 @@ export const PdfFlow=React.memo(function PdfFlow({doc,side,zoom,active,scrollRef
  },[scrollRef]);
  useLayoutEffect(()=>{if(active)resize();report();},[active,zoom,failed,resize,report]);
  return h('div',{className:'ib-pdf-viewport'},h('div',{ref:scrollRef,className:'ib-pdf-flow','data-pdf-side':side,'data-hand':hand||undefined,onScroll:event=>{onScroll(side,event.currentTarget);schedule();},
-  onPointerDown:event=>{if(!hand||event.button!==0)return;event.preventDefault();drag.current={x:event.clientX,y:event.clientY,left:event.currentTarget.scrollLeft,top:event.currentTarget.scrollTop};event.currentTarget.setPointerCapture(event.pointerId);},
+  onPointerDown:event=>{
+   if(!hand||event.button!==0||event.target.closest('a[href]'))return;
+   event.preventDefault();drag.current={x:event.clientX,y:event.clientY,left:event.currentTarget.scrollLeft,top:event.currentTarget.scrollTop};event.currentTarget.setPointerCapture(event.pointerId);
+  },
   onPointerMove:event=>{if(!drag.current)return;event.currentTarget.scrollLeft=drag.current.left+drag.current.x-event.clientX;event.currentTarget.scrollTop=drag.current.top+drag.current.y-event.clientY;},onPointerUp:()=>{drag.current=null;},onPointerCancel:()=>{drag.current=null;}},
   h('div',{ref:viewerElement,className:'pdfViewer'}),!doc?h('div',{className:'ib-reader-loading',role:failed?'alert':'status'},failed?null:h('span',{className:'ib-reader-spinner','aria-hidden':true}),failed?'译文加载失败，可重新选择中文视图重试。':'正在读取 '+(side==='zh'?'中文':'原文')+' PDF…'):null));
 });
