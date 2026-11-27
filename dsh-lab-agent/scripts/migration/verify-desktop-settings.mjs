@@ -31,10 +31,11 @@ try{
   report.onboarding=await frame.evaluate(()=>document.querySelector('.dshDesktopSetupContent').innerText);
   assert.match(report.onboarding,/运行模式|桌面|Profile/);report.checks.push('fresh-first-run-onboarding-loaded');
  }else{
-  await frame.click('.ib-wb-brand').catch(()=>{});
+  assert.equal(await frame.evaluate(()=>Boolean(document.querySelector('.ib-wb-current-project'))),false,'Overview acceptance requires no open project');
   await frame.waitForSelector('.ib-overview',{timeout:20000});
   await frame.click('[data-ibm-plugin-updates] summary');
-  await frame.waitForFunction(()=>{const root=document.querySelector('[data-ibm-mother-updates]');if(!root)return false;const heads=[...root.querySelectorAll('h3')].map(node=>node.innerText.trim());return heads.includes('母插件 dsh-lab-agent')&&heads.includes('浏览器捕获扩展');},{timeout:20000});
+  await frame.waitForFunction(()=>document.querySelector('[data-ibm-plugin-updates]')?.open===true,{timeout:5000});
+  await frame.waitForFunction(()=>{const root=document.querySelector('[data-ibm-plugin-updates] [data-ibm-mother-updates]');if(!root)return false;const heads=[...root.querySelectorAll('h3')].map(node=>node.innerText.trim());return heads.includes('母插件 dsh-lab-agent')&&heads.includes('浏览器捕获扩展');},{timeout:20000});
   await page.screenshot({path:join(work,'ibm-overview-updates.png')});
   report.checks.push('overview-update-cards-visible');
   await frame.waitForSelector('[data-slot="settings.trigger"], [data-slot="settings.launcher"] button',{timeout:20000});
@@ -62,17 +63,17 @@ try{
    assert.deepEqual(report.settingsTabs,['诊断与版本','母插件更新']);
    report.checks.push('ibm-settings-slot-registered','template-and-pet-tabs-removed');
    await clickText('诊断与版本');
-   await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
-   report.ibmDiagnostics=await frame.evaluate(()=>JSON.parse(document.querySelector('[data-ibm-diagnostics-report] pre').textContent));
+   await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-plugin-settings] [data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
+   report.ibmDiagnostics=await frame.evaluate(()=>JSON.parse(document.querySelector('[data-ibm-plugin-settings] [data-ibm-diagnostics-report] pre').textContent));
    for(const key of ['capabilities','runtime_environment','convert_available','desktop_status','versions_list'])assert.equal(report.ibmDiagnostics.checks[key].ok,true,key);
    assert.equal(report.ibmDiagnostics.checks.runtime_environment.value.python.available,true);
    const download=await page.target().createCDPSession();await download.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:work});await clickText('导出插件诊断');
    let exported;for(let attempt=0;attempt<100&&!exported;attempt++){exported=readdirSync(work).find(name=>/^ibm-plugin-diagnostics-.*\.json$/.test(name));if(!exported)await new Promise(done=>setTimeout(done,100));}assert.ok(exported,'Plugin diagnostic file was not downloaded');assert.equal(JSON.parse(readFileSync(join(work,exported),'utf8')).checkedAt,report.ibmDiagnostics.checkedAt);report.exportedDiagnostics=exported;
-   await clickText('重新检查');await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
+   await clickText('重新检查');await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-plugin-settings] [data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
    await page.screenshot({path:join(work,'ibm-diagnostics.png')});
    report.checks.push('live-runtime-diagnostics-loaded','diagnostics-refresh-and-export-clicked');
    await clickText('母插件更新');
-   await frame.waitForSelector('[data-ibm-mother-updates]',{timeout:20000});
+   await frame.waitForFunction(()=>{const root=document.querySelector('[data-ibm-plugin-settings] [data-ibm-mother-updates]');if(!root)return false;const heads=[...root.querySelectorAll('h3')].map(node=>node.innerText.trim());return heads.includes('母插件 dsh-lab-agent')&&heads.includes('浏览器捕获扩展');},{timeout:20000});
    report.checks.push('updates-tab-accessible');
   }
  }
