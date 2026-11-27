@@ -61,39 +61,35 @@ const clickText = async text => {
  const handle = await frame.evaluateHandle(text => [...document.querySelectorAll('button')].find(node => node.innerText.trim() === text), text);
  assert.ok(handle.asElement(), 'Missing button: ' + text);await handle.asElement().click();await handle.dispose();
 };
-const openPetSettings = async () => {
+const openPluginSettings = async () => {
  await frame.waitForSelector('[data-slot="settings.trigger"], [data-slot="settings.launcher"] button');
  await frame.evaluate(() => { const slot = document.querySelector('[data-slot="settings.trigger"]');const trigger = slot?.closest('button') ?? slot?.querySelector('button');if (trigger) trigger.click();else document.querySelector('[data-slot="settings.launcher"] button')?.click(); });
  await wait(async () => {
   if (await frame.evaluate(() => [...document.querySelectorAll('button')].some(node => node.innerText.trim() === 'iBM 插件设置'))) return true;
   await frame.evaluate(() => document.querySelector('[role="menu"] button[role="menuitem"]')?.click());return false;
  }, 'plugin settings entry');
- await clickText('iBM 插件设置');await clickText('桌面宠物');
- await frame.waitForFunction(() => document.querySelector('#ibm-pet-quotes')?.disabled === false);
+ await clickText('iBM 插件设置');
+ await frame.waitForSelector('[data-ibm-plugin-settings]');
 };
-const editQuotes = async value => {
- await frame.focus('#ibm-pet-quotes');await page.keyboard.down('Control');await page.keyboard.press('A');await page.keyboard.up('Control');
- await page.keyboard.sendCharacter(value);
-};
-const saveQuotes = async count => {
- await clickText('保存语录');await frame.waitForFunction(count => document.querySelector('[data-ibm-pet-settings] [role="status"]')?.textContent === `已保存 ${count} 条语录`, {}, count);
-};
+const saveQuotes = async quotes => (await rpc({ quotes })).quotes;
 const close = async () => {
  await browser?.close().catch(() => {});
  if (child) await wait(() => child.exitCode !== null, 'desktop shutdown').catch(() => child.kill());
  browser = null;page = null;frame = null;pet = null;
 };
 try {
- await launch();await openPetSettings();
- assert.equal(await frame.$eval('#ibm-pet-quotes', node => node.value), '');
+ await launch();await openPluginSettings();
+ const tabs = await frame.evaluate(() => [...document.querySelectorAll('[data-ibm-plugin-settings] .ib-tm-tab')].map(node => node.innerText.trim()));
+ assert.deepEqual(tabs, ['诊断与版本', '母插件更新']);
+ report.checks.push('pet-settings-retired-from-plugin-settings');
+ assert.deepEqual((await rpc({})).quotes, []);
  await pet.click('#portrait-button');await pet.waitForFunction(() => !document.querySelector('#quote').hidden);
  assert.match(await pet.$eval('#quote-text', node => node.textContent), /还没有语录/);
  await pet.click('#quote-close');report.checks.push('legacy-preferences-load-with-empty-quotes-and-click-guidance');
  const quotes = ['保持好奇，继续探索。', '慢慢来，今天也在进步。', '<img src=x onerror="alert(1)">'];
- await editQuotes('  ' + quotes[0] + '  \n\n' + quotes[1] + '\n' + quotes[0] + '\n' + quotes[2]);
- await saveQuotes(3);assert.deepEqual(preference().quotes, quotes);assert.deepEqual((await rpc({})).quotes, quotes);
- assert.equal(await frame.$eval('#ibm-pet-quotes', node => node.value), quotes.join('\n'));
- await page.screenshot({ path: join(work, 'pet-quote-settings.png') });report.checks.push('settings-editor-saves-normalized-quotes-through-real-host');
+ const saved = await saveQuotes(['  ' + quotes[0] + '  \n\n' + quotes[1] + '\n' + quotes[0] + '\n' + quotes[2]]);
+ assert.deepEqual(saved, quotes);assert.deepEqual(preference().quotes, quotes);
+ report.checks.push('api-saves-normalized-quotes-through-real-host');
  let previous = '', seen = new Set();
  for (let i = 0; i < 10; i++) {
   await pet.click('#portrait-button');const text = await pet.$eval('#quote-text', node => node.textContent);
@@ -112,20 +108,19 @@ try {
  await wait(() => preference().x !== before.x || preference().y !== before.y, 'native portrait drag persistence');
  assert.equal(await pet.$eval('#quote', node => node.hidden), true);assert.deepEqual(preference().quotes, quotes);
  const position = { x: preference().x, y: preference().y };report.checks.push('portrait-drag-moves-native-window-without-triggering-quote');
- await editQuotes(quotes.join('\n') + '\n尚未保存的语录');await clickText('隐藏桌面宠物');await wait(() => preference().visible === false, 'hide');
- await clickText('显示桌面宠物');await wait(() => preference().visible === true, 'show');
- assert.match(await frame.$eval('#ibm-pet-quotes', node => node.value), /尚未保存的语录/);assert.deepEqual(preference().quotes, quotes);
- report.checks.push('visibility-toggle-preserves-saved-quotes-and-unsaved-editor');
+ await rpc({ visible: false });await wait(() => preference().visible === false, 'hide');
+ await rpc({ visible: true });await wait(() => preference().visible === true, 'show');
+ assert.deepEqual(preference().quotes, quotes);
+ report.checks.push('visibility-toggle-preserves-saved-quotes');
  await close();await launch();assert.deepEqual((await rpc({})).quotes, quotes);assert.deepEqual({ x: preference().x, y: preference().y }, position);
- await openPetSettings();assert.equal(await frame.$eval('#ibm-pet-quotes', node => node.value), quotes.join('\n'));
  await pet.click('#portrait-button');assert.ok(quotes.includes(await pet.$eval('#quote-text', node => node.textContent)));
  report.checks.push('quotes-and-position-survive-application-restart');
- await editQuotes('只保留这一条。');await saveQuotes(1);
+ await saveQuotes(['只保留这一条。']);
  for (let i = 0; i < 2; i++) { await pet.click('#portrait-button');assert.equal(await pet.$eval('#quote-text', node => node.textContent), '只保留这一条。'); }
- await editQuotes('');await saveQuotes(0);assert.deepEqual(preference().quotes, []);
+ await saveQuotes([]);assert.deepEqual(preference().quotes, []);
  assert.equal(await pet.$eval('#quote', node => node.hidden), true);
  await pet.click('#portrait-button');assert.match(await pet.$eval('#quote-text', node => node.textContent), /还没有语录/);
- report.checks.push('single-quote-and-clearing-settings-apply-immediately');
+ report.checks.push('single-quote-and-clearing-api-apply-immediately');
  assert.deepEqual(report.rendererErrors, []);report.ok = true;
 } catch (error) {
  report.error = String(error);

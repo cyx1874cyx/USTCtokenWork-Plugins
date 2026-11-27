@@ -30,9 +30,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// node_modules/.pnpm/jszip@3.10.2/node_modules/jszip/dist/jszip.min.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/jszip/dist/jszip.min.js
 var require_jszip_min = __commonJS({
-  "node_modules/.pnpm/jszip@3.10.2/node_modules/jszip/dist/jszip.min.js"(exports, module2) {
+  "C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/jszip/dist/jszip.min.js"(exports, module2) {
     !function(e) {
       if ("object" == typeof exports && "undefined" != typeof module2) module2.exports = e();
       else if ("function" == typeof define && define.amd) define([], e);
@@ -3276,10 +3276,192 @@ function injectStyles() {
 }
 
 // client/src/components-settings.js
-var import_react3 = require("react");
+var import_react4 = require("react");
 
-// client/src/components-templates.js
+// client/src/components-diagnostics.js
 var import_react2 = require("react");
+var PROVIDERS = { core: "课题与记忆", runtime: "科研运行时", documents: "文档与模板", literature: "文献工作流", design: "实验设计", analysis: "科研分析", experimentTemplates: "实验计划模板", scientificDesktop: "科研浏览器与文件操作" };
+var SPECIALIZED = ["capabilities", "runtime_environment", "convert_available"];
+var CHECKS = [
+  { method: "capabilities", label: "服务状态" },
+  { method: "runtime_environment", label: "运行环境" },
+  { method: "convert_available", label: "文档转换" },
+  { method: "desktop_status", label: "桌面集成" },
+  { method: "versions_list", label: "版本登记" }
+];
+function diagnosticStatus(method, result) {
+  if (!result?.ok) return "失败";
+  if (method === "desktop_status") return result.value?.available === true ? "可用" : "未启用";
+  return "正常";
+}
+function Diagnostics({ call }) {
+  const [report, setReport] = (0, import_react2.useState)(null);
+  const [busy, setBusy] = (0, import_react2.useState)(false);
+  const refresh = async () => {
+    setBusy(true);
+    try {
+      const methods = CHECKS.map((row2) => row2.method);
+      const results = await Promise.allSettled(methods.map((method) => call(method)));
+      setReport({ checkedAt: (/* @__PURE__ */ new Date()).toISOString(), checks: Object.fromEntries(results.map((result, i) => [methods[i], result.status === "fulfilled" ? { ok: true, value: result.value } : { ok: false, error: result.reason?.message ?? String(result.reason) }])) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  (0, import_react2.useEffect)(() => {
+    void refresh();
+  }, [call]);
+  const checks = report?.checks;
+  const runtime2 = checks?.runtime_environment?.value;
+  const exportReport = () => {
+    const url2 = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url2;
+    a.download = `ibm-plugin-diagnostics-${Date.now()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url2), 3e4);
+  };
+  return h(
+    "div",
+    { "data-ibm-diagnostics": true },
+    h("p", null, "检查已启用的服务与本机运行环境。单项失败不影响其余检查；报告包含软件版本和本机路径。"),
+    h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", disabled: busy, onClick: refresh }, busy ? "检查中…" : "重新检查"), h("button", { className: "ib-btn", disabled: busy || !report, onClick: exportReport }, "导出插件诊断")),
+    report ? h("small", null, `检查时间：${new Date(report.checkedAt).toLocaleString()}`) : null,
+    checks?.capabilities?.ok ? h("div", { className: "ib-card" }, h("h3", null, "服务状态"), Object.entries(PROVIDERS).map(([key3, label2]) => h("div", { className: "ib-row", key: key3 }, h("b", null, label2), h("span", null, checks.capabilities.value[key3] ? "已启用" : "未启用")))) : null,
+    runtime2 ? h("div", { className: "ib-card" }, h("h3", null, "运行环境"), ["python", "node", "soffice"].map((key3) => h("div", { key: key3, className: "ib-settings-runtime" }, h("b", null, key3 === "soffice" ? "Office PDF 渲染（LibreOffice）" : key3 === "python" ? "Python" : "Node.js"), h("span", null, runtime2[key3]?.available ? `可用 ${runtime2[key3].version ?? ""}` : "不可用"), h("small", null, runtime2[key3]?.command || runtime2[key3]?.hint || "未找到可执行文件"))), ...(runtime2.warnings ?? []).map((text, i) => h("p", { key: i }, text))) : null,
+    checks?.convert_available?.ok ? h("div", { className: "ib-card" }, h("h3", null, "文档转换"), h("span", null, checks.convert_available.value.available ? "MarkItDown 可用" : "MarkItDown 不可用")) : null,
+    CHECKS.filter((row2) => !SPECIALIZED.includes(row2.method) && checks?.[row2.method]).map((row2) => {
+      const result = checks[row2.method];
+      const status = diagnosticStatus(row2.method, result);
+      return h(
+        "div",
+        { className: "ib-card", key: row2.method },
+        h("div", { className: "ib-row" }, h("b", null, row2.label), h("span", null, status)),
+        result.ok ? h("details", null, h("summary", null, "查看详情"), h("pre", null, JSON.stringify(result.value, null, 2))) : h("p", { role: "alert", className: "ib-error" }, result.error)
+      );
+    }),
+    Object.entries(checks ?? {}).filter(([, row2]) => !row2.ok).map(([key3, row2]) => h("div", { className: "ib-error", key: key3, role: "alert" }, `${key3}：${row2.error}`)),
+    report ? h("details", { "data-ibm-diagnostics-report": true }, h("summary", null, "查看诊断详情与版本登记"), h("pre", null, JSON.stringify(report, null, 2))) : null
+  );
+}
+
+// client/src/components-updates.js
+var import_react3 = require("react");
+function MotherUpdates({ call }) {
+  const [state4, setState] = (0, import_react3.useState)(null);
+  const [busy, setBusy] = (0, import_react3.useState)(false);
+  const [error62, setError] = (0, import_react3.useState)("");
+  const [message, setMessage] = (0, import_react3.useState)("");
+  const load2 = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setState(await call("mother_update_check"));
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  (0, import_react3.useEffect)(() => {
+    void load2();
+  }, [call]);
+  const apply2 = async (actions) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const value = await call("mother_update_apply", { actions });
+      setMessage(value?.message ?? "更新器已启动。");
+      if (!actions.includes("mother")) {
+        setTimeout(() => {
+          void load2();
+        }, 3e3);
+        setTimeout(() => {
+          void load2();
+        }, 9e3);
+      }
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const update = state4?.update;
+  const extension = state4?.extension;
+  const result = state4?.result;
+  const versionText = (value) => value ?? "未知";
+  return h(
+    "div",
+    { "data-ibm-mother-updates": true },
+    h("p", null, "母插件更新由独立更新器完成：下载并校验后停止宿主、安装新版本、重启并检查；失败会自动回滚。浏览器扩展更新后需要重启浏览器或重新加载扩展。"),
+    error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null,
+    message ? h("p", { role: "status" }, message) : null,
+    h(
+      "div",
+      { className: "ib-card" },
+      h("h3", null, "母插件 dsh-lab-agent"),
+      state4 ? h(
+        "div",
+        null,
+        h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(state4.currentVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(state4.catalogVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "宿主版本"), h("span", null, versionText(state4.hostVersion) + (state4.hostVersionSource ? "（" + state4.hostVersionSource + "）" : ""))),
+        h("div", { className: "ib-row" }, h("b", null, "安装形态"), h("span", null, state4.mode === "desktop" ? "桌面安装版" : "DSH profile")),
+        update?.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4.canUpdateMother, onClick: () => void apply2(["mother"]) }, busy ? "处理中…" : "更新到 " + update.availableVersion)) : h("p", null, state4.mode === "desktop" ? state4.motherBlockedReason ?? "桌面安装版请使用完整安装包更新。" : update?.reason === "host-incompatible" ? "当前宿主版本不在该版本的兼容范围内。" : update?.reason === "artifact-missing" ? "目录没有当前形态可用的安装包。" : "已是最新版本。"),
+        state4.mode === "desktop" ? h("p", null, "提示：浏览器扩展仍可在此更新。") : null,
+        update?.notes ? h("details", null, h("summary", null, "更新说明"), h("pre", null, update.notes)) : null
+      ) : h("p", null, busy ? "检查中…" : "尚未读取更新信息。"),
+      h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", disabled: busy, onClick: () => void load2() }, busy ? "检查中…" : "重新检查"))
+    ),
+    h(
+      "div",
+      { className: "ib-card" },
+      h("h3", null, "浏览器捕获扩展"),
+      extension ? h(
+        "div",
+        null,
+        h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(extension.currentVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(extension.availableVersion))),
+        extension.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4?.canUpdateExtension, onClick: () => void apply2(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展")) : h("p", null, extension.installed ? "扩展已是最新版本。" : "目录没有可安装的扩展。"),
+        h("p", null, "扩展以开发者模式加载时，更新后请到 edge://extensions 或 chrome://extensions 重新加载，或重启浏览器。")
+      ) : h("p", null, "尚未读取扩展信息。")
+    ),
+    result ? h(
+      "div",
+      { className: "ib-card" },
+      h("h3", null, "上次更新"),
+      h("div", { className: "ib-row" }, h("b", null, "结果"), h("span", null, result.status === "success" ? "成功" : result.status === "rolled-back" ? "已回滚" : result.status === "partial" ? "部分成功" : "失败")),
+      h("div", { className: "ib-row" }, h("b", null, "时间"), h("span", null, result.finishedAt ? new Date(result.finishedAt).toLocaleString() : "未知")),
+      h("p", null, result.message ?? ""),
+      result.log ? h("small", null, "日志：" + result.log) : null
+    ) : null,
+    state4?.pending ? h("div", { className: "ib-card" }, h("h3", null, "更新进行中"), h("p", null, "更新器正在处理 " + (state4.pending.fromVersion ?? "") + " → " + (state4.pending.toVersion ?? "") + "。宿主重启后会自动检查结果。")) : null
+  );
+}
+
+// client/src/components-settings.js
+function PluginSettings({ call }) {
+  const [tab, setTab] = (0, import_react4.useState)("diagnostics");
+  return h(
+    "section",
+    { className: "ib-settings", "data-ibm-plugin-settings": true },
+    h("h2", null, "iBM 插件设置"),
+    h("p", null, "查看运行诊断与母插件、浏览器扩展更新。模板管理在文献阅读的模板库中使用。"),
+    h("div", { className: "ib-tm-tabs" }, [["diagnostics", "诊断与版本"], ["updates", "母插件更新"]].map(([key3, text]) => h("button", { key: key3, className: "ib-tm-tab", "data-active": tab === key3, onClick: () => setTab(key3) }, text))),
+    tab === "updates" ? h(MotherUpdates, { call }) : h(Diagnostics, { call })
+  );
+}
+function registerPluginSettings(ctx) {
+  ctx.effect(() => ctx.locale.register("ibm-plugin-settings", { zh: { title: "iBM 插件设置" }, en: { title: "iBM plugin settings" } }), "iBM settings labels");
+  const t = ctx.locale.bind("ibm-plugin-settings");
+  const call = async (method, args) => {
+    const payload = args?.request ?? args;
+    const result = payload === void 0 ? await ctx.remote.lab[method]() : await ctx.remote.lab[method](payload);
+    if (!result.ok) throw Error(result.error?.message ?? result.error ?? "请求失败");
+    return result.value;
+  };
+  ctx.slots.inject("settings.section", () => ctx.slots.register({ name: "settings.section", id: "ibm-plugin", order: 110, locale: "ibm-plugin-settings", label: () => t("title"), inject: () => ({ call }) }, PluginSettings));
+}
 
 // client/src/desktop-client.js
 var key = Symbol.for("ibm.lab.desktop-client");
@@ -3314,6 +3496,416 @@ async function nativeBrowser(action2, input3 = {}) {
   if (!projectId) throw new Error("请先选择一个课题，再打开科研浏览器");
   const sessionId = input3.sessionId ?? host()?.sessionId();
   return await host().call("desktop_browser", { request: { action: action2, projectId, ...sessionId ? { sessionId } : {}, ...input3 } });
+}
+
+// client/src/descriptors.js
+var withoutRequest = [
+  "capabilities",
+  "cas_login_entry",
+  "cas_policy",
+  "convert_available",
+  "convert_runs",
+  "desktop_status",
+  "experiment_plan_templates_list",
+  "goals_list",
+  "nmr_list",
+  "note_templates_skeleton_brief",
+  "plugins_catalog",
+  "plugins_list",
+  "mother_update_check",
+  "mother_update_status",
+  "projects_list",
+  "python_preflight",
+  "runtime_environment",
+  "synth_extraction_capability",
+  "templates_list",
+  "versions_list"
+];
+var withRequest = [
+  "cas_prepare_query",
+  "characterization_bind_session",
+  "characterization_dispatch_failed",
+  "characterization_list",
+  "characterization_nmr_cancel",
+  "characterization_nmr_save",
+  "characterization_nmr_simulation_dispatch_failed",
+  "characterization_nmr_simulation_start",
+  "characterization_nmr_simulations",
+  "characterization_nmr_start",
+  "characterization_nmr_structure",
+  "characterization_remove",
+  "characterization_retry",
+  "characterization_submit",
+  "chem_entities",
+  "chem_entity_create",
+  "chem_formula",
+  "chem_metrics",
+  "chem_plan_create",
+  "chem_plan_status",
+  "chem_plan_validate",
+  "chem_plans",
+  "chem_properties",
+  "convert_upload",
+  "desktop_artifact",
+  "desktop_browser",
+  "desktop_pet",
+  "experiment_plan_templates_archive",
+  "experiment_plan_templates_copy",
+  "experiment_plan_templates_create",
+  "experiment_plan_templates_delete",
+  "experiment_plan_templates_resolve",
+  "experiment_plan_templates_update",
+  "goals_copy",
+  "goals_create",
+  "goals_delete",
+  "goals_requirements",
+  "goals_resolve",
+  "goals_update",
+  "knowledge_attach",
+  "knowledge_chat_bind",
+  "knowledge_chat_state",
+  "knowledge_open_source",
+  "knowledge_prepare",
+  "knowledge_search",
+  "knowledge_state",
+  "knowledge_sync",
+  "knowledge_upload",
+  "nmr_approve",
+  "nmr_calculate",
+  "nmr_create",
+  "nmr_get",
+  "nmr_integrals",
+  "nmr_reopen",
+  "nmr_verify",
+  "nmr_written_back",
+  "note_templates_copy",
+  "note_templates_create",
+  "note_templates_delete",
+  "note_templates_import_markdown",
+  "note_templates_list",
+  "note_templates_parse_markdown",
+  "note_templates_parse_skeleton",
+  "note_templates_prompt",
+  "note_templates_requirements",
+  "note_templates_resolve",
+  "note_templates_set_default",
+  "note_templates_update",
+  "plot_image_save",
+  "plot_layout_create",
+  "plot_layout_restore",
+  "plot_layout_save",
+  "plot_origin_connection",
+  "plot_records_bind_session",
+  "plot_records_create",
+  "plot_records_list",
+  "plot_records_remove",
+  "plot_records_update",
+  "plot_workspace_auto_layout",
+  "plot_workspace_discard",
+  "plot_workspace_edit",
+  "plot_workspace_preview",
+  "plot_workspace_recommend",
+  "plot_workspace_refine",
+  "plot_workspace_render",
+  "plot_workspace_restore",
+  "plot_workspace_upload",
+  "plugins_install",
+  "plugins_install_status",
+  "mother_update_apply",
+  "plugins_set_enabled",
+  "plugins_set_order",
+  "project_file_upload",
+  "projects_bind_session",
+  "projects_bind_workspace",
+  "projects_binding",
+  "projects_by_cwd",
+  "projects_by_session",
+  "projects_by_workspace",
+  "projects_choose_file",
+  "projects_create",
+  "projects_delete",
+  "projects_draft_read",
+  "projects_draft_write",
+  "projects_ensure_workspace",
+  "projects_get",
+  "projects_memory",
+  "projects_memory_update",
+  "projects_open_file",
+  "projects_watch",
+  "projects_workspace",
+  "reagents_choose_source",
+  "reagents_open_source",
+  "reagents_search",
+  "synth_compound_resolve_dual",
+  "synth_compound_resolve_first",
+  "synth_evidence",
+  "synth_evidence_add",
+  "synth_evidence_list",
+  "synth_evidence_review",
+  "synth_extraction_job_create",
+  "synth_extraction_job_update",
+  "synth_extraction_jobs",
+  "synth_plan_from_route",
+  "synth_review_batch_complete",
+  "synth_review_batch_create",
+  "synth_review_batch_get",
+  "synth_review_uncertain_apply",
+  "synth_route_assess",
+  "synth_route_create",
+  "synth_route_delete",
+  "synth_route_detail",
+  "synth_route_revision",
+  "synth_route_status",
+  "synth_route_step",
+  "synth_route_update_step",
+  "synth_routes",
+  "synth_step_alternatives",
+  "synth_step_assess",
+  "synth_step_resolve_dual",
+  "synth_step_review",
+  "synth_step_set_structure",
+  "synth_target_create",
+  "synth_targets",
+  "templates_archive",
+  "templates_confirm",
+  "templates_delete",
+  "templates_guide",
+  "templates_import",
+  "templates_preview",
+  "templates_resolve",
+  "templates_update_meta",
+  "templates_validate",
+  "versions_resolve"
+];
+function buildDescriptors() {
+  const strict = (typeSymbol) => ({ mode: "strict", typeSymbol, create: () => ({ parse: (value) => value }) });
+  const descriptor = (method, hasRequest) => {
+    const id = "dsh-lab-agent#lab/" + method;
+    return {
+      id,
+      service: "lab",
+      namespace: "lab",
+      method,
+      invocation: { kind: "direct" },
+      parameters: hasRequest ? [{ name: "request", wire: "request", source: "json", codec: strict(id + ":request") }] : [],
+      result: strict(id + ":result")
+    };
+  };
+  return [...withoutRequest.map((name) => descriptor(name, false)), ...withRequest.map((name) => descriptor(name, true))];
+}
+
+// client/src/brand-icon.js
+var BRAND_ICON = "data:image/png;base64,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";
+
+// client/src/branding.js
+function applyBranding(onOpen) {
+  if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+  const FLASK_HTML = '<svg viewBox="0 0 24 24" fill="none" width="18" height="18" aria-hidden="true"><path d="M9 3h6M10 3v5.5L4.8 17.2A3 3 0 0 0 7.4 22h9.2a3 3 0 0 0 2.6-4.8L14 8.5V3" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 16h10l-2.4-3.4h-5.2L7 16Z" fill="#eafff6" opacity="0.9"/><circle cx="12" cy="13.2" r="0.55" fill="#73dce6"/><circle cx="13.6" cy="15" r="0.4" fill="#73dce6"/></svg>';
+  const FLASK_RAIL_HTML = FLASK_HTML.replace('width="18"', 'width="13"').replace('height="18"', 'height="13"');
+  const entries = /* @__PURE__ */ new Set();
+  const attributes = /* @__PURE__ */ new Map();
+  let disposed = false;
+  const activate = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onOpen();
+  };
+  const bindEntry = (node2) => {
+    if (!node2 || node2.dataset.dshLabResearchEntry === "1") return;
+    attributes.set(node2, { title: node2.getAttribute("title"), label: node2.getAttribute("aria-label") });
+    node2.dataset.dshLabResearchEntry = "1";
+    node2.setAttribute("title", "打开科研课题");
+    node2.addEventListener("click", activate);
+    entries.add(node2);
+  };
+  let observer = null;
+  const hideNative = () => {
+    const styleId = "dsh-lab-agent-brand";
+    let style = document.querySelector(`style[data-plugin-css="${styleId}"]`);
+    if (style === null) {
+      style = document.createElement("style");
+      style.dataset.pluginCss = styleId;
+      document.head.appendChild(style);
+    }
+    style.textContent = "[class*='_brand']>:not(.ib-brand-shell),[class*='_brand'] svg,[class*='_railMark'],[class*='_railFish']{display:none!important}";
+  };
+  const hostSkin = () => globalThis[Symbol.for("ibm.lab.host-skin")] === "tokenworks";
+  const inject2 = () => {
+    if (disposed) return false;
+    if (hostSkin()) {
+      for (const node2 of document.querySelectorAll('[data-dsh-lab-brand="1"]')) node2.remove();
+      document.querySelector('style[data-plugin-css="dsh-lab-agent-brand"]')?.remove();
+      for (const node2 of entries) {
+        node2.removeEventListener("click", activate);
+        delete node2.dataset.dshLabResearchEntry;
+        const previous = attributes.get(node2);
+        for (const [name, value] of [["title", previous.title], ["aria-label", previous.label]]) {
+          if (value === null) node2.removeAttribute(name);
+          else node2.setAttribute(name, value);
+        }
+      }
+      entries.clear();
+      attributes.clear();
+      return false;
+    }
+    hideNative();
+    let touched = false;
+    document.querySelectorAll("*").forEach((element) => {
+      if (element.children.length === 0 && element.textContent?.trim() === "预览版") {
+        element.remove();
+        touched = true;
+      }
+    });
+    const row2 = document.querySelector("[class*='_logoRow']");
+    if (!row2) return touched;
+    const brand = row2.querySelector("[class*='_brand']");
+    if (brand && brand.dataset.dshLabResearchEntry !== "1") {
+      bindEntry(brand);
+      brand.setAttribute("aria-label", "打开科研课题");
+      touched = true;
+    }
+    if (brand && !brand.querySelector(".ib-brand-shell")) {
+      const shell = document.createElement("span");
+      shell.className = "ib-brand-shell";
+      shell.setAttribute("data-dsh-lab-brand", "1");
+      shell.innerHTML = `<span class="ib-brand-avatar"><img src="${BRAND_ICON}" alt="" aria-hidden="true"></span><span class="ib-brand-text"><b>iBM Lab</b></span>`;
+      brand.appendChild(shell);
+      touched = true;
+    }
+    const toggle = row2.querySelector("[class*='_toggle']");
+    if (toggle && !toggle.querySelector(".ib-rail-flask")) {
+      const flask = document.createElement("span");
+      flask.className = "ib-rail-flask";
+      flask.setAttribute("data-dsh-lab-brand", "1");
+      flask.innerHTML = FLASK_RAIL_HTML;
+      toggle.appendChild(flask);
+      touched = true;
+    }
+    return touched;
+  };
+  inject2();
+  let scheduled = false;
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      inject2();
+    });
+  };
+  observer = new MutationObserver(schedule);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    disposed = true;
+    if (observer) observer.disconnect();
+    for (const node2 of entries) {
+      node2.removeEventListener("click", activate);
+      delete node2.dataset.dshLabResearchEntry;
+      const previous = attributes.get(node2);
+      for (const [name, value] of [["title", previous.title], ["aria-label", previous.label]]) {
+        if (value === null) node2.removeAttribute(name);
+        else node2.setAttribute(name, value);
+      }
+    }
+    for (const node2 of document.querySelectorAll('[data-dsh-lab-brand="1"]')) node2.remove();
+    document.querySelector('style[data-plugin-css="dsh-lab-agent-brand"]')?.remove();
+    attributes.clear();
+    entries.clear();
+  };
+}
+
+// client/src/components-project.js
+var import_react22 = require("react");
+
+// client/src/project-view-state.js
+var import_react5 = require("react");
+var cache = /* @__PURE__ */ new Map();
+var viewKey = (projectId, field) => `ib-project-view:${encodeURIComponent(projectId)}:${field}`;
+function readValue(key3, fallback) {
+  try {
+    const raw = localStorage.getItem(key3);
+    if (raw !== null) {
+      const value = JSON.parse(raw);
+      if (typeof value === typeof fallback && (typeof value !== "number" || Number.isFinite(value) && value >= 0)) {
+        cache.set(key3, value);
+        return value;
+      }
+    }
+  } catch {
+  }
+  return cache.has(key3) ? cache.get(key3) : fallback;
+}
+function writeValue(key3, value) {
+  cache.set(key3, value);
+  try {
+    localStorage.setItem(key3, JSON.stringify(value));
+  } catch {
+  }
+}
+function useProjectViewValue(projectId, field, fallback) {
+  const key3 = viewKey(projectId, field);
+  const [state4, setState] = (0, import_react5.useState)(() => ({ key: key3, value: readValue(key3, fallback) }));
+  const value = state4.key === key3 ? state4.value : readValue(key3, fallback);
+  if (state4.key !== key3) setState({ key: key3, value });
+  const update = (0, import_react5.useCallback)((next) => {
+    const value2 = typeof next === "function" ? next(readValue(key3, fallback)) : next;
+    writeValue(key3, value2);
+    setState({ key: key3, value: value2 });
+  }, [key3, fallback]);
+  return [value, update];
+}
+
+// client/src/project-live-updates.js
+function followProjectUpdates({ call, projectId, load: load2, getRevision, windowTarget = globalThis.window, documentTarget = globalThis.document }) {
+  let stopped = false, supported = true, timer, wake, lastLoaded = Date.now();
+  const delay = () => new Promise((resolve) => {
+    wake = resolve;
+    timer = setTimeout(resolve, 2e3);
+  });
+  const refresh = async () => {
+    const result = await load2({ quiet: true });
+    if (result) lastLoaded = Date.now();
+    return Boolean(result);
+  };
+  const resume = () => {
+    if (!stopped) void refresh();
+  };
+  const visible = () => {
+    if (documentTarget?.visibilityState !== "hidden") resume();
+  };
+  windowTarget?.addEventListener("focus", resume);
+  documentTarget?.addEventListener("visibilitychange", visible);
+  const run = async () => {
+    while (!stopped) {
+      try {
+        if (!supported) {
+          await refresh();
+          if (!stopped) await delay();
+          continue;
+        }
+        const change = await call("projects_watch", { request: { projectId, revision: getRevision(), waitMs: 1e4 } });
+        if (stopped) return;
+        if (change.changed || change.revision !== getRevision() || Date.now() - lastLoaded >= 15e3) {
+          if (!await refresh()) {
+            if (!stopped) await delay();
+            continue;
+          }
+          if (!getRevision()) supported = false;
+        }
+      } catch {
+        supported = false;
+        if (!stopped) await delay();
+      }
+    }
+  };
+  void run();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    wake?.();
+    windowTarget?.removeEventListener("focus", resume);
+    documentTarget?.removeEventListener("visibilitychange", visible);
+  };
 }
 
 // client/src/webvpn-bridge.js
@@ -3668,6 +4260,216 @@ function installProjectShellBridge({ ctx, call, openProject, openProjectTab: ope
   };
 }
 
+// client/src/components-nmr.js
+var import_react13 = require("react");
+var import_react_dom4 = require("react-dom");
+
+// client/src/components-core.js
+var import_react6 = __toESM(require("react"), 1);
+
+// client/src/constants.js
+var KETCHER_URL = "/api/lab-ketcher/index.html";
+var KETCHER_STAGE_LOADING_MS = 25e3;
+var KETCHER_STAGE_EXPORT_MS = 3e4;
+var KETCHER_OVERALL_MS = 75e3;
+var KETCHER_RENDER_PROTOCOL = 1;
+var KETCHER_DEFAULT_THEME = "#ffffff";
+var normName = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+
+// client/src/ketcher.js
+function ketcherCacheKey(smiles, { width = 560, height = 420, theme = KETCHER_DEFAULT_THEME, format = "png", natural = false } = {}) {
+  const sizeKey = natural ? "natural" : `${Number(width) || 560}x${Number(height) || 420}`;
+  return `v${KETCHER_RENDER_PROTOCOL}|${normName(smiles)}|${sizeKey}|${String(theme ?? KETCHER_DEFAULT_THEME).replace(/\s+/g, "").toLowerCase() || "w"}|${format === "svg" ? "svg" : "png"}`;
+}
+var ketcherModule = {
+  iframe: null,
+  ready: false,
+  queue: [],
+  busy: false,
+  seq: 0,
+  pending: {},
+  // requestId → { key, smiles, resolve, timer, overall }
+  // 缓存避免重复渲染同一 (结构,尺寸,主题,协议)：只缓存成功结果，
+  // 失败项不缓存以便点击重试（dataURL 可能数 KB~上百 KB，适可而止）
+  cache: {}
+};
+function ensureKetcherHiddenFrame() {
+  if (ketcherModule.iframe && document.body.contains(ketcherModule.iframe)) return ketcherModule.iframe;
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText = "position:fixed;left:-9999px;top:0;width:560px;height:420px;border:0;opacity:0.01;pointer-events:none;z-index:-1";
+  frame.src = KETCHER_URL;
+  ketcherModule.iframe = frame;
+  if (!ketcherModule.listenerInstalled) {
+    ketcherModule.listenerInstalled = true;
+    window.addEventListener("message", (event) => {
+      if (!ketcherModule.iframe || event.source !== ketcherModule.iframe.contentWindow) return;
+      const data = event.data || {};
+      if (data?.type === "ready") {
+        ketcherModule.ready = true;
+        return;
+      }
+      if (data?.type === "image" || data?.type === "image:error") {
+        const pending = ketcherModule.pending[data.requestId];
+        if (pending) {
+          if (data.type === "image" && data.dataUrl) ketcherModule.cache[pending.key] = data.dataUrl;
+          pending.resolve(data.type === "image" ? data.dataUrl || null : null, data.type === "image:error");
+        }
+      }
+      if (data?.type === "phase") {
+        const pending = ketcherModule.pending[data.requestId];
+        if (pending && data.phase) {
+          clearTimeout(pending.timer);
+          const stageMs = data.phase === "loading" ? KETCHER_STAGE_LOADING_MS : KETCHER_STAGE_EXPORT_MS;
+          pending.timer = setTimeout(() => {
+            const row2 = ketcherModule.pending[data.requestId];
+            if (row2) row2.resolve(null, true);
+          }, stageMs);
+        }
+      }
+    });
+  }
+  document.body.appendChild(frame);
+  return frame;
+}
+function resetKetcherHiddenFrame() {
+  const old = ketcherModule.iframe;
+  ketcherModule.iframe = null;
+  ketcherModule.ready = false;
+  try {
+    old?.remove();
+  } catch {
+  }
+  return ensureKetcherHiddenFrame();
+}
+function ketcherRenderSmiles(smiles, { width = 560, height = 420, theme = KETCHER_DEFAULT_THEME, format = "png", natural = false, timeoutMs = KETCHER_OVERALL_MS, readyTimeoutMs = 2e4, preserveFormat = false } = {}) {
+  const key3 = ketcherCacheKey(smiles, { width, height, theme, format, natural }) + (preserveFormat ? "|source:" + smiles : "");
+  if (ketcherModule.cache[key3]) return Promise.resolve(ketcherModule.cache[key3]);
+  ensureKetcherHiddenFrame();
+  return new Promise((resolve) => {
+    const queuedJob = { key: key3, smiles: preserveFormat ? String(smiles) : normName(smiles), width: natural ? void 0 : width, height: natural ? void 0 : height, theme, format, resolve };
+    ketcherModule.queue.push(queuedJob);
+    const drain = () => {
+      if (ketcherModule.busy || !ketcherModule.queue.length) return;
+      const job = ketcherModule.queue.shift();
+      ketcherModule.busy = true;
+      const requestId = `k${++ketcherModule.seq}`;
+      const settle2 = (dataUrl, resetFrame = false) => {
+        if (!ketcherModule.pending[requestId]) return;
+        if (ketcherModule.pending[requestId]) delete ketcherModule.pending[requestId];
+        clearTimeout(stageTimer);
+        clearTimeout(overallTimer);
+        job.resolve(dataUrl);
+        ketcherModule.busy = false;
+        if (resetFrame) resetKetcherHiddenFrame();
+        else drain();
+      };
+      const stageTimer = setTimeout(() => settle2(null, true), KETCHER_STAGE_LOADING_MS);
+      const overallTimer = setTimeout(() => settle2(null, true), timeoutMs);
+      ketcherModule.pending[requestId] = { key: job.key, smiles: job.smiles, timer: stageTimer, overall: overallTimer, resolve: settle2 };
+      try {
+        const activeFrame = ensureKetcherHiddenFrame();
+        activeFrame.contentWindow.postMessage({ type: "render", smiles: job.smiles, requestId, width: job.width, height: job.height, theme: job.theme, format: job.format }, location.origin);
+      } catch (error62) {
+        settle2(null);
+      }
+    };
+    const deadline = Date.now() + readyTimeoutMs;
+    const waitReady = () => {
+      if (ketcherModule.ready) {
+        drain();
+        return;
+      }
+      if (Date.now() > deadline) {
+        const index2 = ketcherModule.queue.indexOf(queuedJob);
+        if (index2 >= 0) ketcherModule.queue.splice(index2, 1);
+        queuedJob.resolve(null);
+        return;
+      }
+      setTimeout(waitReady, 300);
+    };
+    waitReady();
+  });
+}
+
+// client/src/components-core.js
+function KetcherEditorModal({ entry, onSave, onCancel }) {
+  const iframeRef = (0, import_react6.useRef)(null);
+  const [status, setStatus] = (0, import_react6.useState)("loading");
+  const [fallbackSmiles, setFallbackSmiles] = (0, import_react6.useState)(entry?.smiles || "");
+  const fallbackTimer = (0, import_react6.useRef)(null);
+  const commitTimer = (0, import_react6.useRef)(null);
+  const open2 = entry != null;
+  (0, import_react6.useEffect)(() => {
+    if (!open2) return void 0;
+    setStatus("loading");
+    const onMessage = (event) => {
+      const data = event.data || {};
+      if (!event.source || !iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      if (data?.type === "ready") {
+        if (fallbackTimer.current) clearTimeout(fallbackTimer.current);
+        setStatus("ready");
+        if (entry?.smiles) {
+          try {
+            iframeRef.current.contentWindow.postMessage({ type: "setMolecule", smiles: entry.smiles }, "*");
+          } catch {
+          }
+        }
+        return;
+      }
+      if (data?.type === "molecule") {
+        if (commitTimer.current) clearTimeout(commitTimer.current);
+        onSave(data.smiles);
+        return;
+      }
+      if (data?.type === "cancel") {
+        if (commitTimer.current) clearTimeout(commitTimer.current);
+        onCancel();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    fallbackTimer.current = setTimeout(() => setStatus((current) => current === "loading" ? "timeout" : current), 15e3);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      if (fallbackTimer.current) clearTimeout(fallbackTimer.current);
+      if (commitTimer.current) clearTimeout(commitTimer.current);
+    };
+  }, [open2, entry?.smiles, entry?.name]);
+  if (!open2) return null;
+  const saveFallback = () => {
+    onSave(fallbackSmiles.trim());
+  };
+  return h(
+    "div",
+    { className: "sw-struct-edit", "data-layer": "ketcher", role: "dialog", "aria-modal": "true", "aria-label": `编辑 ${entry.name} 结构式` },
+    h(
+      "div",
+      { className: "sw-struct-edit-box" },
+      h(
+        "div",
+        { className: "sw-struct-edit-head" },
+        h("b", null, `Ketcher · ${entry.name}`),
+        h("small", null, status === "ready" ? "在下方编辑器绘制/修正结构，点 Ketcher 顶栏「保存结构」回写；Ketcher 为本地离线编辑器。" : status === "timeout" ? "Ketcher 加载超时，可在下方直接编辑 SMILES 文本。" : "正在加载 Ketcher 离线编辑器（首次约 10–20 秒）…"),
+        h("button", { onClick: onCancel }, "关闭")
+      ),
+      status === "timeout" ? h(
+        "div",
+        { style: { flex: 1, padding: 16, background: "var(--ib-panel)", display: "flex", flexDirection: "column", gap: 10, minHeight: 0 } },
+        h("textarea", { value: fallbackSmiles, onChange: (event) => setFallbackSmiles(event.target.value), placeholder: "SMILES，例如 CC(=O)Oc1ccccc1C(=O)O", style: { flex: 1, minHeight: 0, fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12, border: "1px solid var(--ib-line)", borderRadius: 8, padding: 10, boxSizing: "border-box", resize: "none" } }),
+        h(
+          "div",
+          { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
+          h("button", { onClick: saveFallback, style: { border: "1px solid var(--ib-line)", background: "var(--ib-panel)", color: "var(--ib-text)", borderRadius: 8, padding: "7px 16px", cursor: "pointer", fontSize: 12 } }, "保存 SMILES")
+        )
+      ) : h("iframe", { ref: iframeRef, className: "sw-struct-edit-frame", title: `Ketcher 结构编辑器：${entry.name}`, src: KETCHER_URL })
+    )
+  );
+}
+
+// client/src/components-templates.js
+var import_react7 = require("react");
+
 // client/src/proposal-layout.js
 function splitLayoutLabels(value) {
   return String(value ?? "").split(/[、,，;；\n]+/).map((item) => item.trim()).filter(Boolean);
@@ -3792,10 +4594,10 @@ function TemplateIcon({ name }) {
   return h("svg", props, h("rect", { x: 3, y: 4, width: 18, height: 13, rx: 1.5 }), h("path", { d: "M8 21h8M12 17v4" }));
 }
 function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, projectId }) {
-  const [tab, setTab] = (0, import_react2.useState)("notes");
-  const [capabilities, setCapabilities] = (0, import_react2.useState)(null);
-  const [capabilityError, setCapabilityError] = (0, import_react2.useState)("");
-  (0, import_react2.useEffect)(() => {
+  const [tab, setTab] = (0, import_react7.useState)("notes");
+  const [capabilities, setCapabilities] = (0, import_react7.useState)(null);
+  const [capabilityError, setCapabilityError] = (0, import_react7.useState)("");
+  (0, import_react7.useEffect)(() => {
     void call("capabilities").then(setCapabilities).catch((reason) => setCapabilityError(reason.message));
   }, [call]);
   const visibleTabs = TEMPLATE_TABS.filter((row2) => !Array.isArray(sections) || sections.length === 0 || sections.includes(row2.key));
@@ -3803,11 +4605,11 @@ function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, pro
   const labelFor = (row2) => embedded && row2.key === "notes" ? "精读模板" : row2.label;
   const tabEnabled = (key3) => key3 === "final" ? true : Boolean(capabilities?.documents);
   const activeTab = visibleTabs.find((row2) => row2.key === tab && tabEnabled(row2.key))?.key ?? visibleTabs.find((row2) => !row2.placeholder && tabEnabled(row2.key))?.key ?? visibleTabs.find((row2) => tabEnabled(row2.key))?.key ?? null;
-  const [notes, setNotes] = (0, import_react2.useState)({ loading: true, list: [], defaultId: null, error: "" });
-  const [ppt, setPpt] = (0, import_react2.useState)({ loading: true, list: [], error: "" });
-  const [proposals, setProposals] = (0, import_react2.useState)({ loading: true, list: [], defaultId: null, error: "" });
-  const [skeletons, setSkeletons] = (0, import_react2.useState)({ loading: true, list: [], error: "" });
-  const loadNotes = (0, import_react2.useCallback)(async () => {
+  const [notes, setNotes] = (0, import_react7.useState)({ loading: true, list: [], defaultId: null, error: "" });
+  const [ppt, setPpt] = (0, import_react7.useState)({ loading: true, list: [], error: "" });
+  const [proposals, setProposals] = (0, import_react7.useState)({ loading: true, list: [], defaultId: null, error: "" });
+  const [skeletons, setSkeletons] = (0, import_react7.useState)({ loading: true, list: [], error: "" });
+  const loadNotes = (0, import_react7.useCallback)(async () => {
     setNotes((s) => ({ ...s, loading: true, error: "" }));
     try {
       const result = await call("note_templates_list", { request: { kind: "note" } });
@@ -3816,7 +4618,7 @@ function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, pro
       setNotes((s) => ({ ...s, loading: false, list: s.list || [], error: reason.message }));
     }
   }, [call]);
-  const loadProposals = (0, import_react2.useCallback)(async () => {
+  const loadProposals = (0, import_react7.useCallback)(async () => {
     setProposals((s) => ({ ...s, loading: true, error: "" }));
     try {
       const result = await call("note_templates_list", { request: { kind: "proposal" } });
@@ -3825,11 +4627,11 @@ function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, pro
       setProposals((s) => ({ ...s, loading: false, list: s.list || [], error: reason.message }));
     }
   }, [call]);
-  const setDefault = (0, import_react2.useCallback)(async (id) => {
+  const setDefault = (0, import_react7.useCallback)(async (id) => {
     await call("note_templates_set_default", { request: { id } });
     await Promise.all([loadNotes(), loadProposals()]);
   }, [call, loadNotes, loadProposals]);
-  const loadSkeletons = (0, import_react2.useCallback)(async () => {
+  const loadSkeletons = (0, import_react7.useCallback)(async () => {
     setSkeletons((s) => ({ ...s, loading: true, error: "" }));
     try {
       const result = await call("note_templates_list", { request: { kind: "skeleton" } });
@@ -3838,7 +4640,7 @@ function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, pro
       setSkeletons((s) => ({ ...s, loading: false, list: s.list || [], error: reason.message }));
     }
   }, [call]);
-  const loadPpt = (0, import_react2.useCallback)(async () => {
+  const loadPpt = (0, import_react7.useCallback)(async () => {
     setPpt((s) => ({ ...s, loading: true, error: "" }));
     try {
       const result = await call("templates_list");
@@ -3847,7 +4649,7 @@ function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, pro
       setPpt((s) => ({ ...s, loading: false, list: s.list || [], error: reason.message }));
     }
   }, [call]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (capabilities?.documents) {
       void loadNotes();
       void loadProposals();
@@ -3883,25 +4685,25 @@ function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, pro
 }
 function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefault }) {
   const isProposal = kind === "proposal";
-  const [mode, setMode2] = (0, import_react2.useState)("list");
-  const [editing, setEditing] = (0, import_react2.useState)(null);
-  const [draft, setDraft] = (0, import_react2.useState)(null);
-  const [busy, setBusy] = (0, import_react2.useState)({});
-  const [toast, setToast] = (0, import_react2.useState)("");
-  const [requirements, setRequirements] = (0, import_react2.useState)(null);
-  const [selectedId, setSelectedId] = (0, import_react2.useState)(null);
-  const [details, setDetails] = (0, import_react2.useState)({});
-  const [tab, setTab] = (0, import_react2.useState)("preview");
-  const [renaming, setRenaming] = (0, import_react2.useState)(null);
-  const [tagEditor, setTagEditor] = (0, import_react2.useState)(null);
-  const importRef = (0, import_react2.useRef)(null);
-  const [importing, setImporting] = (0, import_react2.useState)(false);
-  (0, import_react2.useEffect)(() => {
+  const [mode, setMode2] = (0, import_react7.useState)("list");
+  const [editing, setEditing] = (0, import_react7.useState)(null);
+  const [draft, setDraft] = (0, import_react7.useState)(null);
+  const [busy, setBusy] = (0, import_react7.useState)({});
+  const [toast, setToast] = (0, import_react7.useState)("");
+  const [requirements, setRequirements] = (0, import_react7.useState)(null);
+  const [selectedId, setSelectedId] = (0, import_react7.useState)(null);
+  const [details, setDetails] = (0, import_react7.useState)({});
+  const [tab, setTab] = (0, import_react7.useState)("preview");
+  const [renaming, setRenaming] = (0, import_react7.useState)(null);
+  const [tagEditor, setTagEditor] = (0, import_react7.useState)(null);
+  const importRef = (0, import_react7.useRef)(null);
+  const [importing, setImporting] = (0, import_react7.useState)(false);
+  (0, import_react7.useEffect)(() => {
     if (!toast) return void 0;
     const timer = setTimeout(() => setToast(""), 3500);
     return () => clearTimeout(timer);
   }, [toast]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (!state4.list.length) {
       setSelectedId(null);
       return;
@@ -3910,7 +4712,7 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
   }, [state4.list]);
   const selected = state4.list.find((row2) => row2.id === selectedId) ?? state4.list[0];
   const detail = selected ? details[selected.id] : void 0;
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (!selected || details[selected.id]) return void 0;
     let alive = true;
     void call("note_templates_resolve", { request: { id: selected.id, version: selected.version } }).then((result) => {
@@ -3921,7 +4723,7 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
       alive = false;
     };
   }, [call, selected?.id, selected?.version, details]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     setRequirements(null);
     setTab("preview");
     setRenaming(null);
@@ -4178,21 +4980,21 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
   );
 }
 function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCloseModal, projectId }) {
-  const [tab, setTab] = (0, import_react2.useState)("preview");
-  const [selectedId, setSelectedId] = (0, import_react2.useState)(null);
-  const [details, setDetails] = (0, import_react2.useState)({});
-  const [brief, setBrief] = (0, import_react2.useState)(null);
-  const [briefError, setBriefError] = (0, import_react2.useState)("");
-  const [busy, setBusy] = (0, import_react2.useState)({});
-  const [error62, setError] = (0, import_react2.useState)("");
-  const [toast, setToast] = (0, import_react2.useState)("");
-  const fileRef = (0, import_react2.useRef)(null);
-  (0, import_react2.useEffect)(() => {
+  const [tab, setTab] = (0, import_react7.useState)("preview");
+  const [selectedId, setSelectedId] = (0, import_react7.useState)(null);
+  const [details, setDetails] = (0, import_react7.useState)({});
+  const [brief, setBrief] = (0, import_react7.useState)(null);
+  const [briefError, setBriefError] = (0, import_react7.useState)("");
+  const [busy, setBusy] = (0, import_react7.useState)({});
+  const [error62, setError] = (0, import_react7.useState)("");
+  const [toast, setToast] = (0, import_react7.useState)("");
+  const fileRef = (0, import_react7.useRef)(null);
+  (0, import_react7.useEffect)(() => {
     if (!toast) return void 0;
     const timer = setTimeout(() => setToast(""), 4e3);
     return () => clearTimeout(timer);
   }, [toast]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     let alive = true;
     void call("note_templates_skeleton_brief").then((result) => {
       if (alive) setBrief(result?.brief ?? null);
@@ -4203,7 +5005,7 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
       alive = false;
     };
   }, [call]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (state4.list.length === 0) {
       setSelectedId(null);
       return;
@@ -4212,7 +5014,7 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
   }, [state4.list]);
   const selected = state4.list.find((row2) => row2.id === selectedId) ?? state4.list[0] ?? null;
   const detail = selected ? details[selected.id] : null;
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (!selected || details[selected.id]) return void 0;
     let alive = true;
     void call("note_templates_resolve", { request: { id: selected.id, version: selected.version } }).then((result) => {
@@ -4450,11 +5252,11 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
 function NoteTemplateForm({ call, initial, draft, kind, onCancel, onSaved }) {
   const isProposal = kind === "proposal" || initial?.kind === "proposal";
   const blank = isProposal ? { id: "", name: "", audience: "开题与基金申请评审", language: "zh", length: "", topics: [], tags: [], sections: [], styleRules: [], evidenceRequirements: [], outputRequirements: [], layoutContract: null, remark: "" } : { id: "", name: "", audience: "课题组组会", language: "zh", length: "单篇 600-1000 字，突出与课题相关的关键内容", topics: [], tags: [], sections: [{ key: "citation", title: "文献信息", required: true, hint: "标题、作者、期刊、年份、DOI 的规范短引用" }, { key: "one-sentence-summary", title: "一句话概述", required: true, hint: "问题、做法、机制、成果各一短句" }], styleRules: [], evidenceRequirements: [], outputRequirements: [], remark: "" };
-  const [form, setForm] = (0, import_react2.useState)(() => draft ? cloneForm(draft) : initial ? cloneForm(initial) : cloneForm(blank));
-  const [layout, setLayout] = (0, import_react2.useState)(() => layoutFormOf(initial?.layoutContract ?? null));
+  const [form, setForm] = (0, import_react7.useState)(() => draft ? cloneForm(draft) : initial ? cloneForm(initial) : cloneForm(blank));
+  const [layout, setLayout] = (0, import_react7.useState)(() => layoutFormOf(initial?.layoutContract ?? null));
   const setLayoutField = (key3, value) => setLayout((old) => ({ ...old, [key3]: value }));
-  const [busy, setBusyTemp] = (0, import_react2.useState)(false);
-  const [error62, setErrorTemp] = (0, import_react2.useState)("");
+  const [busy, setBusyTemp] = (0, import_react7.useState)(false);
+  const [error62, setErrorTemp] = (0, import_react7.useState)("");
   const isCreate = draft ? true : !initial;
   const isCopy = !draft && !!initial && initial._copy;
   const field = (key3) => (event) => setForm((old) => ({ ...old, [key3]: event.target.value }));
@@ -4466,7 +5268,7 @@ function NoteTemplateForm({ call, initial, draft, kind, onCancel, onSaved }) {
   const setSection = (index2, patch) => setForm((old) => ({ ...old, sections: (old.sections || []).map((s, i) => i === index2 ? { ...s, ...patch } : s) }));
   const addSection = () => setForm((old) => ({ ...old, sections: [...old.sections || [], { key: "", title: "", required: true, hint: "" }] }));
   const removeSection = (index2) => setForm((old) => ({ ...old, sections: (old.sections || []).filter((_, i) => i !== index2) }));
-  const fileRef = (0, import_react2.useRef)(null);
+  const fileRef = (0, import_react7.useRef)(null);
   const importFromMd = (event) => {
     const file5 = event.target.files?.[0];
     event.target.value = "";
@@ -4611,20 +5413,20 @@ function FinalTemplatesPlaceholder() {
   );
 }
 function PptTemplates({ call, state: state4, reload }) {
-  const [mode, setMode2] = (0, import_react2.useState)("list");
-  const [selectedId, setSelectedId] = (0, import_react2.useState)(null);
-  const [previews, setPreviews] = (0, import_react2.useState)({});
-  const [guides, setGuides] = (0, import_react2.useState)({});
-  const [tab, setTab] = (0, import_react2.useState)("preview");
-  const [renaming, setRenaming] = (0, import_react2.useState)(null);
-  const [tagEditor, setTagEditor] = (0, import_react2.useState)(null);
-  const [toast, setToast] = (0, import_react2.useState)("");
-  (0, import_react2.useEffect)(() => {
+  const [mode, setMode2] = (0, import_react7.useState)("list");
+  const [selectedId, setSelectedId] = (0, import_react7.useState)(null);
+  const [previews, setPreviews] = (0, import_react7.useState)({});
+  const [guides, setGuides] = (0, import_react7.useState)({});
+  const [tab, setTab] = (0, import_react7.useState)("preview");
+  const [renaming, setRenaming] = (0, import_react7.useState)(null);
+  const [tagEditor, setTagEditor] = (0, import_react7.useState)(null);
+  const [toast, setToast] = (0, import_react7.useState)("");
+  (0, import_react7.useEffect)(() => {
     if (!toast) return void 0;
     const timer = setTimeout(() => setToast(""), 3500);
     return () => clearTimeout(timer);
   }, [toast]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (!state4.list.length) {
       setSelectedId(null);
       return;
@@ -4634,7 +5436,7 @@ function PptTemplates({ call, state: state4, reload }) {
   const selected = state4.list.find((row2) => row2.id === selectedId) ?? state4.list[0];
   const preview = selected ? previews[selected.id] : void 0;
   const guide = selected ? guides[selected.id] : void 0;
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (!selected || previews[selected.id]) return void 0;
     let alive = true;
     void call("templates_preview", { request: { id: selected.id, version: selected.version } }).then((result) => {
@@ -4645,7 +5447,7 @@ function PptTemplates({ call, state: state4, reload }) {
       alive = false;
     };
   }, [call, selected?.id, selected?.version, previews]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (tab !== "requirements" || !selected || guides[selected.id]) return void 0;
     let alive = true;
     void call("templates_guide", { request: { id: selected.id, version: selected.version } }).then((result) => {
@@ -4656,7 +5458,7 @@ function PptTemplates({ call, state: state4, reload }) {
       alive = false;
     };
   }, [call, tab, selected?.id, selected?.version, guides]);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     setTab("preview");
     setRenaming(null);
     setTagEditor(null);
@@ -4787,11 +5589,11 @@ function PptTemplates({ call, state: state4, reload }) {
   );
 }
 function PptTemplateImport({ call, onCancel, onDone }) {
-  const [form, setForm] = (0, import_react2.useState)({ id: "", name: "", audience: "课题组组会", purpose: "", file: null });
-  const [busy, setBusy] = (0, import_react2.useState)(false);
-  const [error62, setError] = (0, import_react2.useState)("");
-  const [staged, setStaged] = (0, import_react2.useState)(null);
-  const [mapping, setMapping] = (0, import_react2.useState)(null);
+  const [form, setForm] = (0, import_react7.useState)({ id: "", name: "", audience: "课题组组会", purpose: "", file: null });
+  const [busy, setBusy] = (0, import_react7.useState)(false);
+  const [error62, setError] = (0, import_react7.useState)("");
+  const [staged, setStaged] = (0, import_react7.useState)(null);
+  const [mapping, setMapping] = (0, import_react7.useState)(null);
   const field = (key3) => (event) => setForm((old) => ({ ...old, [key3]: event.target.value }));
   const readFile = (event) => {
     const file5 = event.target.files?.[0];
@@ -4885,844 +5687,15 @@ function SpinSvg({ width = 14, height = 14 }) {
   );
 }
 
-// src/runtime/pet-quotes.js
-function normalizePetQuotes(values) {
-  if (!Array.isArray(values) || values.some((value) => typeof value !== "string")) {
-    throw new Error("语录必须是文本列表");
-  }
-  return [...new Set(values.flatMap((value) => value.split(/\r\n|\r|\n/)).map((value) => value.trim()).filter(Boolean))];
-}
-
-// client/src/components-settings.js
-var providers = { core: "课题与记忆", runtime: "科研运行时", documents: "文档与模板", literature: "文献工作流", design: "实验设计", analysis: "科研分析", experimentTemplates: "实验计划模板", scientificDesktop: "科研浏览器与文件操作" };
-function Diagnostics({ call }) {
-  const [report, setReport] = (0, import_react3.useState)(null);
-  const [busy, setBusy] = (0, import_react3.useState)(false);
-  const refresh = async () => {
-    setBusy(true);
-    try {
-      const methods = ["capabilities", "runtime_environment", "convert_available", "desktop_status", "versions_list"];
-      const results = await Promise.allSettled(methods.map((method) => call(method)));
-      setReport({ checkedAt: (/* @__PURE__ */ new Date()).toISOString(), checks: Object.fromEntries(results.map((result, i) => [methods[i], result.status === "fulfilled" ? { ok: true, value: result.value } : { ok: false, error: result.reason?.message ?? String(result.reason) }])) });
-    } finally {
-      setBusy(false);
-    }
-  };
-  (0, import_react3.useEffect)(() => {
-    void refresh();
-  }, [call]);
-  const checks = report?.checks;
-  const runtime2 = checks?.runtime_environment?.value;
-  const exportReport = () => {
-    const url2 = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url2;
-    a.download = `ibm-plugin-diagnostics-${Date.now()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url2), 3e4);
-  };
-  return h(
-    "div",
-    { "data-ibm-diagnostics": true },
-    h("p", null, "检查已启用的服务与本机运行环境。单项失败不影响其余检查；报告包含软件版本和本机路径。"),
-    h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", disabled: busy, onClick: refresh }, busy ? "检查中…" : "重新检查"), h("button", { className: "ib-btn", disabled: busy || !report, onClick: exportReport }, "导出插件诊断")),
-    report ? h("small", null, `检查时间：${new Date(report.checkedAt).toLocaleString()}`) : null,
-    checks?.capabilities?.ok ? h("div", { className: "ib-card" }, h("h3", null, "服务状态"), Object.entries(providers).map(([key3, label2]) => h("div", { className: "ib-row", key: key3 }, h("b", null, label2), h("span", null, checks.capabilities.value[key3] ? "已启用" : "未启用")))) : null,
-    runtime2 ? h("div", { className: "ib-card" }, h("h3", null, "运行环境"), ["python", "node", "soffice"].map((key3) => h("div", { key: key3, className: "ib-settings-runtime" }, h("b", null, key3 === "soffice" ? "Office PDF 渲染（LibreOffice）" : key3 === "python" ? "Python" : "Node.js"), h("span", null, runtime2[key3]?.available ? `可用 ${runtime2[key3].version ?? ""}` : "不可用"), h("small", null, runtime2[key3]?.command || runtime2[key3]?.hint || "未找到可执行文件"))), ...(runtime2.warnings ?? []).map((text, i) => h("p", { key: i }, text))) : null,
-    checks?.convert_available?.ok ? h("div", { className: "ib-card" }, h("h3", null, "文档转换"), h("span", null, checks.convert_available.value.available ? "MarkItDown 可用" : "MarkItDown 不可用")) : null,
-    Object.entries(checks ?? {}).filter(([, row2]) => !row2.ok).map(([key3, row2]) => h("div", { className: "ib-error", key: key3, role: "alert" }, `${key3}：${row2.error}`)),
-    report ? h("details", null, h("summary", null, "查看诊断详情与版本登记"), h("pre", null, JSON.stringify(report, null, 2))) : null
-  );
-}
-function DesktopPetSettings({ call }) {
-  const [state4, setState] = (0, import_react3.useState)(null), [error62, setError] = (0, import_react3.useState)(""), [busy, setBusy] = (0, import_react3.useState)(false);
-  const [quoteText, setQuoteText] = (0, import_react3.useState)(""), [message, setMessage] = (0, import_react3.useState)("");
-  const change = async (input3 = {}, syncQuotes = false) => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const value = await call("desktop_pet", input3);
-      setState(value);
-      if (syncQuotes) setQuoteText((value.quotes ?? []).join("\n"));
-      if (input3.quotes) setMessage(`已保存 ${value.quotes.length} 条语录`);
-    } catch (reason) {
-      setError(reason.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  (0, import_react3.useEffect)(() => {
-    void change({}, true);
-  }, [call]);
-  return h(
-    "div",
-    { "data-ibm-pet-settings": true },
-    h("h3", null, "科研桌面宠物"),
-    h("p", null, "使用 iBM 人像 Logo 显示当前任务阶段。单击头像随机显示语录，拖动头像调整位置。"),
-    h("button", { className: "ib-btn", disabled: busy || !state4, onClick: () => void change({ visible: !state4.visible }) }, state4?.visible ? "隐藏桌面宠物" : "显示桌面宠物"),
-    h(
-      "div",
-      { className: "ib-card" },
-      h("h3", null, "宠物语录"),
-      h(
-        "div",
-        { className: "ib-field" },
-        h("label", { htmlFor: "ibm-pet-quotes" }, "语录内容（每行一条）"),
-        h("textarea", { id: "ibm-pet-quotes", rows: 6, value: quoteText, disabled: busy || !state4, placeholder: "在这里添加语录，每行一条", onChange: (event) => {
-          setQuoteText(event.target.value);
-          setMessage("");
-        } })
-      ),
-      h("p", null, "保存后立即生效。空行和重复语录会自动忽略；清空后保存可移除全部语录。"),
-      h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4, onClick: () => void change({ quotes: normalizePetQuotes(quoteText.split(/\r\n|\r|\n/)) }, true) }, busy ? "处理中…" : "保存语录"),
-      message ? h("p", { role: "status" }, message) : null
-    ),
-    error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null,
-    h("p", null, "支持微信文献元数据、正文/SI 捕获、文献精读、PPT 制作、合成路线登记、核磁标峰与 Origin 绘图。只显示正在执行的任务；等待开始、等待确认及已结束的任务不显示。")
-  );
-}
-function MotherUpdates({ call }) {
-  const [state4, setState] = (0, import_react3.useState)(null);
-  const [busy, setBusy] = (0, import_react3.useState)(false);
-  const [error62, setError] = (0, import_react3.useState)("");
-  const [message, setMessage] = (0, import_react3.useState)("");
-  const load2 = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      setState(await call("mother_update_check"));
-    } catch (reason) {
-      setError(reason.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  (0, import_react3.useEffect)(() => {
-    void load2();
-  }, [call]);
-  const apply2 = async (actions) => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const value = await call("mother_update_apply", { actions });
-      setMessage(value?.message ?? "更新器已启动。");
-      if (!actions.includes("mother")) {
-        setTimeout(() => {
-          void load2();
-        }, 3e3);
-        setTimeout(() => {
-          void load2();
-        }, 9e3);
-      }
-    } catch (reason) {
-      setError(reason.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const update = state4?.update;
-  const extension = state4?.extension;
-  const result = state4?.result;
-  const versionText = (value) => value ?? "未知";
-  return h(
-    "div",
-    { "data-ibm-mother-updates": true },
-    h("p", null, "母插件更新由独立更新器完成：下载并校验后停止宿主、安装新版本、重启并检查；失败会自动回滚。浏览器扩展更新后需要重启浏览器或重新加载扩展。"),
-    error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null,
-    message ? h("p", { role: "status" }, message) : null,
-    h(
-      "div",
-      { className: "ib-card" },
-      h("h3", null, "母插件 dsh-lab-agent"),
-      state4 ? h(
-        "div",
-        null,
-        h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(state4.currentVersion))),
-        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(state4.catalogVersion))),
-        h("div", { className: "ib-row" }, h("b", null, "宿主版本"), h("span", null, versionText(state4.hostVersion) + (state4.hostVersionSource ? "（" + state4.hostVersionSource + "）" : ""))),
-        h("div", { className: "ib-row" }, h("b", null, "安装形态"), h("span", null, state4.mode === "desktop" ? "桌面安装版" : "DSH profile")),
-        update?.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4.canUpdateMother, onClick: () => void apply2(["mother"]) }, busy ? "处理中…" : "更新到 " + update.availableVersion)) : h("p", null, state4.mode === "desktop" ? state4.motherBlockedReason ?? "桌面安装版请使用完整安装包更新。" : update?.reason === "host-incompatible" ? "当前宿主版本不在该版本的兼容范围内。" : update?.reason === "artifact-missing" ? "目录没有当前形态可用的安装包。" : "已是最新版本。"),
-        state4.mode === "desktop" ? h("p", null, "提示：浏览器扩展仍可在此更新。") : null,
-        update?.notes ? h("details", null, h("summary", null, "更新说明"), h("pre", null, update.notes)) : null
-      ) : h("p", null, busy ? "检查中…" : "尚未读取更新信息。"),
-      h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", disabled: busy, onClick: () => void load2() }, busy ? "检查中…" : "重新检查"))
-    ),
-    h(
-      "div",
-      { className: "ib-card" },
-      h("h3", null, "浏览器捕获扩展"),
-      extension ? h(
-        "div",
-        null,
-        h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(extension.currentVersion))),
-        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(extension.availableVersion))),
-        extension.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4?.canUpdateExtension, onClick: () => void apply2(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展")) : h("p", null, extension.installed ? "扩展已是最新版本。" : "目录没有可安装的扩展。"),
-        h("p", null, "扩展以开发者模式加载时，更新后请到 edge://extensions 或 chrome://extensions 重新加载，或重启浏览器。")
-      ) : h("p", null, "尚未读取扩展信息。")
-    ),
-    result ? h(
-      "div",
-      { className: "ib-card" },
-      h("h3", null, "上次更新"),
-      h("div", { className: "ib-row" }, h("b", null, "结果"), h("span", null, result.status === "success" ? "成功" : result.status === "rolled-back" ? "已回滚" : result.status === "partial" ? "部分成功" : "失败")),
-      h("div", { className: "ib-row" }, h("b", null, "时间"), h("span", null, result.finishedAt ? new Date(result.finishedAt).toLocaleString() : "未知")),
-      h("p", null, result.message ?? ""),
-      result.log ? h("small", null, "日志：" + result.log) : null
-    ) : null,
-    state4?.pending ? h("div", { className: "ib-card" }, h("h3", null, "更新进行中"), h("p", null, "更新器正在处理 " + (state4.pending.fromVersion ?? "") + " → " + (state4.pending.toVersion ?? "") + "。宿主重启后会自动检查结果。")) : null
-  );
-}
-function PluginSettings({ call }) {
-  const [tab, setTab] = (0, import_react3.useState)("templates");
-  return h(
-    "section",
-    { className: "ib-settings", "data-ibm-plugin-settings": true },
-    h("h2", null, "iBM 插件设置"),
-    h("p", null, "管理全局模板、运行诊断、桌面宠物与母插件更新。模板设置适用于所有课题。"),
-    h("div", { className: "ib-tm-tabs" }, [["templates", "模板管理"], ["diagnostics", "诊断与版本"], ["pet", "桌面宠物"], ["updates", "母插件更新"]].map(([key3, text]) => h("button", { key: key3, className: "ib-tm-tab", "data-active": tab === key3, onClick: () => setTab(key3) }, text))),
-    tab === "templates" ? h(Templates, { call }) : tab === "pet" ? h(DesktopPetSettings, { call }) : tab === "updates" ? h(MotherUpdates, { call }) : h(Diagnostics, { call })
-  );
-}
-function registerPluginSettings(ctx) {
-  ctx.effect(() => ctx.locale.register("ibm-plugin-settings", { zh: { title: "iBM 插件设置" }, en: { title: "iBM plugin settings" } }), "iBM settings labels");
-  const t = ctx.locale.bind("ibm-plugin-settings");
-  const call = async (method, args) => {
-    const payload = args?.request ?? args;
-    const result = payload === void 0 ? await ctx.remote.lab[method]() : await ctx.remote.lab[method](payload);
-    if (!result.ok) throw Error(result.error?.message ?? result.error ?? "请求失败");
-    return result.value;
-  };
-  ctx.slots.inject("settings.section", () => ctx.slots.register({ name: "settings.section", id: "ibm-plugin", order: 110, locale: "ibm-plugin-settings", label: () => t("title"), inject: () => ({ call }) }, PluginSettings));
-}
-
-// client/src/descriptors.js
-var withoutRequest = [
-  "capabilities",
-  "cas_login_entry",
-  "cas_policy",
-  "convert_available",
-  "convert_runs",
-  "desktop_status",
-  "experiment_plan_templates_list",
-  "goals_list",
-  "nmr_list",
-  "note_templates_skeleton_brief",
-  "plugins_catalog",
-  "plugins_list",
-  "mother_update_check",
-  "mother_update_status",
-  "projects_list",
-  "python_preflight",
-  "runtime_environment",
-  "synth_extraction_capability",
-  "templates_list",
-  "versions_list"
-];
-var withRequest = [
-  "cas_prepare_query",
-  "characterization_bind_session",
-  "characterization_dispatch_failed",
-  "characterization_list",
-  "characterization_nmr_cancel",
-  "characterization_nmr_save",
-  "characterization_nmr_simulation_dispatch_failed",
-  "characterization_nmr_simulation_start",
-  "characterization_nmr_simulations",
-  "characterization_nmr_start",
-  "characterization_nmr_structure",
-  "characterization_remove",
-  "characterization_retry",
-  "characterization_submit",
-  "chem_entities",
-  "chem_entity_create",
-  "chem_formula",
-  "chem_metrics",
-  "chem_plan_create",
-  "chem_plan_status",
-  "chem_plan_validate",
-  "chem_plans",
-  "chem_properties",
-  "convert_upload",
-  "desktop_artifact",
-  "desktop_browser",
-  "desktop_pet",
-  "experiment_plan_templates_archive",
-  "experiment_plan_templates_copy",
-  "experiment_plan_templates_create",
-  "experiment_plan_templates_delete",
-  "experiment_plan_templates_resolve",
-  "experiment_plan_templates_update",
-  "goals_copy",
-  "goals_create",
-  "goals_delete",
-  "goals_requirements",
-  "goals_resolve",
-  "goals_update",
-  "knowledge_attach",
-  "knowledge_chat_bind",
-  "knowledge_chat_state",
-  "knowledge_open_source",
-  "knowledge_prepare",
-  "knowledge_search",
-  "knowledge_state",
-  "knowledge_sync",
-  "knowledge_upload",
-  "nmr_approve",
-  "nmr_calculate",
-  "nmr_create",
-  "nmr_get",
-  "nmr_integrals",
-  "nmr_reopen",
-  "nmr_verify",
-  "nmr_written_back",
-  "note_templates_copy",
-  "note_templates_create",
-  "note_templates_delete",
-  "note_templates_import_markdown",
-  "note_templates_list",
-  "note_templates_parse_markdown",
-  "note_templates_parse_skeleton",
-  "note_templates_prompt",
-  "note_templates_requirements",
-  "note_templates_resolve",
-  "note_templates_set_default",
-  "note_templates_update",
-  "plot_image_save",
-  "plot_layout_create",
-  "plot_layout_restore",
-  "plot_layout_save",
-  "plot_origin_connection",
-  "plot_records_bind_session",
-  "plot_records_create",
-  "plot_records_list",
-  "plot_records_remove",
-  "plot_records_update",
-  "plot_workspace_auto_layout",
-  "plot_workspace_discard",
-  "plot_workspace_edit",
-  "plot_workspace_preview",
-  "plot_workspace_recommend",
-  "plot_workspace_refine",
-  "plot_workspace_render",
-  "plot_workspace_restore",
-  "plot_workspace_upload",
-  "plugins_install",
-  "plugins_install_status",
-  "mother_update_apply",
-  "plugins_set_enabled",
-  "plugins_set_order",
-  "project_file_upload",
-  "projects_bind_session",
-  "projects_bind_workspace",
-  "projects_binding",
-  "projects_by_cwd",
-  "projects_by_session",
-  "projects_by_workspace",
-  "projects_choose_file",
-  "projects_create",
-  "projects_delete",
-  "projects_draft_read",
-  "projects_draft_write",
-  "projects_ensure_workspace",
-  "projects_get",
-  "projects_memory",
-  "projects_memory_update",
-  "projects_open_file",
-  "projects_watch",
-  "projects_workspace",
-  "reagents_choose_source",
-  "reagents_open_source",
-  "reagents_search",
-  "synth_compound_resolve_dual",
-  "synth_compound_resolve_first",
-  "synth_evidence",
-  "synth_evidence_add",
-  "synth_evidence_list",
-  "synth_evidence_review",
-  "synth_extraction_job_create",
-  "synth_extraction_job_update",
-  "synth_extraction_jobs",
-  "synth_plan_from_route",
-  "synth_review_batch_complete",
-  "synth_review_batch_create",
-  "synth_review_batch_get",
-  "synth_review_uncertain_apply",
-  "synth_route_assess",
-  "synth_route_create",
-  "synth_route_delete",
-  "synth_route_detail",
-  "synth_route_revision",
-  "synth_route_status",
-  "synth_route_step",
-  "synth_route_update_step",
-  "synth_routes",
-  "synth_step_alternatives",
-  "synth_step_assess",
-  "synth_step_resolve_dual",
-  "synth_step_review",
-  "synth_step_set_structure",
-  "synth_target_create",
-  "synth_targets",
-  "templates_archive",
-  "templates_confirm",
-  "templates_delete",
-  "templates_guide",
-  "templates_import",
-  "templates_preview",
-  "templates_resolve",
-  "templates_update_meta",
-  "templates_validate",
-  "versions_resolve"
-];
-function buildDescriptors() {
-  const strict = (typeSymbol) => ({ mode: "strict", typeSymbol, create: () => ({ parse: (value) => value }) });
-  const descriptor = (method, hasRequest) => {
-    const id = "dsh-lab-agent#lab/" + method;
-    return {
-      id,
-      service: "lab",
-      namespace: "lab",
-      method,
-      invocation: { kind: "direct" },
-      parameters: hasRequest ? [{ name: "request", wire: "request", source: "json", codec: strict(id + ":request") }] : [],
-      result: strict(id + ":result")
-    };
-  };
-  return [...withoutRequest.map((name) => descriptor(name, false)), ...withRequest.map((name) => descriptor(name, true))];
-}
-
-// client/src/brand-icon.js
-var BRAND_ICON = "data:image/png;base64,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";
-
-// client/src/branding.js
-function applyBranding(onOpen) {
-  if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
-  const FLASK_HTML = '<svg viewBox="0 0 24 24" fill="none" width="18" height="18" aria-hidden="true"><path d="M9 3h6M10 3v5.5L4.8 17.2A3 3 0 0 0 7.4 22h9.2a3 3 0 0 0 2.6-4.8L14 8.5V3" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 16h10l-2.4-3.4h-5.2L7 16Z" fill="#eafff6" opacity="0.9"/><circle cx="12" cy="13.2" r="0.55" fill="#73dce6"/><circle cx="13.6" cy="15" r="0.4" fill="#73dce6"/></svg>';
-  const FLASK_RAIL_HTML = FLASK_HTML.replace('width="18"', 'width="13"').replace('height="18"', 'height="13"');
-  const entries = /* @__PURE__ */ new Set();
-  const attributes = /* @__PURE__ */ new Map();
-  let disposed = false;
-  const activate = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onOpen();
-  };
-  const bindEntry = (node2) => {
-    if (!node2 || node2.dataset.dshLabResearchEntry === "1") return;
-    attributes.set(node2, { title: node2.getAttribute("title"), label: node2.getAttribute("aria-label") });
-    node2.dataset.dshLabResearchEntry = "1";
-    node2.setAttribute("title", "打开科研课题");
-    node2.addEventListener("click", activate);
-    entries.add(node2);
-  };
-  let observer = null;
-  const hideNative = () => {
-    const styleId = "dsh-lab-agent-brand";
-    let style = document.querySelector(`style[data-plugin-css="${styleId}"]`);
-    if (style === null) {
-      style = document.createElement("style");
-      style.dataset.pluginCss = styleId;
-      document.head.appendChild(style);
-    }
-    style.textContent = "[class*='_brand']>:not(.ib-brand-shell),[class*='_brand'] svg,[class*='_railMark'],[class*='_railFish']{display:none!important}";
-  };
-  const hostSkin = () => globalThis[Symbol.for("ibm.lab.host-skin")] === "tokenworks";
-  const inject2 = () => {
-    if (disposed) return false;
-    if (hostSkin()) {
-      for (const node2 of document.querySelectorAll('[data-dsh-lab-brand="1"]')) node2.remove();
-      document.querySelector('style[data-plugin-css="dsh-lab-agent-brand"]')?.remove();
-      for (const node2 of entries) {
-        node2.removeEventListener("click", activate);
-        delete node2.dataset.dshLabResearchEntry;
-        const previous = attributes.get(node2);
-        for (const [name, value] of [["title", previous.title], ["aria-label", previous.label]]) {
-          if (value === null) node2.removeAttribute(name);
-          else node2.setAttribute(name, value);
-        }
-      }
-      entries.clear();
-      attributes.clear();
-      return false;
-    }
-    hideNative();
-    let touched = false;
-    document.querySelectorAll("*").forEach((element) => {
-      if (element.children.length === 0 && element.textContent?.trim() === "预览版") {
-        element.remove();
-        touched = true;
-      }
-    });
-    const row2 = document.querySelector("[class*='_logoRow']");
-    if (!row2) return touched;
-    const brand = row2.querySelector("[class*='_brand']");
-    if (brand && brand.dataset.dshLabResearchEntry !== "1") {
-      bindEntry(brand);
-      brand.setAttribute("aria-label", "打开科研课题");
-      touched = true;
-    }
-    if (brand && !brand.querySelector(".ib-brand-shell")) {
-      const shell = document.createElement("span");
-      shell.className = "ib-brand-shell";
-      shell.setAttribute("data-dsh-lab-brand", "1");
-      shell.innerHTML = `<span class="ib-brand-avatar"><img src="${BRAND_ICON}" alt="" aria-hidden="true"></span><span class="ib-brand-text"><b>iBM Lab</b></span>`;
-      brand.appendChild(shell);
-      touched = true;
-    }
-    const toggle = row2.querySelector("[class*='_toggle']");
-    if (toggle && !toggle.querySelector(".ib-rail-flask")) {
-      const flask = document.createElement("span");
-      flask.className = "ib-rail-flask";
-      flask.setAttribute("data-dsh-lab-brand", "1");
-      flask.innerHTML = FLASK_RAIL_HTML;
-      toggle.appendChild(flask);
-      touched = true;
-    }
-    return touched;
-  };
-  inject2();
-  let scheduled = false;
-  const schedule = () => {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => {
-      scheduled = false;
-      inject2();
-    });
-  };
-  observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true });
-  return () => {
-    disposed = true;
-    if (observer) observer.disconnect();
-    for (const node2 of entries) {
-      node2.removeEventListener("click", activate);
-      delete node2.dataset.dshLabResearchEntry;
-      const previous = attributes.get(node2);
-      for (const [name, value] of [["title", previous.title], ["aria-label", previous.label]]) {
-        if (value === null) node2.removeAttribute(name);
-        else node2.setAttribute(name, value);
-      }
-    }
-    for (const node2 of document.querySelectorAll('[data-dsh-lab-brand="1"]')) node2.remove();
-    document.querySelector('style[data-plugin-css="dsh-lab-agent-brand"]')?.remove();
-    attributes.clear();
-    entries.clear();
-  };
-}
-
-// client/src/components-project.js
-var import_react20 = require("react");
-
-// client/src/project-view-state.js
-var import_react4 = require("react");
-var cache = /* @__PURE__ */ new Map();
-var viewKey = (projectId, field) => `ib-project-view:${encodeURIComponent(projectId)}:${field}`;
-function readValue(key3, fallback) {
-  try {
-    const raw = localStorage.getItem(key3);
-    if (raw !== null) {
-      const value = JSON.parse(raw);
-      if (typeof value === typeof fallback && (typeof value !== "number" || Number.isFinite(value) && value >= 0)) {
-        cache.set(key3, value);
-        return value;
-      }
-    }
-  } catch {
-  }
-  return cache.has(key3) ? cache.get(key3) : fallback;
-}
-function writeValue(key3, value) {
-  cache.set(key3, value);
-  try {
-    localStorage.setItem(key3, JSON.stringify(value));
-  } catch {
-  }
-}
-function useProjectViewValue(projectId, field, fallback) {
-  const key3 = viewKey(projectId, field);
-  const [state4, setState] = (0, import_react4.useState)(() => ({ key: key3, value: readValue(key3, fallback) }));
-  const value = state4.key === key3 ? state4.value : readValue(key3, fallback);
-  if (state4.key !== key3) setState({ key: key3, value });
-  const update = (0, import_react4.useCallback)((next) => {
-    const value2 = typeof next === "function" ? next(readValue(key3, fallback)) : next;
-    writeValue(key3, value2);
-    setState({ key: key3, value: value2 });
-  }, [key3, fallback]);
-  return [value, update];
-}
-
-// client/src/project-live-updates.js
-function followProjectUpdates({ call, projectId, load: load2, getRevision, windowTarget = globalThis.window, documentTarget = globalThis.document }) {
-  let stopped = false, supported = true, timer, wake, lastLoaded = Date.now();
-  const delay = () => new Promise((resolve) => {
-    wake = resolve;
-    timer = setTimeout(resolve, 2e3);
-  });
-  const refresh = async () => {
-    const result = await load2({ quiet: true });
-    if (result) lastLoaded = Date.now();
-    return Boolean(result);
-  };
-  const resume = () => {
-    if (!stopped) void refresh();
-  };
-  const visible = () => {
-    if (documentTarget?.visibilityState !== "hidden") resume();
-  };
-  windowTarget?.addEventListener("focus", resume);
-  documentTarget?.addEventListener("visibilitychange", visible);
-  const run = async () => {
-    while (!stopped) {
-      try {
-        if (!supported) {
-          await refresh();
-          if (!stopped) await delay();
-          continue;
-        }
-        const change = await call("projects_watch", { request: { projectId, revision: getRevision(), waitMs: 1e4 } });
-        if (stopped) return;
-        if (change.changed || change.revision !== getRevision() || Date.now() - lastLoaded >= 15e3) {
-          if (!await refresh()) {
-            if (!stopped) await delay();
-            continue;
-          }
-          if (!getRevision()) supported = false;
-        }
-      } catch {
-        supported = false;
-        if (!stopped) await delay();
-      }
-    }
-  };
-  void run();
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
-    wake?.();
-    windowTarget?.removeEventListener("focus", resume);
-    documentTarget?.removeEventListener("visibilitychange", visible);
-  };
-}
-
-// client/src/components-nmr.js
-var import_react11 = require("react");
-var import_react_dom4 = require("react-dom");
-
-// client/src/components-core.js
-var import_react5 = __toESM(require("react"), 1);
-
-// client/src/constants.js
-var KETCHER_URL = "/api/lab-ketcher/index.html";
-var KETCHER_STAGE_LOADING_MS = 25e3;
-var KETCHER_STAGE_EXPORT_MS = 3e4;
-var KETCHER_OVERALL_MS = 75e3;
-var KETCHER_RENDER_PROTOCOL = 1;
-var KETCHER_DEFAULT_THEME = "#ffffff";
-var normName = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
-
-// client/src/ketcher.js
-function ketcherCacheKey(smiles, { width = 560, height = 420, theme = KETCHER_DEFAULT_THEME, format = "png", natural = false } = {}) {
-  const sizeKey = natural ? "natural" : `${Number(width) || 560}x${Number(height) || 420}`;
-  return `v${KETCHER_RENDER_PROTOCOL}|${normName(smiles)}|${sizeKey}|${String(theme ?? KETCHER_DEFAULT_THEME).replace(/\s+/g, "").toLowerCase() || "w"}|${format === "svg" ? "svg" : "png"}`;
-}
-var ketcherModule = {
-  iframe: null,
-  ready: false,
-  queue: [],
-  busy: false,
-  seq: 0,
-  pending: {},
-  // requestId → { key, smiles, resolve, timer, overall }
-  // 缓存避免重复渲染同一 (结构,尺寸,主题,协议)：只缓存成功结果，
-  // 失败项不缓存以便点击重试（dataURL 可能数 KB~上百 KB，适可而止）
-  cache: {}
-};
-function ensureKetcherHiddenFrame() {
-  if (ketcherModule.iframe && document.body.contains(ketcherModule.iframe)) return ketcherModule.iframe;
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.tabIndex = -1;
-  frame.style.cssText = "position:fixed;left:-9999px;top:0;width:560px;height:420px;border:0;opacity:0.01;pointer-events:none;z-index:-1";
-  frame.src = KETCHER_URL;
-  ketcherModule.iframe = frame;
-  if (!ketcherModule.listenerInstalled) {
-    ketcherModule.listenerInstalled = true;
-    window.addEventListener("message", (event) => {
-      if (!ketcherModule.iframe || event.source !== ketcherModule.iframe.contentWindow) return;
-      const data = event.data || {};
-      if (data?.type === "ready") {
-        ketcherModule.ready = true;
-        return;
-      }
-      if (data?.type === "image" || data?.type === "image:error") {
-        const pending = ketcherModule.pending[data.requestId];
-        if (pending) {
-          if (data.type === "image" && data.dataUrl) ketcherModule.cache[pending.key] = data.dataUrl;
-          pending.resolve(data.type === "image" ? data.dataUrl || null : null, data.type === "image:error");
-        }
-      }
-      if (data?.type === "phase") {
-        const pending = ketcherModule.pending[data.requestId];
-        if (pending && data.phase) {
-          clearTimeout(pending.timer);
-          const stageMs = data.phase === "loading" ? KETCHER_STAGE_LOADING_MS : KETCHER_STAGE_EXPORT_MS;
-          pending.timer = setTimeout(() => {
-            const row2 = ketcherModule.pending[data.requestId];
-            if (row2) row2.resolve(null, true);
-          }, stageMs);
-        }
-      }
-    });
-  }
-  document.body.appendChild(frame);
-  return frame;
-}
-function resetKetcherHiddenFrame() {
-  const old = ketcherModule.iframe;
-  ketcherModule.iframe = null;
-  ketcherModule.ready = false;
-  try {
-    old?.remove();
-  } catch {
-  }
-  return ensureKetcherHiddenFrame();
-}
-function ketcherRenderSmiles(smiles, { width = 560, height = 420, theme = KETCHER_DEFAULT_THEME, format = "png", natural = false, timeoutMs = KETCHER_OVERALL_MS, readyTimeoutMs = 2e4, preserveFormat = false } = {}) {
-  const key3 = ketcherCacheKey(smiles, { width, height, theme, format, natural }) + (preserveFormat ? "|source:" + smiles : "");
-  if (ketcherModule.cache[key3]) return Promise.resolve(ketcherModule.cache[key3]);
-  ensureKetcherHiddenFrame();
-  return new Promise((resolve) => {
-    const queuedJob = { key: key3, smiles: preserveFormat ? String(smiles) : normName(smiles), width: natural ? void 0 : width, height: natural ? void 0 : height, theme, format, resolve };
-    ketcherModule.queue.push(queuedJob);
-    const drain = () => {
-      if (ketcherModule.busy || !ketcherModule.queue.length) return;
-      const job = ketcherModule.queue.shift();
-      ketcherModule.busy = true;
-      const requestId = `k${++ketcherModule.seq}`;
-      const settle2 = (dataUrl, resetFrame = false) => {
-        if (!ketcherModule.pending[requestId]) return;
-        if (ketcherModule.pending[requestId]) delete ketcherModule.pending[requestId];
-        clearTimeout(stageTimer);
-        clearTimeout(overallTimer);
-        job.resolve(dataUrl);
-        ketcherModule.busy = false;
-        if (resetFrame) resetKetcherHiddenFrame();
-        else drain();
-      };
-      const stageTimer = setTimeout(() => settle2(null, true), KETCHER_STAGE_LOADING_MS);
-      const overallTimer = setTimeout(() => settle2(null, true), timeoutMs);
-      ketcherModule.pending[requestId] = { key: job.key, smiles: job.smiles, timer: stageTimer, overall: overallTimer, resolve: settle2 };
-      try {
-        const activeFrame = ensureKetcherHiddenFrame();
-        activeFrame.contentWindow.postMessage({ type: "render", smiles: job.smiles, requestId, width: job.width, height: job.height, theme: job.theme, format: job.format }, location.origin);
-      } catch (error62) {
-        settle2(null);
-      }
-    };
-    const deadline = Date.now() + readyTimeoutMs;
-    const waitReady = () => {
-      if (ketcherModule.ready) {
-        drain();
-        return;
-      }
-      if (Date.now() > deadline) {
-        const index2 = ketcherModule.queue.indexOf(queuedJob);
-        if (index2 >= 0) ketcherModule.queue.splice(index2, 1);
-        queuedJob.resolve(null);
-        return;
-      }
-      setTimeout(waitReady, 300);
-    };
-    waitReady();
-  });
-}
-
-// client/src/components-core.js
-function KetcherEditorModal({ entry, onSave, onCancel }) {
-  const iframeRef = (0, import_react5.useRef)(null);
-  const [status, setStatus] = (0, import_react5.useState)("loading");
-  const [fallbackSmiles, setFallbackSmiles] = (0, import_react5.useState)(entry?.smiles || "");
-  const fallbackTimer = (0, import_react5.useRef)(null);
-  const commitTimer = (0, import_react5.useRef)(null);
-  const open2 = entry != null;
-  (0, import_react5.useEffect)(() => {
-    if (!open2) return void 0;
-    setStatus("loading");
-    const onMessage = (event) => {
-      const data = event.data || {};
-      if (!event.source || !iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
-      if (data?.type === "ready") {
-        if (fallbackTimer.current) clearTimeout(fallbackTimer.current);
-        setStatus("ready");
-        if (entry?.smiles) {
-          try {
-            iframeRef.current.contentWindow.postMessage({ type: "setMolecule", smiles: entry.smiles }, "*");
-          } catch {
-          }
-        }
-        return;
-      }
-      if (data?.type === "molecule") {
-        if (commitTimer.current) clearTimeout(commitTimer.current);
-        onSave(data.smiles);
-        return;
-      }
-      if (data?.type === "cancel") {
-        if (commitTimer.current) clearTimeout(commitTimer.current);
-        onCancel();
-      }
-    };
-    window.addEventListener("message", onMessage);
-    fallbackTimer.current = setTimeout(() => setStatus((current) => current === "loading" ? "timeout" : current), 15e3);
-    return () => {
-      window.removeEventListener("message", onMessage);
-      if (fallbackTimer.current) clearTimeout(fallbackTimer.current);
-      if (commitTimer.current) clearTimeout(commitTimer.current);
-    };
-  }, [open2, entry?.smiles, entry?.name]);
-  if (!open2) return null;
-  const saveFallback = () => {
-    onSave(fallbackSmiles.trim());
-  };
-  return h(
-    "div",
-    { className: "sw-struct-edit", "data-layer": "ketcher", role: "dialog", "aria-modal": "true", "aria-label": `编辑 ${entry.name} 结构式` },
-    h(
-      "div",
-      { className: "sw-struct-edit-box" },
-      h(
-        "div",
-        { className: "sw-struct-edit-head" },
-        h("b", null, `Ketcher · ${entry.name}`),
-        h("small", null, status === "ready" ? "在下方编辑器绘制/修正结构，点 Ketcher 顶栏「保存结构」回写；Ketcher 为本地离线编辑器。" : status === "timeout" ? "Ketcher 加载超时，可在下方直接编辑 SMILES 文本。" : "正在加载 Ketcher 离线编辑器（首次约 10–20 秒）…"),
-        h("button", { onClick: onCancel }, "关闭")
-      ),
-      status === "timeout" ? h(
-        "div",
-        { style: { flex: 1, padding: 16, background: "var(--ib-panel)", display: "flex", flexDirection: "column", gap: 10, minHeight: 0 } },
-        h("textarea", { value: fallbackSmiles, onChange: (event) => setFallbackSmiles(event.target.value), placeholder: "SMILES，例如 CC(=O)Oc1ccccc1C(=O)O", style: { flex: 1, minHeight: 0, fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12, border: "1px solid var(--ib-line)", borderRadius: 8, padding: 10, boxSizing: "border-box", resize: "none" } }),
-        h(
-          "div",
-          { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
-          h("button", { onClick: saveFallback, style: { border: "1px solid var(--ib-line)", background: "var(--ib-panel)", color: "var(--ib-text)", borderRadius: 8, padding: "7px 16px", cursor: "pointer", fontSize: 12 } }, "保存 SMILES")
-        )
-      ) : h("iframe", { ref: iframeRef, className: "sw-struct-edit-frame", title: `Ketcher 结构编辑器：${entry.name}`, src: KETCHER_URL })
-    )
-  );
-}
-
 // client/src/reading-action-icons.js
 var icon = (...children) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, ...children);
 var ReadingNoteSvg = () => icon(h("path", { d: "M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9M7 7h4M7 11h2M7 15h2M13 15l1-4 6-6a1.4 1.4 0 0 1 2 2l-6 6-3 2ZM18 7l2 2" }));
 var ConversationSvg = () => icon(h("path", { d: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-3 2 2-6a8.5 8.5 0 1 1 18-4.5ZM7 10h9M7 14h6" }));
 
 // client/src/entry-conversation.js
-var import_react6 = require("react");
+var import_react8 = require("react");
 function EntryConversationButton({ sessionId, onOpen, notify: notify2 }) {
-  const [busy, setBusy] = (0, import_react6.useState)(false), lock = (0, import_react6.useRef)(false);
+  const [busy, setBusy] = (0, import_react8.useState)(false), lock = (0, import_react8.useRef)(false);
   const open2 = async (event) => {
     event.stopPropagation();
     if (lock.current || !sessionId || !onOpen) return;
@@ -5741,17 +5714,17 @@ function EntryConversationButton({ sessionId, onOpen, notify: notify2 }) {
 }
 
 // client/src/reading-context-menu.js
-var import_react7 = require("react");
+var import_react9 = require("react");
 var import_react_dom = require("react-dom");
 function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, extraItems, label: label2 = "精读条目操作" }) {
-  const root = (0, import_react7.useRef)(null);
-  (0, import_react7.useLayoutEffect)(() => {
+  const root = (0, import_react9.useRef)(null);
+  (0, import_react9.useLayoutEffect)(() => {
     const node2 = root.current, rect = node2.getBoundingClientRect();
     node2.style.left = Math.max(8, Math.min(menu.x, innerWidth - rect.width - 8)) + "px";
     node2.style.top = Math.max(8, Math.min(menu.y, innerHeight - rect.height - 8)) + "px";
     node2.querySelector("button")?.focus({ preventScroll: true });
   }, [menu]);
-  (0, import_react7.useEffect)(() => {
+  (0, import_react9.useEffect)(() => {
     const outside = (event) => {
       if (!root.current?.contains(event.target)) onClose();
     };
@@ -5798,7 +5771,7 @@ function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, e
 }
 
 // client/src/nmr-input-zone.js
-var import_react8 = require("react");
+var import_react10 = require("react");
 
 // client/src/nmr-files.js
 var NMR_DATA_ACCEPT = ".zip,.mnova,.jdx,.dx,.jcamp";
@@ -5835,7 +5808,7 @@ function nmrDropFiles(dataTransfer) {
 
 // client/src/nmr-input-zone.js
 function NmrInputZone({ kind, name, drawn, busy, onFiles, onDraw }) {
-  const picker = (0, import_react8.useRef)(null), depth = (0, import_react8.useRef)(0), [dragging, setDragging] = (0, import_react8.useState)(false);
+  const picker = (0, import_react10.useRef)(null), depth = (0, import_react10.useRef)(0), [dragging, setDragging] = (0, import_react10.useState)(false);
   const structure = kind === "structure", label2 = structure ? "分子结构式" : "核磁原始数据";
   const isFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
   const claim2 = (event) => {
@@ -5891,7 +5864,7 @@ function NmrInputZone({ kind, name, drawn, busy, onFiles, onDraw }) {
 }
 
 // client/src/nmr-simulation-settings.js
-var import_react9 = require("react");
+var import_react11 = require("react");
 var import_react_dom2 = require("react-dom");
 
 // src/nmr/simulation.js
@@ -5899,7 +5872,7 @@ var SIMULATION_SOLVENTS = ["CDCl3", "DMSO-d6", "D2O", "CD3OD", "Acetone-d6", "CD
 
 // client/src/nmr-simulation-settings.js
 function NmrSimulationSettings({ row: row2, onClose, onGenerate }) {
-  const [p, setP] = (0, import_react9.useState)({ nucleus: "1H", solvent: "CDCl3", frequencyMHz: 400, massMg: 10, volumeMl: 0.6, linewidthHz: 1.5, temperatureK: 298, scans: 16, includeExchangeable: false }), [error62, setError] = (0, import_react9.useState)("");
+  const [p, setP] = (0, import_react11.useState)({ nucleus: "1H", solvent: "CDCl3", frequencyMHz: 400, massMg: 10, volumeMl: 0.6, linewidthHz: 1.5, temperatureK: 298, scans: 16, includeExchangeable: false }), [error62, setError] = (0, import_react11.useState)("");
   const set2 = (key3, value) => setP((old) => ({ ...old, [key3]: value }));
   const number5 = (key3, label2, min, max) => h("label", { className: "ib-field" }, h("span", null, label2), h("input", { type: "number", step: "any", min, max, value: p[key3], onChange: (e) => set2(key3, e.target.value) }));
   const select3 = (key3, label2, choices) => h("label", { className: "ib-field" }, h("span", null, label2), h("select", { value: p[key3], onChange: (e) => {
@@ -5930,10 +5903,10 @@ function NmrSimulationSettings({ row: row2, onClose, onGenerate }) {
 }
 
 // client/src/nmr-delete-dialog.js
-var import_react10 = require("react");
+var import_react12 = require("react");
 var import_react_dom3 = require("react-dom");
 function NmrDeleteDialog({ row: row2, mode, busy, error: error62, onCancel, onDelete }) {
-  const [selected, setSelected] = (0, import_react10.useState)([]);
+  const [selected, setSelected] = (0, import_react12.useState)([]);
   const exists = (slot) => slot === "simulation" ? !!row2.simulationArtifact?.sha256 : !!row2.artifacts?.[slot]?.sha256 || (row2.artifactHistory || []).some((h3) => !!h3.artifacts?.[slot]?.sha256);
   const toggle = (slot) => setSelected((old) => old.includes(slot) ? old.filter((v) => v !== slot) : [...old, slot]);
   return (0, import_react_dom3.createPortal)(h("div", { className: "ib-overlay ib-nmr-modal-backdrop", onClick: (e) => {
@@ -5976,8 +5949,8 @@ var miniIcon = (kind) => h(
   kind === "simulation" ? h("path", { d: "M3 19h18M5 17h3l2-9 2 9h2l1-5 1 5h3M17 3v4M15 5h4" }) : kind === "structure" ? h("path", { d: "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 3 5 3v6l-5 3-5-3V9l5-3Z" }) : kind === "folder" ? h("path", { d: "M3 7V5h6l2 2h10v12H3V7Zm0 3h18" }) : h("path", { d: kind === "raw" ? "M3 4v16h18M6 15h3l2-8 3 10 2-6h4" : "M3 4v16h18M6 15h3l2-8 3 10 2-6h4M15 4l2 2 4-4" })
 );
 function NmrStructure({ row: row2, projectId, call, large = false }) {
-  const [preview, setPreview] = (0, import_react11.useState)({ loading: true });
-  (0, import_react11.useEffect)(() => {
+  const [preview, setPreview] = (0, import_react13.useState)({ loading: true });
+  (0, import_react13.useEffect)(() => {
     let alive = true;
     setPreview({ loading: true });
     const work = async () => {
@@ -5999,19 +5972,19 @@ function NmrStructure({ row: row2, projectId, call, large = false }) {
   return h("div", { className: "ib-nmr-molecule", "data-large": large || void 0, "data-state": preview.loading ? "loading" : preview.image ? "loaded" : "missing" }, preview.image ? h("img", { src: preview.image, alt: row2.compound?.name || row2.title || "输入结构式" }) : preview.loading ? h(SpinSvg, null) : h("span", null, preview.message));
 }
 function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows = [] }) {
-  const [simulation, setSimulation] = (0, import_react11.useState)(false);
-  const [deleteRow, setDeleteRow] = (0, import_react11.useState)(null);
-  const [deleteMode, setDeleteMode] = (0, import_react11.useState)("all");
-  const [tasks, setTasks] = (0, import_react11.useState)([]), [error62, setError] = (0, import_react11.useState)(""), [notice, setNotice] = (0, import_react11.useState)(""), [loading, setLoading] = (0, import_react11.useState)(true);
-  const [form, setForm] = (0, import_react11.useState)(null), [preview, setPreview] = (0, import_react11.useState)(null), [drawing, setDrawing] = (0, import_react11.useState)(false), [busy, setBusy] = (0, import_react11.useState)(false), [dragging, setDragging] = (0, import_react11.useState)(false), [menu, setMenu] = (0, import_react11.useState)(null);
-  const lock = (0, import_react11.useRef)(false), dragDepth = (0, import_react11.useRef)(0);
-  const closeMenu = (0, import_react11.useCallback)(() => setMenu(null), []);
-  const refresh = (0, import_react11.useCallback)(async () => {
+  const [simulation, setSimulation] = (0, import_react13.useState)(false);
+  const [deleteRow, setDeleteRow] = (0, import_react13.useState)(null);
+  const [deleteMode, setDeleteMode] = (0, import_react13.useState)("all");
+  const [tasks, setTasks] = (0, import_react13.useState)([]), [error62, setError] = (0, import_react13.useState)(""), [notice, setNotice] = (0, import_react13.useState)(""), [loading, setLoading] = (0, import_react13.useState)(true);
+  const [form, setForm] = (0, import_react13.useState)(null), [preview, setPreview] = (0, import_react13.useState)(null), [drawing, setDrawing] = (0, import_react13.useState)(false), [busy, setBusy] = (0, import_react13.useState)(false), [dragging, setDragging] = (0, import_react13.useState)(false), [menu, setMenu] = (0, import_react13.useState)(null);
+  const lock = (0, import_react13.useRef)(false), dragDepth = (0, import_react13.useRef)(0);
+  const closeMenu = (0, import_react13.useCallback)(() => setMenu(null), []);
+  const refresh = (0, import_react13.useCallback)(async () => {
     const result = await call("characterization_list", { request: { projectId } });
     setTasks((result.tasks || []).filter((row2) => row2.kind === "nmr"));
     setLoading(false);
   }, [call, projectId]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     let alive = true, timer;
     const poll = async () => {
       try {
@@ -6035,7 +6008,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       clearTimeout(timer);
     };
   }, [projectId, call]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     setForm(null);
     setPreview(null);
     setMenu(null);
@@ -6311,10 +6284,10 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
 }
 
 // client/src/components-plotting.js
-var import_react17 = require("react");
+var import_react19 = require("react");
 var import_react_dom6 = require("react-dom");
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/external.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
   $brand: () => $brand,
@@ -6577,7 +6550,7 @@ __export(external_exports, {
   xor: () => xor
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/index.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/index.js
 var core_exports2 = {};
 __export(core_exports2, {
   $ZodAny: () => $ZodAny,
@@ -6894,7 +6867,7 @@ __export(core_exports2, {
   withParser: () => withParser
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -7750,7 +7723,7 @@ function constantCatch(value) {
   return fn;
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/core.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/core.js
 var _a;
 var NEVER = /* @__PURE__ */ Object.freeze({
   status: "aborted"
@@ -7872,7 +7845,7 @@ function config(newConfig) {
   return globalConfig;
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/errors.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/errors.js
 function _getMessage() {
   const internals = this._zod;
   internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -8064,7 +8037,7 @@ function prettifyError(error62) {
   return lines.join("\n");
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/parse.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
   return { callee: params?.callee ?? callee, Err: params?.Err };
 }
@@ -8224,7 +8197,7 @@ var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 };
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync($ZodRealError);
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/regexes.js
 var regexes_exports = {};
 __export(regexes_exports, {
   anyString: () => anyString,
@@ -8396,7 +8369,7 @@ var sha512_hex = /^[0-9a-fA-F]{128}$/;
 var sha512_base64 = /* @__PURE__ */ fixedBase64(86, "==");
 var sha512_base64url = /* @__PURE__ */ fixedBase64url(86);
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/checks.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a3;
   inst._zod ?? (inst._zod = {});
@@ -8872,7 +8845,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/doc.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/doc.js
 var Doc = class {
   constructor(args = [], closed = {}) {
     this.content = [];
@@ -8913,14 +8886,14 @@ ${content.join("\n")}
   }
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/versions.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 6,
   patch: 7
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/schemas.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a3;
   inst ?? (inst = {});
@@ -11362,7 +11335,7 @@ function handleRefineResult(result, payload, input3, inst) {
   }
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/memoizer.js
 var $ZodCyclicError = class extends Error {
   constructor() {
     super(`Cannot parse a reference cycle that closes through a transform`);
@@ -11639,7 +11612,7 @@ function isBackEdge(ctx, value) {
   return backEdges !== void 0 && isRef(value) && backEdges.has(value);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/index.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/index.js
 var locales_exports = {};
 __export(locales_exports, {
   ar: () => ar_default,
@@ -11707,7 +11680,7 @@ __export(locales_exports, {
   zhTW: () => zh_TW_default
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ar.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ar.js
 var error = () => {
   const Sizable = {
     string: { unit: "حرف", verb: "أن يحوي" },
@@ -11819,7 +11792,7 @@ function ar_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/az.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/az.js
 var error2 = () => {
   const Sizable = {
     string: { unit: "simvol", verb: "olmalıdır" },
@@ -11930,7 +11903,7 @@ function az_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/be.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/be.js
 function getBelarusianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -12099,7 +12072,7 @@ function be_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/bg.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/bg.js
 var error4 = () => {
   const Sizable = {
     string: { unit: "символа", verb: "да съдържа" },
@@ -12225,7 +12198,7 @@ function bg_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/bn.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/bn.js
 var error5 = () => {
   const Sizable = {
     string: { unit: "অক্ষর", verb: "থাকতে হবে" },
@@ -12339,7 +12312,7 @@ function bn_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ca.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ca.js
 var error6 = () => {
   const Sizable = {
     string: { unit: "caràcters", verb: "contenir" },
@@ -12453,7 +12426,7 @@ function ca_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ckb.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ckb.js
 var error7 = () => {
   const Sizable = {
     string: { unit: "پیت", verb: "بێت" },
@@ -12586,7 +12559,7 @@ function ckb_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/cs.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/cs.js
 var error8 = () => {
   const Sizable = {
     string: { unit: "znaků", verb: "mít" },
@@ -12703,7 +12676,7 @@ function cs_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/da.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/da.js
 var error9 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "havde" },
@@ -12824,7 +12797,7 @@ function da_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/de.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/de.js
 var error10 = () => {
   const Sizable = {
     string: { unit: "Zeichen", verb: "zu haben" },
@@ -12938,7 +12911,7 @@ function de_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/el.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/el.js
 var error11 = () => {
   const Sizable = {
     string: { unit: "χαρακτήρες", verb: "να έχει" },
@@ -13051,7 +13024,7 @@ function el_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/en.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/en.js
 var error12 = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -13176,7 +13149,7 @@ function en_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/eo.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/eo.js
 var error13 = () => {
   const Sizable = {
     string: { unit: "karaktrojn", verb: "havi" },
@@ -13291,7 +13264,7 @@ function eo_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/es.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/es.js
 var error14 = () => {
   const Sizable = {
     string: { unit: "caracteres", verb: "tener" },
@@ -13428,7 +13401,7 @@ function es_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fa.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/fa.js
 var error15 = () => {
   const Sizable = {
     string: { unit: "کاراکتر", verb: "داشته باشد" },
@@ -13548,7 +13521,7 @@ function fa_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fi.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/fi.js
 var error16 = () => {
   const Sizable = {
     string: { unit: "merkkiä", subject: "merkkijonon" },
@@ -13666,7 +13639,7 @@ function fi_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fr.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/fr.js
 var error17 = () => {
   const Sizable = {
     string: { unit: "caractères", verb: "avoir" },
@@ -13796,7 +13769,7 @@ function fr_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fr-CA.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/fr-CA.js
 var error18 = () => {
   const Sizable = {
     string: { unit: "caractères", verb: "avoir" },
@@ -13909,7 +13882,7 @@ function fr_CA_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/gu.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/gu.js
 var error19 = () => {
   const Sizable = {
     string: { unit: "અક્ષર", verb: "હોવા જોઈએ" },
@@ -14023,7 +13996,7 @@ function gu_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/he.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/he.js
 var error20 = () => {
   const TypeNames = {
     string: { label: "מחרוזת", gender: "f" },
@@ -14225,7 +14198,7 @@ function he_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hi.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/hi.js
 var error21 = () => {
   const Sizable = {
     string: { unit: "अक्षर", verb: "रखने के लिए" },
@@ -14337,7 +14310,7 @@ function hi_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hr.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/hr.js
 var error22 = () => {
   const Sizable = {
     string: { unit: "znakova", verb: "imati" },
@@ -14464,7 +14437,7 @@ function hr_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hu.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/hu.js
 var error23 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "legyen" },
@@ -14578,7 +14551,7 @@ function hu_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hy.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/hy.js
 function getArmenianPlural(count, one, many) {
   return Math.abs(count) === 1 ? one : many;
 }
@@ -14737,7 +14710,7 @@ function hy_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/id.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/id.js
 var error25 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "memiliki" },
@@ -14849,7 +14822,7 @@ function id_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/is.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/is.js
 var error26 = () => {
   const Sizable = {
     string: { unit: "stafi", verb: "að hafa" },
@@ -14964,7 +14937,7 @@ function is_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/it.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/it.js
 var error27 = () => {
   const Sizable = {
     string: { unit: "caratteri", verb: "avere" },
@@ -15078,7 +15051,7 @@ function it_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ja.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ja.js
 var error28 = () => {
   const Sizable = {
     string: { unit: "文字", verb: "である" },
@@ -15191,7 +15164,7 @@ function ja_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ka.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ka.js
 var error29 = () => {
   const Sizable = {
     string: { unit: "სიმბოლო", verb: "უნდა შეიცავდეს" },
@@ -15309,7 +15282,7 @@ function ka_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/km.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/km.js
 var error30 = () => {
   const Sizable = {
     string: { unit: "តួអក្សរ", verb: "គួរមាន" },
@@ -15425,12 +15398,12 @@ function km_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/kh.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/kh.js
 function kh_default() {
   return km_default();
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/kn.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/kn.js
 var error31 = () => {
   const Sizable = {
     string: { unit: "ಅಕ್ಷರಗಳು", verb: "ಹೊಂದಲು" },
@@ -15546,7 +15519,7 @@ function kn_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ko.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ko.js
 var error32 = () => {
   const Sizable = {
     string: { unit: "문자", verb: "to have" },
@@ -15663,7 +15636,7 @@ function ko_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/lt.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/lt.js
 var capitalizeFirstCharacter = (text) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
@@ -15871,7 +15844,7 @@ function lt_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/mk.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/mk.js
 var error34 = () => {
   const Sizable = {
     string: { unit: "знаци", verb: "да имаат" },
@@ -15986,7 +15959,7 @@ function mk_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ms.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ms.js
 var error35 = () => {
   const Sizable = {
     string: { unit: "aksara", verb: "mempunyai" },
@@ -16099,7 +16072,7 @@ function ms_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ne.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ne.js
 var error36 = () => {
   const Sizable = {
     string: { unit: "अक्षर", verb: "हुनुपर्छ" },
@@ -16211,7 +16184,7 @@ function ne_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/nl.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/nl.js
 var error37 = () => {
   const Sizable = {
     string: { unit: "tekens", verb: "heeft" },
@@ -16327,7 +16300,7 @@ function nl_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/nn.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/nn.js
 var error38 = () => {
   const Sizable = {
     string: { unit: "teikn", verb: "å ha" },
@@ -16441,7 +16414,7 @@ function nn_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/no.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/no.js
 var error39 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "å ha" },
@@ -16555,7 +16528,7 @@ function no_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ota.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ota.js
 var error40 = () => {
   const Sizable = {
     string: { unit: "harf", verb: "olmalıdır" },
@@ -16670,7 +16643,7 @@ function ota_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ps.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ps.js
 var error41 = () => {
   const Sizable = {
     string: { unit: "توکي", verb: "ولري" },
@@ -16790,7 +16763,7 @@ function ps_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pl.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/pl.js
 var error42 = () => {
   const Sizable = {
     string: { unit: "znaków", verb: "mieć" },
@@ -16905,7 +16878,7 @@ function pl_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pt.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/pt.js
 var error43 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -17049,7 +17022,7 @@ function pt_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pt-BR.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/pt-BR.js
 var error44 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -17194,7 +17167,7 @@ function pt_BR_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ro.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ro.js
 var error45 = () => {
   const Sizable = {
     string: { unit: "caractere", verb: "să aibă" },
@@ -17317,7 +17290,7 @@ function ro_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ru.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ru.js
 function getRussianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -17486,7 +17459,7 @@ function ru_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sk.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/sk.js
 var error47 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "mať" },
@@ -17603,7 +17576,7 @@ function sk_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sl.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/sl.js
 var error48 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "imeti" },
@@ -17718,7 +17691,7 @@ function sl_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sv.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/sv.js
 var error49 = () => {
   const Sizable = {
     string: { unit: "tecken", verb: "att ha" },
@@ -17834,7 +17807,7 @@ function sv_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ta.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ta.js
 var error50 = () => {
   const Sizable = {
     string: { unit: "எழுத்துக்கள்", verb: "கொண்டிருக்க வேண்டும்" },
@@ -17950,7 +17923,7 @@ function ta_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tg.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/tg.js
 var error51 = () => {
   const Sizable = {
     string: { unit: "аломат", verb: "дошта бошад" },
@@ -18067,7 +18040,7 @@ function tg_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/th.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/th.js
 var error52 = () => {
   const Sizable = {
     string: { unit: "ตัวอักษร", verb: "ควรมี" },
@@ -18183,7 +18156,7 @@ function th_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tk.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/tk.js
 var error53 = () => {
   const Sizable = {
     string: { unit: "simwol", verb: "bolmaly" },
@@ -18291,7 +18264,7 @@ function tk_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tr.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/tr.js
 var error54 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "olmalı" },
@@ -18402,7 +18375,7 @@ function tr_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/uk.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/uk.js
 var error55 = () => {
   const Sizable = {
     string: { unit: "символів", verb: "матиме" },
@@ -18516,12 +18489,12 @@ function uk_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ua.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ua.js
 function ua_default() {
   return uk_default();
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ur.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ur.js
 var error56 = () => {
   const Sizable = {
     string: { unit: "حروف", verb: "ہونا" },
@@ -18637,7 +18610,7 @@ function ur_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/uz.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/uz.js
 var error57 = () => {
   const Sizable = {
     string: { unit: "belgi", verb: "bo‘lishi kerak" },
@@ -18751,7 +18724,7 @@ function uz_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/vi.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/vi.js
 var error58 = () => {
   const Sizable = {
     string: { unit: "ký tự", verb: "có" },
@@ -18865,7 +18838,7 @@ function vi_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/zh-CN.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/zh-CN.js
 var error59 = () => {
   const Sizable = {
     string: { unit: "字符", verb: "包含" },
@@ -18980,7 +18953,7 @@ function zh_CN_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/zh-TW.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/zh-TW.js
 var error60 = () => {
   const Sizable = {
     string: { unit: "字元", verb: "擁有" },
@@ -19093,7 +19066,7 @@ function zh_TW_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/yo.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/yo.js
 var error61 = () => {
   const Sizable = {
     string: { unit: "àmi", verb: "ní" },
@@ -19206,7 +19179,7 @@ function yo_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/registries.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = /* @__PURE__ */ Symbol("ZodOutput");
 var $input = /* @__PURE__ */ Symbol("ZodInput");
@@ -19256,7 +19229,7 @@ function registry() {
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/compile.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/compile.js
 var INVALID = Symbol.for("zod.compile.invalid");
 var FALLBACK_FLAG = Symbol.for("zod.compile.fallback");
 var ZodCompileAsyncError = class extends Error {
@@ -20861,7 +20834,7 @@ function generateTransformCheck(doc, ctx, schema, accessor) {
   return accessor;
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/api.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
   if (def.checks)
     def.checks = [...def.checks];
@@ -21920,7 +21893,7 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
   return inst;
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source of sources) {
     for (const key3 of Reflect.ownKeys(source)) {
@@ -22450,7 +22423,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   return finalize(ctx, schema);
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key3, value) => {
   if (agg[key3] === void 0 || value > agg[key3])
     agg[key3] = value;
@@ -23198,7 +23171,7 @@ function toJSONSchema(input3, params) {
   return finalize(ctx, input3);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-generator.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/json-schema-generator.js
 var JSONSchemaGenerator = class {
   /** @deprecated Access via ctx instead */
   get metadataRegistry() {
@@ -23276,10 +23249,10 @@ var JSONSchemaGenerator = class {
   }
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/json-schema.js
 var json_schema_exports = {};
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/schemas.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -23460,7 +23433,7 @@ __export(schemas_exports2, {
   xor: () => xor
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/checks.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/checks.js
 var checks_exports2 = {};
 __export(checks_exports2, {
   endsWith: () => _endsWith,
@@ -23495,7 +23468,7 @@ __export(checks_exports2, {
   uppercase: () => _uppercase
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/errors.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key3, make) {
   Object.defineProperty(proto, key3, {
@@ -23541,7 +23514,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, void 0
   Parent: Error
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/parse.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -23555,7 +23528,7 @@ var safeDecode2 = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync2 = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync2 = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
   if (!globalConfig.localeError)
     config(en_default());
@@ -25020,7 +24993,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/compat.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/compat.js
 var ZodIssueCode = {
   invalid_type: "invalid_type",
   too_big: "too_big",
@@ -25046,7 +25019,7 @@ var ZodFirstPartyTypeKind;
 /* @__PURE__ */ (function(ZodFirstPartyTypeKind2) {
 })(ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {}));
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/iso.js
 var iso_exports = {};
 __export(iso_exports, {
   ZodISODate: () => ZodISODate,
@@ -25071,7 +25044,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/from-json-schema.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/from-json-schema.js
 var z = {
   ...schemas_exports2,
   ...checks_exports2,
@@ -25804,7 +25777,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/visit.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/visit.js
 var RESOLVING = Symbol("z.visit/resolving");
 function visit(schema, fnOrHandlers) {
   const fn = typeof fnOrHandlers === "function" ? fnOrHandlers : (node2, rewritten) => {
@@ -25959,7 +25932,7 @@ function visit(schema, fnOrHandlers) {
   return run(schema);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/deep-partial.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/deep-partial.js
 function deepPartial(schema) {
   return visit(schema, {
     object: (s) => s.partial(),
@@ -25971,7 +25944,7 @@ function deepPartial(schema) {
   });
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/in-out.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/in-out.js
 function withChecks(side, checks) {
   if (!checks?.length)
     return side;
@@ -26001,7 +25974,7 @@ function output(schema) {
   });
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
+// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/coerce.js
 var coerce_exports = {};
 __export(coerce_exports, {
   bigint: () => bigint3,
@@ -26199,10 +26172,10 @@ function manualChartChoices(profile, recommendations = []) {
 }
 
 // client/src/plot-editor-controls.js
-var import_react12 = require("react");
+var import_react14 = require("react");
 function TextInput({ value, onChange, disabled, ...props }) {
-  const [draft, setDraft] = (0, import_react12.useState)(value ?? ""), composing = (0, import_react12.useRef)(false), committed = (0, import_react12.useRef)(value ?? "");
-  (0, import_react12.useEffect)(() => {
+  const [draft, setDraft] = (0, import_react14.useState)(value ?? ""), composing = (0, import_react14.useRef)(false), committed = (0, import_react14.useRef)(value ?? "");
+  (0, import_react14.useEffect)(() => {
     setDraft(value ?? "");
     committed.current = value ?? "";
   }, [value]);
@@ -26224,8 +26197,8 @@ function TextInput({ value, onChange, disabled, ...props }) {
   } });
 }
 function NumberInput({ value, onChange, disabled, ...props }) {
-  const [draft, setDraft] = (0, import_react12.useState)(value ?? ""), committed = (0, import_react12.useRef)(value ?? "");
-  (0, import_react12.useEffect)(() => {
+  const [draft, setDraft] = (0, import_react14.useState)(value ?? ""), committed = (0, import_react14.useRef)(value ?? "");
+  (0, import_react14.useEffect)(() => {
     setDraft(value ?? "");
     committed.current = value ?? "";
   }, [value]);
@@ -26263,9 +26236,9 @@ var check2 = (label2, value, onChange, disabled) => h("label", { className: "ib-
 var action = (label2, onClick, disabled) => h("button", { type: "button", className: "ib-btn", onClick, disabled }, label2);
 var num = (label2, value, onChange, disabled, min, max, step = 1) => input2(label2, value, onChange, disabled, { type: "number", min, max, step });
 function BufferedEditorProperties({ spec, change, ...props }) {
-  const [draft, setDraft] = (0, import_react12.useState)(spec), draftRef = (0, import_react12.useRef)(spec), pending = (0, import_react12.useRef)({}), root = (0, import_react12.useRef)(null), composing = (0, import_react12.useRef)(false);
-  const [validationError, setValidationError] = (0, import_react12.useState)("");
-  (0, import_react12.useEffect)(() => {
+  const [draft, setDraft] = (0, import_react14.useState)(spec), draftRef = (0, import_react14.useRef)(spec), pending = (0, import_react14.useRef)({}), root = (0, import_react14.useRef)(null), composing = (0, import_react14.useRef)(false);
+  const [validationError, setValidationError] = (0, import_react14.useState)("");
+  (0, import_react14.useEffect)(() => {
     draftRef.current = spec;
     pending.current = {};
     setDraft(spec);
@@ -26289,7 +26262,7 @@ function BufferedEditorProperties({ spec, change, ...props }) {
     pending.current = {};
     change(patch);
   };
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     const leave = (e) => {
       const node2 = root.current;
       if (!node2 || node2.contains(e.target)) return;
@@ -26435,7 +26408,7 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
 }
 
 // client/src/plot-live-preview.js
-var import_react13 = require("react");
+var import_react15 = require("react");
 function parsePlotCsv(source) {
   const rows = [];
   let row2 = [], value = "", quoted = false;
@@ -26491,9 +26464,9 @@ function previewDomain(values, settings = {}) {
   return [lo, hi];
 }
 function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change, disabled, onError }) {
-  const clipPrefix = "ibm" + (0, import_react13.useId)().replace(/[^a-zA-Z0-9]/g, "");
-  const [rows, setRows] = (0, import_react13.useState)(null), [error62, setError] = (0, import_react13.useState)(""), drag = (0, import_react13.useRef)(null), [moving, setMoving] = (0, import_react13.useState)(null), svg = (0, import_react13.useRef)(null), [selectionBox, setSelectionBox] = (0, import_react13.useState)(null);
-  (0, import_react13.useLayoutEffect)(() => {
+  const clipPrefix = "ibm" + (0, import_react15.useId)().replace(/[^a-zA-Z0-9]/g, "");
+  const [rows, setRows] = (0, import_react15.useState)(null), [error62, setError] = (0, import_react15.useState)(""), drag = (0, import_react15.useRef)(null), [moving, setMoving] = (0, import_react15.useState)(null), svg = (0, import_react15.useRef)(null), [selectionBox, setSelectionBox] = (0, import_react15.useState)(null);
+  (0, import_react15.useLayoutEffect)(() => {
     const root = svg.current;
     if (!root) return;
     const nodes = [...root.querySelectorAll("[data-select-key]")].filter((n) => n.getAttribute("data-select-key") === selected);
@@ -26506,7 +26479,7 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
     const left = Math.min(...boxes.map((b) => b.left)), right = Math.max(...boxes.map((b) => b.right)), top = Math.min(...boxes.map((b) => b.top)), bottom = Math.max(...boxes.map((b) => b.bottom));
     setSelectionBox({ x: (left - r.left) / r.width * v.width, y: (top - r.top) / r.height * v.height, w: (right - left) / r.width * v.width, h: (bottom - top) / r.height * v.height });
   }, [selected, spec, moving, rows]);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     const abort = new AbortController();
     setRows(null);
     setError("");
@@ -26521,7 +26494,7 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
     });
     return () => abort.abort();
   }, [url2]);
-  const data = (0, import_react13.useMemo)(() => rows?.map((row2) => row2.map(number4)), [rows]);
+  const data = (0, import_react15.useMemo)(() => rows?.map((row2) => row2.map(number4)), [rows]);
   if (error62) return h("p", { role: "alert" }, error62);
   if (!data) return h("p", { role: "status" }, "正在加载本地绘图数据…");
   const width = 1200, height = 1100 * spec.heightCm / spec.widthCm * 9 / 8, panels = spec.layout.mode === "panels" ? spec.yCols.map((c) => [c]) : [spec.yCols], cols = spec.layout.mode === "panels" ? Math.min(spec.layout.columns, panels.length) : 1, rs = Math.ceil(panels.length / cols);
@@ -26721,7 +26694,7 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
 }
 
 // client/src/plot-native-scene.js
-var import_react14 = require("react");
+var import_react16 = require("react");
 var numeric = (value) => value !== null && /^[\d\s.,eE+\-%]+$/.test(value);
 var safeTransform = (value) => value && /^(?:\s*(?:matrix|translate|scale|rotate|skewX|skewY)\s*\([\d\s.,eE+\-]+\)\s*)+$/.test(value);
 function typography(node2) {
@@ -26811,8 +26784,8 @@ function originHitGeometry(source) {
   return shapes;
 }
 function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change, disabled, panelEditing = true }) {
-  const [shapes, setShapes] = (0, import_react14.useState)([]), drag = (0, import_react14.useRef)(null), [ghost, setGhost] = (0, import_react14.useState)(null), root = (0, import_react14.useRef)(null), [bounds2, setBounds] = (0, import_react14.useState)(null);
-  (0, import_react14.useLayoutEffect)(() => {
+  const [shapes, setShapes] = (0, import_react16.useState)([]), drag = (0, import_react16.useRef)(null), [ghost, setGhost] = (0, import_react16.useState)(null), root = (0, import_react16.useRef)(null), [bounds2, setBounds] = (0, import_react16.useState)(null);
+  (0, import_react16.useLayoutEffect)(() => {
     const node2 = root.current;
     if (!node2) return;
     const all = [...node2.querySelectorAll("[data-native-key]")].filter((n) => n.getAttribute("data-native-key") === selected).map((n) => inkRect(n));
@@ -26823,7 +26796,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
     const r = node2.getBoundingClientRect();
     setBounds({ x: (Math.min(...all.map((b) => b.left)) - r.left) / r.width, y: (Math.min(...all.map((b) => b.top)) - r.top) / r.height, width: (Math.max(...all.map((b) => b.right)) - Math.min(...all.map((b) => b.left))) / r.width, height: (Math.max(...all.map((b) => b.bottom)) - Math.min(...all.map((b) => b.top))) / r.height });
   }, [selected, shapes, scene]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     const abort = new AbortController();
     setShapes([]);
     setBounds(null);
@@ -26958,7 +26931,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
   );
 }
 function PanelHandles({ spec, scene, change, onSelect, disabled }) {
-  const drag = (0, import_react14.useRef)(null), [moving, setMoving] = (0, import_react14.useState)(null), frames = spec.layout.panels.length ? spec.layout.panels : scene.panelGeometry || [];
+  const drag = (0, import_react16.useRef)(null), [moving, setMoving] = (0, import_react16.useState)(null), frames = spec.layout.panels.length ? spec.layout.panels : scene.panelGeometry || [];
   const native = (index2) => scene.layers.find((row2) => row2.index === index2);
   const begin = (e, panel, resize) => {
     if (disabled) return;
@@ -26993,7 +26966,7 @@ function PanelHandles({ spec, scene, change, onSelect, disabled }) {
 }
 
 // client/src/plot-image-editor.js
-var import_react15 = require("react");
+var import_react17 = require("react");
 
 // src/plot/image.js
 var file3 = external_exports.object({ path: external_exports.string(), fileName: external_exports.string(), byteLength: external_exports.number().nonnegative(), sha256: external_exports.string() });
@@ -27023,10 +26996,10 @@ var equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 var button = (label2, onClick, disabled = false, props = {}) => h("button", { type: "button", className: "ib-btn", onClick, disabled, ...props }, label2);
 function ImageEntryEditor({ row: row2, projectId, call, onSaved, onClose }) {
-  const image = row2.image, [spec, setSpec] = (0, import_react15.useState)(image.spec), [history, setHistory] = (0, import_react15.useState)([]), [future, setFuture] = (0, import_react15.useState)([]), [cropping, setCropping] = (0, import_react15.useState)(false), [busy, setBusy] = (0, import_react15.useState)(false), [error62, setError] = (0, import_react15.useState)(""), [source, setSource] = (0, import_react15.useState)(null), [loadKey, setLoadKey] = (0, import_react15.useState)(0);
-  const canvas = (0, import_react15.useRef)(null), stage = (0, import_react15.useRef)(null), cropStage = (0, import_react15.useRef)(null), drag = (0, import_react15.useRef)(null), specRef = (0, import_react15.useRef)(spec), saving = (0, import_react15.useRef)(false), [stageSize, setStageSize] = (0, import_react15.useState)({ width: 600, height: 400 });
+  const image = row2.image, [spec, setSpec] = (0, import_react17.useState)(image.spec), [history, setHistory] = (0, import_react17.useState)([]), [future, setFuture] = (0, import_react17.useState)([]), [cropping, setCropping] = (0, import_react17.useState)(false), [busy, setBusy] = (0, import_react17.useState)(false), [error62, setError] = (0, import_react17.useState)(""), [source, setSource] = (0, import_react17.useState)(null), [loadKey, setLoadKey] = (0, import_react17.useState)(0);
+  const canvas = (0, import_react17.useRef)(null), stage = (0, import_react17.useRef)(null), cropStage = (0, import_react17.useRef)(null), drag = (0, import_react17.useRef)(null), specRef = (0, import_react17.useRef)(spec), saving = (0, import_react17.useRef)(false), [stageSize, setStageSize] = (0, import_react17.useState)({ width: 600, height: 400 });
   specRef.current = spec;
-  (0, import_react15.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     const node2 = stage.current;
     const fit = () => setStageSize({ width: node2.clientWidth, height: node2.clientHeight });
     fit();
@@ -27035,7 +27008,7 @@ function ImageEntryEditor({ row: row2, projectId, call, onSaved, onClose }) {
     return () => observer.disconnect();
   }, []);
   const sourceUrl = imageArtifact(projectId, row2, "image-source");
-  (0, import_react15.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     let alive = true;
     const node2 = new Image();
     setSource(null);
@@ -27052,7 +27025,7 @@ function ImageEntryEditor({ row: row2, projectId, call, onSaved, onClose }) {
       node2.onerror = null;
     };
   }, [sourceUrl, loadKey]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     if (!source || cropping || !canvas.current) return;
     const { x, y, w, h: h3 } = spec.crop, fullW = image.width, fullH = image.height;
     const round = (n) => {
@@ -27085,9 +27058,9 @@ function ImageEntryEditor({ row: row2, projectId, call, onSaved, onClose }) {
     if (!equal(specRef.current, image.spec) && !window.confirm("放弃尚未保存的图片修改？")) return;
     onClose();
   };
-  const closeRef = (0, import_react15.useRef)(close);
+  const closeRef = (0, import_react17.useRef)(close);
   closeRef.current = close;
-  (0, import_react15.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     const key3 = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -27219,7 +27192,7 @@ function ImageEntryEditor({ row: row2, projectId, call, onSaved, onClose }) {
 }
 
 // client/src/plot-layout-editor.js
-var import_react16 = require("react");
+var import_react18 = require("react");
 var import_react_dom5 = require("react-dom");
 
 // src/plot/layout.js
@@ -27405,7 +27378,7 @@ var bounds = (objects) => {
   return { x, y, w: Math.max(...objects.map((o) => o.x + o.w)) - x, h: Math.max(...objects.map((o) => o.y + o.h)) - y };
 };
 function LayoutPicker({ rows, projectId, onClose, onChoose, adding = false, exclude }) {
-  const [ids, setIds] = (0, import_react16.useState)([]), [name, setName] = (0, import_react16.useState)("组合版面"), [busy, setBusy] = (0, import_react16.useState)(false), [error62, setError] = (0, import_react16.useState)("");
+  const [ids, setIds] = (0, import_react18.useState)([]), [name, setName] = (0, import_react18.useState)("组合版面"), [busy, setBusy] = (0, import_react18.useState)(false), [error62, setError] = (0, import_react18.useState)("");
   const candidates = rows.filter((row2) => row2.id !== exclude && layoutSource(row2));
   const choose = async () => {
     if (busy) return;
@@ -27442,7 +27415,7 @@ function PanelImage({ object: o, asset, source }) {
 }
 function LayoutEditor({ row: row2, rows, projectId, call, onSaved, onClose }) {
   const draftKey = "ibm-layout-draft:" + projectId + ":" + row2.id;
-  const [doc, setDoc] = (0, import_react16.useState)(() => {
+  const [doc, setDoc] = (0, import_react18.useState)(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(draftKey));
       if (saved?.revision === row2.layout.revision) return layoutDocSchema.parse(saved.doc);
@@ -27450,18 +27423,18 @@ function LayoutEditor({ row: row2, rows, projectId, call, onSaved, onClose }) {
     }
     return clone2(row2.layout.doc);
   });
-  const [name, setName] = (0, import_react16.useState)(row2.topic), [dpi, setDpi] = (0, import_react16.useState)(row2.layout.dpi), [selected, setSelected] = (0, import_react16.useState)([]), [history, setHistory] = (0, import_react16.useState)([]), [future, setFuture] = (0, import_react16.useState)([]), [busy, setBusy] = (0, import_react16.useState)(false), [error62, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)(""), [adding, setAdding] = (0, import_react16.useState)(false), [columns, setColumns] = (0, import_react16.useState)(2), [gap, setGap] = (0, import_react16.useState)(6), [reference, setReference] = (0, import_react16.useState)("selection"), [zoom, setZoom] = (0, import_react16.useState)(0), [rulers, setRulers] = (0, import_react16.useState)(true), [marquee, setMarquee] = (0, import_react16.useState)(null), [historyIndex, setHistoryIndex] = (0, import_react16.useState)("");
-  const stage = (0, import_react16.useRef)(null), svg = (0, import_react16.useRef)(null), drag = (0, import_react16.useRef)(null), current = (0, import_react16.useRef)(doc), selection = (0, import_react16.useRef)(selected), inFlight = (0, import_react16.useRef)(false), revision = (0, import_react16.useRef)(row2.layout.revision), [size, setSize2] = (0, import_react16.useState)({ w: 700, h: 500 });
+  const [name, setName] = (0, import_react18.useState)(row2.topic), [dpi, setDpi] = (0, import_react18.useState)(row2.layout.dpi), [selected, setSelected] = (0, import_react18.useState)([]), [history, setHistory] = (0, import_react18.useState)([]), [future, setFuture] = (0, import_react18.useState)([]), [busy, setBusy] = (0, import_react18.useState)(false), [error62, setError] = (0, import_react18.useState)(""), [notice, setNotice] = (0, import_react18.useState)(""), [adding, setAdding] = (0, import_react18.useState)(false), [columns, setColumns] = (0, import_react18.useState)(2), [gap, setGap] = (0, import_react18.useState)(6), [reference, setReference] = (0, import_react18.useState)("selection"), [zoom, setZoom] = (0, import_react18.useState)(0), [rulers, setRulers] = (0, import_react18.useState)(true), [marquee, setMarquee] = (0, import_react18.useState)(null), [historyIndex, setHistoryIndex] = (0, import_react18.useState)("");
+  const stage = (0, import_react18.useRef)(null), svg = (0, import_react18.useRef)(null), drag = (0, import_react18.useRef)(null), current = (0, import_react18.useRef)(doc), selection = (0, import_react18.useRef)(selected), inFlight = (0, import_react18.useRef)(false), revision = (0, import_react18.useRef)(row2.layout.revision), [size, setSize2] = (0, import_react18.useState)({ w: 700, h: 500 });
   current.current = doc;
   selection.current = selected;
-  (0, import_react16.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const node2 = stage.current, fit2 = () => setSize2({ w: node2.clientWidth, h: node2.clientHeight });
     fit2();
     const observer = new ResizeObserver(fit2);
     observer.observe(node2);
     return () => observer.disconnect();
   }, []);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (revision.current === row2.layout.revision) return;
     revision.current = row2.layout.revision;
     current.current = clone2(row2.layout.doc);
@@ -27472,14 +27445,14 @@ function LayoutEditor({ row: row2, rows, projectId, call, onSaved, onClose }) {
     setFuture([]);
     setSelected((old) => old.filter((id) => current.current.objects.some((o) => o.id === id)));
   }, [row2.layout.revision, row2.layout.doc, row2.topic, row2.layout.dpi]);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     try {
       if (same(doc, row2.layout.doc)) localStorage.removeItem(draftKey);
       else localStorage.setItem(draftKey, JSON.stringify({ revision: row2.layout.revision, doc }));
     } catch {
     }
   }, [doc, row2.layout.doc, row2.layout.revision, draftKey]);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
@@ -27539,9 +27512,9 @@ function LayoutEditor({ row: row2, rows, projectId, call, onSaved, onClose }) {
     localStorage.removeItem(draftKey);
     onClose();
   };
-  const actions = (0, import_react16.useRef)({});
+  const actions = (0, import_react18.useRef)({});
   actions.current = { close, undo, redo, removeSelected };
-  (0, import_react16.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const key3 = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -27878,8 +27851,8 @@ function ChartGlyph({ kind }) {
   );
 }
 function OriginConnection({ projectId, call }) {
-  const [status, setStatus] = (0, import_react17.useState)(null), [checking, setChecking] = (0, import_react17.useState)(false), [details, setDetails] = (0, import_react17.useState)(false), probe = (0, import_react17.useRef)(null);
-  (0, import_react17.useEffect)(() => {
+  const [status, setStatus] = (0, import_react19.useState)(null), [checking, setChecking] = (0, import_react19.useState)(false), [details, setDetails] = (0, import_react19.useState)(false), probe = (0, import_react19.useRef)(null);
+  (0, import_react19.useEffect)(() => {
     let alive = true, timer, pending = false;
     const check4 = async (force = false) => {
       if (pending) return;
@@ -27927,24 +27900,24 @@ function OriginConnection({ projectId, call }) {
   );
 }
 function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null }) {
-  const [rows, setRows] = (0, import_react17.useState)([]), [legacy, setLegacy] = (0, import_react17.useState)([]), [loading, setLoading] = (0, import_react17.useState)(true), [error62, setError] = (0, import_react17.useState)(""), [notice, setNotice] = (0, import_react17.useState)("");
-  const [layoutPicker, setLayoutPicker] = (0, import_react17.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react17.useState)(false), [openId, setOpenId] = (0, import_react17.useState)(null), [previewId, setPreviewId] = (0, import_react17.useState)(null), [newPlot, setNewPlot] = (0, import_react17.useState)(false), [uploading, setUploading] = (0, import_react17.useState)(false), [drag, setDrag] = (0, import_react17.useState)(false);
-  const [entryMenu, setEntryMenu] = (0, import_react17.useState)(null), deleteLock = (0, import_react17.useRef)(false);
-  (0, import_react17.useEffect)(() => {
+  const [rows, setRows] = (0, import_react19.useState)([]), [legacy, setLegacy] = (0, import_react19.useState)([]), [loading, setLoading] = (0, import_react19.useState)(true), [error62, setError] = (0, import_react19.useState)(""), [notice, setNotice] = (0, import_react19.useState)("");
+  const [layoutPicker, setLayoutPicker] = (0, import_react19.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react19.useState)(false), [openId, setOpenId] = (0, import_react19.useState)(null), [previewId, setPreviewId] = (0, import_react19.useState)(null), [newPlot, setNewPlot] = (0, import_react19.useState)(false), [uploading, setUploading] = (0, import_react19.useState)(false), [drag, setDrag] = (0, import_react19.useState)(false);
+  const [entryMenu, setEntryMenu] = (0, import_react19.useState)(null), deleteLock = (0, import_react19.useRef)(false);
+  (0, import_react19.useEffect)(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
   }, [notice]);
-  const fileInput = (0, import_react17.useRef)(null), uploadLock = (0, import_react17.useRef)(false), depth = (0, import_react17.useRef)(0), finalizing = (0, import_react17.useRef)(null), projectRef = (0, import_react17.useRef)(projectId);
+  const fileInput = (0, import_react19.useRef)(null), uploadLock = (0, import_react19.useRef)(false), depth = (0, import_react19.useRef)(0), finalizing = (0, import_react19.useRef)(null), projectRef = (0, import_react19.useRef)(projectId);
   projectRef.current = projectId;
-  const refresh = (0, import_react17.useCallback)(async () => {
+  const refresh = (0, import_react19.useCallback)(async () => {
     const [plots, tasks] = await Promise.all([call("plot_records_list", { request: { projectId } }), call("characterization_list", { request: { projectId } })]);
     if (projectRef.current !== projectId) return;
     setRows(plots.records || []);
     setLegacy((tasks.tasks || []).filter((row2) => row2.kind === "plot" && !(plots.records || []).some((item) => item.id === row2.id)));
     setLoading(false);
   }, [call, projectId]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     let alive = true, timer;
     const poll = async () => {
       try {
@@ -27964,7 +27937,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       clearTimeout(timer);
     };
   }, [refresh]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     setRows([]);
     setLegacy([]);
     setLoading(true);
@@ -27978,7 +27951,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setNotice("");
     finalizing.current = null;
   }, [projectId]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     const pending = finalizing.current;
     if (!pending) return;
     const row2 = rows.find((row3) => row3.id === pending.id);
@@ -28204,8 +28177,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   );
 }
 function PlotImagePreview({ row: row2, projectId, onClose, onEdit }) {
-  const [error62, setError] = (0, import_react17.useState)("");
-  (0, import_react17.useEffect)(() => {
+  const [error62, setError] = (0, import_react19.useState)("");
+  (0, import_react19.useEffect)(() => {
     const key3 = (e) => {
       if (e.key === "Escape") onClose();
     };
@@ -28222,20 +28195,20 @@ function PlotImagePreview({ row: row2, projectId, onClose, onEdit }) {
 }
 function PlotWizard({ row: row2, layoutOnly = false, projectId, call, onAutoLayout, onClose, onRefresh, onRender, onSave }) {
   const w = row2.workflow, profile = w.profile, busy = busyStatus.has(w.status);
-  const [step, setStep] = (0, import_react17.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react17.useState)(null), [sheet, setSheet] = (0, import_react17.useState)(w.sheet || ""), [header, setHeader] = (0, import_react17.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react17.useState)(""), [error62, setError] = (0, import_react17.useState)(""), [submitting, setSubmitting] = (0, import_react17.useState)(false);
-  const [topic, setTopic] = (0, import_react17.useState)(row2.topic);
-  (0, import_react17.useEffect)(() => {
+  const [step, setStep] = (0, import_react19.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react19.useState)(null), [sheet, setSheet] = (0, import_react19.useState)(w.sheet || ""), [header, setHeader] = (0, import_react19.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react19.useState)(""), [error62, setError] = (0, import_react19.useState)(""), [submitting, setSubmitting] = (0, import_react19.useState)(false);
+  const [topic, setTopic] = (0, import_react19.useState)(row2.topic);
+  (0, import_react19.useEffect)(() => {
     if (w.spec) setStep(3);
     else if (profile) setStep(w.status === "inspected" ? 1 : 2);
   }, [w.spec?.kind, profile?.normalizedPath, w.status === "inspected"]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (profile) setSheet(profile.sheet);
   }, [profile?.sheet]);
   const choices = profile ? manualChartChoices(profile, w.recommendations) : [], recommendationsKey = JSON.stringify(choices);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     setSelected(choices[0] ? { ...choices[0] } : null);
   }, [recommendationsKey]);
-  const lock = (0, import_react17.useRef)(false);
+  const lock = (0, import_react19.useRef)(false);
   const run = async (work) => {
     if (lock.current) return;
     lock.current = true;
@@ -28268,9 +28241,9 @@ function PlotWizard({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
     } else await onRender(defaultSpec(selected));
     setStep(3);
   });
-  const closeRef = (0, import_react17.useRef)(onClose);
+  const closeRef = (0, import_react19.useRef)(onClose);
   closeRef.current = onClose;
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     const escape = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -28351,16 +28324,16 @@ function ColumnMapping({ profile, spec, onChange, disabled }) {
 function PlotCanvas({ row: row2, layoutOnly = false, projectId, call, onAutoLayout, onRender, onSave, onDiscard, onRestore, disabled, renderDisabled }) {
   const w = row2.workflow;
   const draftKey = "ibm-plot-local:" + projectId + ":" + row2.id;
-  const [spec, setSpec] = (0, import_react17.useState)(() => {
+  const [spec, setSpec] = (0, import_react19.useState)(() => {
     try {
       const local = JSON.parse(localStorage.getItem(draftKey) || "null");
       if (local?.revision === w.revision) return plotSpecSchema.parse(local.spec);
     } catch {
     }
     return plotSpecSchema.parse(w.spec || w.savedSpec || { kind: "line", xCol: 0, yCols: [1] });
-  }), [selected, setSelected] = (0, import_react17.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react17.useState)(0), [history, setHistory] = (0, import_react17.useState)([]), [future, setFuture] = (0, import_react17.useState)([]), [error62, setError] = (0, import_react17.useState)("");
-  const viewport = (0, import_react17.useRef)(null), [imageRatio] = (0, import_react17.useState)(1), [fitWidth, setFitWidth] = (0, import_react17.useState)(450);
-  const [autoBusy, setAutoBusy] = (0, import_react17.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react17.useState)(false), editLock = (0, import_react17.useRef)(false), expectedPreview = (0, import_react17.useRef)(null);
+  }), [selected, setSelected] = (0, import_react19.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react19.useState)(0), [history, setHistory] = (0, import_react19.useState)([]), [future, setFuture] = (0, import_react19.useState)([]), [error62, setError] = (0, import_react19.useState)("");
+  const viewport = (0, import_react19.useRef)(null), [imageRatio] = (0, import_react19.useState)(1), [fitWidth, setFitWidth] = (0, import_react19.useState)(450);
+  const [autoBusy, setAutoBusy] = (0, import_react19.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react19.useState)(false), editLock = (0, import_react19.useRef)(false), expectedPreview = (0, import_react19.useRef)(null);
   disabled = disabled || autoBusy;
   renderDisabled = renderDisabled || autoBusy;
   const lockPreview = () => {
@@ -28377,8 +28350,8 @@ function PlotCanvas({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
     expectedPreview.current = null;
     setPreviewBusy(false);
   };
-  const [version2, setVersion] = (0, import_react17.useState)(""), [specHash, setSpecHash] = (0, import_react17.useState)(null), [nativePixels, setNativePixels] = (0, import_react17.useState)(false), [imageWidth, setImageWidth] = (0, import_react17.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react17.useState)(0);
-  const previewRequest = (0, import_react17.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react17.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react17.useState)(null), currentHash = (0, import_react17.useRef)(null);
+  const [version2, setVersion] = (0, import_react19.useState)(""), [specHash, setSpecHash] = (0, import_react19.useState)(null), [nativePixels, setNativePixels] = (0, import_react19.useState)(false), [imageWidth, setImageWidth] = (0, import_react19.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react19.useState)(0);
+  const previewRequest = (0, import_react19.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react19.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react19.useState)(null), currentHash = (0, import_react19.useRef)(null);
   currentHash.current = specHash;
   let specText;
   try {
@@ -28386,7 +28359,7 @@ function PlotCanvas({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
   } catch {
     specText = JSON.stringify(spec);
   }
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     let active = true;
     setSpecHash(null);
     if (globalThis.crypto?.subtle) void crypto.subtle.digest("SHA-256", new TextEncoder().encode(specText)).then((bytes) => {
@@ -28396,7 +28369,7 @@ function PlotCanvas({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
       active = false;
     };
   }, [specText]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     const request = previewRequest.current;
     if (!request.edited || !specHash || w.pendingRefinement || w.status === "saving" || request.lastHash === specHash) return;
     const timer = setTimeout(() => {
@@ -28432,7 +28405,7 @@ function PlotCanvas({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
     }, 120);
     return () => clearTimeout(timer);
   }, [call, projectId, row2.id, specText, specHash, w.pendingRefinement, w.status, retryPreview]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     const node2 = viewport.current;
     if (!node2) return;
     const fit = () => setFitWidth(Math.max(100, Math.min(node2.clientWidth - 40, (node2.clientHeight - 56) * imageRatio)));
@@ -28441,9 +28414,9 @@ function PlotCanvas({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
     observer.observe(node2);
     return () => observer.disconnect();
   }, [imageRatio]);
-  const baseline = (0, import_react17.useRef)(w.revision), serverSpec = (0, import_react17.useRef)(w.spec), specRef = (0, import_react17.useRef)(spec);
+  const baseline = (0, import_react19.useRef)(w.revision), serverSpec = (0, import_react19.useRef)(w.spec), specRef = (0, import_react19.useRef)(spec);
   specRef.current = spec;
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (baseline.current !== w.revision || !same2(serverSpec.current, w.spec)) {
       baseline.current = w.revision;
       serverSpec.current = w.spec;
@@ -28459,7 +28432,7 @@ function PlotCanvas({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
       }
     }
   }, [w.revision, w.spec]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     try {
       if (same2(spec, w.spec)) localStorage.removeItem(draftKey);
       else localStorage.setItem(draftKey, JSON.stringify({ revision: w.revision, spec }));
@@ -28563,7 +28536,7 @@ function PlotCanvas({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
 }
 
 // client/src/components-characterization.js
-var import_react18 = __toESM(require("react"), 1);
+var import_react20 = __toESM(require("react"), 1);
 function CharacterizationPanel(props) {
   return props.taskKind === "plot" ? h(PlottingPanel, props) : h(NmrPanel, props);
 }
@@ -28631,41 +28604,41 @@ function projectPanelFor(id) {
 }
 
 // client/src/plugin-switch-hook.js
-var import_react19 = require("react");
+var import_react21 = require("react");
 function usePluginSwitches() {
-  const [, bump] = (0, import_react19.useState)(0);
-  (0, import_react19.useEffect)(() => subscribePluginSwitches(() => bump((value) => value + 1)), []);
+  const [, bump] = (0, import_react21.useState)(0);
+  (0, import_react21.useEffect)(() => subscribePluginSwitches(() => bump((value) => value + 1)), []);
 }
 
 // client/src/components-project.js
 function Project({ call, project, onBack, onDelete, onStartChat, activeTab: controlledTab, workbench = false, plottingHeaderTarget = null, literatureHeaderTarget = null, onHideChat = null, onShowChat = null }) {
   usePluginSwitches();
-  const literaturePanel = (0, import_react20.useSyncExternalStore)(subscribeProjectPanels, () => projectPanelFor("literature"));
-  (0, import_react20.useEffect)(() => {
+  const literaturePanel = (0, import_react22.useSyncExternalStore)(subscribeProjectPanels, () => projectPanelFor("literature"));
+  (0, import_react22.useEffect)(() => {
     setDesktopProject(project.id);
     return () => setDesktopProject(null);
   }, [project.id]);
-  const [state4, setState] = (0, import_react20.useState)({ loading: true, data: null, error: "" });
+  const [state4, setState] = (0, import_react22.useState)({ loading: true, data: null, error: "" });
   const [tab, setTab] = useProjectViewValue(project.id, "active-tab", "literature");
-  (0, import_react20.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (controlledTab) setTab(controlledTab);
   }, [controlledTab, setTab]);
-  const [visitedTabs, setVisitedTabs] = (0, import_react20.useState)(() => ({ [controlledTab || tab]: true }));
-  (0, import_react20.useEffect)(() => {
+  const [visitedTabs, setVisitedTabs] = (0, import_react22.useState)(() => ({ [controlledTab || tab]: true }));
+  (0, import_react22.useEffect)(() => {
     const current = controlledTab || tab;
     if (workbench) setVisitedTabs((previous) => previous[current] ? previous : { ...previous, [current]: true });
   }, [controlledTab, tab, workbench]);
-  const [draft, setDraft] = (0, import_react20.useState)("");
-  const [memoryOpen, setMemoryOpen] = (0, import_react20.useState)(false);
-  const memoryDirty = (0, import_react20.useRef)(false);
-  const [note, setNote] = (0, import_react20.useState)("");
-  const [saving, setSaving] = (0, import_react20.useState)(false);
-  const [launching, setLaunching] = (0, import_react20.useState)(false);
-  const [deleting, setDeleting] = (0, import_react20.useState)(false);
-  const [toast, setToast] = (0, import_react20.useState)("");
-  const sync = (0, import_react20.useRef)({ projectId: project.id, request: 0, revision: void 0 });
+  const [draft, setDraft] = (0, import_react22.useState)("");
+  const [memoryOpen, setMemoryOpen] = (0, import_react22.useState)(false);
+  const memoryDirty = (0, import_react22.useRef)(false);
+  const [note, setNote] = (0, import_react22.useState)("");
+  const [saving, setSaving] = (0, import_react22.useState)(false);
+  const [launching, setLaunching] = (0, import_react22.useState)(false);
+  const [deleting, setDeleting] = (0, import_react22.useState)(false);
+  const [toast, setToast] = (0, import_react22.useState)("");
+  const sync = (0, import_react22.useRef)({ projectId: project.id, request: 0, revision: void 0 });
   if (sync.current.projectId !== project.id) sync.current = { projectId: project.id, request: sync.current.request + 1, revision: void 0 };
-  const load2 = (0, import_react20.useCallback)(async ({ quiet = false } = {}) => {
+  const load2 = (0, import_react22.useCallback)(async ({ quiet = false } = {}) => {
     const request = ++sync.current.request;
     try {
       const data2 = await call("projects_workspace", { request: { projectId: project.id, coreOnly: true } });
@@ -28678,7 +28651,7 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
       if (sync.current.projectId === project.id && request === sync.current.request) setState((previous) => quiet && previous.data ? previous : { loading: false, data: null, error: reason.message });
     }
   }, [project.id, call]);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     memoryDirty.current = false;
     try {
       const cached2 = sessionStorage.getItem(`ib-memory-draft:${project.id}`);
@@ -28691,11 +28664,11 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
     setMemoryOpen(false);
     void load2();
   }, [load2]);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if ((controlledTab || tab) !== "literature") return void 0;
     return followProjectUpdates({ call, projectId: project.id, load: load2, getRevision: () => sync.current.revision });
   }, [controlledTab, tab, project.id, call, load2]);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!toast) return void 0;
     const timer = setTimeout(() => setToast(""), 7e3);
     return () => clearTimeout(timer);
@@ -28779,6 +28752,12 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
       } catch {
       }
     } }), h("div", { className: "ib-save" }, h("input", { value: note, placeholder: "本次修改说明，例如：补充第二阶段实验结果", onChange: (event) => setNote(event.target.value) }), h("button", { className: "ib-btn", "data-primary": true, disabled: saving || draft === data.memory?.markdown, onClick: () => void save() }, saving ? "提交中…" : "提交新版本"))), h("aside", { className: "ib-card ib-help" }, h("strong", null, "这份 Markdown 有什么用？"), "它是该课题的长期核心记忆。科研助手会读取已提交的版本。未提交的编辑会保留在当前窗口，返回后可继续修改。", h("div", { className: "ib-history" }, (data.memoryHistory || []).slice(0, 6).map((version2) => h("div", { className: "ib-version", key: version2.id }, h("span", null, h("b", null, `v${version2.version}`), ` · ${version2.changeNote}`), h("span", null, when(version2.createdAt))))))) : null,
+    !contentOnly ? h(
+      "details",
+      { className: "ib-card ib-plugin-updates", "data-ibm-plugin-updates": true, style: { margin: "0 0 14px" } },
+      h("summary", { style: { cursor: "pointer", fontWeight: 650 } }, "插件更新（母插件与浏览器扩展）"),
+      h("div", { style: { marginTop: 12 } }, h(MotherUpdates, { call }))
+    ) : null,
     // 单行标签页（选中态用下划线表达），右侧只留一个刷新入口。
     !contentOnly ? !workbench ? h(
       "div",
@@ -28796,7 +28775,7 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
 }
 
 // client/src/webvpn-tab.js
-var import_react21 = require("react");
+var import_react23 = require("react");
 var WEBVPN_TAB_ID = "dsh-lab-agent/webvpn";
 var WEBVPN_TAB_KIND = "lab-webvpn";
 var formatBytes = (bytes) => {
@@ -28804,8 +28783,8 @@ var formatBytes = (bytes) => {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 };
 function useSaveToProject(enabled) {
-  const [state4, setState] = (0, import_react21.useState)({ loading: true, taskId: "", documentType: "", payload: null, shellState: "", bytes: 0, totalBytes: 0, busy: false, note: "" });
-  (0, import_react21.useEffect)(() => {
+  const [state4, setState] = (0, import_react23.useState)({ loading: true, taskId: "", documentType: "", payload: null, shellState: "", bytes: 0, totalBytes: 0, busy: false, note: "" });
+  (0, import_react23.useEffect)(() => {
     if (!enabled) return void 0;
     let disposed = false;
     let timer;
@@ -28874,10 +28853,10 @@ function useSaveToProject(enabled) {
 function WebVpnTabBody({ useTabInfo }) {
   const { tab } = useTabInfo();
   const visible = tab?.visible === true;
-  const hostRef = (0, import_react21.useRef)(null);
+  const hostRef = (0, import_react23.useRef)(null);
   const inShell = typeof window !== "undefined" && window.parent !== window;
   const save = useSaveToProject(visible && inShell);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react23.useEffect)(() => {
     if (!visible) {
       sendWebVpnRect({ visible: false });
       return void 0;
@@ -28921,8 +28900,8 @@ function WebVpnTabBody({ useTabInfo }) {
       sendWebVpnRect({ visible: false });
     };
   }, [visible]);
-  const portalSeeded = (0, import_react21.useRef)(false);
-  (0, import_react21.useEffect)(() => {
+  const portalSeeded = (0, import_react23.useRef)(false);
+  (0, import_react23.useEffect)(() => {
     if (!visible || portalSeeded.current || !inShell) return;
     portalSeeded.current = true;
     void (async () => {
@@ -29099,7 +29078,7 @@ function installSidebarBrowser(ctx) {
 }
 
 // client/src/project-tab.js
-var import_react22 = require("react");
+var import_react24 = require("react");
 
 // client/src/project-address.js
 var PROJECT_TAB_ID = "dsh-lab-agent/project";
@@ -29155,8 +29134,8 @@ function projectNameOf(projectId) {
   return projectId === void 0 ? void 0 : projectNames.get(projectId);
 }
 function useProjectName(projectId) {
-  const [, bump] = (0, import_react22.useState)(0);
-  (0, import_react22.useEffect)(() => {
+  const [, bump] = (0, import_react24.useState)(0);
+  (0, import_react24.useEffect)(() => {
     const listener = () => bump((value) => value + 1);
     nameListeners.add(listener);
     return () => {
@@ -29185,9 +29164,9 @@ function ProjectTabBody({ useTabInfo }) {
   const { tab } = useTabInfo();
   const projectId = projectIdOf(tab?.contentId);
   const revision = tab?.navigation?.revision ?? 0;
-  const [state4, setState] = (0, import_react22.useState)({ status: "loading" });
+  const [state4, setState] = (0, import_react24.useState)({ status: "loading" });
   const cachedName = useProjectName(projectId);
-  (0, import_react22.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     if (projectId === void 0) {
       setState({ status: "invalid" });
       return void 0;
@@ -29261,7 +29240,7 @@ function ProjectTabTitle({ useTabInfo }) {
   const { tab } = useTabInfo();
   const projectId = projectIdOf(tab?.contentId);
   const name = useProjectName(projectId);
-  (0, import_react22.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     ensureProjectName(projectId);
   }, [projectId]);
   return h("span", { className: "ib-project-tab-title", title: name || projectId || "" }, name || "课题");
@@ -29293,24 +29272,24 @@ function registerProjectTab(ctx) {
 
 // client/src/hero-project.js
 var import_react_dom7 = __toESM(require("react-dom"), 1);
-var import_react23 = require("react");
+var import_react25 = require("react");
 var runtime = null;
 function setHeroProjectRuntime(next) {
   runtime = next && typeof next === "object" ? next : null;
 }
 function HeroProjectPicker() {
-  const [session, setSession] = (0, import_react23.useState)(() => runtime?.currentSession?.() ?? null);
-  (0, import_react23.useEffect)(() => {
+  const [session, setSession] = (0, import_react25.useState)(() => runtime?.currentSession?.() ?? null);
+  (0, import_react25.useEffect)(() => {
     const timer = setInterval(() => setSession(runtime?.currentSession?.() ?? null), 3e3);
     return () => clearInterval(timer);
   }, []);
   const blank = session === null || session.blank !== false;
-  const [state4, setState] = (0, import_react23.useState)({ projects: [], current: null, loading: true, error: "" });
-  const [menuOpen, setMenuOpen] = (0, import_react23.useState)(false);
-  const [busy, setBusy] = (0, import_react23.useState)("");
-  const [workspaces, setWorkspaces] = (0, import_react23.useState)([]);
+  const [state4, setState] = (0, import_react25.useState)({ projects: [], current: null, loading: true, error: "" });
+  const [menuOpen, setMenuOpen] = (0, import_react25.useState)(false);
+  const [busy, setBusy] = (0, import_react25.useState)("");
+  const [workspaces, setWorkspaces] = (0, import_react25.useState)([]);
   const cwd = session?.cwd;
-  (0, import_react23.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     if (!blank) return void 0;
     let alive = true;
     const call = runtime?.call;
@@ -29341,7 +29320,7 @@ function HeroProjectPicker() {
       clearInterval(timer);
     };
   }, [blank, cwd]);
-  (0, import_react23.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     if (!menuOpen) return void 0;
     const list = runtime?.listWorkspaces;
     if (typeof list === "function") setWorkspaces(list() ?? []);
@@ -29525,10 +29504,10 @@ function translationPrompt(request, translationId) {
 }
 
 // client/src/workbench.js
-var import_react29 = require("react");
+var import_react31 = require("react");
 
 // client/src/project-file-home.js
-var import_react24 = require("react");
+var import_react26 = require("react");
 var hostPathFor = (file5) => globalThis.__DSH_HOST_PATHS__?.pathFor?.(file5) ?? null;
 var joinHostPath = (dir, file5) => `${dir.replace(/[\\/]+$/, "")}${dir.includes("\\") ? "\\" : "/"}${file5}`;
 var projectFileName = (name) => {
@@ -29589,7 +29568,7 @@ async function createProjectFile(call, name) {
 }
 
 // client/src/project-overview.js
-var import_react25 = require("react");
+var import_react27 = require("react");
 
 // client/src/overview-banner.js
 var BANNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="230" viewBox="0 0 1040 230">
@@ -29678,7 +29657,7 @@ function TreeRow({ level = 0, icon: icon2, children, badge, strong }) {
     badge ? h("span", { className: "ib-overview-entry-badge" }, badge) : null
   );
 }
-function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder }) {
+function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, call }) {
   const enabledCount = rows.filter((row2) => row2.enabled).length;
   const toolRow = (tool) => rows.find((row2) => row2.id === tool.plugin);
   return h(
@@ -29787,13 +29766,19 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
           onClick: onOpenFolder
         }, h(Svg, { name: "folder", size: 16 }), "打开课题文件夹 ↗")
       )
+    ),
+    h(
+      "details",
+      { className: "ib-overview-card ib-plugin-updates", "data-ibm-plugin-updates": true, style: { marginTop: 16 } },
+      h("summary", { style: { cursor: "pointer", fontWeight: 650 } }, "插件更新（母插件与浏览器扩展）"),
+      h("div", { style: { marginTop: 12 } }, h(MotherUpdates, { call }))
     )
   );
 }
 function CreateProjectModal({ onClose, onCreate }) {
-  const [name, setName] = (0, import_react25.useState)("");
-  const [busy, setBusy] = (0, import_react25.useState)(false);
-  const [error62, setError] = (0, import_react25.useState)("");
+  const [name, setName] = (0, import_react27.useState)("");
+  const [busy, setBusy] = (0, import_react27.useState)(false);
+  const [error62, setError] = (0, import_react27.useState)("");
   const submit = async (event) => {
     event.preventDefault();
     if (!name.trim() || busy) return;
@@ -29849,17 +29834,17 @@ function addConversationDrop(ctx, files) {
 }
 
 // client/src/components-reagents.js
-var import_react26 = require("react");
+var import_react28 = require("react");
 var import_react_dom8 = require("react-dom");
 var kinds = { chemical: "化学试剂", biological: "生物试剂", cells: "细胞" };
 var sourceTime = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "";
 function ReagentPanel({ call }) {
   const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
   const [kind, setKind] = useProjectViewValue("_lab", "reagents-kind", "all");
-  const [location2, setLocation] = (0, import_react26.useState)(""), [status, setStatus] = (0, import_react26.useState)("all"), [offset, setOffset] = (0, import_react26.useState)(0);
-  const [data, setData] = (0, import_react26.useState)(null), [loading, setLoading] = (0, import_react26.useState)(true), [error62, setError] = (0, import_react26.useState)(""), [busy, setBusy] = (0, import_react26.useState)(false), [revision, setRevision] = (0, import_react26.useState)(0), [selected, setSelected] = (0, import_react26.useState)(null);
-  const force = (0, import_react26.useRef)(false);
-  (0, import_react26.useEffect)(() => {
+  const [location2, setLocation] = (0, import_react28.useState)(""), [status, setStatus] = (0, import_react28.useState)("all"), [offset, setOffset] = (0, import_react28.useState)(0);
+  const [data, setData] = (0, import_react28.useState)(null), [loading, setLoading] = (0, import_react28.useState)(true), [error62, setError] = (0, import_react28.useState)(""), [busy, setBusy] = (0, import_react28.useState)(false), [revision, setRevision] = (0, import_react28.useState)(0), [selected, setSelected] = (0, import_react28.useState)(null);
+  const force = (0, import_react28.useRef)(false);
+  (0, import_react28.useEffect)(() => {
     let active = true, sequence = 0;
     const load2 = async () => {
       const id = ++sequence;
@@ -29885,7 +29870,7 @@ function ReagentPanel({ call }) {
       clearInterval(timer);
     };
   }, [call, query, kind, location2, status, offset, revision]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!selected) return;
     const escape = (event) => {
       if (event.key === "Escape") setSelected(null);
@@ -29970,7 +29955,7 @@ function ReagentPanel({ call }) {
 }
 
 // client/src/components-knowledge.js
-var import_react27 = require("react");
+var import_react29 = require("react");
 var import_react_dom9 = require("react-dom");
 var roles = { original: "论文正文", reading_note: "精读笔记", metadata_note: "题录资料", supplement: "补充材料", thesis: "学位论文" };
 function knowledgeLocator(loc) {
@@ -29983,13 +29968,13 @@ function knowledgeLocator(loc) {
 }
 function KnowledgePanel({ project, call, openChat, conversation, activeSessionId, headerTarget }) {
   const [keys, setKeys] = useProjectViewValue(project.id, "knowledge-keys", null), [role, setRole] = useProjectViewValue(project.id, "knowledge-role", "");
-  const [state4, setState] = (0, import_react27.useState)(null), [sessionId, setSessionId] = (0, import_react27.useState)(null), [chat, setChat] = (0, import_react27.useState)(null);
-  const [settingsOpen, setSettingsOpen] = (0, import_react27.useState)(false), [sourcesOpen, setSourcesOpen] = (0, import_react27.useState)(false), [sourceTurn, setSourceTurn] = (0, import_react27.useState)(null);
-  const [error62, setError] = (0, import_react27.useState)(""), [notice, setNotice] = (0, import_react27.useState)(""), [busy, setBusy] = (0, import_react27.useState)(false), [opening, setOpening] = (0, import_react27.useState)(true), [dragging, setDragging] = (0, import_react27.useState)(false);
-  const [yearFrom, setYearFrom] = (0, import_react27.useState)(""), [yearTo, setYearTo] = (0, import_react27.useState)("");
-  const input3 = (0, import_react27.useRef)(null), alive = (0, import_react27.useRef)(true), selectionRevision = (0, import_react27.useRef)(0), selection = (0, import_react27.useRef)(null);
+  const [state4, setState] = (0, import_react29.useState)(null), [sessionId, setSessionId] = (0, import_react29.useState)(null), [chat, setChat] = (0, import_react29.useState)(null);
+  const [settingsOpen, setSettingsOpen] = (0, import_react29.useState)(false), [sourcesOpen, setSourcesOpen] = (0, import_react29.useState)(false), [sourceTurn, setSourceTurn] = (0, import_react29.useState)(null);
+  const [error62, setError] = (0, import_react29.useState)(""), [notice, setNotice] = (0, import_react29.useState)(""), [busy, setBusy] = (0, import_react29.useState)(false), [opening, setOpening] = (0, import_react29.useState)(true), [dragging, setDragging] = (0, import_react29.useState)(false);
+  const [yearFrom, setYearFrom] = (0, import_react29.useState)(""), [yearTo, setYearTo] = (0, import_react29.useState)("");
+  const input3 = (0, import_react29.useRef)(null), alive = (0, import_react29.useRef)(true), selectionRevision = (0, import_react29.useRef)(0), selection = (0, import_react29.useRef)(null);
   selection.current = { keys: keys ?? state4?.libraries.filter((item) => item.scope === "project").map((item) => item.key) ?? [], role, yearFrom, yearTo };
-  (0, import_react27.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     alive.current = true;
     return () => {
       alive.current = false;
@@ -30022,10 +30007,10 @@ function KnowledgePanel({ project, call, openChat, conversation, activeSessionId
       if (alive.current) setOpening(false);
     }
   };
-  (0, import_react27.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     void start(false);
   }, [project.id]);
-  (0, import_react27.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     let active = true, inFlight = false;
     const refresh = async () => {
       if (inFlight) return;
@@ -30315,7 +30300,7 @@ function subscribeMode(listener) {
 }
 
 // client/src/workbench-account.js
-var import_react28 = require("react");
+var import_react30 = require("react");
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 var PROFILE_ID = "ustc";
 var PLATFORM_URL = "https://llm.ustc.edu.cn";
@@ -30328,8 +30313,8 @@ var CAMPUS = {
   unknown: { color: "var(--dsw-alias-label-tertiary)", label: "网络检测中" }
 };
 function useCampusNetwork() {
-  const [state4, setState] = (0, import_react28.useState)("unknown");
-  (0, import_react28.useEffect)(() => {
+  const [state4, setState] = (0, import_react30.useState)("unknown");
+  (0, import_react30.useEffect)(() => {
     let alive = true, timer;
     const poll = () => {
       fetch(CAMPUS_CHECK_URL, { cache: "no-store", signal: AbortSignal.timeout(5e3) }).then((response) => response.ok ? response.json() : null).then((body) => body?.campus === 1 ? "campus" : body?.campus === 0 ? "off-campus" : "unknown", () => "unknown").then((next) => {
@@ -30365,8 +30350,8 @@ function openHostSettings(ctx) {
   invokeSettings(ctx);
 }
 function useAccountMenuEntries(ctx) {
-  const [entries, setEntries] = (0, import_react28.useState)([]);
-  (0, import_react28.useEffect)(() => {
+  const [entries, setEntries] = (0, import_react30.useState)([]);
+  (0, import_react30.useEffect)(() => {
     let alive = true, timer, off = () => {
     };
     const find = () => {
@@ -30396,8 +30381,8 @@ function useAccountMenuEntries(ctx) {
   return entries;
 }
 function useAccountName(accounts) {
-  const [name, setName] = (0, import_react28.useState)("");
-  (0, import_react28.useEffect)(() => {
+  const [name, setName] = (0, import_react30.useState)("");
+  (0, import_react30.useEffect)(() => {
     if (!accounts?.status) return;
     let alive = true, timer;
     const read = () => {
@@ -30435,10 +30420,10 @@ var ICONS2 = {
   logout: "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"
 };
 function WorkbenchAccount({ ctx }) {
-  const [accounts, setAccounts] = (0, import_react28.useState)(null);
-  const [open2, setOpen] = (0, import_react28.useState)(false);
+  const [accounts, setAccounts] = (0, import_react30.useState)(null);
+  const [open2, setOpen] = (0, import_react30.useState)(false);
   const menuEntries = useAccountMenuEntries(ctx);
-  (0, import_react28.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     let alive = true, timer;
     const find = () => {
       if (!alive) return;
@@ -30599,7 +30584,7 @@ function Icon({ name }) {
   return h("svg", { viewBox: "0 0 24 24", width: 19, height: 19, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: paths[name] || paths.file }));
 }
 function NormalModeSwitch() {
-  const [hover, setHover] = (0, import_react29.useState)(false);
+  const [hover, setHover] = (0, import_react31.useState)(false);
   return h(
     "button",
     {
@@ -30680,7 +30665,7 @@ function PolishingPlaceholder() {
   );
 }
 function SettingsModal({ title, onClose, children }) {
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const onKey = (event) => {
       if (event.key === "Escape") onClose();
     };
@@ -30701,14 +30686,14 @@ function SettingsModal({ title, onClose, children }) {
   );
 }
 function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
-  const [data, setData] = (0, import_react29.useState)(null);
-  const [error62, setError] = (0, import_react29.useState)("");
-  const [busy, setBusy] = (0, import_react29.useState)(false);
-  const [dirty, setDirty] = (0, import_react29.useState)(false);
-  const [askRestart, setAskRestart] = (0, import_react29.useState)(false);
-  const [restarting, setRestarting] = (0, import_react29.useState)(false);
-  const [dragId, setDragId] = (0, import_react29.useState)(null);
-  (0, import_react29.useEffect)(() => {
+  const [data, setData] = (0, import_react31.useState)(null);
+  const [error62, setError] = (0, import_react31.useState)("");
+  const [busy, setBusy] = (0, import_react31.useState)(false);
+  const [dirty, setDirty] = (0, import_react31.useState)(false);
+  const [askRestart, setAskRestart] = (0, import_react31.useState)(false);
+  const [restarting, setRestarting] = (0, import_react31.useState)(false);
+  const [dragId, setDragId] = (0, import_react31.useState)(null);
+  (0, import_react31.useEffect)(() => {
     let alive = true;
     Promise.resolve(call("plugins_list")).then((value) => {
       if (alive) setData(value);
@@ -30844,9 +30829,9 @@ function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
 }
 function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback = false }) {
   const { controller, call, ctx, layout, sidebarRight, launchProject, deleteProject } = runtime2;
-  const [project, setProject] = (0, import_react29.useState)(controller.get);
+  const [project, setProject] = (0, import_react31.useState)(controller.get);
   const [moduleId, setModuleId] = useProjectViewValue(project?.id || "_home", "workbench-module", "literature");
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     if (!project?.id || project.workspacePath) return;
     let alive = true;
     call("projects_get", { request: { id: project.id } }).then((value) => {
@@ -30857,11 +30842,11 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       alive = false;
     };
   }, [controller, call, project?.id, project?.workspacePath]);
-  const [pluginModules, setPluginModules] = (0, import_react29.useState)(() => listWorkbenchModules());
-  const [pluginOrder, setPluginOrder] = (0, import_react29.useState)([]);
-  (0, import_react29.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);
-  (0, import_react29.useEffect)(() => subscribePluginSwitches(() => setPluginModules(listWorkbenchModules())), []);
-  (0, import_react29.useEffect)(() => {
+  const [pluginModules, setPluginModules] = (0, import_react31.useState)(() => listWorkbenchModules());
+  const [pluginOrder, setPluginOrder] = (0, import_react31.useState)([]);
+  (0, import_react31.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);
+  (0, import_react31.useEffect)(() => subscribePluginSwitches(() => setPluginModules(listWorkbenchModules())), []);
+  (0, import_react31.useEffect)(() => {
     let alive = true;
     Promise.resolve(call("plugins_list")).then((value) => {
       if (!alive || !value) return;
@@ -30891,13 +30876,13 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const pluginPanel = pluginModules.find((item) => item.id === module2.id && typeof item.render === "function" && (item.override === true || !WORKBENCH_MODULES.some((builtin) => builtin.id === item.id)));
   const pageTitle = project ? module2.label : "科研项目";
   const [chatHidden, setChatHidden] = useProjectViewValue("_layout", "chat-hidden", false);
-  const [overview, setOverview] = (0, import_react29.useState)(true);
-  const [pluginRows, setPluginRows] = (0, import_react29.useState)([]);
-  const [createOpen, setCreateOpen] = (0, import_react29.useState)(false);
-  const [notice, setNotice] = (0, import_react29.useState)("");
-  const [installingId, setInstallingId] = (0, import_react29.useState)("");
-  const [installRestart, setInstallRestart] = (0, import_react29.useState)(false);
-  const [installRestarting, setInstallRestarting] = (0, import_react29.useState)(false);
+  const [overview, setOverview] = (0, import_react31.useState)(true);
+  const [pluginRows, setPluginRows] = (0, import_react31.useState)([]);
+  const [createOpen, setCreateOpen] = (0, import_react31.useState)(false);
+  const [notice, setNotice] = (0, import_react31.useState)("");
+  const [installingId, setInstallingId] = (0, import_react31.useState)("");
+  const [installRestart, setInstallRestart] = (0, import_react31.useState)(false);
+  const [installRestarting, setInstallRestarting] = (0, import_react31.useState)(false);
   const overviewActive = overview || !project;
   const installedPlugins = new Set(pluginRows.filter((row2) => row2.installed).map((row2) => row2.id));
   const navModules = pluginRows.length ? allModules.filter((item) => {
@@ -30905,18 +30890,18 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
     return !key3 || installedPlugins.has(key3);
   }) : allModules;
   const [chatWidth, setChatWidth] = useProjectViewValue("_layout", "chat-width", 380);
-  const [templates, setTemplates] = (0, import_react29.useState)(false);
-  const [optionalOpen, setOptionalOpen] = (0, import_react29.useState)(false);
-  const [openingProject, setOpeningProject] = (0, import_react29.useState)(false);
-  const [chatDragging, setChatDragging] = (0, import_react29.useState)(false);
-  const [resourceWidth, setResourceWidth] = (0, import_react29.useState)(800);
-  const [error62, setError] = (0, import_react29.useState)("");
-  const [selection, setSelection] = (0, import_react29.useState)("");
-  const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react29.useState)(null);
-  const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react29.useState)(null);
-  const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react29.useState)(null);
-  const centerRef = (0, import_react29.useRef)(null);
-  (0, import_react29.useEffect)(() => {
+  const [templates, setTemplates] = (0, import_react31.useState)(false);
+  const [optionalOpen, setOptionalOpen] = (0, import_react31.useState)(false);
+  const [openingProject, setOpeningProject] = (0, import_react31.useState)(false);
+  const [chatDragging, setChatDragging] = (0, import_react31.useState)(false);
+  const [resourceWidth, setResourceWidth] = (0, import_react31.useState)(800);
+  const [error62, setError] = (0, import_react31.useState)("");
+  const [selection, setSelection] = (0, import_react31.useState)("");
+  const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react31.useState)(null);
+  const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react31.useState)(null);
+  const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react31.useState)(null);
+  const centerRef = (0, import_react31.useRef)(null);
+  (0, import_react31.useEffect)(() => {
     const frame = requestAnimationFrame(() => {
       const content = centerRef.current?.querySelector(".ib-wb-content:not([hidden])");
       if (content) content.scrollTop = 0;
@@ -30926,18 +30911,18 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const activePanel = usePanelInfo((info) => info.activePanelId);
   const knowledgeActive = Boolean(project && module2.id === "knowledge" && !templates && !activePanel);
   const chatVisible = Boolean(project) && !overviewActive && !chatHidden && !knowledgeActive;
-  const [activeSessionId, setActiveSessionId] = (0, import_react29.useState)(() => currentDesktopSessionId(ctx.sessions));
-  (0, import_react29.useEffect)(() => ctx.sessions.list.subscribe(() => setActiveSessionId(currentDesktopSessionId(ctx.sessions))), [ctx]);
-  const currentProject = (0, import_react29.useRef)(project);
+  const [activeSessionId, setActiveSessionId] = (0, import_react31.useState)(() => currentDesktopSessionId(ctx.sessions));
+  (0, import_react31.useEffect)(() => ctx.sessions.list.subscribe(() => setActiveSessionId(currentDesktopSessionId(ctx.sessions))), [ctx]);
+  const currentProject = (0, import_react31.useRef)(project);
   currentProject.current = project;
-  (0, import_react29.useEffect)(() => controller.subscribe(setProject), [controller]);
-  (0, import_react29.useEffect)(() => controller.onShowChat(() => setChatHidden(false)), [controller, setChatHidden]);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => controller.subscribe(setProject), [controller]);
+  (0, import_react31.useEffect)(() => controller.onShowChat(() => setChatHidden(false)), [controller, setChatHidden]);
+  (0, import_react31.useEffect)(() => {
     const hide2 = () => setChatHidden(true);
     window.addEventListener("ibm-lab:hide-chat", hide2);
     return () => window.removeEventListener("ibm-lab:hide-chat", hide2);
   }, [setChatHidden]);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const originalTitle = document.title;
     document.title = "iBM Lab";
     let revision = 0;
@@ -30968,13 +30953,13 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       if (document.title === "iBM Lab") document.title = originalTitle;
     };
   }, [controller, ctx, call]);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const element = centerRef.current;
     const observer = new ResizeObserver((entries) => setResourceWidth(Math.round(entries[0].contentRect.width)));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const root = centerRef.current;
     if (!root) return;
     const isOpen = () => root.querySelector('[data-sidebar-right-panel][data-sidebar-right-open="true"]') !== null;
@@ -31006,10 +30991,10 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       observer.disconnect();
     };
   }, []);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     setSelection("");
   }, [project?.id, module2.id]);
-  const closeResources = (0, import_react29.useCallback)(() => {
+  const closeResources = (0, import_react31.useCallback)(() => {
     if (sidebarRight.isExpanded()) sidebarRight.toggleExpanded();
   }, [sidebarRight]);
   const navigate = (id) => {
@@ -31175,7 +31160,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       }
     }
   };
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const reopen = (event) => {
       const target = currentProject.current;
       if (!target) return;
@@ -31204,7 +31189,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
 ${selection}` }).catch((reason) => setError(reason.message));
   };
   const [projectTab, setProjectTab] = useProjectViewValue(project?.id || "_home", "workbench-project-tab", "literature");
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     if (["literature", "characterization", "plotting"].includes(module2.id)) setProjectTab(module2.id);
   }, [module2.id, setProjectTab]);
   const chatDrag = (event) => {
@@ -31331,7 +31316,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
       ) : null,
       notice ? h("div", { className: "ib-wb-alert", role: "status" }, notice) : null,
       openingProject ? h("div", { className: "ib-wb-alert", role: "status" }, "正在打开课题工作区与对话…") : null,
-      overviewActive ? h("div", { className: "ib-wb-content ib-overlay ib-wb-overview" }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder })) : null,
+      overviewActive ? h("div", { className: "ib-wb-content ib-overlay ib-wb-overview" }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, call })) : null,
       h(
         "div",
         { className: "ib-wb-content ib-overlay ib-wb-business", hidden: overviewActive || Boolean(activePanel) },
@@ -31388,7 +31373,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
     h("div", { className: "ib-wb-leading" }, renderSlot("shell.leading", {}))
   );
 }
-var WorkbenchFrameBoundary = class extends import_react29.Component {
+var WorkbenchFrameBoundary = class extends import_react31.Component {
   constructor(props) {
     super(props);
     this.state = { error: null };
@@ -31437,8 +31422,8 @@ function registerRootWorkbench(ctx, runtime2) {
 }
 
 // client/src/tokenworks-launcher.js
-var import_react30 = __toESM(require("react"), 1);
-var h2 = import_react30.default.createElement;
+var import_react32 = __toESM(require("react"), 1);
+var h2 = import_react32.default.createElement;
 function FlaskIcon({ size = 19 }) {
   return h2("svg", {
     viewBox: "0 0 24 24",
@@ -31469,7 +31454,7 @@ function reportMissingWorkbench() {
   setTimeout(check4, 800);
 }
 function ResearchLauncher({ wide = true, t }) {
-  const [hover, setHover] = (0, import_react30.useState)(false);
+  const [hover, setHover] = (0, import_react32.useState)(false);
   const title = t("researchMode"), hint = t("researchModeHint");
   const enter = () => {
     setMode("research");
