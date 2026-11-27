@@ -3289,6 +3289,11 @@ var CHECKS = [
   { method: "desktop_status", label: "桌面集成" },
   { method: "versions_list", label: "版本登记" }
 ];
+function diagnosticStatus(method, result) {
+  if (!result?.ok) return "失败";
+  if (method === "desktop_status") return result.value?.available === true ? "可用" : "未启用";
+  return "正常";
+}
 function Diagnostics({ call }) {
   const [report, setReport] = (0, import_react2.useState)(null);
   const [busy, setBusy] = (0, import_react2.useState)(false);
@@ -3326,10 +3331,11 @@ function Diagnostics({ call }) {
     checks?.convert_available?.ok ? h("div", { className: "ib-card" }, h("h3", null, "文档转换"), h("span", null, checks.convert_available.value.available ? "MarkItDown 可用" : "MarkItDown 不可用")) : null,
     CHECKS.filter((row2) => !SPECIALIZED.includes(row2.method) && checks?.[row2.method]).map((row2) => {
       const result = checks[row2.method];
+      const status = diagnosticStatus(row2.method, result);
       return h(
         "div",
         { className: "ib-card", key: row2.method },
-        h("div", { className: "ib-row" }, h("b", null, row2.label), h("span", null, result.ok ? "正常" : "失败")),
+        h("div", { className: "ib-row" }, h("b", null, row2.label), h("span", null, status)),
         result.ok ? h("details", null, h("summary", null, "查看详情"), h("pre", null, JSON.stringify(result.value, null, 2))) : h("p", { role: "alert", className: "ib-error" }, result.error)
       );
     }),
@@ -29651,7 +29657,7 @@ function TreeRow({ level = 0, icon: icon2, children, badge, strong }) {
     badge ? h("span", { className: "ib-overview-entry-badge" }, badge) : null
   );
 }
-function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder }) {
+function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, call }) {
   const enabledCount = rows.filter((row2) => row2.enabled).length;
   const toolRow = (tool) => rows.find((row2) => row2.id === tool.plugin);
   return h(
@@ -29760,6 +29766,12 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
           onClick: onOpenFolder
         }, h(Svg, { name: "folder", size: 16 }), "打开课题文件夹 ↗")
       )
+    ),
+    h(
+      "details",
+      { className: "ib-overview-card ib-plugin-updates", style: { marginTop: 16 } },
+      h("summary", { style: { cursor: "pointer", fontWeight: 650 } }, "插件更新（母插件与浏览器扩展）"),
+      h("div", { style: { marginTop: 12 } }, h(MotherUpdates, { call }))
     )
   );
 }
@@ -31304,7 +31316,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
       ) : null,
       notice ? h("div", { className: "ib-wb-alert", role: "status" }, notice) : null,
       openingProject ? h("div", { className: "ib-wb-alert", role: "status" }, "正在打开课题工作区与对话…") : null,
-      overviewActive ? h("div", { className: "ib-wb-content ib-overlay ib-wb-overview" }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder })) : null,
+      overviewActive ? h("div", { className: "ib-wb-content ib-overlay ib-wb-overview" }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, call })) : null,
       h(
         "div",
         { className: "ib-wb-content ib-overlay ib-wb-business", hidden: overviewActive || Boolean(activePanel) },

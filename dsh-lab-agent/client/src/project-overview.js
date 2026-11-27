@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { h } from './h.js';
 import { OVERVIEW_BANNER } from './overview-banner.js';
+import { MotherUpdates } from './components-updates.js';
 
 const ICONS = {
 	book: 'M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H4V4Zm9 3a3 3 0 0 1 3-3h5v15h-4a4 4 0 0 0-4 2',
@@ -40,7 +41,7 @@ function TreeRow({ level = 0, icon, children, badge, strong }) {
 		badge ? h('span', { className: 'ib-overview-entry-badge' }, badge) : null);
 }
 
-export function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder }) {
+export function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, call }) {
 	const enabledCount = rows.filter(row => row.enabled).length;
 	const toolRow = tool => rows.find(row => row.id === tool.plugin);
 	return h('div', { className: 'ib-overview' },
@@ -102,7 +103,10 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 					disabled: !project?.workspacePath,
 					title: project?.workspacePath || '请先打开或新建课题',
 					onClick: onOpenFolder
-				}, h(Svg, { name: 'folder', size: 16 }), '打开课题文件夹 ↗'))));
+				}, h(Svg, { name: 'folder', size: 16 }), '打开课题文件夹 ↗'))),
+		h('details', { className: 'ib-overview-card ib-plugin-updates', style: { marginTop: 16 } },
+			h('summary', { style: { cursor: 'pointer', fontWeight: 650 } }, '插件更新（母插件与浏览器扩展）'),
+			h('div', { style: { marginTop: 12 } }, h(MotherUpdates, { call }))));
 }
 
 export function CreateProjectModal({ onClose, onCreate }) {

@@ -12,6 +12,12 @@ const CHECKS = [
  { method: "versions_list", label: "版本登记" }
 ];
 
+export function diagnosticStatus(method, result) {
+ if (!result?.ok) return "失败";
+ if (method === "desktop_status") return result.value?.available === true ? "可用" : "未启用";
+ return "正常";
+}
+
 export function Diagnostics({ call }) {
  const [report, setReport] = useState(null);
  const [busy, setBusy] = useState(false);
@@ -40,8 +46,9 @@ export function Diagnostics({ call }) {
   checks?.convert_available?.ok ? h("div", { className: "ib-card" }, h("h3", null, "文档转换"), h("span", null, checks.convert_available.value.available ? "MarkItDown 可用" : "MarkItDown 不可用")) : null,
   CHECKS.filter(row => !SPECIALIZED.includes(row.method) && checks?.[row.method]).map(row => {
    const result = checks[row.method];
+   const status = diagnosticStatus(row.method, result);
    return h("div", { className: "ib-card", key: row.method },
-    h("div", { className: "ib-row" }, h("b", null, row.label), h("span", null, result.ok ? "正常" : "失败")),
+    h("div", { className: "ib-row" }, h("b", null, row.label), h("span", null, status)),
     result.ok ? h("details", null, h("summary", null, "查看详情"), h("pre", null, JSON.stringify(result.value, null, 2))) : h("p", { role: "alert", className: "ib-error" }, result.error));
   }),
   Object.entries(checks ?? {}).filter(([, row]) => !row.ok).map(([key, row]) => h("div", { className: "ib-error", key, role: "alert" }, `${key}：${row.error}`)),

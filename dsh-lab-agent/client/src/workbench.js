@@ -539,7 +539,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
     schoolHost ? h('button', { type: 'button', className: 'ib-btn', 'data-ibm-normal-escape': true, onClick: enterNormalMode, style: { marginLeft: 12, whiteSpace: 'nowrap' } }, '回到普通模式') : null) : null,
    notice ? h('div', { className: 'ib-wb-alert', role: 'status' }, notice) : null,
    openingProject ? h('div', { className: 'ib-wb-alert', role: 'status' }, '正在打开课题工作区与对话…') : null,
-   overviewActive ? h('div', { className: 'ib-wb-content ib-overlay ib-wb-overview' }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder })) : null,
+   overviewActive ? h('div', { className: 'ib-wb-content ib-overlay ib-wb-overview' }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, call })) : null,
    h('div', { className: 'ib-wb-content ib-overlay ib-wb-business', hidden: overviewActive || Boolean(activePanel) },
     project ? h('div', { className: 'ib-wb-project-holder' },
      h('div', { className: 'ib-wb-project-seat', hidden: !['literature', 'characterization', 'plotting'].includes(module.id) }, h(Project, { key: project.id, project, call, activeTab: projectTab, workbench: true, plottingHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
