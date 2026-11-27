@@ -11,3 +11,5 @@
 a5f2d2418d9928714aa993028450bc255075c98b890875b3f229b5cfbb5ac892  ibm-lab-literature-0.2.5.tgz
 8eaf14754d4a8dc78198a81b983f7385456114eed4acd525032b1326a2e2496c  ibm-literature-capture-edge-0.11.0.zip
 f58daf78d58adf3765d0f64be6059d7e781651d780cc18f162a519e68faf0212  subplugins.catalog.json
+c51d6feee2aafd6d0a6df85bd0237f9633103b1144dc32b2a395e33bedfb67d1  dsh-lab-agent-0.8.0-rc.22.tgz
+658295ebc3454ce7b2fdc3e0894d3184a28cc2103d2244a685f1ecda1abdaf0d  dsh-lab-agent-0.8.0-rc.23.tgz
