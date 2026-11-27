@@ -51248,8 +51248,6 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
       const first = await doc.getPage(1);
       if (!alive) return;
       const flow = scrollRef.current, eventBus = new EventBus2(), linkService = new PDFLinkService2({ eventBus });
-      linkService.goToDestination = async () => {
-      };
       const view = new PDFViewer2({ container: flow, viewer: viewerElement.current, eventBus, linkService, abortSignal: lifecycle.signal, annotationEditorMode: -1, annotationMode: 1, textLayerMode: textLayer ? 1 : 0, maxCanvasPixels: 15e5, enableDetailCanvas: false, enableAutoLinking: false, minDurationToUpdateCanvas: 100, removePageBorders: true });
       engine.current = { viewer: view, finished: RenderingStates2.FINISHED, pageWidth: first.getViewport({ scale: 1 }).width };
       flow.dataset.pdfEngine = "PDF.js 5.4.624";
@@ -51342,7 +51340,7 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
         schedule();
       },
       onPointerDown: (event) => {
-        if (!hand || event.button !== 0) return;
+        if (!hand || event.button !== 0 || event.target.closest("a[href]")) return;
         event.preventDefault();
         drag.current = { x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop };
         event.currentTarget.setPointerCapture(event.pointerId);
