@@ -52,5 +52,5 @@ export function Diagnostics({ call }) {
     result.ok ? h("details", null, h("summary", null, "查看详情"), h("pre", null, JSON.stringify(result.value, null, 2))) : h("p", { role: "alert", className: "ib-error" }, result.error));
   }),
   Object.entries(checks ?? {}).filter(([, row]) => !row.ok).map(([key, row]) => h("div", { className: "ib-error", key, role: "alert" }, `${key}：${row.error}`)),
-  report ? h("details", null, h("summary", null, "查看诊断详情与版本登记"), h("pre", null, JSON.stringify(report, null, 2))) : null);
+  report ? h("details", { "data-ibm-diagnostics-report": true }, h("summary", null, "查看诊断详情与版本登记"), h("pre", null, JSON.stringify(report, null, 2))) : null);
 }

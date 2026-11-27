@@ -31,6 +31,12 @@ try{
   report.onboarding=await frame.evaluate(()=>document.querySelector('.dshDesktopSetupContent').innerText);
   assert.match(report.onboarding,/运行模式|桌面|Profile/);report.checks.push('fresh-first-run-onboarding-loaded');
  }else{
+  await frame.click('.ib-wb-brand').catch(()=>{});
+  await frame.waitForSelector('.ib-overview',{timeout:20000});
+  await frame.click('[data-ibm-plugin-updates] summary');
+  await frame.waitForFunction(()=>{const root=document.querySelector('[data-ibm-mother-updates]');if(!root)return false;const heads=[...root.querySelectorAll('h3')].map(node=>node.innerText.trim());return heads.includes('母插件 dsh-lab-agent')&&heads.includes('浏览器捕获扩展');},{timeout:20000});
+  await page.screenshot({path:join(work,'ibm-overview-updates.png')});
+  report.checks.push('overview-update-cards-visible');
   await frame.waitForSelector('[data-slot="settings.trigger"], [data-slot="settings.launcher"] button',{timeout:20000});
   report.settingsTrigger=await frame.evaluate(()=>[...document.querySelectorAll('[data-slot="settings.trigger"], [data-slot="settings.launcher"]')].map(n=>n.outerHTML.slice(0,1800)));
   await frame.evaluate(()=>{const slot=document.querySelector('[data-slot="settings.trigger"]');const trigger=slot?.closest('button')??slot?.querySelector('button');if(trigger)trigger.click();else document.querySelector('[data-slot="settings.launcher"] button')?.click();});
@@ -57,7 +63,7 @@ try{
    report.checks.push('ibm-settings-slot-registered','template-and-pet-tabs-removed');
    await clickText('诊断与版本');
    await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
-   report.ibmDiagnostics=await frame.evaluate(()=>JSON.parse(document.querySelector('[data-ibm-diagnostics] pre').textContent));
+   report.ibmDiagnostics=await frame.evaluate(()=>JSON.parse(document.querySelector('[data-ibm-diagnostics-report] pre').textContent));
    for(const key of ['capabilities','runtime_environment','convert_available','desktop_status','versions_list'])assert.equal(report.ibmDiagnostics.checks[key].ok,true,key);
    assert.equal(report.ibmDiagnostics.checks.runtime_environment.value.python.available,true);
    const download=await page.target().createCDPSession();await download.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:work});await clickText('导出插件诊断');

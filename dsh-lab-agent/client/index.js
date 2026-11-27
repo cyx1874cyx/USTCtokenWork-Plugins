@@ -3340,7 +3340,7 @@ function Diagnostics({ call }) {
       );
     }),
     Object.entries(checks ?? {}).filter(([, row2]) => !row2.ok).map(([key3, row2]) => h("div", { className: "ib-error", key: key3, role: "alert" }, `${key3}：${row2.error}`)),
-    report ? h("details", null, h("summary", null, "查看诊断详情与版本登记"), h("pre", null, JSON.stringify(report, null, 2))) : null
+    report ? h("details", { "data-ibm-diagnostics-report": true }, h("summary", null, "查看诊断详情与版本登记"), h("pre", null, JSON.stringify(report, null, 2))) : null
   );
 }
 
@@ -28754,7 +28754,7 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
     } }), h("div", { className: "ib-save" }, h("input", { value: note, placeholder: "本次修改说明，例如：补充第二阶段实验结果", onChange: (event) => setNote(event.target.value) }), h("button", { className: "ib-btn", "data-primary": true, disabled: saving || draft === data.memory?.markdown, onClick: () => void save() }, saving ? "提交中…" : "提交新版本"))), h("aside", { className: "ib-card ib-help" }, h("strong", null, "这份 Markdown 有什么用？"), "它是该课题的长期核心记忆。科研助手会读取已提交的版本。未提交的编辑会保留在当前窗口，返回后可继续修改。", h("div", { className: "ib-history" }, (data.memoryHistory || []).slice(0, 6).map((version2) => h("div", { className: "ib-version", key: version2.id }, h("span", null, h("b", null, `v${version2.version}`), ` · ${version2.changeNote}`), h("span", null, when(version2.createdAt))))))) : null,
     !contentOnly ? h(
       "details",
-      { className: "ib-card ib-plugin-updates", style: { margin: "0 0 14px" } },
+      { className: "ib-card ib-plugin-updates", "data-ibm-plugin-updates": true, style: { margin: "0 0 14px" } },
       h("summary", { style: { cursor: "pointer", fontWeight: 650 } }, "插件更新（母插件与浏览器扩展）"),
       h("div", { style: { marginTop: 12 } }, h(MotherUpdates, { call }))
     ) : null,
@@ -29769,7 +29769,7 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
     ),
     h(
       "details",
-      { className: "ib-overview-card ib-plugin-updates", style: { marginTop: 16 } },
+      { className: "ib-overview-card ib-plugin-updates", "data-ibm-plugin-updates": true, style: { marginTop: 16 } },
       h("summary", { style: { cursor: "pointer", fontWeight: 650 } }, "插件更新（母插件与浏览器扩展）"),
       h("div", { style: { marginTop: 12 } }, h(MotherUpdates, { call }))
     )

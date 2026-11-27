@@ -104,7 +104,7 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 					title: project?.workspacePath || '请先打开或新建课题',
 					onClick: onOpenFolder
 				}, h(Svg, { name: 'folder', size: 16 }), '打开课题文件夹 ↗'))),
-		h('details', { className: 'ib-overview-card ib-plugin-updates', style: { marginTop: 16 } },
+		h('details', { className: 'ib-overview-card ib-plugin-updates', 'data-ibm-plugin-updates': true, style: { marginTop: 16 } },
 			h('summary', { style: { cursor: 'pointer', fontWeight: 650 } }, '插件更新（母插件与浏览器扩展）'),
 			h('div', { style: { marginTop: 12 } }, h(MotherUpdates, { call }))));
 }
