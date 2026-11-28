@@ -208,5 +208,5 @@ export const readerStyles=pdfViewerStyles+annotationStyles+`
 .ib-anno-toggle i::after{content:'';position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:transform .15s}
 .ib-anno-toggle i[data-on=true]{background:#0f766e}
 .ib-anno-toggle i[data-on=true]::after{transform:translateX(13px)}
-.ib-pane-zip{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}.ib-pane-zip>.ib-pdf-flow{position:relative;inset:auto;flex:1;min-height:0}.ib-pane-zip-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid #e2e8f0;background:#f8fafc;flex:none}.ib-pane-zip-select{max-width:100%;height:28px;border:1px solid #dce4ec;border-radius:7px;background:#fff;padding:3px 7px;font:inherit;color:inherit}.ib-pane-zip>.ib-reader-error{margin:12px}
+.ib-pane-zip{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}.ib-pane-zip-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid #e2e8f0;background:#f8fafc;flex:none}.ib-pane-zip-select{max-width:100%;height:28px;border:1px solid #dce4ec;border-radius:7px;background:#fff;padding:3px 7px;font:inherit;color:inherit}.ib-pane-zip>.ib-reader-error{margin:12px}
 `;
