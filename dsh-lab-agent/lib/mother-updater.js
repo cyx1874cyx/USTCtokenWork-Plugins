@@ -13,6 +13,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { MOTHER_PACKAGE, evaluateUpdate, readMotherCatalog, selectArtifact } from "../src/mother-update/catalog.js";
+import { findFreeLoopbackPort } from "../src/mother-update/progress-server.js";
 import {
 	acquireLock,
 	isDesktopManaged,
@@ -182,7 +183,7 @@ export class MotherUpdater {
 			canUpdateExtension: extension.updateAvailable,
 			pending,
 			progress,
-			running: lockActive(lock) || Boolean(pending?.nonce && progress?.nonce === pending.nonce),
+			running: lockActive(lock),
 			result,
 			restartRequired: Boolean(pending)
 		};
@@ -218,7 +219,7 @@ export class MotherUpdater {
 			readJson(this.progressPath, null),
 			readJson(this.lockPath, null)
 		]);
-		const running = lockActive(lock) || Boolean(pending?.nonce && progress?.nonce === pending.nonce);
+		const running = lockActive(lock);
 		return {
 			currentVersion: this.packageVersion,
 			active,
@@ -226,7 +227,7 @@ export class MotherUpdater {
 			progress,
 			running,
 			result,
-			logTail: await readLogTail(progress?.log ?? result?.log, join(this.stateDir, "logs")),
+			logTail: await readLogTail(result?.log, join(this.stateDir, "logs")),
 			extensionDir: this.extensionDir
 		};
 	}
@@ -255,6 +256,7 @@ export class MotherUpdater {
 		if (cli) cli.electronRunAsNode = Boolean(process.versions.electron);
 		const restart = resolveRestart({ env: process.env, config });
 		const nonce = randomUUID();
+		const progressPort = await findFreeLoopbackPort().catch(() => null);
 		const plan = {
 			schema: 1,
 			nonce,
@@ -270,7 +272,8 @@ export class MotherUpdater {
 			extension: actions.includes("extension") ? { version: catalog.extension.version, targetDir: resolve(config.extensionDir || this.extensionDir), ...artifactPlan(extension.artifact) } : null,
 			host: { pid: process.pid, execPath: process.execPath, argv: process.argv.slice(0, 2), cwd: process.cwd() },
 			cli,
-			restart
+			restart,
+			progressPort: progressPort ?? undefined
 		};
 		await mkdir(this.stateDir, { recursive: true });
 		if (!(await acquireLock(this.lockPath, { pid: process.pid, nonce, startedAt: new Date().toISOString() }))) throw new MotherUpdateError("updating", "已有更新任务正在进行，请稍后再试");
@@ -301,6 +304,7 @@ export class MotherUpdater {
 			fromVersion: plan.fromVersion,
 			toVersion: plan.toVersion,
 			restartRequired: actions.includes("mother"),
+			progressUrl: progressPort ? "http://127.0.0.1:" + progressPort + "/progress/" + nonce : null,
 			message: actions.includes("mother") ? "更新器已启动，校验和备份完成后会自动停止并重启宿主。" : "扩展更新器已启动，完成后请重启浏览器。"
 		};
 	}

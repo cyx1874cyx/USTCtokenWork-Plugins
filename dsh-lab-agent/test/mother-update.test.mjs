@@ -23,6 +23,7 @@ import { downloadArtifact } from "../src/mother-update/download.js";
 import { MotherUpdater } from "../lib/mother-updater.js";
 import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
+import { findFreeLoopbackPort, startProgressServer } from "../src/mother-update/progress-server.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
 const artifact = (overrides = {}) => ({ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64), ...overrides });
@@ -212,25 +213,57 @@ test("early updater exit releases the lock for this nonce", async t => {
 	await assert.rejects(() => readFile(updater.lockPath, "utf8"), /ENOENT/);
 });
 
-test("status exposes updater progress and only tails logs inside the log directory", async t => {
+test("status exposes updater progress and only tails the finished update log", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-progress-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const updater = new MotherUpdater(null, { home: root });
 	const logs = join(updater.stateDir, "logs");
 	await mkdir(logs, { recursive: true });
-	const logPath = join(logs, "update-test.log");
-	await writeFile(logPath, "line-1\nline-2\n");
-	await writeFile(updater.progressPath, JSON.stringify({ schema: 1, nonce: "n1", stage: "download-mother", percent: 42, log: logPath }));
-	await writeFile(updater.resultPath, JSON.stringify({ schema: 1, nonce: "n0", status: "success" }));
+	const resultLog = join(logs, "update-result.log");
+	const progressLog = join(logs, "update-current.log");
+	await writeFile(resultLog, "result-line-1\nresult-line-2\n");
+	await writeFile(progressLog, "progress-line\n");
+	await writeFile(updater.progressPath, JSON.stringify({ schema: 1, nonce: "n1", stage: "download-mother", percent: 42, log: progressLog }));
+	await writeFile(updater.pendingPath, JSON.stringify({ schema: 1, nonce: "n1", fromVersion: "0.8.0-rc.23", toVersion: "0.8.0-rc.24" }));
+	await writeFile(updater.resultPath, JSON.stringify({ schema: 1, nonce: "n0", status: "success", log: resultLog }));
 	const status = await updater.status();
 	assert.equal(status.progress.stage, "download-mother");
 	assert.equal(status.progress.percent, 42);
-	assert.equal(status.running, false);
-	assert.match(status.logTail, /line-2/);
+	assert.equal(status.running, false, "a pending file without a live lock is not running");
+	assert.match(status.logTail, /result-line-2/);
+	assert.doesNotMatch(status.logTail, /progress-line/);
+	await writeFile(updater.lockPath, JSON.stringify({ pid: process.pid, nonce: "n1", startedAt: new Date().toISOString() }));
+	assert.equal((await updater.status()).running, true);
 	const outside = join(root, "secret.log");
 	await writeFile(outside, "secret\n");
-	await writeFile(updater.progressPath, JSON.stringify({ schema: 1, nonce: "n1", stage: "install-mother", log: outside }));
+	await writeFile(updater.resultPath, JSON.stringify({ schema: 1, nonce: "n0", status: "success", log: outside }));
 	assert.equal((await updater.status()).logTail, null);
+});
+
+test("progress server serves updater state only for its nonce on loopback", async t => {
+	const port = await findFreeLoopbackPort();
+	assert.ok(Number.isInteger(port) && port > 0);
+	const server = await startProgressServer({
+		port,
+		nonce: "nonce-test",
+		getState: () => ({
+			progress: { schema: 1, nonce: "nonce-test", stage: "install-mother", percent: 50, log: "C:/secret.log" },
+			result: { schema: 1, nonce: "nonce-test", status: "success", log: "C:/secret.log" }
+		})
+	});
+	assert.ok(server, "progress server should listen");
+	t.after(() => server.close());
+	const base = "http://127.0.0.1:" + port;
+	const response = await fetch(base + "/progress/nonce-test");
+	assert.equal(response.status, 200);
+	assert.equal(response.headers.get("access-control-allow-origin"), "*");
+	const state = await response.json();
+	assert.equal(state.progress.stage, "install-mother");
+	assert.equal(state.progress.percent, 50);
+	assert.equal(state.progress.log, undefined, "log paths stay off the loopback endpoint");
+	assert.equal(state.result.log, undefined);
+	assert.equal((await fetch(base + "/progress/other-nonce")).status, 404);
+	assert.equal((await fetch(base + "/progress/nonce-test", { method: "OPTIONS" })).status, 204);
 });
 
 test("artifact downloads report progress for local files", async t => {

@@ -29768,8 +29768,34 @@ function diagnosticTone(status) {
 }
 function updateTone(badge) {
   if (badge === "已是最新") return "ok";
-  if (badge === "可更新" || badge === "可安装") return "warn";
+  if (badge === "可更新" || badge === "可安装" || badge === "宿主不兼容" || badge === "缺少安装包") return "warn";
   return "idle";
+}
+function motherBadgeOf(update, motherUpdate) {
+  if (!update) return "检查中";
+  if (motherUpdate?.updateAvailable) return update.canUpdateMother ? "可更新" : "需安装包";
+  if (motherUpdate?.reason === "host-incompatible") return "宿主不兼容";
+  if (motherUpdate?.reason === "artifact-missing") return "缺少安装包";
+  return "已是最新";
+}
+function motherHintOf(update, motherUpdate, updateBusy) {
+  if (!update) return updateBusy ? "正在检查更新…" : "尚未读取更新信息。";
+  if (motherUpdate?.updateAvailable) return update.canUpdateMother ? null : update.motherBlockedReason ?? "请使用完整安装包更新。";
+  if (motherUpdate?.reason === "host-incompatible") return "当前宿主版本不在该版本的兼容范围内。";
+  if (motherUpdate?.reason === "artifact-missing") return "目录没有当前形态可用的安装包。";
+  return "已是最新版本。";
+}
+function extensionBadgeOf(extension) {
+  if (!extension) return "检查中";
+  if (extension.updateAvailable) return extension.installed ? "可更新" : "可安装";
+  if (extension.reason === "not-published") return "未发布";
+  return extension.installed ? "已是最新" : "未安装";
+}
+function extensionHintOf(extension, updateBusy) {
+  if (!extension) return updateBusy ? "正在检查更新…" : "尚未读取扩展信息。";
+  if (extension.updateAvailable) return null;
+  if (!extension.installed) return extension.availableVersion ? "目录没有可安装的扩展。" : "目录未发布浏览器扩展。";
+  return "扩展已是最新版本。";
 }
 function resultLabel(status) {
   return status === "success" ? "成功" : status === "rolled-back" ? "已回滚" : status === "partial" ? "部分成功" : "失败";
@@ -29797,6 +29823,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
   const [showLog, setShowLog] = (0, import_react27.useState)(false);
   const [hostDown, setHostDown] = (0, import_react27.useState)(false);
   const appliedNonce = (0, import_react27.useRef)(null);
+  const progressUrl = (0, import_react27.useRef)(null);
   const refreshDiagnostics = async () => {
     setDiagBusy(true);
     try {
@@ -29856,6 +29883,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       polls += 1;
       if (polls > 1200) {
         setWatching(false);
+        progressUrl.current = null;
         setError("等待更新结果超时，请稍后重新检查。");
         return;
       }
@@ -29874,6 +29902,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           setWatching(false);
           setActions(null);
           appliedNonce.current = null;
+          progressUrl.current = null;
           setError("更新进程已退出，请重新检查更新状态。");
           void loadUpdate();
         } else if (resultSettled || progressSettled) {
@@ -29881,12 +29910,25 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           setActions(null);
           setMessage(result2?.message ?? "更新已结束。");
           appliedNonce.current = null;
+          progressUrl.current = null;
           void loadUpdate();
           void refreshDiagnostics();
         }
       } catch {
         failures += 1;
         if (!stopped && failures >= 2) setHostDown(true);
+        if (progressUrl.current && !stopped) {
+          try {
+            const response = await fetch(progressUrl.current, { cache: "no-store" });
+            if (response.ok) {
+              const payload = await response.json();
+              if (!stopped && payload?.progress) {
+                setLive((previous) => ({ ...previous ?? {}, progress: payload.progress, running: true }));
+              }
+            }
+          } catch {
+          }
+        }
       }
     };
     const timer = setInterval(() => void tick(), 1500);
@@ -29906,6 +29948,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
     try {
       const value = await call("mother_update_apply", { actions: next });
       appliedNonce.current = value?.nonce ?? null;
+      progressUrl.current = value?.progressUrl ?? null;
       setActions(next);
       setMessage(value?.message ?? "更新器已启动。");
       setWatching(true);
@@ -29935,14 +29978,45 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
   const isRollback = progress?.stage === "rollback";
   const percent = Number.isFinite(progress?.percent) ? progress.percent : null;
   const showProgress = Boolean((watching || hostDown) && (actions || progress));
-  const motherBadge = !update ? "检查中" : motherUpdate?.updateAvailable ? update.canUpdateMother ? "可更新" : "需安装包" : "已是最新";
-  const extensionBadge = !extension ? "检查中" : extension.updateAvailable ? extension.installed ? "可更新" : "可安装" : extension.installed ? "已是最新" : "未发布";
+  const motherBadge = motherBadgeOf(update, motherUpdate);
+  const extensionBadge = extensionBadgeOf(extension);
   const stepState = (index2) => {
     if (finalProgress) return "done";
     if (stageIndex < 0) return index2 === 0 ? "active" : "pending";
     if (index2 < stageIndex) return "done";
     return index2 === stageIndex ? "active" : "pending";
   };
+  const diagnosticsSection = h(
+    "section",
+    { className: "ib-du-section" },
+    h(
+      "div",
+      { className: "ib-du-section-head" },
+      h("h3", null, "系统诊断"),
+      h("small", null, report ? "检查于 " + new Date(report.checkedAt).toLocaleTimeString() : diagBusy ? "检查中…" : "")
+    ),
+    h(
+      "div",
+      { className: "ib-du-diag" },
+      h("div", { className: "ib-du-diag-grid" }, CHECKS.map((row2) => {
+        const check4 = report?.checks?.[row2.method];
+        const status = check4 ? diagnosticStatus(row2.method, check4) : diagBusy ? "检查中" : "未检查";
+        return h(
+          "div",
+          { className: "ib-du-diag-row", key: row2.method },
+          h("span", null, row2.label),
+          h("span", { className: "ib-du-diag-status", "data-tone": diagnosticTone(status) }, h("i"), status)
+        );
+      })),
+      h(
+        "button",
+        { type: "button", className: "ib-du-detail", "aria-expanded": showReport ? "true" : void 0, onClick: () => setShowReport((value) => !value) },
+        h("span", null, showReport ? "收起诊断详情" : "查看诊断详情"),
+        h(Svg, { name: "chevron", size: 14 })
+      ),
+      showReport ? h("pre", { className: "ib-du-report" }, report ? JSON.stringify(report, null, 2) : "尚未生成诊断报告。") : null
+    )
+  );
   return h(
     "div",
     {
@@ -29973,19 +30047,19 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           h(
             "div",
             { className: "ib-du-progress-head" },
-            h("b", null, hostDown ? "等待宿主重启…" : progress?.label ?? "正在准备更新"),
-            percent !== null && !hostDown ? h("span", null, Math.round(percent) + "%") : null
+            h("b", null, progress?.label ?? (hostDown ? "等待宿主重启…" : "正在准备更新")),
+            percent !== null ? h("span", null, Math.round(percent) + "%") : null
           ),
           h(
             "div",
-            { className: "ib-du-bar", "data-indeterminate": hostDown || percent === null && !finalProgress ? "true" : void 0, "data-tone": progress?.stage === "failed" ? "bad" : void 0 },
-            h("i", { style: percent !== null && !hostDown ? { width: Math.round(percent) + "%" } : void 0 })
+            { className: "ib-du-bar", "data-indeterminate": percent === null && !finalProgress || !progress && hostDown ? "true" : void 0, "data-tone": progress?.stage === "failed" ? "bad" : void 0 },
+            h("i", { style: percent !== null ? { width: Math.round(percent) + "%" } : void 0 })
           ),
           progress?.stage?.startsWith("download") && Number.isFinite(progress.total) && progress.total > 0 ? h("small", null, formatBytes2(progress.received) + " / " + formatBytes2(progress.total)) : null,
           isRollback ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "更新失败，正在恢复旧版本…")) : null,
           hostDown ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "宿主正在重启，等待重新连接…")) : null,
           activeActions.includes("mother") && !hostDown && !isRollback ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "更新会停止并重启 iBM Lab，页面将短暂断开；请勿关闭应用，重启后会自动检查新版本。")) : null,
-          !finalProgress && !isRollback && !hostDown ? h("div", { className: "ib-du-steps" }, flow.map((row2, index2) => {
+          !finalProgress && !isRollback ? h("div", { className: "ib-du-steps" }, flow.map((row2, index2) => {
             const state4 = stepState(index2);
             return h(
               "div",
@@ -29995,37 +30069,6 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
             );
           })) : null
         ) : null,
-        h(
-          "section",
-          { className: "ib-du-section" },
-          h(
-            "div",
-            { className: "ib-du-section-head" },
-            h("h3", null, "系统诊断"),
-            h("small", null, report ? "检查于 " + new Date(report.checkedAt).toLocaleTimeString() : diagBusy ? "检查中…" : "")
-          ),
-          h(
-            "div",
-            { className: "ib-du-diag" },
-            h("div", { className: "ib-du-diag-grid" }, CHECKS.map((row2) => {
-              const check4 = report?.checks?.[row2.method];
-              const status = check4 ? diagnosticStatus(row2.method, check4) : diagBusy ? "检查中" : "未检查";
-              return h(
-                "div",
-                { className: "ib-du-diag-row", key: row2.method },
-                h("span", null, row2.label),
-                h("span", { className: "ib-du-diag-status", "data-tone": diagnosticTone(status) }, h("i"), status)
-              );
-            })),
-            h(
-              "button",
-              { type: "button", className: "ib-du-detail", "aria-expanded": showReport ? "true" : void 0, onClick: () => setShowReport((value) => !value) },
-              h("span", null, showReport ? "收起诊断详情" : "查看诊断详情"),
-              h(Svg, { name: "chevron", size: 14 })
-            ),
-            showReport ? h("pre", { className: "ib-du-report" }, report ? JSON.stringify(report, null, 2) : "尚未生成诊断报告。") : null
-          )
-        ),
         h(
           "section",
           { className: "ib-du-section" },
@@ -30052,7 +30095,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
             h(
               "div",
               { className: "ib-du-actions" },
-              motherUpdate?.updateAvailable ? update?.canUpdateMother ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching, onClick: () => setConfirm(["mother"]) }, busy ? "处理中…" : "更新到 " + motherUpdate.availableVersion) : h("span", { className: "ib-du-hint" }, update?.motherBlockedReason ?? "请使用完整安装包更新。") : h("span", { className: "ib-du-hint" }, updateBusy ? "正在检查更新…" : update ? "已是最新版本。" : "尚未读取更新信息。")
+              motherUpdate?.updateAvailable && update?.canUpdateMother ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching, onClick: () => setConfirm(["mother"]) }, busy ? "处理中…" : "更新到 " + motherUpdate.availableVersion) : h("span", { className: "ib-du-hint" }, motherHintOf(update, motherUpdate, updateBusy))
             )
           ),
           h(
@@ -30074,7 +30117,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
             h(
               "div",
               { className: "ib-du-actions" },
-              extension?.updateAvailable ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching || !update?.canUpdateExtension, onClick: () => setConfirm(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展") : h("span", { className: "ib-du-hint" }, updateBusy ? "正在检查更新…" : extension?.installed ? "扩展已是最新版本。" : "目录没有可安装的扩展。")
+              extension?.updateAvailable ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching || !update?.canUpdateExtension, onClick: () => setConfirm(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展") : h("span", { className: "ib-du-hint" }, extensionHintOf(extension, updateBusy))
             ),
             h("p", { className: "ib-du-note" }, "开发者模式下，更新后请到 edge://extensions 或 chrome://extensions 重新加载，或重启浏览器。")
           )
@@ -30108,7 +30151,8 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
             }, "查看日志", h(Svg, { name: "chevron", size: 14 }))
           ),
           showLog ? h("pre", { className: "ib-du-log" }, live?.logTail ?? result.log ?? "暂无日志") : null
-        ) : null
+        ) : null,
+        diagnosticsSection
       ),
       h(
         "div",

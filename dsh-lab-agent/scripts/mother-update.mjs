@@ -16,6 +16,7 @@ import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInsta
 import { downloadArtifact } from "../src/mother-update/download.js";
 import { assertExtensionTarget, describeExtension } from "../src/mother-update/extension.js";
 import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
+import { startProgressServer } from "../src/mother-update/progress-server.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
 import { extractPackageArchive } from "../electron-next/release-runtime.mjs";
@@ -62,6 +63,8 @@ const STAGE_LABELS = {
 
 let progressWrittenAt = 0;
 let progressWrite = Promise.resolve();
+let currentProgress = null;
+let currentResult = null;
 // The detached updater cannot talk to the host, so progress is persisted as a
 // file the client polls through mother_update_status. Writes are serialized and
 // throttled to keep download reporting cheap.
@@ -84,12 +87,23 @@ function setProgress(stage, extra = {}, { force = false } = {}) {
 	if (Number.isFinite(extra.percent)) payload.percent = Math.max(0, Math.min(100, Math.round(extra.percent)));
 	if (Number.isFinite(extra.received)) payload.received = extra.received;
 	if (Number.isFinite(extra.total)) payload.total = extra.total;
+	currentProgress = payload;
 	progressWrite = progressWrite.then(() => writeJsonAtomic(progressPath, payload).catch(() => {}));
 	return progressWrite;
 }
 
 await log("更新器启动：" + planPath);
 await setProgress("preparing", {}, { force: true });
+// The host is stopped for install/restart, so the page also polls this loopback
+// endpoint to keep showing live stages without the host.
+const progressServer = plan.progressPort
+	? await startProgressServer({
+		port: plan.progressPort,
+		nonce: plan.nonce,
+		getState: () => ({ progress: currentProgress, result: currentResult }),
+		onError: error => void log("进度服务不可用：" + (error?.message ?? error))
+	})
+	: null;
 let result;
 try {
 	const existing = await readJson(lockPath, null);
@@ -115,6 +129,7 @@ try {
 	await log("更新失败：" + (error?.stack ?? error?.message ?? String(error)));
 	result = { schema: 1, nonce: plan.nonce, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: error?.message ?? String(error), log: logPath };
 }
+currentResult = result;
 await writeJsonAtomic(resultPath, result);
 await setProgress(
 	result.status === "success" ? "done" : result.status === "partial" ? "partial" : result.status === "rolled-back" ? "rolled-back" : "failed",
@@ -124,6 +139,7 @@ await setProgress(
 const pending = await readJson(pendingPath, null);
 if (!pending || pending.nonce === plan.nonce) await rm(pendingPath, { force: true });
 await releaseLock(lockPath, plan.nonce);
+try { progressServer?.close(); } catch { /* The process exits below. */ }
 await log("更新结束：" + result.status + " / " + (result.message ?? ""));
 process.exit(result.status === "failed" ? 1 : 0);
 
@@ -216,6 +232,7 @@ function validatePlan(plan) {
 	const rel = relative(resolve(plan.home), resolve(plan.profileDir));
 	if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("profileDir 不在 DSH_HOME 内");
 	if (plan.package !== "dsh-lab-agent") throw new Error("更新计划包名无效");
+	if (plan.progressPort !== undefined && (!Number.isInteger(plan.progressPort) || plan.progressPort <= 0 || plan.progressPort > 65535)) throw new Error("更新计划进度端口无效");
 	if (!Array.isArray(plan.actions) || !plan.actions.length) throw new Error("更新计划动作无效");
 	for (const action of plan.actions) if (!["mother", "extension"].includes(action)) throw new Error("未知更新动作：" + action);
 	if (plan.actions.includes("mother")) {
