@@ -6,6 +6,24 @@ import {atomicWrite} from './shared.js';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const validPdf=bytes=>bytes.length>=8&&bytes.subarray(0,5).toString('ascii')==='%PDF-';
 
+// officeToPdf is an optional host capability: hosts without the provider still
+// archive DOCX/PPTX, so resolution must never turn absence into a fatal error.
+// A service provided outside this plugin's realm is only visible from the root
+// context, hence the fallback lookup.
+export function resolveOfficePdf(service){
+ let local,root;
+ try{local=service.ctx?.get?.('officeToPdf');}catch{}
+ try{const rootCtx=service.ctx?.root;root=rootCtx&&rootCtx!==service.ctx?rootCtx.get?.('officeToPdf'):undefined;}catch{}
+ const converter=local??root;
+ return {converter,available:typeof converter?.convert==='function',source:local?'service.ctx':root?'root':undefined};
+}
+
+function unavailable(source){
+ const error=Error(`PDF 预览服务（officeToPdf）在当前宿主不可用${source?`（已从 ${source} 查找）`:''}：Word/PPT 已保存，预览可稍后重试，无需重新生成；可运行 lab_runtime_env 查看「PDF 预览」状态。`);
+ error.code='office-pdf-unavailable';
+ return error;
+}
+
 // The archived PDF is tied to the exact Office bytes. Reopening it never invokes
 // the converter; old artifacts and changed sources regenerate once, on demand.
 export async function officePdf(service,tableName,id){
@@ -25,9 +43,12 @@ async function generate(service,tableName,id){
   try{const buffer=await readFile(row.previewPdfPath);if(validPdf(buffer)&&hash(buffer)===row.previewPdfSha256)return {buffer,path:row.previewPdfPath,sha256:row.previewPdfSha256,sourceSha256};}catch(error){if(error.code!=='ENOENT')throw error;}
  }
  await inspectOfficePackage(source,kind);
- const renderer=service.ctx.get('officeToPdf');
- if(!renderer?.convert)throw Error('PDF 生成器尚未就绪，Word/PPT 已保存，请稍后重试');
- const result=await renderer.convert({extension:kind,priority:'foreground',source:{
+ const {converter,available,source:lookup}=resolveOfficePdf(service);
+ if(!available){
+  service.ctx?.logger?.warn?.(`officeToPdf.convert unavailable for ${tableName}:${id} (lookup=${lookup??'none'})`);
+  throw unavailable(lookup);
+ }
+ const result=await converter.convert({extension:kind,priority:'foreground',source:{
   key:JSON.stringify(['ibm-archive',row.projectId,sourcePath]),version:sourceSha256,bytes:source.length,
   read:async(_signal,maxBytes)=>{if(source.length>maxBytes)throw Error('Word/PPT 文件超过转换容量');return {bytes:source,version:sourceSha256};}
  }},AbortSignal.timeout(120000));
@@ -38,6 +59,6 @@ async function generate(service,tableName,id){
  const path=sourcePath.replace(/\.(docx|pptx)$/i,'.pdf');
  if(path===sourcePath)throw Error('Word/PPT 文件扩展名无效');
  await atomicWrite(path,buffer);const sha256=hash(buffer);
- await table.put(id,{...table.get(id),previewPdfPath:path,previewPdfSha256:sha256,previewSourceSha256:sourceSha256});
+ await table.put(id,{...table.get(id),previewPdfPath:path,previewPdfSha256:sha256,previewSourceSha256:sourceSha256,previewError:undefined});
  return {buffer,path,sha256,sourceSha256};
 }

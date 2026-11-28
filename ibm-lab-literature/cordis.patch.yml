@@ -4,6 +4,8 @@
 # ibmCore / ibmRuntime / ibmDocuments / labGoals / labTemplates /
 # labNoteTemplates / webServer 等运行时与共享服务。
 - insert:
+    # officeToPdf 由宿主可选提供，故意不写进 inject：缺失时仍登记 Word/PPTX，
+    # 仅 PDF 预览延后重试（tasks/office-pdf.js 在调用时解析并提供独立错误）。
     - id: lab-literature
       name: '@ibm-lab/literature'
       inject: [ibmCore, ibmRuntime, ibmDocuments, labGoals, labTemplates, labNoteTemplates]

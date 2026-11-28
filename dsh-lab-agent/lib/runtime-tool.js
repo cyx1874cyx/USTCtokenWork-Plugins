@@ -33,8 +33,18 @@ function inspectorPath() {
 	return fileURLToPath(new URL("../scripts/pptx/inspect_deck.py", import.meta.url));
 }
 
+/** officeToPdf 是可选宿主能力；缺失只影响 PDF 预览，不影响 Word/PPT 保存。 */
+function officePdfService(converter) {
+	const available = typeof converter?.convert === "function";
+	return {
+		available,
+		name: converter ? "officeToPdf" : "",
+		hint: available ? "" : "当前宿主未加载 officeToPdf；精读/PPT 登记仍会保存 Word/PPTX，预览可稍后重试。"
+	};
+}
+
 /** 运行时事实源：三个可执行文件 + 临时目录，字段与 output schema 严格对应。 */
-export async function runtimeEnvironment({ env = process.env, platform = process.platform, cwd, venvPython, setupError, inventory } = {}) {
+export async function runtimeEnvironment({ env = process.env, platform = process.platform, cwd, venvPython, setupError, inventory, officeToPdf } = {}) {
 	const runtime = await resolveAgentRuntime({ env, platform, cwd, venvPython });
 	if (setupError) runtime.warnings.push(setupError);
 	const soffice = await resolveSofficeExecutable({ explicit: env.LAB_OFFICE_RENDERER, platform });
@@ -56,6 +66,7 @@ export async function runtimeEnvironment({ env = process.env, platform = process
 	return {
 		ok: !setupError && runtime.python.available,
 		isolated: runtime.isolated,
+		pdfService: officePdfService(officeToPdf),
 		python: {
 			available: runtime.python.available,
 			command: runtime.python.command,
@@ -115,6 +126,15 @@ export function apply(ctx) {
 					ok: { type: "boolean", required: true },
 					error: { type: "string" },
 					isolated: { type: "boolean" },
+					pdfService: {
+						type: "object",
+						additionalProperties: false,
+						properties: {
+							available: { type: "boolean" },
+							name: { type: "string" },
+							hint: { type: "string" }
+						}
+					},
 					python: {
 						type: "object",
 						additionalProperties: false,
@@ -161,7 +181,8 @@ export function apply(ctx) {
 				const lines = [
 					`Python  : ${value.python.command || "（不可用）"}  [${value.python.source} ${value.python.version}]`,
 					`Node.js : ${value.node.command || "（不可用）"}  [${value.node.source} ${value.node.version}]`,
-					`Office  : ${value.soffice.command || "（不可用）"}  [${value.soffice.source} ${value.soffice.version}]`,
+					`宿主 soffice: ${value.soffice.command || "（不可用）"}  [${value.soffice.source} ${value.soffice.version}]`,
+					`PDF 预览: ${value.pdfService?.available ? `可用（${value.pdfService.name}.convert）` : "不可用（officeToPdf 未加载；Word/PPT 仍会保存，预览可稍后重试）"}`,
 					`临时目录: ${value.tempDir}`,
 					`渲染助手: ${value.renderHelper}`,
 					"视觉核对: lab_render_deck（宿主执行官方助手；不需放宽 Agent 权限）",

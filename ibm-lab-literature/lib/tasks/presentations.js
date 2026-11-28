@@ -355,7 +355,8 @@ export const presentationsMethods = {
 			...(templateConformance ? { templateConformance } : {}),
 			qa: { ok: false, high: 0, medium: 0, low: 0 },
 			review: { status: "pending", reviewer: "human-ui" },
-			error: undefined
+			error: undefined,
+			previewError: undefined
 		});
 		await this.recordProvenance({
 			projectId: run.projectId,
@@ -364,8 +365,10 @@ export const presentationsMethods = {
 			inputs: { pptxPath: pptxStaged, outlinePath: outlineStaged },
 			model
 		});
+		// 同精读报告：PPTX 已暂存即可审核，PDF 预览失败只记录为独立错误。
 		try{await officePdf(this, 'presentations', runId);}catch(error){
-			await this.transit('presentations',runId,{progress:'PPT 已保存，PDF 生成失败，可重试',error:error.message});throw error;
+			this.ctx.logger.warn(`presentation '${runId}' preview PDF unavailable: ${error.message}`);
+			await this.transit('presentations',runId,{progress:'PPT 已保存，PDF 预览暂不可用，可稍后重试',previewError:error.message});
 		}
 		return await this.validatePresentation({ runId, model });
 	},

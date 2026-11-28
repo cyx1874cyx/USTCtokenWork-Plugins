@@ -60,6 +60,8 @@ export class LabLiteratureTasksService extends Service {
 		return tools.apply(ctx);
 	}
 
+	// officeToPdf 是可选宿主能力：硬注入会让缺少该提供方的宿主整个插件无法启动，
+	// 因此按需从 ctx/根上下文解析（见 tasks/office-pdf.js）。
 	static inject = ["ibmCore", "ibmRuntime", "ibmDocuments", "labGoals", "labTemplates", "labNoteTemplates"];
 	/** 课题工作区里的核心记忆文件（agent 在对话中直接读取，不预填输入框）。 */
 	static PROJECT_MEMORY_FILE = "项目记忆.md";

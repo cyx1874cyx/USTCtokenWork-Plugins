@@ -257,10 +257,16 @@ export const entryAdminMethods = {
 			...report,
 			[kind === "report-docx" ? "docxPath" : "paperCardPath"]: filePath,
 			artifactSha256: createHash("sha256").update(payload).digest("hex"),
+			previewError: undefined,
 			updatedAt: new Date().toISOString()
 		});
 		await this.table("reports").put(reportId, next);
-		if(format==='docx')await officePdf(this,'reports',reportId);
+		if(format==='docx'){
+			try{await officePdf(this,'reports',reportId);}catch(error){
+				this.ctx.logger.warn(`reading report '${reportId}' preview PDF unavailable after resubmit: ${error.message}`);
+				await this.table('reports').put(reportId,{...this.table('reports').get(reportId),previewError:error.message});
+			}
+		}
 		return { report: this.table('reports').get(reportId), filePath, fileName: basename(filePath) };
 	},
 
@@ -277,9 +283,12 @@ export const entryAdminMethods = {
 		const entry = literatureEntryLayout(workspace.path, bundle);
 		const filePath = await atomicWrite(join(entry.entryDir, entryFileName(entry.entryStem, "ppt")), payload);
 		const oldPath = run.pptxPath;
-		const next = presentationRunSchema.parse({ ...run, pptxPath: filePath, artifactSha256:createHash('sha256').update(payload).digest('hex'), updatedAt: new Date().toISOString() });
+		const next = presentationRunSchema.parse({ ...run, pptxPath: filePath, artifactSha256:createHash('sha256').update(payload).digest('hex'), previewError:undefined, updatedAt: new Date().toISOString() });
 		await this.table("presentations").put(presentationId, next);
-		await officePdf(this,'presentations',presentationId);
+		try{await officePdf(this,'presentations',presentationId);}catch(error){
+			this.ctx.logger.warn(`presentation '${presentationId}' preview PDF unavailable after resubmit: ${error.message}`);
+			await this.table('presentations').put(presentationId,{...this.table('presentations').get(presentationId),previewError:error.message});
+		}
 		if (oldPath && oldPath !== filePath && existsSync(oldPath)) await rm(oldPath, { force: true });
 		return { presentation: this.table('presentations').get(presentationId), filePath, fileName: basename(filePath) };
 	},
