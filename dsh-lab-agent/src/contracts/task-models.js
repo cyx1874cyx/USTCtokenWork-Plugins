@@ -294,6 +294,8 @@ export const readingReportSchema = z.looseObject({
 	previewPdfPath: z.string().optional(),
 	previewPdfSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 	previewSourceSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+	/** 最近一次 PDF 预览生成失败的原因；DOCX 仍已暂存，可稍后重试。 */
+	previewError: z.string().optional(),
 	locatorMode: z.enum(LOCATOR_MODES).default("structure-grounded"),
 	auditReportPath: z.string().optional(),
 	audit: z
@@ -330,6 +332,8 @@ export const presentationRunSchema = z.looseObject({
 	previewPdfPath: z.string().optional(),
 	previewPdfSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 	previewSourceSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+	/** 最近一次 PDF 预览生成失败的原因；PPTX 仍已暂存，可稍后重试。 */
+	previewError: z.string().optional(),
 	speechNotesPath: z.string().optional(),
 	figureSourcesPath: z.string().optional(),
 	/** PPT 生成契约与模板符合性报告（按模板生成与校验）。 */

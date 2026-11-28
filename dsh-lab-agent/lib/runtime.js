@@ -75,7 +75,14 @@ export class IbmRuntimeService extends Service {
  async syntheticNmrFid(modelPath,outputDir,options={}){
   return this.track(()=>runSyntheticFid(this.processes.python,modelPath,outputDir,{spawnImpl:this.processes.spawn,signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal}));
  }
- async environment(options) { return await this.track(() => runtimeEnvironment({ ...options, venvPython: this.python(), setupError: this.pythonSetupError, inventory: this.pythonInventory })); }
+ async environment(options) {
+  // officeToPdf may be provided outside this plugin's realm; the root lookup
+  // keeps the reported status identical to what the registration flow sees.
+  let officeToPdf;
+  try { officeToPdf = this.ctx.get("officeToPdf"); } catch {}
+  if (!officeToPdf) { try { officeToPdf = this.ctx.root?.get?.("officeToPdf"); } catch {} }
+  return await this.track(() => runtimeEnvironment({ ...options, officeToPdf, venvPython: this.python(), setupError: this.pythonSetupError, inventory: this.pythonInventory }));
+ }
  async plot(projectId,action,args,options={}){
   if(!['inspect','prepare','render','status','image','layout'].includes(action))throw Error('不支持的绘图操作');
   if(action==='render'&&args.tier!=='preview'&&!args.layoutMode&&process.env.IBM_PLOT_FIXED_PAGE_MARGIN==='true')args={...args,layoutMode:'fixed'};

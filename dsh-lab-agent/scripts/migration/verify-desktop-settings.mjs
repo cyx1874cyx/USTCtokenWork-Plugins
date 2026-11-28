@@ -31,6 +31,13 @@ try{
   report.onboarding=await frame.evaluate(()=>document.querySelector('.dshDesktopSetupContent').innerText);
   assert.match(report.onboarding,/运行模式|桌面|Profile/);report.checks.push('fresh-first-run-onboarding-loaded');
  }else{
+  assert.equal(await frame.evaluate(()=>Boolean(document.querySelector('.ib-wb-current-project'))),false,'Overview acceptance requires no open project');
+  await frame.waitForSelector('.ib-overview',{timeout:20000});
+  await frame.click('[data-ibm-plugin-updates] summary');
+  await frame.waitForFunction(()=>document.querySelector('[data-ibm-plugin-updates]')?.open===true,{timeout:5000});
+  await frame.waitForFunction(()=>{const root=document.querySelector('[data-ibm-plugin-updates] [data-ibm-mother-updates]');if(!root)return false;const heads=[...root.querySelectorAll('h3')].map(node=>node.innerText.trim());return heads.includes('母插件 dsh-lab-agent')&&heads.includes('浏览器捕获扩展');},{timeout:20000});
+  await page.screenshot({path:join(work,'ibm-overview-updates.png')});
+  report.checks.push('overview-update-cards-visible');
   await frame.waitForSelector('[data-slot="settings.trigger"], [data-slot="settings.launcher"] button',{timeout:20000});
   report.settingsTrigger=await frame.evaluate(()=>[...document.querySelectorAll('[data-slot="settings.trigger"], [data-slot="settings.launcher"]')].map(n=>n.outerHTML.slice(0,1800)));
   await frame.evaluate(()=>{const slot=document.querySelector('[data-slot="settings.trigger"]');const trigger=slot?.closest('button')??slot?.querySelector('button');if(trigger)trigger.click();else document.querySelector('[data-slot="settings.launcher"] button')?.click();});
@@ -52,31 +59,22 @@ try{
    const clickText=async text=>{const handle=await frame.evaluateHandle(text=>[...document.querySelectorAll('button')].find(n=>n.innerText.trim()===text),text);assert.ok(handle.asElement(),'Missing button: '+text);await handle.asElement().click();await handle.dispose();};
    await clickText('iBM 插件设置');
    await frame.waitForSelector('[data-ibm-plugin-settings]');
-   await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-plugin-settings] button')].some(n=>n.innerText==='实验计划模板'&&!n.disabled));
-   for(const tab of ['阅读笔记模板','综述模板','PPT 模板','实验计划模板'])await clickText(tab);
-   const input=await frame.$('[data-ibm-plugin-settings] input[placeholder^="新实验计划模板名称"]');assert.ok(input);await input.type('设置验收模板');await clickText('新建模板');
-   await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-plugin-settings] .ib-row')].some(n=>n.innerText.includes('设置验收模板')));
-   await page.screenshot({path:join(work,'ibm-templates.png')});
-   const archive=await frame.evaluateHandle(()=>[...document.querySelectorAll('[data-ibm-plugin-settings] .ib-row')].find(n=>n.innerText.includes('设置验收模板'))?.querySelector('button'));assert.ok(archive.asElement());await archive.asElement().click();await archive.dispose();
-   await frame.waitForFunction(()=>![...document.querySelectorAll('[data-ibm-plugin-settings] .ib-row')].some(n=>n.innerText.includes('设置验收模板')));
-   report.checks.push('ibm-settings-slot-registered','four-template-tabs-accessible','template-created-and-archived-through-settings');
+   report.settingsTabs=await frame.evaluate(()=>[...document.querySelectorAll('[data-ibm-plugin-settings] .ib-tm-tab')].map(node=>node.innerText.trim()));
+   assert.deepEqual(report.settingsTabs,['诊断与版本','母插件更新']);
+   report.checks.push('ibm-settings-slot-registered','template-and-pet-tabs-removed');
    await clickText('诊断与版本');
-   await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
-   report.ibmDiagnostics=await frame.evaluate(()=>JSON.parse(document.querySelector('[data-ibm-diagnostics] pre').textContent));
+   await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-plugin-settings] [data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
+   report.ibmDiagnostics=await frame.evaluate(()=>JSON.parse(document.querySelector('[data-ibm-plugin-settings] [data-ibm-diagnostics-report] pre').textContent));
    for(const key of ['capabilities','runtime_environment','convert_available','desktop_status','versions_list'])assert.equal(report.ibmDiagnostics.checks[key].ok,true,key);
    assert.equal(report.ibmDiagnostics.checks.runtime_environment.value.python.available,true);
    const download=await page.target().createCDPSession();await download.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:work});await clickText('导出插件诊断');
    let exported;for(let attempt=0;attempt<100&&!exported;attempt++){exported=readdirSync(work).find(name=>/^ibm-plugin-diagnostics-.*\.json$/.test(name));if(!exported)await new Promise(done=>setTimeout(done,100));}assert.ok(exported,'Plugin diagnostic file was not downloaded');assert.equal(JSON.parse(readFileSync(join(work,exported),'utf8')).checkedAt,report.ibmDiagnostics.checkedAt);report.exportedDiagnostics=exported;
-   await clickText('重新检查');await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
+   await clickText('重新检查');await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-plugin-settings] [data-ibm-diagnostics] button')].some(n=>n.innerText==='重新检查'&&!n.disabled),{timeout:60000});
    await page.screenshot({path:join(work,'ibm-diagnostics.png')});
    report.checks.push('live-runtime-diagnostics-loaded','diagnostics-refresh-and-export-clicked');
-   if(process.argv.includes('--pet')){
-    await clickText('桌面宠物');
-    await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-pet-settings] button')].some(button=>button.innerText==='隐藏桌面宠物'&&!button.disabled));
-    await clickText('隐藏桌面宠物');await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-pet-settings] button')].some(button=>button.innerText==='显示桌面宠物'&&!button.disabled));
-    await clickText('显示桌面宠物');await frame.waitForFunction(()=>[...document.querySelectorAll('[data-ibm-pet-settings] button')].some(button=>button.innerText==='隐藏桌面宠物'&&!button.disabled));
-    await page.screenshot({path:join(work,'ibm-pet-settings.png')});report.checks.push('pet-settings-physical-hide-and-show');
-   }
+   await clickText('母插件更新');
+   await frame.waitForFunction(()=>{const root=document.querySelector('[data-ibm-plugin-settings] [data-ibm-mother-updates]');if(!root)return false;const heads=[...root.querySelectorAll('h3')].map(node=>node.innerText.trim());return heads.includes('母插件 dsh-lab-agent')&&heads.includes('浏览器捕获扩展');},{timeout:20000});
+   report.checks.push('updates-tab-accessible');
   }
  }
  assert.equal(await frame.evaluate(()=>document.body.innerText.includes('正在加载设置')),false);

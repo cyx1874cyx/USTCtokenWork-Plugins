@@ -400,7 +400,8 @@ export const readingReportsMethods = {
 			locatorMode: locatorMode ?? existing.locatorMode,
 			audit: { ok: false, errors: 0, warnings: 0, summary: "" },
 			review: { status: "pending", reviewer: "human-ui" },
-			error: undefined
+			error: undefined,
+			previewError: undefined
 		};
 		if (shortCitation !== undefined) patch.shortCitation = normalizeJournalShortCitation(shortCitation, existing.shortCitation, this.table("bundles").get(existing.bundleId)?.title) ?? shortCitation;
 		if (titleZh !== undefined) patch.titleZh = titleZh;
@@ -419,8 +420,10 @@ export const readingReportsMethods = {
 		patch.docxPath = staged.docxPath;
 		patch.artifactSha256 = staged.integrity.sha256;
 		const report = await this.transit("reports", reportId, patch);
+		// DOCX 暂存与人工审核不依赖 PDF；预览失败只记录独立错误，登记结果仍要返回。
 		try{await officePdf(this, 'reports', reportId);}catch(error){
-			await this.transit('reports',reportId,{progress:'Word 已保存，PDF 生成失败，可重试',error:error.message});throw error;
+			this.ctx.logger.warn(`reading report '${reportId}' preview PDF unavailable: ${error.message}`);
+			await this.transit('reports',reportId,{progress:'Word 已保存，PDF 预览暂不可用，可稍后重试',previewError:error.message});
 		}
 		await this.recordProvenance({
 			projectId: report.projectId,

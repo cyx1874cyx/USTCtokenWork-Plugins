@@ -51340,7 +51340,7 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
         schedule();
       },
       onPointerDown: (event) => {
-        if (!hand || event.button !== 0) return;
+        if (!hand || event.button !== 0 || event.target.closest("a[href]")) return;
         event.preventDefault();
         drag.current = { x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop };
         event.currentTarget.setPointerCapture(event.pointerId);

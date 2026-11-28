@@ -1493,12 +1493,15 @@ export function apply(ctx, config = {}) {
 					error: { type: "string" },
 					reportId: { type: "string" },
 					status: { type: "string" },
-					shortCitation: { type: "string" }
+					shortCitation: { type: "string" },
+					docxPath: { type: "string" },
+					previewError: { type: "string" }
 				}
 			},
 			render(args, value) {
 				if (!value.ok) return [{ type: "text", text: `精读登记失败：${value.error ?? "未知错误"}` }];
 				if (value.status === "pending") return [{ type: "text", text: `已登记待精读条目（${value.reportId}${value.shortCitation ? `：${value.shortCitation}` : ""}），等待 PDF/原文与精读报告。` }];
+				if (value.previewError) return [{ type: "text", text: `已暂存精读报告（${value.reportId}，${value.status}${value.shortCitation ? `：${value.shortCitation}` : ""}）。\nWord 文件已保存：${value.docxPath ?? "(已暂存)"}\nPDF 预览暂不可用：${value.previewError}\n人工审核仍可基于 DOCX 进行；服务恢复后对同一 reportId 重新打开预览即可，无需重新登记。` }];
 				return [{ type: "text", text: `已暂存精读报告（${value.reportId}，${value.status}${value.shortCitation ? `：${value.shortCitation}` : ""}）。请在课题面板「文献资料」条目点击“预览报告”，逐页检查后在右侧预览页人工审核。审核通过前不会开放 DOCX 下载。` }];
 			}
 		},
@@ -1544,9 +1547,9 @@ export function apply(ctx, config = {}) {
 						titleZh: args.titleZh,
 						summary: args.summary
 					});
-					return { ok: true, reportId: done.id, status: done.status, shortCitation: done.shortCitation };
+					return { ok: true, reportId: done.id, status: done.status, shortCitation: done.shortCitation, docxPath: done.docxPath, previewError: done.previewError };
 				}
-				return { ok: true, reportId: report.id, status: report.status, shortCitation: report.shortCitation };
+				return { ok: true, reportId: report.id, status: report.status, shortCitation: report.shortCitation, docxPath: report.docxPath, previewError: report.previewError };
 			} catch (error) {
 				return { ok: false, error: error.message };
 			}
@@ -1582,11 +1585,14 @@ export function apply(ctx, config = {}) {
 					ok: { type: "boolean", required: true },
 					error: { type: "string" },
 					runId: { type: "string" },
-					status: { type: "string" }
+					status: { type: "string" },
+					pptxPath: { type: "string" },
+					previewError: { type: "string" }
 				}
 			},
 			render(args, value) {
 				if (!value.ok) return [{ type: "text", text: `PPT 登记失败：${value.error ?? "未知错误"}` }];
+				if (value.previewError) return [{ type: "text", text: `已暂存文献 PPT（${value.runId}，${value.status}）。\nPPTX 文件已保存：${value.pptxPath ?? "(已暂存)"}\nPDF 预览暂不可用：${value.previewError}\n人工审核仍可基于 PPTX 进行；服务恢复后对同一 runId 重新打开预览即可。` }];
 				return [{ type: "text", text: `已暂存文献 PPT（${value.runId}，${value.status}）。请在课题面板条目点击“预览PPT”，逐页检查后在右侧预览页人工审核。审核通过前不会开放 PPTX 下载。` }];
 			}
 		},
@@ -1615,9 +1621,9 @@ export function apply(ctx, config = {}) {
 						speechNotesPath: args.speechNotesPath,
 						conformancePath: args.conformancePath
 					});
-					return { ok: true, runId: done.id, status: done.status };
+					return { ok: true, runId: done.id, status: done.status, pptxPath: done.pptxPath, previewError: done.previewError };
 				}
-				return { ok: true, runId: run.id, status: run.status };
+				return { ok: true, runId: run.id, status: run.status, pptxPath: run.pptxPath, previewError: run.previewError };
 			} catch (error) {
 				return { ok: false, error: withRegistrationNextStep(error) };
 			}

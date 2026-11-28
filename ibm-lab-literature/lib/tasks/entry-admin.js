@@ -27,6 +27,7 @@ import {
 	missingEntryNamingFields,
 	siStemOf
 } from "../entry-layout.js";
+import { inspectOfficePackage } from "dsh-lab-agent/office-package";
 import { paperSourceBundleSchema, presentationRunSchema, readingReportSchema } from "dsh-lab-agent/task-models";
 import { atomicWrite, isPathInside } from "./shared.js";
 import {officePdf} from './office-pdf.js';
@@ -249,18 +250,27 @@ export const entryAdminMethods = {
 		if (bundle === undefined) throw new Error(`source bundle '${report.bundleId}' not found`);
 		const workspace = await this.ensureProjectWorkspace(projectId);
 		const entry = literatureEntryLayout(workspace.path, bundle, report);
-		const kind = format === "docx" ? "report-docx" : "report-md";
+		const isDocx = format === "docx";
+		const kind = isDocx ? "report-docx" : "report-md";
 		const payload = buffer ?? Buffer.from(String(markdown ?? sourceName ?? ""), "utf8");
 		if (!payload || payload.length === 0) throw new Error("resubmitReport requires markdown or buffer");
+		// 先验证再覆盖：损坏的 Office 包不能替换已暂存文件，也不能被当成预览失败放行。
+		const integrity = isDocx ? await inspectOfficePackage(payload, "docx") : undefined;
 		const filePath = await atomicWrite(join(entry.entryDir, entryFileName(entry.entryStem, kind)), payload);
 		const next = readingReportSchema.parse({
 			...report,
-			[kind === "report-docx" ? "docxPath" : "paperCardPath"]: filePath,
-			artifactSha256: createHash("sha256").update(payload).digest("hex"),
+			[isDocx ? "docxPath" : "paperCardPath"]: filePath,
+			// Markdown-only 更新不改变 Office 产物，保留原 DOCX 哈希与仍然有效的预览错误。
+			...(integrity ? { artifactSha256: integrity.sha256, previewError: undefined } : {}),
 			updatedAt: new Date().toISOString()
 		});
 		await this.table("reports").put(reportId, next);
-		if(format==='docx')await officePdf(this,'reports',reportId);
+		if(format==='docx'){
+			try{await officePdf(this,'reports',reportId);}catch(error){
+				this.ctx.logger.warn(`reading report '${reportId}' preview PDF unavailable after resubmit: ${error.message}`);
+				await this.table('reports').put(reportId,{...this.table('reports').get(reportId),previewError:error.message});
+			}
+		}
 		return { report: this.table('reports').get(reportId), filePath, fileName: basename(filePath) };
 	},
 
@@ -273,13 +283,18 @@ export const entryAdminMethods = {
 		if (bundle === undefined || bundle.projectId!==projectId) throw new Error(`source bundle for presentation '${presentationId}' not found`);
 		const payload = buffer ?? (sourcePath ? await readFile(sourcePath) : undefined);
 		if (!payload) throw new Error("resubmitPresentation requires buffer or filePath");
+		// 同 resubmitReport：先验证 PPTX，再覆盖旧文件与记录。
+		const integrity = await inspectOfficePackage(payload, "pptx");
 		const workspace = await this.ensureProjectWorkspace(projectId);
 		const entry = literatureEntryLayout(workspace.path, bundle);
 		const filePath = await atomicWrite(join(entry.entryDir, entryFileName(entry.entryStem, "ppt")), payload);
 		const oldPath = run.pptxPath;
-		const next = presentationRunSchema.parse({ ...run, pptxPath: filePath, artifactSha256:createHash('sha256').update(payload).digest('hex'), updatedAt: new Date().toISOString() });
+		const next = presentationRunSchema.parse({ ...run, pptxPath: filePath, artifactSha256: integrity.sha256, previewError: undefined, updatedAt: new Date().toISOString() });
 		await this.table("presentations").put(presentationId, next);
-		await officePdf(this,'presentations',presentationId);
+		try{await officePdf(this,'presentations',presentationId);}catch(error){
+			this.ctx.logger.warn(`presentation '${presentationId}' preview PDF unavailable after resubmit: ${error.message}`);
+			await this.table('presentations').put(presentationId,{...this.table('presentations').get(presentationId),previewError:error.message});
+		}
 		if (oldPath && oldPath !== filePath && existsSync(oldPath)) await rm(oldPath, { force: true });
 		return { presentation: this.table('presentations').get(presentationId), filePath, fileName: basename(filePath) };
 	},

@@ -2,23 +2,23 @@
   "schema": 1,
   "channel": "rc",
   "package": "dsh-lab-agent",
-  "version": "0.8.0-rc.21",
-  "publishedAt": "2026-11-25T16:09:46.659Z",
+  "version": "0.8.0-rc.23",
+  "publishedAt": "2026-11-27T11:40:08.000Z",
   "host": {
     "min": "0.2.0-rc.1"
   },
   "mandatory": false,
-  "rollbackTo": "0.8.0-rc.20",
-  "notes": "母插件 0.8.0-rc.21：修复 OTA 回滚丢失 @scope 依赖、扩展目录误判，并避免延迟启动的宿主被回滚遗漏。",
+  "rollbackTo": "0.8.0-rc.22",
+  "notes": "母插件 0.8.0-rc.23：调整 iBM 插件设置——模板管理只在文献阅读模板库、桌面宠物移出设置，母插件与扩展更新面板同时出现在课题概览与设置，诊断模块整理并展示桌面集成状态。",
   "modes": {
     "profile": {
       "package": "dsh-lab-agent",
       "artifacts": [
         {
           "id": "release",
-          "url": "./dsh-lab-agent-0.8.0-rc.21.tgz",
-          "size": 230050224,
-          "sha256": "6dbfd2e55c1015f46effaf2c9f202e39686877a4016c74d1040bb3f2c1fe3846"
+          "url": "./dsh-lab-agent-0.8.0-rc.23.tgz",
+          "size": 229809769,
+          "sha256": "658295ebc3454ce7b2fdc3e0894d3184a28cc2103d2244a685f1ecda1abdaf0d"
         }
       ]
     }
