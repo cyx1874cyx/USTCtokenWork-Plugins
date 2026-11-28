@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { MOTHER_PACKAGE, evaluateUpdate, readMotherCatalog, selectArtifact } from "../src/mother-update/catalog.js";
@@ -66,6 +66,10 @@ export class MotherUpdater {
 
 	get resultPath() {
 		return join(this.stateDir, "result.json");
+	}
+
+	get progressPath() {
+		return join(this.stateDir, "progress.json");
 	}
 
 	get lockPath() {
@@ -146,6 +150,7 @@ export class MotherUpdater {
 		const result = await readJson(this.resultPath, null);
 		let pending = await readJson(this.pendingPath, null);
 		const lock = await readJson(this.lockPath, null);
+		const progress = await readJson(this.progressPath, null);
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
 			await writeJsonAtomic(this.resultPath, {
 				schema: 1,
@@ -176,6 +181,8 @@ export class MotherUpdater {
 			extension,
 			canUpdateExtension: extension.updateAvailable,
 			pending,
+			progress,
+			running: lockActive(lock) || Boolean(pending?.nonce && progress?.nonce === pending.nonce),
 			result,
 			restartRequired: Boolean(pending)
 		};
@@ -204,11 +211,22 @@ export class MotherUpdater {
 	}
 
 	async status() {
+		const [active, pending, result, progress, lock] = await Promise.all([
+			readJson(this.activePath, null),
+			readJson(this.pendingPath, null),
+			readJson(this.resultPath, null),
+			readJson(this.progressPath, null),
+			readJson(this.lockPath, null)
+		]);
+		const running = lockActive(lock) || Boolean(pending?.nonce && progress?.nonce === pending.nonce);
 		return {
 			currentVersion: this.packageVersion,
-			active: await readJson(this.activePath, null),
-			pending: await readJson(this.pendingPath, null),
-			result: await readJson(this.resultPath, null),
+			active,
+			pending,
+			progress,
+			running,
+			result,
+			logTail: await readLogTail(progress?.log ?? result?.log, join(this.stateDir, "logs")),
 			extensionDir: this.extensionDir
 		};
 	}
@@ -257,6 +275,18 @@ export class MotherUpdater {
 		await mkdir(this.stateDir, { recursive: true });
 		if (!(await acquireLock(this.lockPath, { pid: process.pid, nonce, startedAt: new Date().toISOString() }))) throw new MotherUpdateError("updating", "已有更新任务正在进行，请稍后再试");
 		try {
+			const startedAt = new Date().toISOString();
+			await writeJsonAtomic(this.progressPath, {
+				schema: 1,
+				nonce,
+				stage: "preparing",
+				label: "准备更新",
+				fromVersion: plan.fromVersion,
+				toVersion: plan.toVersion,
+				actions,
+				startedAt,
+				updatedAt: startedAt
+			}).catch(() => {});
 			const planPath = join(this.stateDir, "plan-" + nonce + ".json");
 			await writeJsonAtomic(planPath, plan);
 			await this.launch(planPath, nonce);
@@ -320,6 +350,21 @@ export class MotherUpdater {
 
 function publicArtifact(artifact) {
 	return { id: artifact.id, url: artifact.url, size: artifact.size, sha256: artifact.sha256 };
+}
+
+/** Only expose log tails that live under the updater log directory. */
+async function readLogTail(path, logsDir, { maxLines = 80, maxChars = 8000 } = {}) {
+	if (!path) return null;
+	const base = resolve(logsDir);
+	const target = resolve(path);
+	const rel = relative(base, target);
+	if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+	try {
+		const text = await readFile(target, "utf8");
+		return text.split(/\r?\n/).filter(Boolean).slice(-maxLines).join("\n").slice(-maxChars);
+	} catch {
+		return null;
+	}
 }
 
 function artifactPlan(artifact) {

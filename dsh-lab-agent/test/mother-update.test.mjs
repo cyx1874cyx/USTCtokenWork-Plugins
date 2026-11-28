@@ -19,6 +19,7 @@ import {
 } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherCommand, installMotherPackage } from "../src/mother-update/dsh-cli.js";
 import { acquireLock, lockActive, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli } from "../src/mother-update/host.js";
+import { downloadArtifact } from "../src/mother-update/download.js";
 import { MotherUpdater } from "../lib/mother-updater.js";
 import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
@@ -209,6 +210,38 @@ test("early updater exit releases the lock for this nonce", async t => {
 	assert.equal(result?.nonce, nonce);
 	assert.equal(result?.status, "failed");
 	await assert.rejects(() => readFile(updater.lockPath, "utf8"), /ENOENT/);
+});
+
+test("status exposes updater progress and only tails logs inside the log directory", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-progress-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	const logs = join(updater.stateDir, "logs");
+	await mkdir(logs, { recursive: true });
+	const logPath = join(logs, "update-test.log");
+	await writeFile(logPath, "line-1\nline-2\n");
+	await writeFile(updater.progressPath, JSON.stringify({ schema: 1, nonce: "n1", stage: "download-mother", percent: 42, log: logPath }));
+	await writeFile(updater.resultPath, JSON.stringify({ schema: 1, nonce: "n0", status: "success" }));
+	const status = await updater.status();
+	assert.equal(status.progress.stage, "download-mother");
+	assert.equal(status.progress.percent, 42);
+	assert.equal(status.running, false);
+	assert.match(status.logTail, /line-2/);
+	const outside = join(root, "secret.log");
+	await writeFile(outside, "secret\n");
+	await writeFile(updater.progressPath, JSON.stringify({ schema: 1, nonce: "n1", stage: "install-mother", log: outside }));
+	assert.equal((await updater.status()).logTail, null);
+});
+
+test("artifact downloads report progress for local files", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-download-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const source = join(root, "artifact.bin");
+	await writeFile(source, "abc");
+	const artifact = { url: pathToFileURL(source).href, size: 3, sha256: createHash("sha256").update("abc").digest("hex") };
+	const seen = [];
+	await downloadArtifact(artifact, join(root, "copy.bin"), { onProgress: (received, total) => seen.push([received, total]) });
+	assert.deepEqual(seen.at(-1), [3, 3]);
 });
 
 test("public key files written by setup are used by later updates", async t => {
