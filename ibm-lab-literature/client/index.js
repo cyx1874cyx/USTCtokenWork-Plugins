@@ -386,7 +386,7 @@ function getPdfFilenameFromUrl(url, defaultFilename = "document.pdf") {
   if (!newURL) {
     return defaultFilename;
   }
-  const decode3 = (name) => {
+  const decode4 = (name) => {
     try {
       let decoded = decodeURIComponent(name);
       if (decoded.includes("/")) {
@@ -404,19 +404,19 @@ function getPdfFilenameFromUrl(url, defaultFilename = "document.pdf") {
   const pdfRegex = /\.pdf$/i;
   const filename = newURL.pathname.split("/").at(-1);
   if (pdfRegex.test(filename)) {
-    return decode3(filename);
+    return decode4(filename);
   }
   if (newURL.searchParams.size > 0) {
     const values2 = Array.from(newURL.searchParams.values()).reverse();
     for (const value of values2) {
       if (pdfRegex.test(value)) {
-        return decode3(value);
+        return decode4(value);
       }
     }
     const keys = Array.from(newURL.searchParams.keys()).reverse();
     for (const key2 of keys) {
       if (pdfRegex.test(key2)) {
-        return decode3(key2);
+        return decode4(key2);
       }
     }
   }
@@ -424,7 +424,7 @@ function getPdfFilenameFromUrl(url, defaultFilename = "document.pdf") {
     const reFilename = /[^/?#=]+\.pdf\b(?!.*\.pdf\b)/i;
     const hashFilename = reFilename.exec(newURL.hash);
     if (hashFilename) {
-      return decode3(hashFilename[0]);
+      return decode4(hashFilename[0]);
     }
   }
   return defaultFilename;
@@ -51364,6 +51364,7 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
 
 // client/src/reader/reader-material.js
 var import_react23 = __toESM(require("react"), 1);
+var decode = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 function PdfMaterial({ material, request, onDocument, ...props }) {
   const [doc, setDoc] = (0, import_react23.useState)(null), [error, setError] = (0, import_react23.useState)(""), [attempt, setAttempt] = (0, import_react23.useState)(0);
   (0, import_react23.useEffect)(() => {
@@ -51410,6 +51411,93 @@ function PdfMaterial({ material, request, onDocument, ...props }) {
     };
   }, [material.id, attempt]);
   return error ? h("div", { className: "ib-reader-error", role: "alert" }, error, h("button", { onClick: () => setAttempt((n) => n + 1) }, "重试")) : h(PdfFlow, { ...props, doc });
+}
+function ZipMaterial({ material, request, onDocument, ...props }) {
+  const [entries, setEntries] = (0, import_react23.useState)([]), [entry, setEntry] = (0, import_react23.useState)(null), [doc, setDoc] = (0, import_react23.useState)(null), [error, setError] = (0, import_react23.useState)(""), [attempt, setAttempt] = (0, import_react23.useState)(0);
+  const docs = (0, import_react23.useRef)(/* @__PURE__ */ new Set()), currentDoc = (0, import_react23.useRef)(null);
+  const drop = (pdf) => {
+    if (!pdf) return;
+    docs.current.delete(pdf);
+    if (currentDoc.current === pdf) currentDoc.current = null;
+    void pdf.destroy().catch(() => {
+    });
+  };
+  const show = (pdf) => {
+    drop(currentDoc.current);
+    currentDoc.current = pdf;
+    docs.current.add(pdf);
+    setDoc(pdf);
+  };
+  (0, import_react23.useEffect)(() => () => {
+    for (const pdf of docs.current) void pdf.destroy().catch(() => {
+    });
+    docs.current.clear();
+    currentDoc.current = null;
+  }, []);
+  (0, import_react23.useEffect)(() => {
+    let alive = true, opened, task;
+    const runtime = readerRuntime(), identity = { ...request, kind: material.kind ?? request.kind };
+    setEntries([]);
+    setEntry(null);
+    setDoc(null);
+    setError("");
+    onDocument(props.side, null);
+    props.onLoading(props.side, true);
+    void (async () => {
+      await loadPdf();
+      opened = await runtime.call("tasks_reader_open", { request: identity });
+      if (!alive) return;
+      if (opened.format !== "zip") throw Error("该材料不是 SI 压缩包");
+      const list = (opened.entries ?? []).filter((row) => row.pdf);
+      if (!list.length) throw Error("SI 压缩包中没有可预览的 PDF 文件");
+      setEntries(list);
+      const file = await runtime.call("tasks_reader_zip_pdf", { request: { ...identity, index: list[0].index } });
+      if (!alive) return;
+      task = pdfTypes().getDocument({ data: decode(file.base64), ...pdfResources((method, args) => runtime.call(method, { request: args })) });
+      const pdf = await task.promise;
+      if (!alive) {
+        void pdf.destroy();
+        return;
+      }
+      show(pdf);
+      setEntry(list[0].index);
+      onDocument(props.side, pdf);
+    })().catch((reason) => {
+      if (alive) setError(reason.message ?? String(reason));
+    }).finally(() => {
+      if (alive) props.onLoading(props.side, false);
+    });
+    return () => {
+      alive = false;
+      if (task) void task.destroy().catch(() => {
+      });
+      if (opened?.lease) void runtime.call("tasks_reader_close", { request: { ...identity, lease: opened.lease } }).catch(() => {
+      });
+    };
+  }, [material.id, attempt]);
+  const choose = async (index) => {
+    const runtime = readerRuntime();
+    props.onLoading(props.side, true);
+    setError("");
+    try {
+      const identity = { ...request, kind: material.kind ?? request.kind };
+      const file = await runtime.call("tasks_reader_zip_pdf", { request: { ...identity, index } });
+      const pdf = await pdfTypes().getDocument({ data: decode(file.base64), ...pdfResources((method, args) => runtime.call(method, { request: args })) }).promise;
+      show(pdf);
+      setEntry(index);
+      onDocument(props.side, pdf);
+    } catch (reason) {
+      setError(reason.message ?? String(reason));
+    } finally {
+      props.onLoading(props.side, false);
+    }
+  };
+  return h(
+    "div",
+    { className: "ib-pane-zip" },
+    entries.length > 1 ? h("div", { className: "ib-pane-zip-bar" }, h("select", { className: "ib-pane-zip-select", "aria-label": "SI 文件", value: entry ?? "", onChange: (event) => void choose(Number(event.target.value)) }, entries.map((row) => h("option", { key: row.index, value: row.index }, row.name)))) : null,
+    error ? h("div", { className: "ib-reader-error", role: "alert" }, error, h("button", { onClick: () => setAttempt((n) => n + 1) }, "重试")) : h(PdfFlow, { ...props, doc })
+  );
 }
 
 // client/src/reader/reader-annotations.js
@@ -51466,17 +51554,12 @@ var followUpsOf = (item) => {
   }
   return result;
 };
-function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, onRegionDone, onCreated, onDraftChange }) {
+function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = "", setDraftQuestion, onRegionDone, onCreated }) {
   const source = request?.kind === "si" ? "si" : "pdf";
   const [items, setItems] = (0, import_react24.useState)([]);
-  const [draft, setDraft] = (0, import_react24.useState)(null);
   const [openId, setOpenId] = (0, import_react24.useState)(null);
   const [selectedFollow, setSelectedFollow] = (0, import_react24.useState)(null);
   const [highlightBar, setHighlightBar] = (0, import_react24.useState)(null);
-  (0, import_react24.useEffect)(() => {
-    onDraftChange?.(Boolean(draft));
-  }, [draft, onDraftChange]);
-  (0, import_react24.useEffect)(() => () => onDraftChange?.(false), [onDraftChange]);
   (0, import_react24.useEffect)(() => {
     if (!textLayer || !enabled || !active || regionMode) {
       setHighlightBar(null);
@@ -51594,7 +51677,6 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
   const listRef = (0, import_react24.useRef)(null);
   const layerRef = (0, import_react24.useRef)(null);
   const panelCardRef = (0, import_react24.useRef)(null);
-  const questionRef = (0, import_react24.useRef)(null);
   const aliveRef = (0, import_react24.useRef)(true);
   const refreshVersionRef = (0, import_react24.useRef)(0);
   aliveRef.current = true;
@@ -51905,9 +51987,9 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
         cropBase64 = "";
       }
       const flowRect2 = flow2.getBoundingClientRect();
+      setDraftQuestion("");
       setDraft({ page: Number(pageEl.dataset.pageNumber) || 1, rects: [rect], quote: "", pin: { x: rect.x + rect.w, y: rect.y + rect.h }, question: "", kind: "region", cropBase64, screen: { left: pageRect.left - flowRect2.left + rect.x * pageRect.width, top: pageRect.top - flowRect2.top + rect.y * pageRect.height } });
       setOpenId(null);
-      onDraftChange?.(true);
       onRegionDone?.();
     };
     flow2.addEventListener("pointerdown", down);
@@ -51982,9 +52064,9 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
         cropBase64 = "";
       }
       const flowRect2 = flow2.getBoundingClientRect();
+      setDraftQuestion("");
       setDraft({ page: Number(pageEl.dataset.pageNumber) || 1, rects: [rect], quote: "", pin: { x: rect.x + rect.w, y: rect.y + rect.h }, question: "", kind: "region", cropBase64, screen: { left: pageRect.left - flowRect2.left + rect.x * pageRect.width, top: pageRect.top - flowRect2.top + rect.y * pageRect.height } });
       setOpenId(null);
-      onDraftChange?.(true);
     };
     flow2.addEventListener("pointerdown", down);
     window.addEventListener("pointermove", move);
@@ -52007,7 +52089,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
   }, [doc]);
   const submit = async () => {
     if (!draft || submitting) return;
-    const question = String(questionRef.current?.value ?? "").trim();
+    const question = draftQuestion.trim();
     if (!question) {
       setError("请填写问题");
       return;
@@ -52033,6 +52115,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       setOpenId(item.id);
       window.getSelection()?.removeAllRanges();
       setDraft(null);
+      setDraftQuestion("");
       onCreated?.();
       void refresh();
     } catch (reason) {
@@ -52064,6 +52147,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       setOpenId(item.id);
       window.getSelection()?.removeAllRanges();
       setDraft(null);
+      setDraftQuestion("");
       onCreated?.();
       void refresh();
     } catch (reason) {
@@ -52393,7 +52477,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     composePos ? h(
       "div",
       { className: "ib-anno-compose", onPointerDown: (event) => event.stopPropagation(), style: { left: Math.max(8, Math.min(flowRect.width - 300, composePos.left + 8)), top: Math.max(8, Math.min(flowRect.height - 170, composePos.top + 12)) } },
-      h("textarea", { key: `${draft.page}-${draft.pin?.x}-${draft.pin?.y}`, ref: questionRef, autoFocus: true, rows: 3, placeholder: "就框选内容提问…", defaultValue: "", onPointerDown: (event) => event.stopPropagation(), onKeyDown: (event) => {
+      h("textarea", { key: `${draft.page}-${draft.pin?.x}-${draft.pin?.y}`, autoFocus: true, rows: 3, placeholder: "就框选内容提问…", value: draftQuestion, onChange: (event) => setDraftQuestion(event.target.value), onPointerDown: (event) => event.stopPropagation(), onKeyDown: (event) => {
         if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
           void submit();
@@ -52414,6 +52498,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
         ),
         h("button", { type: "button", className: "ib-anno-btn", onClick: () => {
           setDraft(null);
+          setDraftQuestion("");
           window.getSelection()?.removeAllRanges();
         } }, "取消"),
         h("button", { type: "button", className: "ib-anno-btn", "data-primary": true, disabled: submitting, onClick: () => void submit() }, submitting ? "提交中…" : "提交")
@@ -59599,7 +59684,7 @@ button.hasPopupMenu[aria-expanded="false"] + menu{
 }`;
 
 // client/src/reader/reader-pdf-ui.js
-var decode = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+var decode2 = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 var spinner = () => h("span", { className: "ib-reader-spinner", "aria-hidden": true });
 var loading = (label) => h("div", { className: "ib-reader-loading", role: "status" }, spinner(), label);
 var icons = { minus: "M5 12h14", plus: "M5 12h14M12 5v14", hand: "M8 13V7a2 2 0 0 1 4 0v5V5a2 2 0 0 1 4 0v7V8a2 2 0 0 1 4 0v7c0 4-3 6-6 6h-2c-2 0-3-1-4-3l-4-5a2 2 0 0 1 3-2l1 2", text: "M5 5h14M12 5v14M8 19h8", region: "M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3", download: "M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4", previous: "m14 6-6 6 6 6", next: "m10 6 6 6-6 6", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM20 20l-4-4" };
@@ -59616,7 +59701,7 @@ function ReaderBody({ useTabInfo, renderFactorySlot, sessionId }) {
 function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, sessionId }) {
   const [state4, setState] = (0, import_react25.useState)({ loading: true }), [doc, setDoc] = (0, import_react25.useState)(null), [zhDoc, setZhDoc] = (0, import_react25.useState)(null), [mode, setMode] = (0, import_react25.useState)("original");
   const [error, setError] = (0, import_react25.useState)(""), [busy, setBusy] = (0, import_react25.useState)(false), [query, setQuery] = (0, import_react25.useState)(""), [refresh, setRefresh] = (0, import_react25.useState)(0);
-  const [linked, setLinked] = (0, import_react25.useState)(true), [stacked, setStacked] = (0, import_react25.useState)(false), [hand, setHand] = (0, import_react25.useState)(true), [textLayer, setTextLayer] = (0, import_react25.useState)(false), [annotationsOn, setAnnotationsOn] = (0, import_react25.useState)(true), [annotationDraftOpen, setAnnotationDraftOpen] = (0, import_react25.useState)(false), [regionMode, setRegionMode] = (0, import_react25.useState)(false), [tocSignal, setTocSignal] = (0, import_react25.useState)(0);
+  const [linked, setLinked] = (0, import_react25.useState)(true), [stacked, setStacked] = (0, import_react25.useState)(false), [hand, setHand] = (0, import_react25.useState)(true), [textLayer, setTextLayer] = (0, import_react25.useState)(false), [annotationsOn, setAnnotationsOn] = (0, import_react25.useState)(true), [annotationDraft, setAnnotationDraft] = (0, import_react25.useState)(null), [annotationQuestion, setAnnotationQuestion] = (0, import_react25.useState)(""), [regionMode, setRegionMode] = (0, import_react25.useState)(false), [tocSignal, setTocSignal] = (0, import_react25.useState)(0);
   const selectTool = (next) => {
     if (next === "region") {
       setHand(false);
@@ -59858,7 +59943,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       });
     }
   };
-  const exitDual = () => changeMode("zh");
+  const exitDual = () => changeMode(readingId ? "zh" : "original");
   (0, import_react25.useEffect)(() => {
     if (mode !== "dual") return;
     const keydown = (event) => {
@@ -59867,7 +59952,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     const exited = () => {
       if (ownsFullscreen.current && !document.fullscreenElement) {
         ownsFullscreen.current = false;
-        changeMode("zh");
+        exitDual();
       }
     };
     window.addEventListener("keydown", keydown);
@@ -59876,7 +59961,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       window.removeEventListener("keydown", keydown);
       document.removeEventListener("fullscreenchange", exited);
     };
-  }, [mode, linked, zhError]);
+  }, [mode, linked, zhError, readingId]);
   const translate = async (improve = false) => {
     setBusy(true);
     let created;
@@ -59939,9 +60024,13 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   const selected = (side) => mode === "dual" ? materials.find((row) => row.id === choices[side]) : side === "original" && ["report", "ppt"].includes(mode) ? materials.find((row) => row.officeKind === (mode === "ppt" ? "pptx" : "docx")) : null;
   const builtin = (side) => {
     const material = selected(side);
-    return !material || (side === "original" ? material.id === (request.kind ?? "pdf") && !material.translationId : Boolean(material.translationId) && material.translationId === readingId && material.kind === request.kind);
+    return !material || (side === "original" ? material.id === (request.kind ?? "pdf") && !material.translationId && material.format === "pdf" : Boolean(material.translationId) && material.translationId === readingId && material.kind === request.kind);
   };
   const panePdf = (side) => builtin(side) ? side === "zh" ? zhDoc : doc : materialDocs[side];
+  const regionAvailable = state4.format === "pdf" && Boolean(doc) && (mode === "original" || mode === "dual" && builtin("original"));
+  (0, import_react25.useEffect)(() => {
+    if (regionMode && !regionAvailable) selectTool("hand");
+  }, [regionMode, regionAvailable]);
   const office = (side) => selected(side) && selected(side).format !== "pdf";
   const modeLoading = mode === "dual" ? viewLoading.original || viewLoading.zh : viewLoading[mode === "zh" ? "zh" : "original"];
   const modeButton = (label, next, disabled = false) => h("button", { type: "button", className: "ib-act", "data-active": mode === next || void 0, "aria-busy": mode === next && modeLoading || void 0, onClick: () => changeMode(next), disabled }, mode === next && modeLoading ? spinner() : null, label);
@@ -59961,7 +60050,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       { className: "ib-pdf-toolbar", role: "toolbar", "aria-label": (material?.label ?? side) + " 阅读工具" },
       selector,
       h("div", { className: "ib-toolbar-group" }, button(icon2("minus"), () => zoomTo(side, Math.max(0.5, zoom[side] - 0.25)), zoom[side] <= 0.5, false, "缩小"), h("select", { "aria-label": side + " 缩放", value: zoom[side], onChange: (event) => zoomTo(side, Number(event.target.value)) }, Array.from({ length: 11 }, (_, i) => 0.5 + i * 0.25).map((n) => h("option", { key: n, value: n }, n === 1 ? "适合宽度" : Math.round(n * 100) + "%"))), button(icon2("plus"), () => zoomTo(side, Math.min(3, zoom[side] + 0.25)), zoom[side] >= 3, false, "放大")),
-      h("div", { className: "ib-toolbar-group ib-toolbar-modes" }, button(icon2("hand"), () => selectTool("hand"), false, hand && !textLayer && !regionMode, "抓手拖动（流畅浏览）"), button(icon2("text"), () => selectTool("text"), false, !hand && textLayer && !regionMode, "选择文字（临时加载文字层）"), button(icon2("region"), () => selectTool(regionMode ? "hand" : "region"), !doc || state4.format !== "pdf", regionMode, "框选提问：拖动矩形截图给 AI")),
+      h("div", { className: "ib-toolbar-group ib-toolbar-modes" }, button(icon2("hand"), () => selectTool("hand"), false, hand && !textLayer && !regionMode, "抓手拖动（流畅浏览）"), button(icon2("text"), () => selectTool("text"), false, !hand && textLayer && !regionMode, "选择文字（临时加载文字层）"), button(icon2("region"), () => selectTool(regionMode ? "hand" : "region"), !regionAvailable, regionMode, "框选提问：拖动矩形截图给 AI")),
       h("div", { className: "ib-toolbar-group ib-toolbar-pages" }, button(icon2("previous"), () => navigate(side, pages[side] - 1), !pdf || pages[side] <= 1, false, "上一页"), h("input", { "aria-label": side + " PDF 页码", type: "number", min: 1, max: pdf?.numPages ?? 1, value: pages[side], onChange: (event) => navigate(side, Number(event.target.value)) }), h("small", null, "/ " + (pdf?.numPages ?? "…")), button(icon2("next"), () => navigate(side, pages[side] + 1), !pdf || pages[side] >= pdf.numPages, false, "下一页")),
       button(icon2("download"), () => void save(side).catch(onError), !pdf && !material?.officeKind, false, "下载 " + (material?.officeKind === "docx" ? "精读报告（.docx）" : material?.officeKind === "pptx" ? "PPT（.pptx）" : material?.label ?? (side === "zh" ? "中文 PDF" : "原文 PDF")))
     );
@@ -59974,8 +60063,8 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       h(
         "div",
         { className: "ib-pdf-viewport" },
-        builtin(side) ? h(PdfFlow, { ...props, doc: side === "zh" ? zhDoc : doc, failed: side === "zh" && !!zhError }) : h(PdfMaterial, { key: material.id, material, request, onDocument, ...props }),
-        side === "original" && builtin("original") && state4.format === "pdf" ? h(ReaderAnnotations, { call, request, doc, flowRef: left, zoom: zoom.original, active: mode === "original" || mode === "dual", enabled: annotationsOn || regionMode || annotationDraftOpen || textLayer, panelVisible: annotationsOn, textLayer, onCreated: () => setAnnotationsOn(true), onDraftChange: setAnnotationDraftOpen, hand, regionMode, openTocSignal: tocSignal, page: pages.original, railHost, onRegionDone: () => selectTool("hand") }) : null,
+        builtin(side) ? h(PdfFlow, { ...props, doc: side === "zh" ? zhDoc : doc, failed: side === "zh" && !!zhError }) : material?.format === "zip" ? h(ZipMaterial, { key: material.id, material, request, onDocument, ...props }) : h(PdfMaterial, { key: material.id, material, request, onDocument, ...props }),
+        side === "original" && builtin("original") && state4.format === "pdf" ? h(ReaderAnnotations, { call, request, doc, flowRef: left, zoom: zoom.original, active: mode === "original" || mode === "dual", enabled: annotationsOn || regionMode || Boolean(annotationDraft) || textLayer, panelVisible: annotationsOn, textLayer, draft: annotationDraft, setDraft: setAnnotationDraft, draftQuestion: annotationQuestion, setDraftQuestion: setAnnotationQuestion, onCreated: () => setAnnotationsOn(true), hand, regionMode, openTocSignal: tocSignal, page: pages.original, railHost, onRegionDone: () => selectTool("hand") }) : null,
         h("span", { className: "ib-pdf-page-indicator" }, pages[side] + " / " + (panePdf(side)?.numPages ?? "…"))
       ),
       side === "original" && builtin("original") && state4.format === "pdf" ? h("div", { className: "ib-anno-rail-host", ref: setRailHost }) : null
@@ -60014,7 +60103,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
           setStacked(e.target.checked);
         } }), "上下") : null,
         h("span", { className: "ib-toolbar-divider" }),
-        h("div", { className: "ib-toolbar-group ib-toolbar-modes" }, button(icon2("hand"), () => selectTool("hand"), false, hand && !textLayer && !regionMode, "抓手拖动（流畅浏览）"), button(icon2("text"), () => selectTool("text"), false, !hand && textLayer && !regionMode, "选择文字（临时加载文字层）"), button(icon2("region"), () => selectTool(regionMode ? "hand" : "region"), !doc || state4.format !== "pdf", regionMode, "框选提问：拖动矩形截图给 AI")),
+        h("div", { className: "ib-toolbar-group ib-toolbar-modes" }, button(icon2("hand"), () => selectTool("hand"), false, hand && !textLayer && !regionMode, "抓手拖动（流畅浏览）"), button(icon2("text"), () => selectTool("text"), false, !hand && textLayer && !regionMode, "选择文字（临时加载文字层）"), button(icon2("region"), () => selectTool(regionMode ? "hand" : "region"), !regionAvailable, regionMode, "框选提问：拖动矩形截图给 AI")),
         h("span", { className: "ib-toolbar-divider" }),
         h("div", { className: "ib-toolbar-group" }, button(icon2("minus"), () => zoomTo(controlSide, Math.max(0.5, controlZoom - 0.25)), controlZoom <= 0.5, false, "缩小"), h("select", { "aria-label": "缩放", value: controlZoom, onChange: (event) => zoomTo(controlSide, Number(event.target.value)) }, Array.from({ length: 11 }, (_, i) => 0.5 + i * 0.25).map((n) => h("option", { key: n, value: n }, n === 1 ? "适合宽度" : Math.round(n * 100) + "%"))), button(icon2("plus"), () => zoomTo(controlSide, Math.min(3, controlZoom + 0.25)), controlZoom >= 3, false, "放大")),
         h("label", { className: "ib-reader-search" }, icon2("search"), h("input", { "aria-label": "查找 PDF 文本", placeholder: "查找文本", value: query, onChange: (e) => setQuery(e.target.value), onKeyDown: (e) => {
@@ -60030,7 +60119,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       state4.format === "pdf" || mode === "dual" || ["report", "ppt"].includes(mode) ? h("div", { className: "ib-pdf-panes", "data-stacked": stacked && mode === "dual" || void 0 }, pane("original"), pane("zh"), modeLoading ? h("div", { className: "ib-reader-view-status", role: "status", "aria-live": "polite" }, spinner(), "正在加载" + (mode === "dual" ? "对照视图" : mode === "zh" ? "译文" : mode === "report" ? "精读" : mode === "ppt" ? "PPT" : "原文") + "…") : null) : null,
       state4.format === "zip" && mode !== "dual" && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-files" }, button("保存 SI", () => void save("original").catch(onError)), h("p", null, "SI 文件列表"), (state4.entries ?? []).map((entry) => h("div", { key: entry.index }, entry.name, " · " + Math.round(entry.bytes / 1024) + " KB", entry.pdf ? button("阅读 PDF", async () => {
         try {
-          const file = await call("tasks_reader_zip_pdf", { ...request, index: entry.index }), pdf = await pdfTypes().getDocument({ data: decode(file.base64), ...pdfResources(call) }).promise;
+          const file = await call("tasks_reader_zip_pdf", { ...request, index: entry.index }), pdf = await pdfTypes().getDocument({ data: decode2(file.base64), ...pdfResources(call) }).promise;
           extraDocs.current.add(pdf);
           setDoc(pdf);
           setState((old) => ({ ...old, format: "pdf", fileName: file.name }));
@@ -60086,6 +60175,7 @@ var readerStyles = pdf_viewer_default + annotationStyles + `
 .ib-anno-toggle i::after{content:'';position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:transform .15s}
 .ib-anno-toggle i[data-on=true]{background:#0f766e}
 .ib-anno-toggle i[data-on=true]::after{transform:translateX(13px)}
+.ib-pane-zip{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}.ib-pane-zip>.ib-pdf-flow{position:relative;inset:auto;flex:1;min-height:0}.ib-pane-zip-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid #e2e8f0;background:#f8fafc;flex:none}.ib-pane-zip-select{max-width:100%;height:28px;border:1px solid #dce4ec;border-radius:7px;background:#fff;padding:3px 7px;font:inherit;color:inherit}.ib-pane-zip>.ib-reader-error{margin:12px}
 `;
 
 // ../dsh-lab-agent/client/vendor/pdfjs/pdf.worker.mjs
@@ -60128,16 +60218,16 @@ function readerIdentity(address) {
     return null;
   }
 }
-var decode2 = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+var decode3 = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 function pdfResources(call) {
   class CMaps {
     async fetch({ name }) {
-      return { cMapData: decode2((await call("tasks_reader_asset", { group: "cmaps", name: name + ".bcmap" })).base64), compressionType: 1 };
+      return { cMapData: decode3((await call("tasks_reader_asset", { group: "cmaps", name: name + ".bcmap" })).base64), compressionType: 1 };
     }
   }
   class Fonts {
     async fetch({ filename }) {
-      return decode2((await call("tasks_reader_asset", { group: "standard_fonts", name: filename })).base64);
+      return decode3((await call("tasks_reader_asset", { group: "standard_fonts", name: filename })).base64);
     }
   }
   return { useSystemFonts: true, useWasm: false, cMapPacked: true, cMapUrl: "virtual/", CMapReaderFactory: CMaps, standardFontDataUrl: "virtual/", StandardFontDataFactory: Fonts, isEvalSupported: false };
@@ -60153,7 +60243,7 @@ function makeRange(request, opened, call) {
     requestDataRange(begin, end) {
       void (async () => {
         const chunks = [];
-        for (let offset2 = begin; offset2 < end && !this.stopped; offset2 += 262144) chunks.push(decode2((await this.call("tasks_reader_chunk", { request: { ...this.request, offset: offset2, length: Math.min(262144, end - offset2) } })).base64));
+        for (let offset2 = begin; offset2 < end && !this.stopped; offset2 += 262144) chunks.push(decode3((await this.call("tasks_reader_chunk", { request: { ...this.request, offset: offset2, length: Math.min(262144, end - offset2) } })).base64));
         if (this.stopped) return;
         const all = new Uint8Array(chunks.reduce((sum, x) => sum + x.length, 0));
         let offset = 0;

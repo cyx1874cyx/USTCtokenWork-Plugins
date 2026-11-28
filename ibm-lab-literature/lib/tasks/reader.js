@@ -72,7 +72,8 @@ export const readerMethods={
   const bundle=this.readerBundle(request),materials=[];
   for(const kind of ['pdf','si']){
    const path=bundle[kind==='pdf'?'pdfPath':'siPath'];
-   if(path&&existsSync(path)&&/\.pdf$/i.test(path))materials.push({id:kind,label:kind==='pdf'?'原文 PDF':'SI PDF',format:'pdf',kind});
+   const zip=Boolean(path)&&/\.zip$/i.test(path),previewable=Boolean(path)&&(/\.pdf$/i.test(path)||(kind==='si'&&zip));
+   if(previewable)materials.push({id:kind,label:kind==='pdf'?'原文 PDF':zip?'SI':'SI PDF',format:zip?'zip':'pdf',kind});
    const sourceHash=bundle[kind==='pdf'?'pdfSha256':'siSha256'];
    const row=(bundle.translations??[]).filter(row=>row.kind===kind&&row.status==='completed'&&(!sourceHash||row.sourceSha256===sourceHash)).at(-1);
    if(row)materials.push({id:'translation:'+row.id,label:kind==='si'?'SI 翻译 PDF':'翻译 PDF',format:'pdf',kind,translationId:row.id});

@@ -63,15 +63,12 @@ const followUpsOf = (item) => {
 	return result;
 };
 
-export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, onRegionDone, onCreated, onDraftChange }) {
+export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = '', setDraftQuestion, onRegionDone, onCreated }) {
 	const source = request?.kind === 'si' ? 'si' : 'pdf';
 	const [items, setItems] = useState([]);
-	const [draft, setDraft] = useState(null);
 	const [openId, setOpenId] = useState(null);
 	const [selectedFollow, setSelectedFollow] = useState(null);
 	const [highlightBar, setHighlightBar] = useState(null);
-	useEffect(() => { onDraftChange?.(Boolean(draft)); }, [draft, onDraftChange]);
-	useEffect(() => () => onDraftChange?.(false), [onDraftChange]);
 	useEffect(() => {
 		if (!textLayer || !enabled || !active || regionMode) { setHighlightBar(null); return undefined; }
 		const onUp = () => setTimeout(() => {
@@ -174,7 +171,6 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 	const listRef = useRef(null);
 	const layerRef = useRef(null);
 	const panelCardRef = useRef(null);
-	const questionRef = useRef(null);
 	const aliveRef = useRef(true);
 	const refreshVersionRef = useRef(0);
 	aliveRef.current = true;
@@ -463,9 +459,9 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 				}
 			} catch { cropBase64 = ''; }
 			const flowRect = flow.getBoundingClientRect();
+			setDraftQuestion('');
 			setDraft({ page: Number(pageEl.dataset.pageNumber) || 1, rects: [rect], quote: '', pin: { x: rect.x + rect.w, y: rect.y + rect.h }, question: '', kind: 'region', cropBase64, screen: { left: pageRect.left - flowRect.left + rect.x * pageRect.width, top: pageRect.top - flowRect.top + rect.y * pageRect.height } });
 			setOpenId(null);
-			onDraftChange?.(true);
 			onRegionDone?.();
 		};
 		flow.addEventListener('pointerdown', down);
@@ -538,9 +534,9 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 				}
 			} catch { cropBase64 = ''; }
 			const flowRect = flow.getBoundingClientRect();
+			setDraftQuestion('');
 			setDraft({ page: Number(pageEl.dataset.pageNumber) || 1, rects: [rect], quote: '', pin: { x: rect.x + rect.w, y: rect.y + rect.h }, question: '', kind: 'region', cropBase64, screen: { left: pageRect.left - flowRect.left + rect.x * pageRect.width, top: pageRect.top - flowRect.top + rect.y * pageRect.height } });
 			setOpenId(null);
-			onDraftChange?.(true);
 		};
 		flow.addEventListener('pointerdown', down);
 		window.addEventListener('pointermove', move);
@@ -558,7 +554,7 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 
 	const submit = async () => {
 		if (!draft || submitting) return;
-		const question = String(questionRef.current?.value ?? '').trim();
+		const question = draftQuestion.trim();
 		if (!question) { setError('请填写问题'); return; }
 		setSubmitting(true);
 		setError('');
@@ -581,6 +577,7 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 			setOpenId(item.id);
 			window.getSelection()?.removeAllRanges();
 			setDraft(null);
+			setDraftQuestion('');
 			onCreated?.();
 			void refresh();
 		} catch (reason) {
@@ -613,6 +610,7 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 			setOpenId(item.id);
 			window.getSelection()?.removeAllRanges();
 			setDraft(null);
+			setDraftQuestion('');
 			onCreated?.();
 			void refresh();
 		} catch (reason) {
@@ -856,13 +854,13 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 			return h('span', { key: `draft-${index}`, className: 'ib-anno-highlight ib-anno-draft', style: { left: pageRect.left - flowRectNow.left + (flowRef.current?.scrollLeft ?? 0) + rect.x * pageRect.width, top: pageRect.top - flowRectNow.top + (flowRef.current?.scrollTop ?? 0) + rect.y * pageRect.height, width: rect.w * pageRect.width, height: rect.h * pageRect.height } });
 		}) : null), inflowHost) : null,
 		composePos ? h('div', { className: 'ib-anno-compose', onPointerDown: (event) => event.stopPropagation(), style: { left: Math.max(8, Math.min(flowRect.width - 300, composePos.left + 8)), top: Math.max(8, Math.min(flowRect.height - 170, composePos.top + 12)) } },
-			h('textarea', { key: `${draft.page}-${draft.pin?.x}-${draft.pin?.y}`, ref: questionRef, autoFocus: true, rows: 3, placeholder: '就框选内容提问…', defaultValue: '', onPointerDown: (event) => event.stopPropagation(), onKeyDown: (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } } }),
+			h('textarea', { key: `${draft.page}-${draft.pin?.x}-${draft.pin?.y}`, autoFocus: true, rows: 3, placeholder: '就框选内容提问…', value: draftQuestion, onChange: (event) => setDraftQuestion(event.target.value), onPointerDown: (event) => event.stopPropagation(), onKeyDown: (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } } }),
 			h('div', { className: 'ib-anno-compose-actions' },
 				h('button', { type: 'button', className: 'ib-anno-translate', title: '翻译框选区域', 'aria-label': '翻译框选区域', disabled: submitting, onClick: () => void submitTranslation() },
 					h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
 						h('path', { d: 'M4 5h9M8.5 3v2c0 4-2 6-5 7M5 8c1 2 3 4 6 5' }),
 						h('path', { d: 'M13 21l4-10 4 10M14.5 17h5' }))),
-				h('button', { type: 'button', className: 'ib-anno-btn', onClick: () => { setDraft(null); window.getSelection()?.removeAllRanges(); } }, '取消'),
+				h('button', { type: 'button', className: 'ib-anno-btn', onClick: () => { setDraft(null); setDraftQuestion(''); window.getSelection()?.removeAllRanges(); } }, '取消'),
 				h('button', { type: 'button', className: 'ib-anno-btn', 'data-primary': true, disabled: submitting, onClick: () => void submit() }, submitting ? '提交中…' : '提交'))
 		) : null,
 		highlightBar ? h('div', { className: 'ib-anno-highlight-bar', style: { left: Math.max(8, highlightBar.left - flowRect.left), top: Math.max(8, highlightBar.top - flowRect.top) }, onMouseDown: (event) => event.stopPropagation() }, overlappingHighlightsHere.length ? h('button', { type: 'button', 'data-danger': true, onClick: () => void removeHighlights(overlappingHighlightsHere) }, '取消高亮') : h(React.Fragment, null, h('button', { type: 'button', onClick: () => void addHighlight('yellow') }, h('i', { 'data-color': 'yellow' }), '黄底'), h('button', { type: 'button', onClick: () => void addHighlight('red') }, h('i', { 'data-color': 'red' }), '红底'))) : null,
