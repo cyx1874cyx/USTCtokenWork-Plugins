@@ -122,17 +122,9 @@ export class MotherUpdater {
 			};
 			await writeJsonAtomic(this.activePath, active);
 			if (pending?.nonce && pending?.toVersion === this.packageVersion) {
-				await writeTaskResult(this.stateDir, pending.nonce, {
-					schema: 1,
-					nonce: pending.nonce,
-					status: "success",
-					fromVersion: pending.fromVersion,
-					toVersion: pending.toVersion,
-					actions: pending.actions,
-					startedAt: pending.createdAt,
-					finishedAt: new Date().toISOString(),
-					message: "母插件已启动并确认版本生效"
-				});
+				// Only mark readiness here. The updater owns the final result and
+				// writes it after the full run, so a partial result (e.g. an extension
+				// failure) and its log are not replaced by a startup success.
 				await rm(this.pendingPath, { force: true });
 			}
 		} catch (error) {

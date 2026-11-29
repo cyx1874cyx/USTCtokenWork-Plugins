@@ -29960,11 +29960,20 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           }
           setWatching(true);
         } else {
+          const saved = value?.result ? rememberResult(value.result) : false;
           if (value?.result) {
-            const saved = rememberResult(value.result);
             const statusChannel = value.progress?.nonce === value.result.nonce ? channelUrlOf(value) : null;
             const knownChannel = statusChannel ?? (stored?.nonce === value.result.nonce ? stored.url : null);
             if (saved && knownChannel && FINAL_STATUSES.has(value.result.status)) ackChannel(knownChannel);
+            if (!saved && knownChannel) {
+              const actionsForUpdate = value.progress?.actions ?? value.pending?.actions ?? ["mother"];
+              progressUrl.current = knownChannel;
+              appliedNonce.current = value.result.nonce;
+              rememberChannel({ nonce: value.result.nonce, url: knownChannel, actions: actionsForUpdate });
+              setActions(actionsForUpdate);
+              setWatching(true);
+              return;
+            }
           }
           progressUrl.current = null;
           appliedNonce.current = null;
@@ -29996,20 +30005,22 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
     let failures = 0;
     let channelFailures = 0;
     let polls = 0;
-    const stop = () => {
+    const stop = ({ keepChannel = false } = {}) => {
       finished = true;
       setWatching(false);
       setActions(null);
       appliedNonce.current = null;
-      progressUrl.current = null;
-      forgetChannel();
+      if (!keepChannel) {
+        progressUrl.current = null;
+        forgetChannel();
+      }
       setHostDown(false);
     };
     const finish = (result2, { refresh = true } = {}) => {
       const channel = progressUrl.current;
       const saved = rememberResult(result2);
       if (saved && channel && FINAL_STATUSES.has(result2?.status) && result2?.nonce && channel.endsWith("/" + result2.nonce)) ackChannel(channel);
-      stop();
+      stop({ keepChannel: !saved });
       setMessage(result2?.message ?? "更新已结束。");
       if (result2) setLive((previous) => ({ ...previous ?? {}, result: result2, running: false }));
       if (refresh) {

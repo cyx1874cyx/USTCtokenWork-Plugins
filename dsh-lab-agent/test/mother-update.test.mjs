@@ -270,6 +270,40 @@ test("per-task results ignore a late write from an older task", async t => {
 	assert.equal(latest.nonce, "newer", "task order decides, not the late write time");
 });
 
+test("startup confirmation does not replace the updater's result", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-active-result-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	await mkdir(updater.stateDir, { recursive: true });
+	const nonce = "task-active";
+	const startedAt = new Date().toISOString();
+	await writeFile(updater.pendingPath, JSON.stringify({
+		schema: 1,
+		nonce,
+		fromVersion: "0.8.0-rc.23",
+		toVersion: updater.packageVersion,
+		actions: ["mother", "extension"],
+		createdAt: startedAt
+	}));
+	const partial = {
+		schema: 1,
+		nonce,
+		status: "partial",
+		startedAt,
+		finishedAt: new Date().toISOString(),
+		message: "母插件已更新，但浏览器扩展更新失败",
+		log: "H:/fake/update.log"
+	};
+	await writeTaskResult(updater.stateDir, nonce, partial);
+	await updater.markActive();
+	const latest = await readLatestResult(updater.stateDir, updater.resultPath);
+	assert.deepEqual(latest, partial);
+	const active = JSON.parse(await readFile(updater.activePath, "utf8"));
+	assert.equal(active.nonce, nonce);
+	assert.equal(active.version, updater.packageVersion);
+	await assert.rejects(() => readFile(updater.pendingPath, "utf8"), /ENOENT/);
+});
+
 test("status exposes updater progress and only tails the finished update log", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-progress-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
