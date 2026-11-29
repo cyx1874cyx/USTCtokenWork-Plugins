@@ -22,6 +22,7 @@ import {
 	profileNameOf,
 	readHostVersion,
 	readJson,
+	readLock,
 	readPublicKey,
 	readUpdaterConfig,
 	releaseLock,
@@ -146,7 +147,7 @@ export class MotherUpdater {
 		const extension = this.extensionStatus(catalog, config);
 		let result = await readLatestResult(this.stateDir, this.resultPath);
 		let pending = await readJson(this.pendingPath, null);
-		const lock = await readJson(this.lockPath, null);
+		const lock = await readLock(this.lockPath);
 		const progress = await readJson(this.progressPath, null);
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
 			const cleanup = await this.cleanupStalePending(pending);
@@ -181,7 +182,7 @@ export class MotherUpdater {
 	 */
 	async cleanupStalePending(pending) {
 		const cleanupNonce = "cleanup-" + pending.nonce;
-		const currentLock = await readJson(this.lockPath, null);
+		const currentLock = await readLock(this.lockPath);
 		if (currentLock && !lockActive(currentLock)) await releaseLock(this.lockPath, currentLock.nonce);
 		if (!(await acquireLock(this.lockPath, { pid: process.pid, nonce: cleanupNonce, startedAt: new Date().toISOString() }))) return null;
 		try {
@@ -238,7 +239,7 @@ export class MotherUpdater {
 			readJson(this.pendingPath, null),
 			readLatestResult(this.stateDir, this.resultPath),
 			readJson(this.progressPath, null),
-			readJson(this.lockPath, null)
+			readLock(this.lockPath)
 		]);
 		const running = lockActive(lock);
 		return {
@@ -261,7 +262,7 @@ export class MotherUpdater {
 		const mode = isDesktopManaged({ home: this.home, profileDir }) ? "desktop" : "profile";
 		if (actions.includes("mother") && mode === "desktop") throw new MotherUpdateError("desktop-managed", "当前为桌面安装版，母插件由安装包管理；请使用完整安装包更新。");
 		if (!profileDir) throw new MotherUpdateError("profile-missing", "找不到可更新的 DSH profile");
-		const existing = await readJson(this.lockPath, null);
+		const existing = await readLock(this.lockPath);
 		if (lockActive(existing)) throw new MotherUpdateError("updating", "已有更新任务正在进行，请稍后再试");
 		if (existing) await releaseLock(this.lockPath, existing.nonce);
 

@@ -15,7 +15,7 @@ import { readPackageManifest } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
 import { assertExtensionTarget, describeExtension } from "../src/mother-update/extension.js";
-import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
+import { acquireLock, lockActive, readJson, readLock, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
 import { startProgressServer } from "../src/mother-update/progress-server.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { writeTaskResult } from "../src/mother-update/result.js";
@@ -108,13 +108,12 @@ const progressServer = plan.progressPort
 	: null;
 let result;
 try {
-	const existing = await readJson(lockPath, null);
+	const existing = await readLock(lockPath);
 	if (existing && existing.nonce !== plan.nonce && lockActive(existing)) throw new Error("另一个更新任务正在进行：" + existing.nonce);
 	if (existing && existing.nonce !== plan.nonce) await releaseLock(lockPath, existing.nonce);
 	if (!(await acquireLock(lockPath, { pid: process.pid, nonce: plan.nonce, startedAt: new Date().toISOString() }))) {
-		const owner = await readJson(lockPath, null);
+		const owner = await readLock(lockPath);
 		if (owner?.nonce !== plan.nonce) throw new Error("另一个更新任务正在进行：" + (owner?.nonce ?? "unknown"));
-		await writeJsonAtomic(lockPath, { pid: process.pid, nonce: plan.nonce, startedAt: new Date().toISOString() });
 	}
 	if (plan.actions.includes("mother")) {
 		await writeJsonAtomic(pendingPath, {

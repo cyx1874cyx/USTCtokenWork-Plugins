@@ -18,7 +18,7 @@ import {
 	verifyCatalogSignature
 } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherCommand, installMotherPackage } from "../src/mother-update/dsh-cli.js";
-import { acquireLock, lockActive, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli } from "../src/mother-update/host.js";
+import { acquireLock, lockActive, readLock, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli } from "../src/mother-update/host.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
 import { MotherUpdater } from "../lib/mother-updater.js";
 import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
@@ -180,7 +180,7 @@ test("cmd install reaches dsh.cmd with plugin arguments", { skip: process.platfo
 test("update locks are exclusive and owner-scoped", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
-	const path = join(root, "lock.json");
+	const path = join(root, "lock.d");
 	const lock = nonce => ({ nonce, pid: process.pid, startedAt: new Date().toISOString() });
 	assert.equal(await acquireLock(path, lock("a")), true);
 	assert.equal(await acquireLock(path, lock("b")), false);
@@ -189,6 +189,34 @@ test("update locks are exclusive and owner-scoped", async t => {
 	assert.equal(await acquireLock(path, lock("b")), true);
 	assert.equal(lockActive(lock("b")), true);
 	assert.equal(lockActive({ nonce: "old", startedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() }), false);
+});
+
+test("an old release cannot remove a successor lock", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-release-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.d");
+	assert.equal(await acquireLock(path, { nonce: "old", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	// The old lock was replaced while its release was between ownership checks.
+	await writeFile(join(path, "owner-successor.json"), JSON.stringify({ nonce: "new", pid: process.pid, startedAt: new Date().toISOString() }));
+	assert.equal(await releaseLock(path, "old"), true);
+	assert.equal((await readLock(path))?.nonce, "new");
+	assert.equal(await acquireLock(path, { nonce: "third", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	assert.equal(await releaseLock(path, "new"), true);
+	assert.equal(await readLock(path), null);
+});
+
+test("legacy lock files are read and replaced only when inactive", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-legacy-lock-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	await writeFile(path, JSON.stringify({ nonce: "legacy", pid: process.pid, startedAt: new Date().toISOString() }));
+	assert.equal((await readLock(path))?.nonce, "legacy");
+	assert.equal(await acquireLock(path, { nonce: "new", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	await writeFile(path, JSON.stringify({ nonce: "legacy", startedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() }));
+	assert.equal(await acquireLock(path, { nonce: "new", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	assert.equal((await readLock(path))?.nonce, "new");
+	assert.equal(await releaseLock(path, "new"), true);
+	assert.equal(await readLock(path), null);
 });
 
 test("early updater exit releases the lock for this nonce", async t => {
@@ -377,7 +405,7 @@ test("status exposes updater progress and only tails the finished update log", a
 	assert.equal(status.running, false, "a pending file without a live lock is not running");
 	assert.match(status.logTail, /result-line-2/);
 	assert.doesNotMatch(status.logTail, /progress-line/);
-	await writeFile(updater.lockPath, JSON.stringify({ pid: process.pid, nonce: "n1", startedAt: new Date().toISOString() }));
+	assert.equal(await acquireLock(updater.lockPath, { pid: process.pid, nonce: "n1", startedAt: new Date().toISOString() }), true);
 	assert.equal((await updater.status()).running, true);
 	const outside = join(root, "secret.log");
 	await writeFile(outside, "secret\n");
