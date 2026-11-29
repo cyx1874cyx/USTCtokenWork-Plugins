@@ -2,23 +2,23 @@
   "schema": 1,
   "channel": "rc",
   "package": "dsh-lab-agent",
-  "version": "0.8.0-rc.26",
-  "publishedAt": "2026-11-29T11:22:43.000Z",
+  "version": "0.8.0-rc.27",
+  "publishedAt": "2026-11-29T15:28:19.000Z",
   "host": {
     "min": "0.2.0-rc.1"
   },
   "mandatory": false,
-  "rollbackTo": "0.8.0-rc.25",
-  "notes": "母插件 0.8.0-rc.26：课题概览「诊断与更新」改为左右两栏，左侧插件更新、右侧系统诊断，窄屏自动堆叠。",
+  "rollbackTo": "0.8.0-rc.26",
+  "notes": "母插件 0.8.0-rc.27：修复 Windows 上打开正文 PDF 时保存课题数据失败（lab_tasks.json 原子替换被占用），并发会话绑定改为串行落盘。",
   "modes": {
     "profile": {
       "package": "dsh-lab-agent",
       "artifacts": [
         {
           "id": "release",
-          "url": "./dsh-lab-agent-0.8.0-rc.26.tgz",
-          "size": 230061928,
-          "sha256": "45d5b9eeb861c275cf7c3139bacc2ae6b20617a257d79d0f57ddc82bc3a01b5d"
+          "url": "./dsh-lab-agent-0.8.0-rc.27.tgz",
+          "size": 230074303,
+          "sha256": "99255fbf8413a0585e44aba7350afd2a13257f917db343a5ba2e1a740b9383cd"
         }
       ]
     }

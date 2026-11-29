@@ -17,3 +17,4 @@ c51d6feee2aafd6d0a6df85bd0237f9633103b1144dc32b2a395e33bedfb67d1  dsh-lab-agent-
 eb01a8fb64f3aaacea2c8fe87b5f6e6bd7939b35f1b026a6c58bfa641d4e4fcf  dsh-lab-agent-0.8.0-rc.24.tgz
 bb1198b33bcfccde455de574da2e0f64467761f598db94a7041c05e4dbd1d9b2  dsh-lab-agent-0.8.0-rc.25.tgz
 45d5b9eeb861c275cf7c3139bacc2ae6b20617a257d79d0f57ddc82bc3a01b5d  dsh-lab-agent-0.8.0-rc.26.tgz
+99255fbf8413a0585e44aba7350afd2a13257f917db343a5ba2e1a740b9383cd  dsh-lab-agent-0.8.0-rc.27.tgz
