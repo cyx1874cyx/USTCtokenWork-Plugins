@@ -29763,6 +29763,12 @@ function withTimeout(promise2, ms) {
     });
   });
 }
+function progressIsNewer(next, current) {
+  const nextAt = Date.parse(next?.updatedAt ?? "");
+  const currentAt = Date.parse(current?.updatedAt ?? "");
+  if (!Number.isFinite(nextAt) || !Number.isFinite(currentAt)) return true;
+  return nextAt >= currentAt;
+}
 var MOTHER_STAGES = [
   { id: "preparing", label: "准备更新" },
   { id: "download-mother", label: "下载安装包" },
@@ -29884,6 +29890,12 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       setUpdateBusy(false);
     }
   };
+  const applyStatus = (value) => setLive((previous) => {
+    const previousProgress = previous?.progress;
+    const nextProgress = value?.progress;
+    const progress2 = previousProgress && (!nextProgress || !progressIsNewer(nextProgress, previousProgress)) ? previousProgress : nextProgress ?? null;
+    return { ...value ?? {}, progress: progress2 };
+  });
   (0, import_react27.useEffect)(() => {
     void refreshDiagnostics();
     void loadUpdate();
@@ -29899,7 +29911,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       try {
         const value = await call("mother_update_status");
         if (cancelled) return;
-        setLive(value);
+        applyStatus(value);
         const nonce = value?.progress?.nonce ?? value?.pending?.nonce ?? null;
         if (value?.running) {
           const actionsForUpdate = value?.progress?.actions ?? value?.pending?.actions ?? ["mother"];
@@ -29979,7 +29991,12 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
         const payload = await response.json();
         channelFailures = 0;
         if (!stopped && !finished && payload?.progress) {
-          setLive((previous) => ({ ...previous ?? {}, progress: payload.progress, running: true }));
+          setLive((previous) => {
+            const current = previous?.progress;
+            if (appliedNonce.current && payload.progress.nonce && payload.progress.nonce !== appliedNonce.current) return previous;
+            if (current && !progressIsNewer(payload.progress, current)) return previous;
+            return { ...previous ?? {}, progress: payload.progress, running: true };
+          });
         }
         return payload;
       } catch {
@@ -30003,11 +30020,16 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           if (stopped || finished) return;
           failures = 0;
           setHostDown(false);
-          setLive(value);
+          applyStatus(value);
           const statusChannel = channelUrlOf(value);
-          if (value?.running && statusChannel && progressUrl.current !== statusChannel) {
+          const statusNonce = value?.progress?.nonce ?? value?.pending?.nonce ?? null;
+          if (value?.running && statusChannel) {
+            const changed = progressUrl.current !== statusChannel || statusNonce && appliedNonce.current !== statusNonce;
             progressUrl.current = statusChannel;
-            rememberChannel({ nonce: value.progress.nonce, url: statusChannel, actions: value.progress.actions ?? value.pending?.actions ?? ["mother"] });
+            if (statusNonce) appliedNonce.current = statusNonce;
+            if (changed && statusNonce) {
+              rememberChannel({ nonce: statusNonce, url: statusChannel, actions: value.progress?.actions ?? value.pending?.actions ?? ["mother"] });
+            }
           }
           const progress2 = value?.progress;
           const result2 = value?.result;

@@ -140,8 +140,11 @@ await setProgress(
 const pending = await readJson(pendingPath, null);
 if (!pending || pending.nonce === plan.nonce) await rm(pendingPath, { force: true });
 await releaseLock(lockPath, plan.nonce);
-try { progressServer?.close(); } catch { /* The process exits below. */ }
 await log("更新结束：" + result.status + " / " + (result.message ?? ""));
+// Keep the final state readable for a few poll cycles so a dialog that is
+// watching only the loopback channel cannot miss the result.
+if (progressServer) await delay(15000);
+try { progressServer?.close(); } catch { /* The process exits below. */ }
 process.exit(result.status === "failed" ? 1 : 0);
 
 async function run(plan) {
