@@ -3076,13 +3076,16 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 /* 诊断与更新：课题概览右上入口与合并弹窗 */
 .ib-du-modal{position:fixed;inset:0;z-index:9200;display:grid;place-items:center;background:rgba(15,23,42,.38);padding:24px}
-.ib-du-card{position:relative;width:min(560px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
+.ib-du-card{position:relative;width:min(920px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
 .ib-du-head{flex:none;display:flex;align-items:center;gap:12px;padding:18px 20px 12px}
 .ib-du-head-icon{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:#e7f8f1;color:#0f766e}
 .ib-du-head h2{flex:1;margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
 .ib-du-close{flex:none;width:32px;height:32px;display:grid;place-items:center;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#64748b;cursor:pointer}
 .ib-du-close:hover{background:#f8fafc;border-color:#cbd5e1;color:#0f172a}
 .ib-du-body{flex:1;min-height:0;overflow:auto;padding:2px 20px 16px;display:grid;gap:18px;align-content:start}
+.ib-du-columns{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);gap:18px;align-items:start}
+.ib-du-col{display:grid;gap:18px;min-width:0;align-content:start}
+@media(max-width:780px){.ib-du-columns{grid-template-columns:minmax(0,1fr)}}
 .ib-du-message{padding:9px 12px;border-radius:9px;background:#effaf6;border:1px solid #c8eadf;color:#0f766e;font-size:12.5px;line-height:1.6}
 .ib-du-section{display:grid;gap:10px}
 .ib-du-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
@@ -30254,89 +30257,97 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           })) : null
         ) : null,
         h(
-          "section",
-          { className: "ib-du-section" },
-          h("div", { className: "ib-du-section-head" }, h("h3", null, "插件更新")),
+          "div",
+          { className: "ib-du-columns" },
           h(
             "div",
-            { className: "ib-du-plugin" },
+            { className: "ib-du-col" },
             h(
-              "div",
-              { className: "ib-du-plugin-head" },
-              h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "cube", size: 20 })),
-              h("div", { className: "ib-du-plugin-title" }, h("b", null, "母插件"), h("small", null, "dsh-lab-agent")),
-              h("span", { className: "ib-du-badge", "data-tone": updateTone(motherBadge) }, h("i"), motherBadge)
-            ),
-            h(
-              "div",
-              { className: "ib-du-meta" },
-              h("div", null, h("span", null, "当前版本"), h("b", null, update?.currentVersion ?? "未知")),
-              h("div", null, h("span", null, "目录版本"), h("b", null, update?.catalogVersion ?? "未知")),
-              h("div", null, h("span", null, "宿主版本"), h("b", null, update?.hostVersion ?? "未知")),
-              h("div", null, h("span", null, "安装形态"), h("b", null, update?.mode === "desktop" ? "桌面安装版" : "DSH profile"))
-            ),
-            motherUpdate?.notes ? h("details", { className: "ib-du-notes" }, h("summary", null, "更新说明"), h("pre", null, motherUpdate.notes)) : null,
-            h(
-              "div",
-              { className: "ib-du-actions" },
-              motherUpdate?.updateAvailable && update?.canUpdateMother ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching, onClick: () => setConfirm(["mother"]) }, busy ? "处理中…" : "更新到 " + motherUpdate.availableVersion) : h("span", { className: "ib-du-hint" }, motherHintOf(update, motherUpdate, updateBusy))
-            )
-          ),
-          h(
-            "div",
-            { className: "ib-du-plugin" },
-            h(
-              "div",
-              { className: "ib-du-plugin-head" },
-              h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "puzzle", size: 20 })),
-              h("div", { className: "ib-du-plugin-title" }, h("b", null, "浏览器捕获扩展"), h("small", null, "Edge / Chrome")),
-              h("span", { className: "ib-du-badge", "data-tone": updateTone(extensionBadge) }, h("i"), extensionBadge)
-            ),
-            h(
-              "div",
-              { className: "ib-du-meta ib-du-meta-two" },
-              h("div", null, h("span", null, "当前版本"), h("b", null, extension?.currentVersion ?? "未安装")),
-              h("div", null, h("span", null, "目录版本"), h("b", null, extension?.availableVersion ?? "未知"))
-            ),
-            h(
-              "div",
-              { className: "ib-du-actions" },
-              extension?.updateAvailable ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching || !update?.canUpdateExtension, onClick: () => setConfirm(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展") : h("span", { className: "ib-du-hint" }, extensionHintOf(extension, updateBusy))
-            ),
-            h("p", { className: "ib-du-note" }, "开发者模式下，更新后请到 edge://extensions 或 chrome://extensions 重新加载，或重启浏览器。")
-          )
-        ),
-        result ? h(
-          "section",
-          { className: "ib-du-section" },
-          h("div", { className: "ib-du-section-head" }, h("h3", null, "上次更新")),
-          h(
-            "div",
-            { className: "ib-du-last" },
-            h(
-              "div",
-              { className: "ib-du-last-main" },
+              "section",
+              { className: "ib-du-section" },
+              h("div", { className: "ib-du-section-head" }, h("h3", null, "插件更新")),
               h(
                 "div",
-                { className: "ib-du-last-line" },
-                h("span", { className: "ib-du-badge", "data-tone": result.status === "success" ? "ok" : result.status === "partial" ? "warn" : "bad" }, h("i"), resultLabel(result.status)),
-                h("b", null, result.message ?? "")
+                { className: "ib-du-plugin" },
+                h(
+                  "div",
+                  { className: "ib-du-plugin-head" },
+                  h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "cube", size: 20 })),
+                  h("div", { className: "ib-du-plugin-title" }, h("b", null, "母插件"), h("small", null, "dsh-lab-agent")),
+                  h("span", { className: "ib-du-badge", "data-tone": updateTone(motherBadge) }, h("i"), motherBadge)
+                ),
+                h(
+                  "div",
+                  { className: "ib-du-meta" },
+                  h("div", null, h("span", null, "当前版本"), h("b", null, update?.currentVersion ?? "未知")),
+                  h("div", null, h("span", null, "目录版本"), h("b", null, update?.catalogVersion ?? "未知")),
+                  h("div", null, h("span", null, "宿主版本"), h("b", null, update?.hostVersion ?? "未知")),
+                  h("div", null, h("span", null, "安装形态"), h("b", null, update?.mode === "desktop" ? "桌面安装版" : "DSH profile"))
+                ),
+                motherUpdate?.notes ? h("details", { className: "ib-du-notes" }, h("summary", null, "更新说明"), h("pre", null, motherUpdate.notes)) : null,
+                h(
+                  "div",
+                  { className: "ib-du-actions" },
+                  motherUpdate?.updateAvailable && update?.canUpdateMother ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching, onClick: () => setConfirm(["mother"]) }, busy ? "处理中…" : "更新到 " + motherUpdate.availableVersion) : h("span", { className: "ib-du-hint" }, motherHintOf(update, motherUpdate, updateBusy))
+                )
               ),
-              h("small", null, result.finishedAt ? new Date(result.finishedAt).toLocaleString() : "时间未知")
+              h(
+                "div",
+                { className: "ib-du-plugin" },
+                h(
+                  "div",
+                  { className: "ib-du-plugin-head" },
+                  h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "puzzle", size: 20 })),
+                  h("div", { className: "ib-du-plugin-title" }, h("b", null, "浏览器捕获扩展"), h("small", null, "Edge / Chrome")),
+                  h("span", { className: "ib-du-badge", "data-tone": updateTone(extensionBadge) }, h("i"), extensionBadge)
+                ),
+                h(
+                  "div",
+                  { className: "ib-du-meta ib-du-meta-two" },
+                  h("div", null, h("span", null, "当前版本"), h("b", null, extension?.currentVersion ?? "未安装")),
+                  h("div", null, h("span", null, "目录版本"), h("b", null, extension?.availableVersion ?? "未知"))
+                ),
+                h(
+                  "div",
+                  { className: "ib-du-actions" },
+                  extension?.updateAvailable ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching || !update?.canUpdateExtension, onClick: () => setConfirm(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展") : h("span", { className: "ib-du-hint" }, extensionHintOf(extension, updateBusy))
+                ),
+                h("p", { className: "ib-du-note" }, "开发者模式下，更新后请到 edge://extensions 或 chrome://extensions 重新加载，或重启浏览器。")
+              )
             ),
-            h("button", {
-              type: "button",
-              className: "ib-du-link",
-              onClick: () => {
-                setShowLog((value) => !value);
-                if (!live) void call("mother_update_status").then(setLive).catch(() => {
-                });
-              }
-            }, "查看日志", h(Svg, { name: "chevron", size: 14 }))
+            result ? h(
+              "section",
+              { className: "ib-du-section" },
+              h("div", { className: "ib-du-section-head" }, h("h3", null, "上次更新")),
+              h(
+                "div",
+                { className: "ib-du-last" },
+                h(
+                  "div",
+                  { className: "ib-du-last-main" },
+                  h(
+                    "div",
+                    { className: "ib-du-last-line" },
+                    h("span", { className: "ib-du-badge", "data-tone": result.status === "success" ? "ok" : result.status === "partial" ? "warn" : "bad" }, h("i"), resultLabel(result.status)),
+                    h("b", null, result.message ?? "")
+                  ),
+                  h("small", null, result.finishedAt ? new Date(result.finishedAt).toLocaleString() : "时间未知")
+                ),
+                h("button", {
+                  type: "button",
+                  className: "ib-du-link",
+                  onClick: () => {
+                    setShowLog((value) => !value);
+                    if (!live) void call("mother_update_status").then(setLive).catch(() => {
+                    });
+                  }
+                }, "查看日志", h(Svg, { name: "chevron", size: 14 }))
+              ),
+              showLog ? h("pre", { className: "ib-du-log" }, live?.logTail ?? result.log ?? "暂无日志") : null
+            ) : null
           ),
-          showLog ? h("pre", { className: "ib-du-log" }, live?.logTail ?? result.log ?? "暂无日志") : null
-        ) : null,
-        diagnosticsSection
+          h("div", { className: "ib-du-col" }, diagnosticsSection)
+        )
       ),
       h(
         "div",
