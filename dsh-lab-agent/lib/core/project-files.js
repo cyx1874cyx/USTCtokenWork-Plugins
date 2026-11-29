@@ -9,7 +9,7 @@ import { synthesisTargetSchema, synthesisRouteSchema, synthesisEvidenceSchema, e
 import { plotRecordSchema } from '../../src/plot/models.js';
 import { taskSchema } from '../../src/characterization.js';
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain';
-import { retryTransientWindows } from './retry-transient.js';
+import { contentOf, sameContent, createSessionBinder } from './session-bindings.js';
 
 const FORMAT = 'ibm-lab-project';
 const MAX_SIZE = 64 * 1024 * 1024;
@@ -25,7 +25,6 @@ const digest = text => createHash('sha256').update(text).digest('hex');
 const samePath = (a, b) => resolve(a).toLowerCase() === resolve(b).toLowerCase();
 const inside = (root, path) => { const rel = relative(root, path); return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep); };
 const localOnly = (domain, table) => domain === 'lab_tasks' && ['lab_projects', 'project_sessions'].includes(table);
-const contentOf = value => Array.isArray(value) ? value.map(contentOf) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().filter(key => !['createdAt', 'updatedAt'].includes(key)).map(key => [key, contentOf(value[key])])) : value;
 
 function mapPaths(value, root, decode = false) {
  if (Array.isArray(value)) return value.map(item => mapPaths(item, root, decode));
@@ -64,25 +63,9 @@ async function assetDigest(path, parents = new Set()) {
  return hash.digest('hex');
 }
 
-/** 存储层的 put/delete 落到整文件原子替换；Windows 的瞬时占用交给有界重试。 */
-function retryingDomain(domain) {
- const tables = new Map();
- const table = name => {
-  if (!tables.has(name)) tables.set(name, new Proxy(domain.table(name), { get: (source, method) => {
-   if (method === 'put' || method === 'delete') return (...args) => retryTransientWindows(() => source[method](...args));
-   const value = Reflect.get(source, method, source); return typeof value === 'function' ? value.bind(source) : value;
-  } }));
-  return tables.get(name);
- };
- return new Proxy(domain, { get: (target, key) => {
-  if (key === 'table') return table;
-  const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value;
- } });
-}
-
 /** The database is a local index; the project document is the portable source of truth. */
 export class ProjectFileStore {
- constructor({ canSwitch = () => true, onCommitted = () => {} } = {}) { this.domains = new Map(); this.dormant = new Map(); this.dormantErrors = new Map(); this.projects = new Map(); this.errors = new Map(); this.tail = Promise.resolve(); this.canSwitch = canSwitch; this.onCommitted = onCommitted; }
+ constructor({ canSwitch = () => true, onCommitted = () => {} } = {}) { this.domains = new Map(); this.dormant = new Map(); this.dormantErrors = new Map(); this.projects = new Map(); this.errors = new Map(); this.tail = Promise.resolve(); this.canSwitch = canSwitch; this.onCommitted = onCommitted; this.bindSession = createSessionBinder(work => this.serial(work), () => this.domains.get('lab_tasks').domain.table('project_sessions')); }
  serial(work) { const next = this.tail.catch(() => {}).then(work); this.tail = next; return next; }
  get projectTable() { return this.domains.get('lab_tasks')?.domain.table('lab_projects'); }
  sources() { return new Map([...this.dormant, ...this.domains]); }
@@ -102,15 +85,14 @@ export class ProjectFileStore {
   }
  }
  async attachDomain(spec, domain) {
-  const stored = retryingDomain(domain);
-  this.domains.set(spec.name, { spec, domain: stored });
+  this.domains.set(spec.name, { spec, domain });
   for (const entry of this.projects.values()) this.validateCollisions(entry, spec.name);
   for (const entry of this.projects.values()) await this.restoreDomain(entry, spec.name);
   const tables = new Map();
-  return new Proxy(stored, { get: (target, key) => {
+  return new Proxy(domain, { get: (target, key) => {
    if (key === 'table') return name => {
     if (!tables.has(name)) {
-     const raw = target.table(name);
+     const raw = domain.table(name);
      tables.set(name, new Proxy(raw, { get: (table, method) => {
       if (method === 'put' || method === 'delete') return (...args) => this.mutate(spec.name, name, method, args);
       const value = Reflect.get(table, method, table); return typeof value === 'function' ? value.bind(table) : value;
@@ -194,10 +176,18 @@ export class ProjectFileStore {
   try { await lock.writeFile(JSON.stringify({ pid: process.pid })); return await work(); }
   finally { await lock.close(); await rm(path, { force: true }); }
  }
+ /** 会话绑定的读-改-写与所有存储写入共用同一条串行链，避免用旧值覆盖并发绑定。 */
+ applySessionBinding(projectId, update) {
+  return this.bindSession(projectId, update);
+ }
  async mutate(domain, name, method, args) {
   return this.serial(async () => {
    const table = this.domains.get(domain).domain.table(name), previous = table.get(args[0]);
-   if (domain === 'lab_tasks' && name === 'project_sessions') return table[method](...args);
+   // 读取、比较与写入同在这条串行链内，避免并发绑定用旧值误判“无变化”。
+   if (domain === 'lab_tasks' && name === 'project_sessions') {
+    if (method === 'put' && previous !== undefined && sameContent(previous, args[1])) return previous;
+    return table[method](...args);
+   }
    const owner = domain === 'lab_tasks' && name === 'lab_projects' ? args[0] : (method === 'put' ? args[1] : previous)?.projectId;
    if (owner && this.errors.has(owner)) throw Error(this.errors.get(owner));
    if (method === 'put' && owner && this.projects.has(owner)) args = [args[0], await this.stagePaths(args[1], dirname(this.projects.get(owner).path))];

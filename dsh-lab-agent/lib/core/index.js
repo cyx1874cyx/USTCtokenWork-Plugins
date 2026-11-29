@@ -13,10 +13,11 @@ import { installResearchIdentity } from '../../src/runtime/research-identity.js'
 import { ProjectFileStore } from './project-files.js';
 import { ProjectConversations } from './project-conversations.js';
 import { ProjectUpdates } from './project-updates.js';
+import { installLabTasksStorage } from './lab-tasks-storage.js';
 
 /** The sole owner of lab_tasks. No scientific service is a startup dependency. */
 export class IbmCoreService extends Service {
- static inject = ["storageDomain"];
+ static inject = ["storageDomain", "storage"];
  static PROJECT_MEMORY_FILE = PROJECT_MEMORY_FILE;
  constructor(ctx, config = {}) {
   super(ctx, "ibmCore");
@@ -29,13 +30,16 @@ export class IbmCoreService extends Service {
   this.projectUpdates = new ProjectUpdates();
   this.ctx.effect(() => () => this.projectUpdates.close(), 'ibm-core.projectUpdates');
   this.projectFiles = new ProjectFileStore({ onCommitted: id => this.projectUpdates.publish(id), canSwitch: id => ![...this.activity.rows.values()].some(row => row.projectId === id && ['running', 'queued'].includes(row.status)) });
-  const domain = await this.projectFiles.attachDomain(labTasksDomainSpec, await this.ctx.storageDomain.open(labTasksDomainSpec));
+  const labTasksStorage = installLabTasksStorage(this.ctx);
+  let domain;
+  try { domain = await this.projectFiles.attachDomain(labTasksDomainSpec, await this.ctx.storageDomain.open(labTasksDomainSpec)); }
+  catch (error) { labTasksStorage?.restore(); throw error; }
   let active = true;
   this.repositories = createRepositories(() => {
    if (!active) throw new Error("ibmCore repository is disposed");
    return domain;
   });
-  this.ctx.effect(() => () => { active = false; this.sourceListeners.clear(); return domain.close(); }, "ibm-core.domainClose");
+  this.ctx.effect(() => () => { active = false; this.sourceListeners.clear(); return domain.close().finally(() => labTasksStorage?.restore()); }, "ibm-core.domainClose");
   await this.projectFiles.captureDormant(this.ctx.storageDomain);
   await this.projectFiles.initialize();
   await this.migrateLegacySessionBindings();

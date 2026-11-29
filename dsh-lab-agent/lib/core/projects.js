@@ -162,35 +162,27 @@ export const projectsMethods = {
 	/** 记录课题 ↔ 工作区绑定（工作区级：该空间内所有会话归属同一课题）。 */
 	async bindProjectWorkspace({ projectId, workspaceId }) {
 		this.requireProject(projectId);
-		const existing = this.getProjectSession(projectId);
-		// 每次 put 都会整文件原子替换 lab_tasks.json；绑定未变时不必落盘。
-		if (existing !== undefined && existing.workspaceId === workspaceId) return existing;
-		const now = new Date().toISOString();
-		const row = projectSessionSchema.parse(existing ?? { projectId, workspaceId, sessionIds: [], createdAt: now });
-		row.workspaceId = workspaceId;
-		if (existing === undefined) row.createdAt = now;
-		await this.table("sessions").put(projectSessionKey(projectId), row);
-		return row;
+		return this.projectFiles.applySessionBinding(projectId, existing => {
+			const now = new Date().toISOString();
+			const row = projectSessionSchema.parse(existing ?? { projectId, workspaceId, sessionIds: [], createdAt: now });
+			row.workspaceId = workspaceId;
+			if (existing === undefined) row.createdAt = now;
+			return row;
+		});
 	},
 
 
 	/** 记录某个会话归属课题（追加进 sessionIds；重复调用幂等）。 */
 	async bindProjectSession({ projectId, sessionId, workspaceId }) {
 		this.requireProject(projectId);
-		const existing = this.getProjectSession(projectId);
-		const unchanged = existing !== undefined
-			&& (workspaceId === undefined || existing.workspaceId === workspaceId)
-			&& existing.sessionIds.includes(sessionId);
-		if (unchanged) {
-			this.conversations?.schedule(projectId, sessionId);
-			return existing;
-		}
-		const now = new Date().toISOString();
-		const row = projectSessionSchema.parse(existing ?? { projectId, workspaceId, sessionIds: [], createdAt: now });
-		if (existing === undefined) row.createdAt = now;
-		if (workspaceId !== undefined) row.workspaceId = workspaceId;
-		if (!row.sessionIds.includes(sessionId)) row.sessionIds = [...row.sessionIds, sessionId];
-		await this.table("sessions").put(projectSessionKey(projectId), row);
+		const row = await this.projectFiles.applySessionBinding(projectId, existing => {
+			const now = new Date().toISOString();
+			const next = projectSessionSchema.parse(existing ?? { projectId, workspaceId, sessionIds: [], createdAt: now });
+			if (existing === undefined) next.createdAt = now;
+			if (workspaceId !== undefined) next.workspaceId = workspaceId;
+			if (!next.sessionIds.includes(sessionId)) next.sessionIds = [...next.sessionIds, sessionId];
+			return next;
+		});
 		this.conversations?.schedule(projectId, sessionId);
 		return row;
 	},
