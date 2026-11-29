@@ -24,7 +24,7 @@ import { MotherUpdater } from "../lib/mother-updater.js";
 import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { findFreeLoopbackPort, startProgressServer } from "../src/mother-update/progress-server.js";
-import { readLatestResult, writeTaskResult } from "../src/mother-update/result.js";
+import { readLatestResult, readTaskResult, writeTaskResult } from "../src/mother-update/result.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
 const artifact = (overrides = {}) => ({ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64), ...overrides });
@@ -309,6 +309,53 @@ test("startup confirmation does not replace the updater's result", async t => {
 	assert.equal(secondActive.version, updater.packageVersion);
 	const pending = JSON.parse(await readFile(updater.pendingPath, "utf8"));
 	assert.equal(pending.nonce, nonce, "the updater cleans the pending task after saving the result");
+});
+
+test("stale cleanup never removes a newer pending task", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-stale-pending-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	await mkdir(updater.stateDir, { recursive: true });
+	const old = {
+		schema: 1,
+		nonce: "old-task",
+		fromVersion: "0.8.0-rc.22",
+		toVersion: "0.8.0-rc.23",
+		actions: ["mother"],
+		createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+	};
+	const newer = {
+		schema: 1,
+		nonce: "new-task",
+		fromVersion: "0.8.0-rc.23",
+		toVersion: "0.8.0-rc.24",
+		actions: ["mother"],
+		createdAt: new Date().toISOString()
+	};
+	await writeFile(updater.pendingPath, JSON.stringify(old));
+	// A new update replaces the file after the stale check read it.
+	await writeFile(updater.pendingPath, JSON.stringify(newer));
+	assert.equal(await updater.cleanupStalePending(old), null);
+	assert.equal(JSON.parse(await readFile(updater.pendingPath, "utf8")).nonce, "new-task");
+	assert.equal(await readTaskResult(updater.stateDir, "old-task"), null);
+	await writeFile(updater.pendingPath, JSON.stringify(old));
+	const existing = {
+		schema: 1,
+		nonce: "old-task",
+		status: "success",
+		startedAt: old.createdAt,
+		finishedAt: new Date().toISOString()
+	};
+	await writeTaskResult(updater.stateDir, "old-task", existing);
+	assert.deepEqual(await updater.cleanupStalePending(old), { timedOut: false });
+	assert.deepEqual(await readTaskResult(updater.stateDir, "old-task"), existing);
+	await assert.rejects(() => readFile(updater.pendingPath, "utf8"), /ENOENT/);
+	const crashed = { ...old, nonce: "crashed-task" };
+	await writeFile(updater.pendingPath, JSON.stringify(crashed));
+	assert.deepEqual(await updater.cleanupStalePending(crashed), { timedOut: true });
+	assert.equal((await readTaskResult(updater.stateDir, "crashed-task")).status, "failed");
+	await assert.rejects(() => readFile(updater.pendingPath, "utf8"), /ENOENT/);
+	await assert.rejects(() => readFile(updater.lockPath, "utf8"), /ENOENT/);
 });
 
 test("status exposes updater progress and only tails the finished update log", async t => {

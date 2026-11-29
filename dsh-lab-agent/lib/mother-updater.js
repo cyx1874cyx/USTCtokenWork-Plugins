@@ -149,24 +149,9 @@ export class MotherUpdater {
 		const lock = await readJson(this.lockPath, null);
 		const progress = await readJson(this.progressPath, null);
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
-			// A result written just before a crash must not be replaced by a timeout.
-			if (!(await readTaskResult(this.stateDir, pending.nonce))) {
-				await writeTaskResult(this.stateDir, pending.nonce, {
-					schema: 1,
-					nonce: pending.nonce,
-					status: "failed",
-					fromVersion: pending.fromVersion,
-					toVersion: pending.toVersion,
-					actions: pending.actions,
-					startedAt: pending.createdAt,
-					finishedAt: new Date().toISOString(),
-					message: "更新器已超时退出，已清理未完成的更新"
-				});
-				result = await readLatestResult(this.stateDir, this.resultPath);
-			}
-			await rm(this.pendingPath, { force: true });
-			await releaseLock(this.lockPath, pending.nonce);
-			pending = null;
+			const cleanup = await this.cleanupStalePending(pending);
+			if (cleanup?.timedOut) result = await readLatestResult(this.stateDir, this.resultPath);
+			pending = await readJson(this.pendingPath, null);
 		}
 		const canUpdateMother = update.updateAvailable && mode !== "desktop";
 		return {
@@ -187,6 +172,42 @@ export class MotherUpdater {
 			result,
 			restartRequired: Boolean(pending)
 		};
+	}
+
+	/**
+	 * Remove a stale pending task under the update lock. A concurrent new update
+	 * writes its own pending only while holding this lock, so an old cleanup can
+	 * never delete the newer task's record.
+	 */
+	async cleanupStalePending(pending) {
+		const cleanupNonce = "cleanup-" + pending.nonce;
+		const currentLock = await readJson(this.lockPath, null);
+		if (currentLock && !lockActive(currentLock)) await releaseLock(this.lockPath, currentLock.nonce);
+		if (!(await acquireLock(this.lockPath, { pid: process.pid, nonce: cleanupNonce, startedAt: new Date().toISOString() }))) return null;
+		try {
+			const currentPending = await readJson(this.pendingPath, null);
+			if (currentPending?.nonce !== pending.nonce) return null;
+			let timedOut = false;
+			// A result written just before a crash must not be replaced by a timeout.
+			if (!(await readTaskResult(this.stateDir, pending.nonce))) {
+				await writeTaskResult(this.stateDir, pending.nonce, {
+					schema: 1,
+					nonce: pending.nonce,
+					status: "failed",
+					fromVersion: pending.fromVersion,
+					toVersion: pending.toVersion,
+					actions: pending.actions,
+					startedAt: pending.createdAt,
+					finishedAt: new Date().toISOString(),
+					message: "更新器已超时退出，已清理未完成的更新"
+				});
+				timedOut = true;
+			}
+			await rm(this.pendingPath, { force: true });
+			return { timedOut };
+		} finally {
+			await releaseLock(this.lockPath, cleanupNonce);
+		}
 	}
 
 	extensionStatus(catalog, config) {
