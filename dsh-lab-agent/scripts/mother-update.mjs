@@ -142,10 +142,16 @@ if (!pending || pending.nonce === plan.nonce) await rm(pendingPath, { force: tru
 await releaseLock(lockPath, plan.nonce);
 await log("更新结束：" + result.status + " / " + (result.message ?? ""));
 // Keep the final state readable so a dialog that is watching only the loopback
-// channel cannot miss the result. A failed update may leave the host down, so
-// its channel stays up long enough for the dialog to be closed and reopened.
-const graceMs = result.status === "failed" ? 5 * 60 * 1000 : 15000;
-if (progressServer) await delay(graceMs);
+// channel cannot miss the result. A failed update may leave no host at all, so
+// keep serving until a host is alive again instead of expiring on a timer.
+if (progressServer) {
+	if (result.status === "failed" && !(await hostAlive())) {
+		await log("宿主未恢复，继续提供失败结果通道（最长 24 小时）");
+		await waitForHost(24 * 60 * 60 * 1000);
+	} else {
+		await delay(15000);
+	}
+}
 try { progressServer?.close(); } catch { /* The process exits below. */ }
 process.exit(result.status === "failed" ? 1 : 0);
 
@@ -423,6 +429,20 @@ function safeName(url, fallback) {
 
 function delay(ms) {
 	return new Promise(resolvePromise => setTimeout(resolvePromise, ms));
+}
+
+async function hostAlive() {
+	const active = await readJson(activePath, null);
+	return Boolean(active?.pid && active.pid !== process.pid && alive(active.pid));
+}
+
+async function waitForHost(timeoutMs) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (await hostAlive()) return true;
+		await delay(2000);
+	}
+	return false;
 }
 
 async function log(message) {

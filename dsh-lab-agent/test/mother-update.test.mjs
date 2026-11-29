@@ -213,6 +213,24 @@ test("early updater exit releases the lock for this nonce", async t => {
 	await assert.rejects(() => readFile(updater.lockPath, "utf8"), /ENOENT/);
 });
 
+test("a late updater exit does not overwrite a newer result", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-late-exit-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	await mkdir(updater.stateDir, { recursive: true });
+	const newer = { schema: 1, nonce: "newer", status: "success", finishedAt: new Date().toISOString() };
+	await writeFile(updater.resultPath, JSON.stringify(newer));
+	await updater.writeFallbackFailure("older", Date.now() - 60000, "更新器异常退出");
+	assert.deepEqual(JSON.parse(await readFile(updater.resultPath, "utf8")), newer);
+	const older = { schema: 1, nonce: "previous", status: "success", finishedAt: new Date(Date.now() - 120000).toISOString() };
+	await writeFile(updater.resultPath, JSON.stringify(older));
+	await updater.writeFallbackFailure("older", Date.now() - 60000, "更新器异常退出");
+	const written = JSON.parse(await readFile(updater.resultPath, "utf8"));
+	assert.equal(written.nonce, "older");
+	assert.equal(written.status, "failed");
+	assert.equal(written.message, "更新器异常退出");
+});
+
 test("status exposes updater progress and only tails the finished update log", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-progress-"));
 	t.after(() => rm(root, { recursive: true, force: true }));

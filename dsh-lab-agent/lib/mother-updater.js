@@ -313,6 +313,7 @@ export class MotherUpdater {
 		if (!existsSync(updaterScript)) throw new Error("更新器脚本不存在：" + updaterScript);
 		const env = { ...process.env };
 		if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+		const launchedAt = Date.now();
 		const child = spawn(process.execPath, [updaterScript, "--plan", planPath], {
 			cwd: process.cwd(),
 			detached: true,
@@ -326,29 +327,34 @@ export class MotherUpdater {
 		});
 		child.on("error", error => {
 			void releaseLock(this.lockPath, nonce).catch(() => {});
-			void writeJsonAtomic(this.resultPath, {
-				schema: 1,
-				nonce,
-				status: "failed",
-				finishedAt: new Date().toISOString(),
-				message: "更新器启动失败：" + (error?.message ?? String(error))
-			}).catch(() => {});
+			void this.writeFallbackFailure(nonce, launchedAt, "更新器启动失败：" + (error?.message ?? String(error))).catch(() => {});
 		});
 		child.once("exit", code => {
 			void (async () => {
 				await releaseLock(this.lockPath, nonce);
-				const result = await readJson(this.resultPath, null);
-				if (result?.nonce === nonce) return;
-				await writeJsonAtomic(this.resultPath, {
-					schema: 1,
-					nonce,
-					status: "failed",
-					finishedAt: new Date().toISOString(),
-					message: "更新器异常退出，退出码 " + code
-				});
+				await this.writeFallbackFailure(nonce, launchedAt, "更新器异常退出，退出码 " + code);
 			})().catch(error => this.ctx?.logger?.warn?.("mother updater: exit cleanup failed", error));
 		});
 		child.unref();
+	}
+
+	/**
+	 * Record a crash message only when no newer update has already reported a
+	 * result. A slow updater can exit long after a later update has finished, and
+	 * its late exit must not replace that newer success with a stale failure.
+	 */
+	async writeFallbackFailure(nonce, launchedAt, message) {
+		const result = await readJson(this.resultPath, null);
+		if (result?.nonce === nonce) return;
+		const finishedAt = Date.parse(result?.finishedAt ?? "");
+		if (Number.isFinite(finishedAt) && finishedAt >= launchedAt) return;
+		await writeJsonAtomic(this.resultPath, {
+			schema: 1,
+			nonce,
+			status: "failed",
+			finishedAt: new Date().toISOString(),
+			message
+		});
 	}
 }
 
