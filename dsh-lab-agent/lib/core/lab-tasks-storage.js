@@ -48,13 +48,15 @@ export async function fsyncDirectory(path) {
 	try { await handle.sync(); } finally { await handle.close(); }
 }
 
-class RetryingSingleUnit {
-	constructor(descriptor, path, snapshot, release) {
+export class RetryingSingleUnit {
+	constructor(descriptor, path, snapshot, release, write = writeJsonAtomic) {
 		this.descriptor = descriptor;
 		this.path = path;
 		this.closed = false;
+		this.disposal = null;
 		this.inFlight = new Set();
 		this.release = release;
+		this.write = write;
 		this.global = snapshot?.global ?? null;
 		this.tables = new Map(descriptor.tables.map(table => [table, new Map(Object.entries(snapshot?.tables?.[table] ?? {}))]));
 	}
@@ -101,15 +103,17 @@ class RetryingSingleUnit {
 		try { await this.publish(); }
 		catch (error) { this.global = previous; throw error; }
 	}
-	async close() {
-		if (!this.closed) {
+	/** 所有关闭调用共用同一个 Promise，避免后一次关闭在在途写入完成前释放独占登记。 */
+	close() {
+		this.disposal ??= (async () => {
 			this.closed = true;
 			await Promise.allSettled(this.inFlight);
-		}
-		await this.release();
+			await this.release();
+		})();
+		return this.disposal;
 	}
 	publish() {
-		const write = writeJsonAtomic(this.path, serializeLabTasks(this.descriptor.name, this.descriptor.version, this.global, this.tables));
+		const write = this.write(this.path, serializeLabTasks(this.descriptor.name, this.descriptor.version, this.global, this.tables));
 		this.inFlight.add(write);
 		write.catch(() => {}).finally(() => this.inFlight.delete(write));
 		return write;
@@ -124,20 +128,25 @@ class RetryingSingleUnit {
 async function openRetryingUnit(descriptor, root, openBase) {
 	if (descriptor.layout !== undefined && descriptor.layout !== 'single') throw new Error(`unit '${descriptor.name}': unsupported layout '${descriptor.layout}'`);
 	const base = await openBase();
-	let snapshot;
-	try { snapshot = await base.loadAll(); }
-	catch (error) { await base.close().catch(() => {}); throw error; }
-	let released = false;
 	const baseClose = base.close.bind(base);
+	let released = false, unit;
 	const release = async () => {
 		if (released) return;
 		released = true;
 		await baseClose();
 	};
-	const unit = new RetryingSingleUnit(descriptor, join(root, `${descriptor.name}.json`), snapshot, release);
-	// 替代单元不在宿主的 open 表里：宿主关闭单元时一并关闭本句柄并等待在途写入。
-	base.close = () => unit.close();
-	return unit;
+	// 读取快照前就接管关闭：宿主可能在任一 await 之间关闭原句柄。此时尚未建好
+	// 替代句柄，直接释放并让本次打开失败，绝不返回仍可写入的句柄。
+	base.close = () => unit ? unit.close() : release();
+	try {
+		const snapshot = await base.loadAll();
+		if (released) throw Object.assign(new Error(`unit '${descriptor.name}' is closed`), { code: 'closed' });
+		unit = new RetryingSingleUnit(descriptor, join(root, `${descriptor.name}.json`), snapshot, release);
+		return unit;
+	} catch (error) {
+		await release().catch(() => {});
+		throw error;
+	}
 }
 
 function jsonBackend(ctx) {

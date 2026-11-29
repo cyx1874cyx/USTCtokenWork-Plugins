@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { installLabTasksStorage, serializeLabTasks, writeJsonAtomic } from '../lib/core/lab-tasks-storage.js';
+import { installLabTasksStorage, RetryingSingleUnit, serializeLabTasks, writeJsonAtomic } from '../lib/core/lab-tasks-storage.js';
 
 const permissionError = () => Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
 const descriptor = { name: 'lab_tasks', version: 0, tables: ['project_sessions'], hasGlobal: false };
@@ -17,14 +17,14 @@ async function workspace(t) {
 }
 
 /** 模拟宿主 json 后端：同名单元独占，句柄关闭后释放登记。 */
-function fakeBackend(root) {
+function fakeBackend(root, { duringLoad } = {}) {
 	const delegated = [], bases = new Map(), closes = [];
 	const originalOpen = async unit => {
 		if (bases.has(unit.name)) throw new Error(`unit '${unit.name}' is already open; a unit has exactly one live handle`);
 		delegated.push(unit.name);
 		let closed = false;
 		const base = {
-			loadAll: async () => snapshot(),
+			loadAll: async () => { await duringLoad?.(unit.name, base); return snapshot(); },
 			close: async () => { if (closed) return; closed = true; bases.delete(unit.name); closes.push(unit.name); }
 		};
 		bases.set(unit.name, base);
@@ -104,6 +104,42 @@ test('routes only lab_tasks and keeps the host unit registered while the handle 
 
 	patch.restore();
 	assert.equal(backend.kv.open, originalOpen);
+});
+
+test('concurrent closes share one promise and release only after in-flight writes finish', async () => {
+	let finishWrite;
+	const gate = new Promise(resolve => { finishWrite = resolve; });
+	let writes = 0, releases = 0;
+	const unit = new RetryingSingleUnit(descriptor, 'unused', snapshot(), async () => { releases += 1; }, async () => { writes += 1; await gate; });
+	const put = unit.putRecord('project_sessions', 'proj', row);
+	const first = unit.close(), second = unit.close();
+	assert.equal(first, second, 'close calls must share one promise');
+	assert.equal(releases, 0, 'release must wait for the in-flight write');
+	finishWrite();
+	await Promise.all([put, first, second]);
+	assert.equal(writes, 1);
+	assert.equal(releases, 1);
+});
+
+test('fails the open when the host closes the unit while its snapshot is loading', async t => {
+	const dir = await workspace(t);
+	let interleaved = false;
+	const fake = fakeBackend(dir, {
+		duringLoad: async (name, base) => {
+			if (name !== 'lab_tasks' || interleaved) return;
+			interleaved = true;
+			await base.close();
+		}
+	});
+	const patch = installLabTasksStorage(fake.ctx);
+	t.after(() => patch.restore());
+
+	await assert.rejects(fake.backend.kv.open(descriptor), /closed/);
+	assert.equal(fake.bases.size, 0, 'the host unit must be released instead of leaking a writable handle');
+
+	const reopened = await fake.backend.kv.open(descriptor);
+	await reopened.putRecord('project_sessions', 'proj', row);
+	await reopened.close();
 });
 
 test('stops accepting writes once the host backend closes the unit', async t => {
