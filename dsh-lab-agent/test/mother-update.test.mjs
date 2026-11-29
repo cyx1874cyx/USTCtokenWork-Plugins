@@ -24,7 +24,7 @@ import { MotherUpdater } from "../lib/mother-updater.js";
 import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { findFreeLoopbackPort, startProgressServer } from "../src/mother-update/progress-server.js";
-import { withResultLock } from "../src/mother-update/result.js";
+import { readLatestResult, writeTaskResult } from "../src/mother-update/result.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
 const artifact = (overrides = {}) => ({ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64), ...overrides });
@@ -205,7 +205,7 @@ test("early updater exit releases the lock for this nonce", async t => {
 	const deadline = Date.now() + 10000;
 	let result = null;
 	while (Date.now() < deadline) {
-		try { result = JSON.parse(await readFile(updater.resultPath, "utf8")); } catch {}
+		result = await readLatestResult(updater.stateDir, updater.resultPath);
 		if (result?.nonce === nonce) break;
 		await new Promise(resolvePromise => setTimeout(resolvePromise, 100));
 	}
@@ -214,88 +214,60 @@ test("early updater exit releases the lock for this nonce", async t => {
 	await assert.rejects(() => readFile(updater.lockPath, "utf8"), /ENOENT/);
 });
 
-test("a late updater exit does not overwrite a newer result", async t => {
+test("a late updater exit does not replace a newer task result", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-late-exit-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const updater = new MotherUpdater(null, { home: root });
 	await mkdir(updater.stateDir, { recursive: true });
-	const newer = { schema: 1, nonce: "newer", status: "success", finishedAt: new Date().toISOString() };
-	await writeFile(updater.resultPath, JSON.stringify(newer));
-	await updater.writeFallbackFailure("older", Date.now() - 60000, "更新器异常退出");
-	assert.deepEqual(JSON.parse(await readFile(updater.resultPath, "utf8")), newer);
-	const older = { schema: 1, nonce: "previous", status: "success", finishedAt: new Date(Date.now() - 120000).toISOString() };
-	await writeFile(updater.resultPath, JSON.stringify(older));
-	await updater.writeFallbackFailure("older", Date.now() - 60000, "更新器异常退出");
-	const written = JSON.parse(await readFile(updater.resultPath, "utf8"));
-	assert.equal(written.nonce, "older");
+	const launchedAt = Date.now();
+	const newer = {
+		schema: 1,
+		nonce: "newer",
+		status: "success",
+		startedAt: new Date(launchedAt + 1000).toISOString(),
+		finishedAt: new Date(launchedAt + 2000).toISOString()
+	};
+	await writeTaskResult(updater.stateDir, "newer", newer);
+	await updater.writeFallbackFailure("older", launchedAt, "更新器异常退出");
+	assert.deepEqual((await updater.status()).result, newer);
+	await rm(join(updater.stateDir, "results", "newer.json"));
+	const previous = {
+		schema: 1,
+		nonce: "previous",
+		status: "success",
+		startedAt: new Date(launchedAt - 120000).toISOString(),
+		finishedAt: new Date(launchedAt - 60000).toISOString()
+	};
+	await writeTaskResult(updater.stateDir, "previous", previous);
+	await updater.writeFallbackFailure("crashed", launchedAt, "更新器异常退出");
+	const written = (await updater.status()).result;
+	assert.equal(written.nonce, "crashed");
 	assert.equal(written.status, "failed");
 	assert.equal(written.message, "更新器异常退出");
 });
 
-test("result writes are serialized across late writers", async t => {
-	const root = await mkdtemp(join(tmpdir(), "lab-mother-result-lock-"));
+test("per-task results ignore a late write from an older task", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-result-order-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
-	const path = join(root, "result.json");
-	const order = [];
-	let release = () => {};
-	const held = new Promise(resolvePromise => { release = resolvePromise; });
-	const first = withResultLock(path, async lock => {
-		order.push("first-start");
-		await held;
-		await lock.write({ writer: "first" });
-		order.push("first-end");
-	});
-	while (!order.includes("first-start")) await new Promise(resolvePromise => setTimeout(resolvePromise, 20));
-	let secondStarted = false;
-	const second = withResultLock(path, async lock => {
-		secondStarted = true;
-		await lock.write({ writer: "second" });
-	});
-	await new Promise(resolvePromise => setTimeout(resolvePromise, 150));
-	assert.equal(secondStarted, false, "a second writer waits for the lock");
-	release();
-	await Promise.all([first, second]);
-	assert.equal(secondStarted, true);
-	assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { writer: "second" });
-	assert.deepEqual(order, ["first-start", "first-end"]);
-});
-
-test("a taken-over writer cannot commit over its successor", async t => {
-	const root = await mkdtemp(join(tmpdir(), "lab-mother-result-takeover-"));
-	t.after(() => rm(root, { recursive: true, force: true }));
-	const path = join(root, "result.json");
-	const sleep = ms => new Promise(resolvePromise => setTimeout(resolvePromise, ms));
-	let releaseFirst = () => {};
-	const firstHeld = new Promise(resolvePromise => { releaseFirst = resolvePromise; });
-	let firstStarted = false;
-	let firstWrite = null;
-	const first = withResultLock(path, async lock => {
-		firstStarted = true;
-		await firstHeld;
-		firstWrite = await lock.write({ writer: "first" });
-	}, { staleMs: 100, timeoutMs: 5000, heartbeat: false });
-	while (!firstStarted) await sleep(20);
-	await sleep(200);
-	let releaseSecond = () => {};
-	const secondHeld = new Promise(resolvePromise => { releaseSecond = resolvePromise; });
-	let secondStarted = false;
-	const second = withResultLock(path, async lock => {
-		secondStarted = true;
-		await lock.write({ writer: "second" });
-		await secondHeld;
-	}, { staleMs: 100, timeoutMs: 5000 });
-	while (!secondStarted) await sleep(20);
-	releaseFirst();
-	await first;
-	assert.equal(firstWrite, false, "a taken-over writer must not commit");
-	assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { writer: "second" });
-	let thirdStarted = false;
-	const third = withResultLock(path, async () => { thirdStarted = true; }, { staleMs: 100, timeoutMs: 5000 });
-	await sleep(200);
-	assert.equal(thirdStarted, false, "the slow writer must not remove its successor's lock");
-	releaseSecond();
-	await Promise.all([second, third]);
-	assert.equal(thirdStarted, true);
+	const updater = new MotherUpdater(null, { home: root });
+	const newer = {
+		schema: 1,
+		nonce: "newer",
+		status: "success",
+		startedAt: new Date(2000).toISOString(),
+		finishedAt: new Date(2000).toISOString()
+	};
+	const older = {
+		schema: 1,
+		nonce: "older",
+		status: "success",
+		startedAt: new Date(1000).toISOString(),
+		finishedAt: new Date(5000).toISOString()
+	};
+	await writeTaskResult(updater.stateDir, "newer", newer);
+	await writeTaskResult(updater.stateDir, "older", older);
+	const latest = await readLatestResult(updater.stateDir, updater.resultPath);
+	assert.equal(latest.nonce, "newer", "task order decides, not the late write time");
 });
 
 test("status exposes updater progress and only tails the finished update log", async t => {
@@ -353,11 +325,20 @@ test("progress server serves updater state only for its nonce on loopback", asyn
 	assert.equal((await fetch(base + "/progress/other-nonce")).status, 404);
 	assert.equal((await fetch(base + "/progress/nonce-test", { method: "OPTIONS" })).status, 204);
 	const ackPort = await findFreeLoopbackPort();
-	const ackServer = await startProgressServer({ port: ackPort, nonce: "nonce-ack", getState: () => ({ progress: null, result: null }) });
+	const ackServer = await startProgressServer({
+		port: ackPort,
+		nonce: "nonce-ack",
+		getState: () => ({ progress: null, result: { schema: 1, nonce: "nonce-ack", status: "failed" } })
+	});
 	t.after(() => ackServer.close());
 	assert.equal(ackServer.delivered, false);
 	assert.equal((await fetch("http://127.0.0.1:" + ackPort + "/progress/nonce-ack/ack")).status, 200);
 	assert.equal(ackServer.delivered, true, "an explicit ack counts as delivery");
+	const emptyPort = await findFreeLoopbackPort();
+	const emptyServer = await startProgressServer({ port: emptyPort, nonce: "nonce-empty", getState: () => ({ progress: null, result: null }) });
+	t.after(() => emptyServer.close());
+	assert.equal((await fetch("http://127.0.0.1:" + emptyPort + "/progress/nonce-empty/ack")).status, 409);
+	assert.equal(emptyServer.delivered, false, "an ack without a final result is rejected");
 });
 
 test("artifact downloads report progress for local files", async t => {

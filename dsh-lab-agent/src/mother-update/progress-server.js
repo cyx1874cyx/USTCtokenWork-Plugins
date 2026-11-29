@@ -1,6 +1,8 @@
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 
+const FINAL_RESULT_STATUSES = new Set(["success", "partial", "failed", "rolled-back"]);
+
 /** Reserve a loopback port for the updater progress endpoint. */
 export function findFreeLoopbackPort() {
 	return new Promise((resolvePort, reject) => {
@@ -60,6 +62,11 @@ export function startProgressServer({ port, nonce, getState, onError }) {
 			}
 			const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
 			if (path === "/progress/" + nonce + "/ack") {
+				const result = getState?.()?.result;
+				if (!result || result.nonce !== nonce || !FINAL_RESULT_STATUSES.has(result.status)) {
+					send(409, { error: "result-not-ready" });
+					return;
+				}
 				server.delivered = true;
 				send(200, { ok: true });
 				return;

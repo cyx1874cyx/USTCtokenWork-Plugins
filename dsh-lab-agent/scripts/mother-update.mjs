@@ -18,7 +18,7 @@ import { assertExtensionTarget, describeExtension } from "../src/mother-update/e
 import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
 import { startProgressServer } from "../src/mother-update/progress-server.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
-import { withResultLock } from "../src/mother-update/result.js";
+import { writeTaskResult } from "../src/mother-update/result.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
 import { extractPackageArchive } from "../electron-next/release-runtime.mjs";
 
@@ -37,7 +37,6 @@ const logDir = join(stateDir, "logs");
 const logPath = join(logDir, "update-" + Date.now() + "-" + plan.nonce.slice(0, 8) + ".log");
 await mkdir(logDir, { recursive: true });
 
-const resultPath = join(stateDir, "result.json");
 const pendingPath = join(stateDir, "pending.json");
 const lockPath = join(stateDir, "lock.json");
 const activePath = join(stateDir, "active.json");
@@ -133,8 +132,7 @@ try {
 	result = { schema: 1, nonce: plan.nonce, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: error?.message ?? String(error), log: logPath };
 }
 currentResult = result;
-const saved = await withResultLock(resultPath, lock => lock.write(result));
-if (!saved) await log("结果文件由并发任务接管，保留其写入的结果");
+await writeTaskResult(stateDir, plan.nonce, result);
 await setProgress(
 	result.status === "success" ? "done" : result.status === "partial" ? "partial" : result.status === "rolled-back" ? "rolled-back" : "failed",
 	result.status === "success" ? { percent: 100 } : {},

@@ -29754,10 +29754,12 @@ function readResult() {
   }
 }
 function rememberResult(result) {
-  if (!result?.nonce) return;
+  if (!result?.nonce) return false;
   try {
     sessionStorage.setItem(RESULT_KEY, JSON.stringify(result));
+    return true;
   } catch {
+    return false;
   }
 }
 function channelUrlOf(value) {
@@ -29959,10 +29961,10 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           setWatching(true);
         } else {
           if (value?.result) {
-            rememberResult(value.result);
+            const saved = rememberResult(value.result);
             const statusChannel = value.progress?.nonce === value.result.nonce ? channelUrlOf(value) : null;
             const knownChannel = statusChannel ?? (stored?.nonce === value.result.nonce ? stored.url : null);
-            if (knownChannel) ackChannel(knownChannel);
+            if (saved && knownChannel && FINAL_STATUSES.has(value.result.status)) ackChannel(knownChannel);
           }
           progressUrl.current = null;
           appliedNonce.current = null;
@@ -30004,9 +30006,10 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       setHostDown(false);
     };
     const finish = (result2, { refresh = true } = {}) => {
-      if (progressUrl.current) ackChannel(progressUrl.current);
+      const channel = progressUrl.current;
+      const saved = rememberResult(result2);
+      if (saved && channel && FINAL_STATUSES.has(result2?.status) && result2?.nonce && channel.endsWith("/" + result2.nonce)) ackChannel(channel);
       stop();
-      rememberResult(result2);
       setMessage(result2?.message ?? "更新已结束。");
       if (result2) setLive((previous) => ({ ...previous ?? {}, result: result2, running: false }));
       if (refresh) {

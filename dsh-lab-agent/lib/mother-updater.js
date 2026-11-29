@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { MOTHER_PACKAGE, evaluateUpdate, readMotherCatalog, selectArtifact } from "../src/mother-update/catalog.js";
 import { findFreeLoopbackPort } from "../src/mother-update/progress-server.js";
-import { withResultLock } from "../src/mother-update/result.js";
+import { readLatestResult, readTaskResult, writeTaskResult } from "../src/mother-update/result.js";
 import {
 	acquireLock,
 	isDesktopManaged,
@@ -122,7 +122,7 @@ export class MotherUpdater {
 			};
 			await writeJsonAtomic(this.activePath, active);
 			if (pending?.nonce && pending?.toVersion === this.packageVersion) {
-				await withResultLock(this.resultPath, lock => lock.write({
+				await writeTaskResult(this.stateDir, pending.nonce, {
 					schema: 1,
 					nonce: pending.nonce,
 					status: "success",
@@ -132,7 +132,7 @@ export class MotherUpdater {
 					startedAt: pending.createdAt,
 					finishedAt: new Date().toISOString(),
 					message: "母插件已启动并确认版本生效"
-				}));
+				});
 				await rm(this.pendingPath, { force: true });
 			}
 		} catch (error) {
@@ -149,12 +149,12 @@ export class MotherUpdater {
 		const mode = isDesktopManaged({ home: this.home, profileDir }) ? "desktop" : "profile";
 		const update = evaluateUpdate({ catalog, currentVersion: this.packageVersion, hostVersion: host.version, mode });
 		const extension = this.extensionStatus(catalog, config);
-		const result = await readJson(this.resultPath, null);
+		let result = await readLatestResult(this.stateDir, this.resultPath);
 		let pending = await readJson(this.pendingPath, null);
 		const lock = await readJson(this.lockPath, null);
 		const progress = await readJson(this.progressPath, null);
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
-			await withResultLock(this.resultPath, resultLock => resultLock.write({
+			const timedOut = {
 				schema: 1,
 				nonce: pending.nonce,
 				status: "failed",
@@ -164,7 +164,9 @@ export class MotherUpdater {
 				startedAt: pending.createdAt,
 				finishedAt: new Date().toISOString(),
 				message: "更新器已超时退出，已清理未完成的更新"
-			}));
+			};
+			await writeTaskResult(this.stateDir, pending.nonce, timedOut);
+			result = timedOut;
 			await rm(this.pendingPath, { force: true });
 			await releaseLock(this.lockPath, pending.nonce);
 			pending = null;
@@ -216,7 +218,7 @@ export class MotherUpdater {
 		const [active, pending, result, progress, lock] = await Promise.all([
 			readJson(this.activePath, null),
 			readJson(this.pendingPath, null),
-			readJson(this.resultPath, null),
+			readLatestResult(this.stateDir, this.resultPath),
 			readJson(this.progressPath, null),
 			readJson(this.lockPath, null)
 		]);
@@ -340,23 +342,19 @@ export class MotherUpdater {
 	}
 
 	/**
-	 * Record a crash message only when no newer update has already reported a
-	 * result. A slow updater can exit long after a later update has finished, and
-	 * its late exit must not replace that newer success with a stale failure.
+	 * Record a crash message only for a task that has no result yet. Results
+	 * live in per-task files, so a late exit of an older updater writes its own
+	 * file and can never replace a newer task's result.
 	 */
 	async writeFallbackFailure(nonce, launchedAt, message) {
-		await withResultLock(this.resultPath, async lock => {
-			const result = await lock.read();
-			if (result?.nonce === nonce) return;
-			const finishedAt = Date.parse(result?.finishedAt ?? "");
-			if (Number.isFinite(finishedAt) && finishedAt >= launchedAt) return;
-			await lock.write({
-				schema: 1,
-				nonce,
-				status: "failed",
-				finishedAt: new Date().toISOString(),
-				message
-			});
+		if (await readTaskResult(this.stateDir, nonce)) return;
+		await writeTaskResult(this.stateDir, nonce, {
+			schema: 1,
+			nonce,
+			status: "failed",
+			startedAt: new Date(launchedAt).toISOString(),
+			finishedAt: new Date().toISOString(),
+			message
 		});
 	}
 }
