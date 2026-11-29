@@ -12137,9 +12137,9 @@ import { readFile as readFile3 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 
 // src/mother-update/host.js
-var import_semver2 = __toESM(require_semver2(), 1);
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdir, open, readFile as readFile2, rename, rm, writeFile } from "node:fs/promises";
+var import_semver2 = __toESM(require_semver2(), 1);
+import { chmod, mkdir, readdir, readFile as readFile2, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname as dirname2, extname, join, resolve as resolve2 } from "node:path";
 import { homedir } from "node:os";
 var LOCK_STALE_MS = 15 * 60 * 1e3;
@@ -12303,6 +12303,7 @@ import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import { fileURLToPath } from "node:url";
 async function downloadArtifact(artifact, target, { log: log2 = () => {
+}, onProgress = () => {
 } } = {}) {
   await mkdir2(dirname3(target), { recursive: true });
   if (/^https:\/\//i.test(artifact.url)) {
@@ -12315,6 +12316,7 @@ async function downloadArtifact(artifact, target, { log: log2 = () => {
     const stream = Readable.fromWeb(response.body);
     stream.on("data", (chunk) => {
       received += chunk.length;
+      onProgress(received, total);
       if (total > 0 && received % (5 * 1024 * 1024) < chunk.length) log2("\u4E0B\u8F7D\u8FDB\u5EA6 " + Math.min(100, Math.round(received / total * 100)) + "%");
     });
     await pipeline(stream, createWriteStream(target));
@@ -12324,6 +12326,7 @@ async function downloadArtifact(artifact, target, { log: log2 = () => {
     await cp(artifact.url, target);
   }
   await verifyArtifactFile(target, artifact);
+  onProgress(artifact.size, artifact.size);
   return target;
 }
 
