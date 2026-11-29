@@ -144,12 +144,13 @@ if (!pending || pending.nonce === plan.nonce) await rm(pendingPath, { force: tru
 await releaseLock(lockPath, plan.nonce);
 await log("更新结束：" + result.status + " / " + (result.message ?? ""));
 // Keep the final state readable so a dialog that is watching only the loopback
-// channel cannot miss the result. A failed update may leave no host at all, so
-// keep serving until a host is alive again instead of expiring on a timer.
+// channel cannot miss the result. When a failed update left no host, keep
+// serving until the client actually received the result; a restarted host may
+// exist before its status interface is ready, so its marker alone is no proof.
 if (progressServer) {
-	if (result.status === "failed" && hostStoppedAt && !(await hostReachable(plan))) {
-		await log("宿主未恢复，继续提供失败结果通道（最长 24 小时）");
-		await waitForHost(plan, 24 * 60 * 60 * 1000);
+	if (result.status === "failed" && hostStoppedAt) {
+		await log("等待客户端读取失败结果（最长 24 小时）");
+		await waitForResultDelivery(progressServer, plan, 24 * 60 * 60 * 1000);
 	} else {
 		await delay(15000);
 	}
@@ -434,26 +435,13 @@ function delay(ms) {
 	return new Promise(resolvePromise => setTimeout(resolvePromise, ms));
 }
 
-/**
- * After the host was stopped, only a marker written after it went down by a
- * different, live process proves that a host came back. A leftover marker whose
- * PID happens to be alive (e.g. PID reuse) does not count. A newer update owning
- * the lock also means this result no longer needs serving.
- */
-async function hostReachable(plan) {
-	const lock = await readJson(lockPath, null);
-	if (lockActive(lock) && lock.nonce !== plan.nonce) return true;
-	const active = await readJson(activePath, null);
-	if (!active?.pid || !alive(active.pid)) return false;
-	const started = active.startedAt ? Date.parse(active.startedAt) : NaN;
-	return active.pid !== plan.host.pid && Number.isFinite(started) && started >= hostStoppedAt;
-}
-
-async function waitForHost(plan, timeoutMs) {
+async function waitForResultDelivery(server, plan, timeoutMs) {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
-		if (await hostReachable(plan)) return true;
-		await delay(2000);
+		if (server.delivered) return true;
+		const lock = await readJson(lockPath, null);
+		if (lockActive(lock) && lock.nonce !== plan.nonce) return true;
+		await delay(1000);
 	}
 	return false;
 }

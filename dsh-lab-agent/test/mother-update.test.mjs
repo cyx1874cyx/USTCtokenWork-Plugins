@@ -260,6 +260,39 @@ test("result writes are serialized across late writers", async t => {
 	assert.deepEqual(order, ["first-start", "first-end"]);
 });
 
+test("a stale takeover survives the slow writer's late release", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-result-takeover-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "result.json");
+	const sleep = ms => new Promise(resolvePromise => setTimeout(resolvePromise, ms));
+	let releaseFirst = () => {};
+	const firstHeld = new Promise(resolvePromise => { releaseFirst = resolvePromise; });
+	let firstStarted = false;
+	const first = withResultLock(path, async () => {
+		firstStarted = true;
+		await firstHeld;
+	}, { staleMs: 100, timeoutMs: 5000, heartbeat: false });
+	while (!firstStarted) await sleep(20);
+	await sleep(200);
+	let releaseSecond = () => {};
+	const secondHeld = new Promise(resolvePromise => { releaseSecond = resolvePromise; });
+	let secondStarted = false;
+	const second = withResultLock(path, async () => {
+		secondStarted = true;
+		await secondHeld;
+	}, { staleMs: 100, timeoutMs: 5000 });
+	while (!secondStarted) await sleep(20);
+	releaseFirst();
+	await first;
+	let thirdStarted = false;
+	const third = withResultLock(path, async () => { thirdStarted = true; }, { staleMs: 100, timeoutMs: 5000 });
+	await sleep(200);
+	assert.equal(thirdStarted, false, "the slow writer must not remove its successor's lock");
+	releaseSecond();
+	await Promise.all([second, third]);
+	assert.equal(thirdStarted, true);
+});
+
 test("status exposes updater progress and only tails the finished update log", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-progress-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
@@ -300,6 +333,7 @@ test("progress server serves updater state only for its nonce on loopback", asyn
 	});
 	assert.ok(server, "progress server should listen");
 	t.after(() => server.close());
+	assert.equal(server.delivered, false);
 	const base = "http://127.0.0.1:" + port;
 	const response = await fetch(base + "/progress/nonce-test");
 	assert.equal(response.status, 200);
@@ -310,8 +344,15 @@ test("progress server serves updater state only for its nonce on loopback", asyn
 	assert.equal(state.progress.port, 45678);
 	assert.equal(state.progress.log, undefined, "log paths stay off the loopback endpoint");
 	assert.equal(state.result.log, undefined);
+	assert.equal(server.delivered, true, "serving a final result counts as delivery");
 	assert.equal((await fetch(base + "/progress/other-nonce")).status, 404);
 	assert.equal((await fetch(base + "/progress/nonce-test", { method: "OPTIONS" })).status, 204);
+	const ackPort = await findFreeLoopbackPort();
+	const ackServer = await startProgressServer({ port: ackPort, nonce: "nonce-ack", getState: () => ({ progress: null, result: null }) });
+	t.after(() => ackServer.close());
+	assert.equal(ackServer.delivered, false);
+	assert.equal((await fetch("http://127.0.0.1:" + ackPort + "/progress/nonce-ack/ack")).status, 200);
+	assert.equal(ackServer.delivered, true, "an explicit ack counts as delivery");
 });
 
 test("artifact downloads report progress for local files", async t => {

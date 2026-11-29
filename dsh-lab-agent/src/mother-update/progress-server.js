@@ -59,12 +59,20 @@ export function startProgressServer({ port, nonce, getState, onError }) {
 				return;
 			}
 			const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+			if (path === "/progress/" + nonce + "/ack") {
+				server.delivered = true;
+				send(200, { ok: true });
+				return;
+			}
 			if (path !== "/progress/" + nonce) {
 				send(404, { error: "not-found" });
 				return;
 			}
-			send(200, publicState(getState?.() ?? {}));
+			const state = publicState(getState?.() ?? {});
+			if (state.result?.nonce === nonce) server.delivered = true;
+			send(200, state);
 		});
+		server.delivered = false;
 		server.on("error", error => {
 			onError?.(error);
 			if (!listening) resolve(null);

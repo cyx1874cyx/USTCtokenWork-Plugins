@@ -29767,6 +29767,11 @@ function channelUrlOf(value) {
   }
   return null;
 }
+function ackChannel(url2) {
+  if (typeof url2 !== "string" || !url2) return;
+  void fetch(url2.replace(/\/+$/, "") + "/ack", { cache: "no-store" }).catch(() => {
+  });
+}
 function withTimeout(promise2, ms) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("timeout")), ms);
@@ -29953,7 +29958,11 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           }
           setWatching(true);
         } else {
-          if (value?.result) rememberResult(value.result);
+          if (value?.result) {
+            rememberResult(value.result);
+            const knownChannel = channelUrlOf(value) ?? (stored?.nonce === value.result.nonce ? stored.url : null);
+            if (knownChannel) ackChannel(knownChannel);
+          }
           progressUrl.current = null;
           appliedNonce.current = null;
           setWatching(false);
@@ -29994,6 +30003,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       setHostDown(false);
     };
     const finish = (result2, { refresh = true } = {}) => {
+      if (progressUrl.current) ackChannel(progressUrl.current);
       stop();
       rememberResult(result2);
       setMessage(result2?.message ?? "更新已结束。");
