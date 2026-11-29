@@ -201,7 +201,8 @@ async function run(plan) {
 		await verifyInstalledVersion(plan.profileDir, plan.toVersion);
 		await setProgress("restart-host", {}, { force: true });
 		startedHost = await startHost(plan.restart);
-		await waitForActive({ version: plan.toVersion, nonce: plan.nonce, since: startSince, notPid: plan.host.pid, timeoutMs: 120000 });
+		const active = await waitForActive({ version: plan.toVersion, nonce: plan.nonce, since: startSince, notPid: plan.host.pid, timeoutMs: 120000 });
+		await clearActiveNonce(active);
 		await log("新版本已启动：" + plan.toVersion);
 	} catch (error) {
 		await setProgress("rollback", {}, { force: true });
@@ -441,6 +442,16 @@ async function waitForResultDelivery(server, timeoutMs) {
 		await delay(1000);
 	}
 	return false;
+}
+
+/** Keep the instance and start time; drop the task nonce once confirmed. */
+async function clearActiveNonce(active) {
+	if (!active?.nonce) return;
+	try {
+		await writeJsonAtomic(activePath, { ...active, nonce: null, confirmedAt: new Date().toISOString() });
+	} catch (error) {
+		await log("清理启动任务标记失败：" + (error?.message ?? error));
+	}
 }
 
 async function log(message) {

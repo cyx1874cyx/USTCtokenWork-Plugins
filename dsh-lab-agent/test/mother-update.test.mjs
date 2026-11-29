@@ -296,11 +296,17 @@ test("startup confirmation does not replace the updater's result", async t => {
 	};
 	await writeTaskResult(updater.stateDir, nonce, partial);
 	await updater.markActive();
+	const firstActive = JSON.parse(await readFile(updater.activePath, "utf8"));
+	assert.equal(firstActive.nonce, nonce);
+	assert.ok(firstActive.instance, "the active marker identifies this host instance");
+	await updater.markActive();
+	const secondActive = JSON.parse(await readFile(updater.activePath, "utf8"));
+	assert.equal(secondActive.nonce, nonce, "a repeated check must keep the task nonce");
+	assert.equal(secondActive.instance, firstActive.instance);
+	assert.equal(secondActive.startedAt, firstActive.startedAt);
 	const latest = await readLatestResult(updater.stateDir, updater.resultPath);
 	assert.deepEqual(latest, partial);
-	const active = JSON.parse(await readFile(updater.activePath, "utf8"));
-	assert.equal(active.nonce, nonce);
-	assert.equal(active.version, updater.packageVersion);
+	assert.equal(secondActive.version, updater.packageVersion);
 	await assert.rejects(() => readFile(updater.pendingPath, "utf8"), /ENOENT/);
 });
 

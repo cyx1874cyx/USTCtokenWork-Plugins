@@ -48,6 +48,7 @@ export class MotherUpdater {
 	constructor(ctx, config = {}) {
 		this.ctx = ctx;
 		this.config = config ?? {};
+		this.instance = randomUUID();
 	}
 
 	get home() {
@@ -113,14 +114,19 @@ export class MotherUpdater {
 	async markActive() {
 		try {
 			const pending = await readJson(this.pendingPath, null);
-			const active = {
-				schema: 1,
-				version: this.packageVersion,
-				pid: process.pid,
-				nonce: pending?.nonce ?? null,
-				startedAt: new Date().toISOString()
-			};
-			await writeJsonAtomic(this.activePath, active);
+			const current = await readJson(this.activePath, null);
+			const mine = current?.instance === this.instance && current?.pid === process.pid && current?.version === this.packageVersion;
+			if (!mine) {
+				const active = {
+					schema: 1,
+					version: this.packageVersion,
+					pid: process.pid,
+					instance: this.instance,
+					nonce: pending?.nonce ?? null,
+					startedAt: new Date().toISOString()
+				};
+				await writeJsonAtomic(this.activePath, active);
+			}
 			if (pending?.nonce && pending?.toVersion === this.packageVersion) {
 				// Only mark readiness here. The updater owns the final result and
 				// writes it after the full run, so a partial result (e.g. an extension
