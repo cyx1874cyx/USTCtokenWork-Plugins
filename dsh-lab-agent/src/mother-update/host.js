@@ -37,9 +37,11 @@ export async function acquireLock(path, value) {
 	await mkdir(dirname(path), { recursive: true });
 	const existingNames = await readdir(path).catch(() => null);
 	if (existingNames) {
-		if (existingNames.some(name => name.startsWith("owner-") && name.endsWith(".json"))) return false;
-		// Empty or leftover temporary directory: not a valid lock.
-		await rm(path, { recursive: true, force: true }).catch(() => {});
+		if (existingNames.some(isOwnerFile)) return false;
+		// Only an empty directory may be removed. A recursive delete could erase
+		// a lock that another task publishes between this check and the removal.
+		const removed = await rmdir(path).then(() => true).catch(() => false);
+		if (!removed) return false;
 	} else {
 		const legacy = readJsonFile(path, null);
 		if (legacy && lockActive(legacy)) return false;
@@ -58,8 +60,9 @@ export async function acquireLock(path, value) {
 				if (!["EEXIST", "ENOTEMPTY", "ENOTDIR", "EPERM", "EACCES"].includes(error.code)) throw error;
 				const names = await readdir(path).catch(() => null);
 				if (names) {
-					if (names.some(name => name.startsWith("owner-") && name.endsWith(".json"))) return false;
-					await rm(path, { recursive: true, force: true }).catch(() => {});
+					if (names.some(isOwnerFile)) return false;
+					const removed = await rmdir(path).then(() => true).catch(() => false);
+					if (!removed) return false;
 					continue;
 				}
 				// Legacy single-file lock: never replace a live owner.
@@ -77,7 +80,7 @@ export async function acquireLock(path, value) {
 export async function readLock(path) {
 	const names = await readdir(path).catch(() => null);
 	if (!names) return readJsonFile(path, null);
-	const owner = names.find(name => name.startsWith("owner-") && name.endsWith(".json"));
+	const owner = names.find(isOwnerFile);
 	return owner ? readJson(join(path, owner), null) : null;
 }
 
@@ -91,7 +94,7 @@ export async function updateLockOwner(path, nonce, value) {
 		return true;
 	}
 	for (const name of names) {
-		if (!name.startsWith("owner-") || !name.endsWith(".json")) continue;
+		if (!isOwnerFile(name)) continue;
 		const ownerPath = join(path, name);
 		const lock = await readJson(ownerPath, null);
 		if (lock?.nonce !== nonce) continue;
@@ -119,7 +122,7 @@ export async function releaseLock(path, nonce) {
 		return true;
 	}
 	for (const name of names) {
-		if (!name.startsWith("owner-") || !name.endsWith(".json")) continue;
+		if (!isOwnerFile(name)) continue;
 		const ownerPath = join(path, name);
 		const lock = await readJson(ownerPath, null);
 		if (lock?.nonce !== nonce) continue;
@@ -128,6 +131,10 @@ export async function releaseLock(path, nonce) {
 		return true;
 	}
 	return false;
+}
+
+function isOwnerFile(name) {
+	return name.startsWith("owner-") && name.endsWith(".json");
 }
 
 export function resolveDshHome(explicit) {

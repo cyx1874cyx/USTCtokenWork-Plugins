@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { lstat, mkdtemp, readFile, rm, symlink, unlink, writeFile, mkdir } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, rmdir, symlink, unlink, writeFile, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -238,6 +238,20 @@ test("lock ownership moves to the updater before the host stops", async t => {
 	assert.equal(lockActive(owner), true);
 	assert.equal(await acquireLock(path, { nonce: "other", pid: process.pid, startedAt: new Date().toISOString() }), false);
 	assert.equal(await releaseLock(path, "task"), true);
+});
+
+test("removing an empty lock dir cannot delete a published lock", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-empty-race-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	await mkdir(path);
+	// A saw an empty lock directory, then B cleaned it and published its lock.
+	assert.equal(await acquireLock(path, { nonce: "b", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	// A resumes and may only remove an empty directory.
+	await assert.rejects(() => rmdir(path));
+	assert.equal((await readLock(path))?.nonce, "b");
+	assert.equal(await acquireLock(path, { nonce: "a", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	assert.equal(await releaseLock(path, "b"), true);
 });
 
 test("legacy lock files are read and replaced only when inactive", async t => {
