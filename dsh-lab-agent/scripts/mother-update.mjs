@@ -87,6 +87,7 @@ function setProgress(stage, extra = {}, { force = false } = {}) {
 	if (Number.isFinite(extra.percent)) payload.percent = Math.max(0, Math.min(100, Math.round(extra.percent)));
 	if (Number.isFinite(extra.received)) payload.received = extra.received;
 	if (Number.isFinite(extra.total)) payload.total = extra.total;
+	if (Number.isInteger(plan.progressPort)) payload.port = plan.progressPort;
 	currentProgress = payload;
 	progressWrite = progressWrite.then(() => writeJsonAtomic(progressPath, payload).catch(() => {}));
 	return progressWrite;

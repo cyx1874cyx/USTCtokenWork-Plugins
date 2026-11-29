@@ -247,7 +247,7 @@ test("progress server serves updater state only for its nonce on loopback", asyn
 		port,
 		nonce: "nonce-test",
 		getState: () => ({
-			progress: { schema: 1, nonce: "nonce-test", stage: "install-mother", percent: 50, log: "C:/secret.log" },
+			progress: { schema: 1, nonce: "nonce-test", stage: "install-mother", percent: 50, port: 45678, log: "C:/secret.log" },
 			result: { schema: 1, nonce: "nonce-test", status: "success", log: "C:/secret.log" }
 		})
 	});
@@ -260,6 +260,7 @@ test("progress server serves updater state only for its nonce on loopback", asyn
 	const state = await response.json();
 	assert.equal(state.progress.stage, "install-mother");
 	assert.equal(state.progress.percent, 50);
+	assert.equal(state.progress.port, 45678);
 	assert.equal(state.progress.log, undefined, "log paths stay off the loopback endpoint");
 	assert.equal(state.result.log, undefined);
 	assert.equal((await fetch(base + "/progress/other-nonce")).status, 404);

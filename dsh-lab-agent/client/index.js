@@ -29723,6 +29723,46 @@ var OVERVIEW_BANNER = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(BAN
 var import_react27 = require("react");
 var FINAL_STAGES = /* @__PURE__ */ new Set(["done", "partial", "failed", "rolled-back"]);
 var FINAL_STATUSES = /* @__PURE__ */ new Set(["success", "partial", "failed", "rolled-back"]);
+var CHANNEL_KEY = "ib-mother-update-channel";
+function readChannel() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(CHANNEL_KEY));
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+function rememberChannel(value) {
+  try {
+    sessionStorage.setItem(CHANNEL_KEY, JSON.stringify(value));
+  } catch {
+  }
+}
+function forgetChannel() {
+  try {
+    sessionStorage.removeItem(CHANNEL_KEY);
+  } catch {
+  }
+}
+function channelUrlOf(value) {
+  const progress = value?.progress;
+  if (Number.isInteger(progress?.port) && typeof progress?.nonce === "string") {
+    return "http://127.0.0.1:" + progress.port + "/progress/" + progress.nonce;
+  }
+  return null;
+}
+function withTimeout(promise2, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    promise2.then((value) => {
+      clearTimeout(timer);
+      resolve(value);
+    }, (error62) => {
+      clearTimeout(timer);
+      reject(error62);
+    });
+  });
+}
 var MOTHER_STAGES = [
   { id: "preparing", label: "准备更新" },
   { id: "download-mother", label: "下载安装包" },
@@ -29834,12 +29874,12 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       setDiagBusy(false);
     }
   };
-  const loadUpdate = async () => {
+  const loadUpdate = async ({ quiet = false } = {}) => {
     setUpdateBusy(true);
     try {
       setUpdate(await call("mother_update_check"));
     } catch (reason) {
-      setError(reason.message);
+      if (!quiet) setError(reason.message);
     } finally {
       setUpdateBusy(false);
     }
@@ -29848,14 +29888,40 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
     void refreshDiagnostics();
     void loadUpdate();
     let cancelled = false;
+    const stored = readChannel();
+    if (stored?.url && stored?.nonce) {
+      progressUrl.current = stored.url;
+      appliedNonce.current = stored.nonce;
+      setActions(Array.isArray(stored.actions) ? stored.actions : ["mother"]);
+      setWatching(true);
+    }
     void (async () => {
       try {
         const value = await call("mother_update_status");
         if (cancelled) return;
         setLive(value);
+        const nonce = value?.progress?.nonce ?? value?.pending?.nonce ?? null;
         if (value?.running) {
-          setActions(value?.progress?.actions ?? value?.pending?.actions ?? ["mother"]);
+          const actionsForUpdate = value?.progress?.actions ?? value?.pending?.actions ?? ["mother"];
+          if (nonce && stored?.nonce === nonce && stored.url) {
+            progressUrl.current = stored.url;
+            appliedNonce.current = nonce;
+            setActions(Array.isArray(stored.actions) ? stored.actions : actionsForUpdate);
+          } else {
+            const statusChannel = channelUrlOf(value);
+            progressUrl.current = statusChannel;
+            appliedNonce.current = statusChannel && nonce ? nonce : null;
+            if (statusChannel && nonce) rememberChannel({ nonce, url: statusChannel, actions: actionsForUpdate });
+            else forgetChannel();
+            setActions(actionsForUpdate);
+          }
           setWatching(true);
+        } else {
+          progressUrl.current = null;
+          appliedNonce.current = null;
+          setWatching(false);
+          setActions(null);
+          forgetChannel();
         }
       } catch {
       }
@@ -29876,59 +29942,101 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
   (0, import_react27.useEffect)(() => {
     if (!watching) return void 0;
     let stopped = false;
+    let finished = false;
+    let hostInFlight = false;
     let failures = 0;
+    let channelFailures = 0;
     let polls = 0;
+    const stop = () => {
+      finished = true;
+      setWatching(false);
+      setActions(null);
+      appliedNonce.current = null;
+      progressUrl.current = null;
+      forgetChannel();
+      setHostDown(false);
+    };
+    const finish = (result2, { refresh = true } = {}) => {
+      stop();
+      setMessage(result2?.message ?? "更新已结束。");
+      if (result2) setLive((previous) => ({ ...previous ?? {}, result: result2, running: false }));
+      if (refresh) {
+        void loadUpdate();
+        void refreshDiagnostics();
+      } else {
+        window.setTimeout(() => {
+          void loadUpdate({ quiet: true });
+        }, 5e3);
+      }
+    };
+    const exhausted = () => failures >= 8 && (!progressUrl.current || channelFailures >= 8);
+    const readProgressChannel = async () => {
+      const url2 = progressUrl.current;
+      if (!url2) return null;
+      try {
+        const response = await fetch(url2, { cache: "no-store", signal: AbortSignal.timeout(3e3) });
+        if (!response.ok) throw new Error("progress channel unavailable");
+        const payload = await response.json();
+        channelFailures = 0;
+        if (!stopped && !finished && payload?.progress) {
+          setLive((previous) => ({ ...previous ?? {}, progress: payload.progress, running: true }));
+        }
+        return payload;
+      } catch {
+        channelFailures += 1;
+        return null;
+      }
+    };
     const tick = async () => {
-      if (stopped) return;
+      if (stopped || finished) return;
       polls += 1;
       if (polls > 1200) {
-        setWatching(false);
-        progressUrl.current = null;
+        stop();
         setError("等待更新结果超时，请稍后重新检查。");
         return;
       }
-      try {
-        const value = await call("mother_update_status");
-        if (stopped) return;
-        failures = 0;
-        setHostDown(false);
-        setLive(value);
-        const progress2 = value?.progress;
-        const result2 = value?.result;
-        const resultSettled = !value?.running && Boolean(appliedNonce.current) && result2?.nonce === appliedNonce.current && FINAL_STATUSES.has(result2?.status);
-        const progressSettled = !value?.running && progress2 && FINAL_STAGES.has(progress2.stage) && (!appliedNonce.current || result2?.nonce === appliedNonce.current);
-        const abandoned = !value?.running && Boolean(appliedNonce.current) && (!progress2 || progress2.nonce === appliedNonce.current) && !FINAL_STAGES.has(progress2?.stage) && result2?.nonce !== appliedNonce.current;
-        if (abandoned) {
-          setWatching(false);
-          setActions(null);
-          appliedNonce.current = null;
-          progressUrl.current = null;
-          setError("更新进程已退出，请重新检查更新状态。");
-          void loadUpdate();
-        } else if (resultSettled || progressSettled) {
-          setWatching(false);
-          setActions(null);
-          setMessage(result2?.message ?? "更新已结束。");
-          appliedNonce.current = null;
-          progressUrl.current = null;
-          void loadUpdate();
-          void refreshDiagnostics();
-        }
-      } catch {
-        failures += 1;
-        if (!stopped && failures >= 2) setHostDown(true);
-        if (progressUrl.current && !stopped) {
-          try {
-            const response = await fetch(progressUrl.current, { cache: "no-store" });
-            if (response.ok) {
-              const payload = await response.json();
-              if (!stopped && payload?.progress) {
-                setLive((previous) => ({ ...previous ?? {}, progress: payload.progress, running: true }));
-              }
-            }
-          } catch {
+      const channel = readProgressChannel();
+      if (!hostInFlight) {
+        hostInFlight = true;
+        try {
+          const value = await withTimeout(call("mother_update_status"), 4e3);
+          if (stopped || finished) return;
+          failures = 0;
+          setHostDown(false);
+          setLive(value);
+          const statusChannel = channelUrlOf(value);
+          if (value?.running && statusChannel && progressUrl.current !== statusChannel) {
+            progressUrl.current = statusChannel;
+            rememberChannel({ nonce: value.progress.nonce, url: statusChannel, actions: value.progress.actions ?? value.pending?.actions ?? ["mother"] });
           }
+          const progress2 = value?.progress;
+          const result2 = value?.result;
+          const resultSettled = !value?.running && Boolean(appliedNonce.current) && result2?.nonce === appliedNonce.current && FINAL_STATUSES.has(result2?.status);
+          const progressSettled = !value?.running && progress2 && FINAL_STAGES.has(progress2.stage) && (!appliedNonce.current || result2?.nonce === appliedNonce.current);
+          const abandoned = !value?.running && Boolean(appliedNonce.current) && (!progress2 || progress2.nonce === appliedNonce.current) && !FINAL_STAGES.has(progress2?.stage) && result2?.nonce !== appliedNonce.current;
+          if (abandoned) {
+            stop();
+            setError("更新进程已退出，请重新检查更新状态。");
+            void loadUpdate();
+          } else if (resultSettled || progressSettled) {
+            finish(result2);
+          }
+        } catch {
+          failures += 1;
+          if (!stopped && !finished && failures >= 2) setHostDown(true);
+        } finally {
+          hostInFlight = false;
         }
+      }
+      const payload = await channel;
+      if (stopped || finished) return;
+      if (payload?.result && FINAL_STATUSES.has(payload.result.status) && payload.result.nonce === appliedNonce.current) {
+        finish(payload.result, { refresh: false });
+        return;
+      }
+      if (exhausted()) {
+        stop();
+        setError("宿主长时间未恢复，请手动重启 iBrain Lab 后重新检查。");
       }
     };
     const timer = setInterval(() => void tick(), 1500);
@@ -29949,6 +30057,8 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       const value = await call("mother_update_apply", { actions: next });
       appliedNonce.current = value?.nonce ?? null;
       progressUrl.current = value?.progressUrl ?? null;
+      if (value?.nonce && value?.progressUrl) rememberChannel({ nonce: value.nonce, url: value.progressUrl, actions: next });
+      else forgetChannel();
       setActions(next);
       setMessage(value?.message ?? "更新器已启动。");
       setWatching(true);
