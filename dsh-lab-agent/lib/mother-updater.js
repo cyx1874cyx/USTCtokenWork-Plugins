@@ -127,12 +127,9 @@ export class MotherUpdater {
 				};
 				await writeJsonAtomic(this.activePath, active);
 			}
-			if (pending?.nonce && pending?.toVersion === this.packageVersion) {
-				// Only mark readiness here. The updater owns the final result and
-				// writes it after the full run, so a partial result (e.g. an extension
-				// failure) and its log are not replaced by a startup success.
-				await rm(this.pendingPath, { force: true });
-			}
+			// Do not consume the pending task here: the independent updater removes
+			// it only after persisting the final result, so a crash leaves the task
+			// available for timeout recovery.
 		} catch (error) {
 			this.ctx?.logger?.warn?.("mother updater: cannot write active marker", error);
 		}
@@ -152,19 +149,21 @@ export class MotherUpdater {
 		const lock = await readJson(this.lockPath, null);
 		const progress = await readJson(this.progressPath, null);
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
-			const timedOut = {
-				schema: 1,
-				nonce: pending.nonce,
-				status: "failed",
-				fromVersion: pending.fromVersion,
-				toVersion: pending.toVersion,
-				actions: pending.actions,
-				startedAt: pending.createdAt,
-				finishedAt: new Date().toISOString(),
-				message: "更新器已超时退出，已清理未完成的更新"
-			};
-			await writeTaskResult(this.stateDir, pending.nonce, timedOut);
-			result = timedOut;
+			// A result written just before a crash must not be replaced by a timeout.
+			if (!(await readTaskResult(this.stateDir, pending.nonce))) {
+				await writeTaskResult(this.stateDir, pending.nonce, {
+					schema: 1,
+					nonce: pending.nonce,
+					status: "failed",
+					fromVersion: pending.fromVersion,
+					toVersion: pending.toVersion,
+					actions: pending.actions,
+					startedAt: pending.createdAt,
+					finishedAt: new Date().toISOString(),
+					message: "更新器已超时退出，已清理未完成的更新"
+				});
+				result = await readLatestResult(this.stateDir, this.resultPath);
+			}
 			await rm(this.pendingPath, { force: true });
 			await releaseLock(this.lockPath, pending.nonce);
 			pending = null;

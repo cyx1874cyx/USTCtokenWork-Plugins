@@ -307,7 +307,8 @@ test("startup confirmation does not replace the updater's result", async t => {
 	const latest = await readLatestResult(updater.stateDir, updater.resultPath);
 	assert.deepEqual(latest, partial);
 	assert.equal(secondActive.version, updater.packageVersion);
-	await assert.rejects(() => readFile(updater.pendingPath, "utf8"), /ENOENT/);
+	const pending = JSON.parse(await readFile(updater.pendingPath, "utf8"));
+	assert.equal(pending.nonce, nonce, "the updater cleans the pending task after saving the result");
 });
 
 test("status exposes updater progress and only tails the finished update log", async t => {
