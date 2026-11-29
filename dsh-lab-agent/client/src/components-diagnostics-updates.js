@@ -245,7 +245,8 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 				} else {
 					if (value?.result) {
 						rememberResult(value.result);
-						const knownChannel = channelUrlOf(value) ?? (stored?.nonce === value.result.nonce ? stored.url : null);
+						const statusChannel = value.progress?.nonce === value.result.nonce ? channelUrlOf(value) : null;
+						const knownChannel = statusChannel ?? (stored?.nonce === value.result.nonce ? stored.url : null);
 						if (knownChannel) ackChannel(knownChannel);
 					}
 					progressUrl.current = null;

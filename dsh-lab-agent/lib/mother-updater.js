@@ -122,7 +122,7 @@ export class MotherUpdater {
 			};
 			await writeJsonAtomic(this.activePath, active);
 			if (pending?.nonce && pending?.toVersion === this.packageVersion) {
-				await withResultLock(this.resultPath, () => writeJsonAtomic(this.resultPath, {
+				await withResultLock(this.resultPath, lock => lock.write({
 					schema: 1,
 					nonce: pending.nonce,
 					status: "success",
@@ -154,7 +154,7 @@ export class MotherUpdater {
 		const lock = await readJson(this.lockPath, null);
 		const progress = await readJson(this.progressPath, null);
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
-			await withResultLock(this.resultPath, () => writeJsonAtomic(this.resultPath, {
+			await withResultLock(this.resultPath, resultLock => resultLock.write({
 				schema: 1,
 				nonce: pending.nonce,
 				status: "failed",
@@ -345,12 +345,12 @@ export class MotherUpdater {
 	 * its late exit must not replace that newer success with a stale failure.
 	 */
 	async writeFallbackFailure(nonce, launchedAt, message) {
-		await withResultLock(this.resultPath, async () => {
-			const result = await readJson(this.resultPath, null);
+		await withResultLock(this.resultPath, async lock => {
+			const result = await lock.read();
 			if (result?.nonce === nonce) return;
 			const finishedAt = Date.parse(result?.finishedAt ?? "");
 			if (Number.isFinite(finishedAt) && finishedAt >= launchedAt) return;
-			await writeJsonAtomic(this.resultPath, {
+			await lock.write({
 				schema: 1,
 				nonce,
 				status: "failed",

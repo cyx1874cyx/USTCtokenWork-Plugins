@@ -239,28 +239,28 @@ test("result writes are serialized across late writers", async t => {
 	const order = [];
 	let release = () => {};
 	const held = new Promise(resolvePromise => { release = resolvePromise; });
-	const first = withResultLock(path, async () => {
+	const first = withResultLock(path, async lock => {
 		order.push("first-start");
 		await held;
-		await writeFile(path, "first");
+		await lock.write({ writer: "first" });
 		order.push("first-end");
 	});
 	while (!order.includes("first-start")) await new Promise(resolvePromise => setTimeout(resolvePromise, 20));
 	let secondStarted = false;
-	const second = withResultLock(path, async () => {
+	const second = withResultLock(path, async lock => {
 		secondStarted = true;
-		await writeFile(path, "second");
+		await lock.write({ writer: "second" });
 	});
 	await new Promise(resolvePromise => setTimeout(resolvePromise, 150));
 	assert.equal(secondStarted, false, "a second writer waits for the lock");
 	release();
 	await Promise.all([first, second]);
 	assert.equal(secondStarted, true);
-	assert.equal(await readFile(path, "utf8"), "second");
+	assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { writer: "second" });
 	assert.deepEqual(order, ["first-start", "first-end"]);
 });
 
-test("a stale takeover survives the slow writer's late release", async t => {
+test("a taken-over writer cannot commit over its successor", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-result-takeover-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const path = join(root, "result.json");
@@ -268,22 +268,27 @@ test("a stale takeover survives the slow writer's late release", async t => {
 	let releaseFirst = () => {};
 	const firstHeld = new Promise(resolvePromise => { releaseFirst = resolvePromise; });
 	let firstStarted = false;
-	const first = withResultLock(path, async () => {
+	let firstWrite = null;
+	const first = withResultLock(path, async lock => {
 		firstStarted = true;
 		await firstHeld;
+		firstWrite = await lock.write({ writer: "first" });
 	}, { staleMs: 100, timeoutMs: 5000, heartbeat: false });
 	while (!firstStarted) await sleep(20);
 	await sleep(200);
 	let releaseSecond = () => {};
 	const secondHeld = new Promise(resolvePromise => { releaseSecond = resolvePromise; });
 	let secondStarted = false;
-	const second = withResultLock(path, async () => {
+	const second = withResultLock(path, async lock => {
 		secondStarted = true;
+		await lock.write({ writer: "second" });
 		await secondHeld;
 	}, { staleMs: 100, timeoutMs: 5000 });
 	while (!secondStarted) await sleep(20);
 	releaseFirst();
 	await first;
+	assert.equal(firstWrite, false, "a taken-over writer must not commit");
+	assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { writer: "second" });
 	let thirdStarted = false;
 	const third = withResultLock(path, async () => { thirdStarted = true; }, { staleMs: 100, timeoutMs: 5000 });
 	await sleep(200);
@@ -344,7 +349,7 @@ test("progress server serves updater state only for its nonce on loopback", asyn
 	assert.equal(state.progress.port, 45678);
 	assert.equal(state.progress.log, undefined, "log paths stay off the loopback endpoint");
 	assert.equal(state.result.log, undefined);
-	assert.equal(server.delivered, true, "serving a final result counts as delivery");
+	assert.equal(server.delivered, false, "serving a response is not proof that the client read it");
 	assert.equal((await fetch(base + "/progress/other-nonce")).status, 404);
 	assert.equal((await fetch(base + "/progress/nonce-test", { method: "OPTIONS" })).status, 204);
 	const ackPort = await findFreeLoopbackPort();

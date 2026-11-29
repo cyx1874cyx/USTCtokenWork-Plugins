@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /**
  * Serialize result.json updates across the host and the detached updater.
- * Writers decide and write while holding this lock, so a late crash record
- * cannot race a newer result that was written between its read and its write.
- * The lock carries an owner token so a slow writer whose lock was taken over
- * as stale never removes the lock of the writer that succeeded it.
+ * Writers read and commit while holding this lock, and a commit re-checks the
+ * owner token right before replacing the file, so a writer whose lock was taken
+ * over as stale can no longer overwrite the result of its successor.
  */
 export async function withResultLock(path, run, { timeoutMs = 15000, staleMs = 10000, heartbeat = true } = {}) {
 	const lockPath = path + ".lock";
@@ -48,11 +47,46 @@ export async function withResultLock(path, run, { timeoutMs = 15000, staleMs = 1
 		: null;
 	heartbeatTimer?.unref?.();
 	try {
-		return await run();
+		return await run({
+			read: () => readJsonFile(path),
+			write: value => commitResult(path, lockPath, token, value)
+		});
 	} finally {
 		if (heartbeatTimer) clearInterval(heartbeatTimer);
 		await handle.close().catch(() => {});
 		await releaseIfOwner(lockPath, token);
+	}
+}
+
+async function commitResult(path, lockPath, token, value) {
+	const temporary = path + ".tmp-" + process.pid + "-" + randomUUID();
+	try {
+		await writeFile(temporary, JSON.stringify(value, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+		if (!(await isOwner(lockPath, token))) {
+			await rm(temporary, { force: true });
+			return false;
+		}
+		await rename(temporary, path);
+		return true;
+	} catch (error) {
+		await rm(temporary, { force: true }).catch(() => {});
+		throw error;
+	}
+}
+
+async function readJsonFile(path) {
+	try {
+		return JSON.parse(await readFile(path, "utf8"));
+	} catch {
+		return null;
+	}
+}
+
+async function isOwner(lockPath, token) {
+	try {
+		return (await readFile(lockPath, "utf8")) === token;
+	} catch {
+		return false;
 	}
 }
 
@@ -72,8 +106,6 @@ async function clearStaleLock(lockPath, staleMs) {
 }
 
 async function releaseIfOwner(lockPath, token) {
-	try {
-		const current = await readFile(lockPath, "utf8");
-		if (current === token) await rm(lockPath, { force: true });
-	} catch { /* Already removed or replaced by another writer. */ }
+	if (!(await isOwner(lockPath, token))) return;
+	await rm(lockPath, { force: true }).catch(() => {});
 }

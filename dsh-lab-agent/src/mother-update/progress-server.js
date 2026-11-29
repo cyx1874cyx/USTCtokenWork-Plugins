@@ -68,9 +68,7 @@ export function startProgressServer({ port, nonce, getState, onError }) {
 				send(404, { error: "not-found" });
 				return;
 			}
-			const state = publicState(getState?.() ?? {});
-			if (state.result?.nonce === nonce) server.delivered = true;
-			send(200, state);
+			send(200, publicState(getState?.() ?? {}));
 		});
 		server.delivered = false;
 		server.on("error", error => {

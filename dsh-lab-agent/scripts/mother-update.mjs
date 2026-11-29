@@ -133,7 +133,8 @@ try {
 	result = { schema: 1, nonce: plan.nonce, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: error?.message ?? String(error), log: logPath };
 }
 currentResult = result;
-await withResultLock(resultPath, () => writeJsonAtomic(resultPath, result));
+const saved = await withResultLock(resultPath, lock => lock.write(result));
+if (!saved) await log("结果文件由并发任务接管，保留其写入的结果");
 await setProgress(
 	result.status === "success" ? "done" : result.status === "partial" ? "partial" : result.status === "rolled-back" ? "rolled-back" : "failed",
 	result.status === "success" ? { percent: 100 } : {},
@@ -150,7 +151,7 @@ await log("更新结束：" + result.status + " / " + (result.message ?? ""));
 if (progressServer) {
 	if (result.status === "failed" && hostStoppedAt) {
 		await log("等待客户端读取失败结果（最长 24 小时）");
-		await waitForResultDelivery(progressServer, plan, 24 * 60 * 60 * 1000);
+		await waitForResultDelivery(progressServer, 24 * 60 * 60 * 1000);
 	} else {
 		await delay(15000);
 	}
@@ -435,12 +436,10 @@ function delay(ms) {
 	return new Promise(resolvePromise => setTimeout(resolvePromise, ms));
 }
 
-async function waitForResultDelivery(server, plan, timeoutMs) {
+async function waitForResultDelivery(server, timeoutMs) {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		if (server.delivered) return true;
-		const lock = await readJson(lockPath, null);
-		if (lockActive(lock) && lock.nonce !== plan.nonce) return true;
 		await delay(1000);
 	}
 	return false;
