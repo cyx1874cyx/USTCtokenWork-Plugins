@@ -2,23 +2,23 @@
   "schema": 1,
   "channel": "rc",
   "package": "dsh-lab-agent",
-  "version": "0.8.0-rc.24",
-  "publishedAt": "2026-11-29T09:52:13.000Z",
+  "version": "0.8.0-rc.25",
+  "publishedAt": "2026-11-29T10:57:20.000Z",
   "host": {
     "min": "0.2.0-rc.1"
   },
   "mandatory": false,
-  "rollbackTo": "0.8.0-rc.23",
-  "notes": "母插件 0.8.0-rc.24：课题概览新增「诊断与更新」入口，更新时可查看下载、安装、宿主停机与重启进度，重启前提示保存，关闭浮窗后仍可补读最终结果。",
+  "rollbackTo": "0.8.0-rc.24",
+  "notes": "母插件 0.8.0-rc.25：OTA 测试包，仅版本号递增，代码与 0.8.0-rc.24 相同。",
   "modes": {
     "profile": {
       "package": "dsh-lab-agent",
       "artifacts": [
         {
           "id": "release",
-          "url": "./dsh-lab-agent-0.8.0-rc.24.tgz",
-          "size": 230061824,
-          "sha256": "eb01a8fb64f3aaacea2c8fe87b5f6e6bd7939b35f1b026a6c58bfa641d4e4fcf"
+          "url": "./dsh-lab-agent-0.8.0-rc.25.tgz",
+          "size": 230061814,
+          "sha256": "bb1198b33bcfccde455de574da2e0f64467761f598db94a7041c05e4dbd1d9b2"
         }
       ]
     }

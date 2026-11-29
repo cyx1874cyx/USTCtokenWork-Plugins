@@ -15,3 +15,4 @@ e65b7a8fa49d8461cc0623bdeca2f7c0c3a9f2d0da771f4f2f7dfa77e6ada231  subplugins.cat
 c51d6feee2aafd6d0a6df85bd0237f9633103b1144dc32b2a395e33bedfb67d1  dsh-lab-agent-0.8.0-rc.22.tgz
 658295ebc3454ce7b2fdc3e0894d3184a28cc2103d2244a685f1ecda1abdaf0d  dsh-lab-agent-0.8.0-rc.23.tgz
 eb01a8fb64f3aaacea2c8fe87b5f6e6bd7939b35f1b026a6c58bfa641d4e4fcf  dsh-lab-agent-0.8.0-rc.24.tgz
+bb1198b33bcfccde455de574da2e0f64467761f598db94a7041c05e4dbd1d9b2  dsh-lab-agent-0.8.0-rc.25.tgz
