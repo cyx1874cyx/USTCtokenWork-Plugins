@@ -22,7 +22,7 @@ export function serializeLabTasks(name, version, global, tables) {
 	return `${JSON.stringify(document, null, 2)}\n`;
 }
 
-export async function writeJsonAtomic(path, text, { wait, renameFile = rename, remove = rm } = {}) {
+export async function writeJsonAtomic(path, text, { wait, renameFile = rename, remove = rm, syncDirectory = fsyncDirectory } = {}) {
 	await mkdir(dirname(path), { recursive: true });
 	const temporary = join(dirname(path), `.${randomUUID()}.tmp`);
 	try {
@@ -34,18 +34,27 @@ export async function writeJsonAtomic(path, text, { wait, renameFile = rename, r
 	}
 	try {
 		await retryTransientWindows(() => renameFile(temporary, path), { wait });
+		await syncDirectory(dirname(path));
 	} catch (error) {
 		await remove(temporary, { force: true }).catch(() => {});
 		throw error;
 	}
 }
 
+/** POSIX 上同步父目录，让已报告成功的替换在掉电后仍然存在；Windows 不支持目录 fsync。 */
+export async function fsyncDirectory(path) {
+	if (process.platform === 'win32') return;
+	const handle = await open(path, 'r');
+	try { await handle.sync(); } finally { await handle.close(); }
+}
+
 class RetryingSingleUnit {
-	constructor(descriptor, path, snapshot) {
+	constructor(descriptor, path, snapshot, release) {
 		this.descriptor = descriptor;
 		this.path = path;
 		this.closed = false;
 		this.inFlight = new Set();
+		this.release = release;
 		this.global = snapshot?.global ?? null;
 		this.tables = new Map(descriptor.tables.map(table => [table, new Map(Object.entries(snapshot?.tables?.[table] ?? {}))]));
 	}
@@ -93,9 +102,11 @@ class RetryingSingleUnit {
 		catch (error) { this.global = previous; throw error; }
 	}
 	async close() {
-		if (this.closed) { await Promise.allSettled(this.inFlight); return; }
-		this.closed = true;
-		await Promise.allSettled(this.inFlight);
+		if (!this.closed) {
+			this.closed = true;
+			await Promise.allSettled(this.inFlight);
+		}
+		await this.release();
 	}
 	publish() {
 		const write = writeJsonAtomic(this.path, serializeLabTasks(this.descriptor.name, this.descriptor.version, this.global, this.tables));
@@ -114,8 +125,19 @@ async function openRetryingUnit(descriptor, root, openBase) {
 	if (descriptor.layout !== undefined && descriptor.layout !== 'single') throw new Error(`unit '${descriptor.name}': unsupported layout '${descriptor.layout}'`);
 	const base = await openBase();
 	let snapshot;
-	try { snapshot = await base.loadAll(); } finally { await base.close(); }
-	return new RetryingSingleUnit(descriptor, join(root, `${descriptor.name}.json`), snapshot);
+	try { snapshot = await base.loadAll(); }
+	catch (error) { await base.close().catch(() => {}); throw error; }
+	let released = false;
+	const baseClose = base.close.bind(base);
+	const release = async () => {
+		if (released) return;
+		released = true;
+		await baseClose();
+	};
+	const unit = new RetryingSingleUnit(descriptor, join(root, `${descriptor.name}.json`), snapshot, release);
+	// 替代单元不在宿主的 open 表里：宿主关闭单元时一并关闭本句柄并等待在途写入。
+	base.close = () => unit.close();
+	return unit;
 }
 
 function jsonBackend(ctx) {
