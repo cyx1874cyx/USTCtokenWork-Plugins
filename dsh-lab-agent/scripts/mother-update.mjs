@@ -141,9 +141,11 @@ const pending = await readJson(pendingPath, null);
 if (!pending || pending.nonce === plan.nonce) await rm(pendingPath, { force: true });
 await releaseLock(lockPath, plan.nonce);
 await log("更新结束：" + result.status + " / " + (result.message ?? ""));
-// Keep the final state readable for a few poll cycles so a dialog that is
-// watching only the loopback channel cannot miss the result.
-if (progressServer) await delay(15000);
+// Keep the final state readable so a dialog that is watching only the loopback
+// channel cannot miss the result. A failed update may leave the host down, so
+// its channel stays up long enough for the dialog to be closed and reopened.
+const graceMs = result.status === "failed" ? 5 * 60 * 1000 : 15000;
+if (progressServer) await delay(graceMs);
 try { progressServer?.close(); } catch { /* The process exits below. */ }
 process.exit(result.status === "failed" ? 1 : 0);
 

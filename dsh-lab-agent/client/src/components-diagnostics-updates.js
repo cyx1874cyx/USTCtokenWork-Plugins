@@ -5,6 +5,7 @@ import { CHECKS, diagnosticStatus, runDiagnostics } from "./components-diagnosti
 const FINAL_STAGES = new Set(["done", "partial", "failed", "rolled-back"]);
 const FINAL_STATUSES = new Set(["success", "partial", "failed", "rolled-back"]);
 const CHANNEL_KEY = "ib-mother-update-channel";
+const RESULT_KEY = "ib-mother-update-result";
 
 function readChannel() {
 	try {
@@ -21,6 +22,20 @@ function rememberChannel(value) {
 
 function forgetChannel() {
 	try { sessionStorage.removeItem(CHANNEL_KEY); } catch { /* 存储可能被禁用。 */ }
+}
+
+function readResult() {
+	try {
+		const value = JSON.parse(sessionStorage.getItem(RESULT_KEY));
+		return value && typeof value === "object" ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+function rememberResult(result) {
+	if (!result?.nonce) return;
+	try { sessionStorage.setItem(RESULT_KEY, JSON.stringify(result)); } catch { /* 存储可能被禁用。 */ }
 }
 
 function channelUrlOf(value) {
@@ -155,6 +170,7 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 	const [hostDown, setHostDown] = useState(false);
 	const appliedNonce = useRef(null);
 	const progressUrl = useRef(null);
+	const applyGeneration = useRef(0);
 
 	const refreshDiagnostics = async () => {
 		setDiagBusy(true);
@@ -180,6 +196,9 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 		void refreshDiagnostics();
 		void loadUpdate();
 		let cancelled = false;
+		const storedResult = readResult();
+		if (storedResult) setLive({ result: storedResult });
+		const generation = applyGeneration.current;
 		const stored = readChannel();
 		if (stored?.url && stored?.nonce) {
 			// Restore the independent progress channel after closing/reopening the
@@ -193,8 +212,13 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 			try {
 				const value = await call("mother_update_status");
 				if (cancelled) return;
-				applyStatus(value);
 				const nonce = value?.progress?.nonce ?? value?.pending?.nonce ?? null;
+				if (applyGeneration.current !== generation) {
+					// An apply started while this snapshot was in flight. Only accept a
+					// snapshot that confirms the newer task, never one that aborts it.
+					if (!value?.running || !nonce || nonce !== appliedNonce.current) return;
+				}
+				applyStatus(value);
 				if (value?.running) {
 					const actionsForUpdate = value?.progress?.actions ?? value?.pending?.actions ?? ["mother"];
 					if (nonce && stored?.nonce === nonce && stored.url) {
@@ -202,7 +226,10 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 						appliedNonce.current = nonce;
 						setActions(Array.isArray(stored.actions) ? stored.actions : actionsForUpdate);
 					} else {
-						const statusChannel = channelUrlOf(value);
+						// Keep the channel handed back by a just-started apply when the
+						// status snapshot predates its progress file.
+						const ownChannel = nonce && appliedNonce.current === nonce ? progressUrl.current : null;
+						const statusChannel = channelUrlOf(value) ?? ownChannel;
 						progressUrl.current = statusChannel;
 						appliedNonce.current = statusChannel && nonce ? nonce : null;
 						if (statusChannel && nonce) rememberChannel({ nonce, url: statusChannel, actions: actionsForUpdate });
@@ -211,6 +238,7 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 					}
 					setWatching(true);
 				} else {
+					if (value?.result) rememberResult(value.result);
 					progressUrl.current = null;
 					appliedNonce.current = null;
 					setWatching(false);
@@ -251,6 +279,7 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 		};
 		const finish = (result, { refresh = true } = {}) => {
 			stop();
+			rememberResult(result);
 			setMessage(result?.message ?? "更新已结束。");
 			if (result) setLive(previous => ({ ...(previous ?? {}), result, running: false }));
 			if (refresh) {
@@ -356,6 +385,7 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 		setMessage("");
 		try {
 			const value = await call("mother_update_apply", { actions: next });
+			applyGeneration.current += 1;
 			appliedNonce.current = value?.nonce ?? null;
 			progressUrl.current = value?.progressUrl ?? null;
 			if (value?.nonce && value?.progressUrl) rememberChannel({ nonce: value.nonce, url: value.progressUrl, actions: next });
