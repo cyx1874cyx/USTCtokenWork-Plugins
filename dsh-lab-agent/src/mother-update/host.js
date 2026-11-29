@@ -3,7 +3,8 @@
  * Kept free of Electron imports so the updater can run with plain Node.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import semver from "semver";
@@ -28,31 +29,114 @@ export function lockActive(lock, now = Date.now()) {
 	return Number.isFinite(started) && now - started < LOCK_STALE_MS;
 }
 
-/** Exclusive lock creation; the loser must not touch the winner's state. */
-export async function acquireLock(path, value) {
+/**
+ * Publish the lock and its owner in one atomic rename, then move ownership to
+ * the detached updater before the host stops so the lock stays live.
+ */
+export async function acquireLock(path, value, { beforeEmptyCleanup } = {}) {
 	await mkdir(dirname(path), { recursive: true });
-	let handle;
-	try {
-		handle = await open(path, "wx", 0o600);
-	} catch (error) {
-		if (error.code === "EEXIST") return false;
-		throw error;
+	const existingNames = await readdir(path).catch(() => null);
+	if (existingNames) {
+		if (existingNames.some(isOwnerFile)) return false;
+		// Only an empty directory may be removed. A recursive delete could erase
+		// a lock that another task publishes between this check and the removal.
+		await beforeEmptyCleanup?.();
+		const removed = await rmdir(path).then(() => true).catch(() => false);
+		if (!removed) return false;
+	} else {
+		const legacy = readJsonFile(path, null);
+		if (legacy && lockActive(legacy)) return false;
+		await rm(path, { force: true }).catch(() => {});
 	}
+	const temporary = path + ".acquire-" + randomUUID();
+	await mkdir(temporary, { mode: 0o700 });
+	const ownerPath = join(temporary, "owner-" + randomUUID() + ".json");
+	await writeFile(ownerPath, JSON.stringify(value, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
 	try {
-		await handle.writeFile(JSON.stringify(value, null, 2) + "\n", "utf8");
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			try {
+				await rename(temporary, path);
+				return true;
+			} catch (error) {
+				if (!["EEXIST", "ENOTEMPTY", "ENOTDIR", "EPERM", "EACCES"].includes(error.code)) throw error;
+				const names = await readdir(path).catch(() => null);
+				if (names) {
+					if (names.some(isOwnerFile)) return false;
+					await beforeEmptyCleanup?.();
+					const removed = await rmdir(path).then(() => true).catch(() => false);
+					if (!removed) return false;
+					continue;
+				}
+				// Legacy single-file lock: never replace a live owner.
+				const legacy = readJsonFile(path, null);
+				if (legacy && lockActive(legacy)) return false;
+				await rm(path, { force: true }).catch(() => {});
+			}
+		}
+		return false;
 	} finally {
-		await handle.close();
+		await rm(temporary, { recursive: true, force: true }).catch(() => {});
 	}
-	return true;
+}
+
+export async function readLock(path) {
+	const names = await readdir(path).catch(() => null);
+	if (!names) return readJsonFile(path, null);
+	const owner = names.find(isOwnerFile);
+	return owner ? readJson(join(path, owner), null) : null;
+}
+
+/** Move a lock to its new owner without releasing the directory. */
+export async function updateLockOwner(path, nonce, value) {
+	const names = await readdir(path).catch(() => null);
+	if (!names) {
+		const legacy = readJsonFile(path, null);
+		if (legacy?.nonce !== nonce) return false;
+		await writeJsonAtomic(path, value);
+		return true;
+	}
+	for (const name of names) {
+		if (!isOwnerFile(name)) continue;
+		const ownerPath = join(path, name);
+		const lock = await readJson(ownerPath, null);
+		if (lock?.nonce !== nonce) continue;
+		const temporary = ownerPath + ".tmp-" + randomUUID();
+		try {
+			await writeFile(temporary, JSON.stringify(value, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+			await rename(temporary, ownerPath);
+		} catch (error) {
+			await rm(temporary, { force: true }).catch(() => {});
+			throw error;
+		}
+		return true;
+	}
+	return false;
 }
 
 /** Remove a lock only when the caller owns its nonce. */
 export async function releaseLock(path, nonce) {
 	if (!nonce) return false;
-	const lock = readJsonFile(path, null);
-	if (lock?.nonce !== nonce) return false;
-	await rm(path, { force: true });
-	return true;
+	const names = await readdir(path).catch(() => null);
+	if (!names) {
+		const legacy = readJsonFile(path, null);
+		if (legacy?.nonce !== nonce) return false;
+		await rm(path, { force: true });
+		return true;
+	}
+	for (const name of names) {
+		if (!isOwnerFile(name)) continue;
+		const ownerPath = join(path, name);
+		const lock = await readJson(ownerPath, null);
+		if (lock?.nonce !== nonce) continue;
+		await rm(ownerPath, { force: true });
+		await rmdir(path).catch(() => {});
+		return true;
+	}
+	return false;
+}
+
+function isOwnerFile(name) {
+	return name.startsWith("owner-") && name.endsWith(".json");
 }
 
 export function resolveDshHome(explicit) {

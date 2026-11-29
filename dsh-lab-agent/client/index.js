@@ -30,9 +30,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/jszip/dist/jszip.min.js
+// node_modules/.pnpm/jszip@3.10.2/node_modules/jszip/dist/jszip.min.js
 var require_jszip_min = __commonJS({
-  "C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/jszip/dist/jszip.min.js"(exports, module2) {
+  "node_modules/.pnpm/jszip@3.10.2/node_modules/jszip/dist/jszip.min.js"(exports, module2) {
     !function(e) {
       if ("object" == typeof exports && "undefined" != typeof module2) module2.exports = e();
       else if ("function" == typeof define && define.amd) define([], e);
@@ -3074,6 +3074,99 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-modal-card p{margin:0 0 14px;color:var(--ib-muted,#64748b);font-size:13.5px;line-height:1.6}
 .ib-overview-modal-card input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;box-sizing:border-box}
 .ib-overview-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+/* 诊断与更新：课题概览右上入口与合并弹窗 */
+.ib-du-modal{position:fixed;inset:0;z-index:9200;display:grid;place-items:center;background:rgba(15,23,42,.38);padding:24px}
+.ib-du-card{position:relative;width:min(560px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
+.ib-du-head{flex:none;display:flex;align-items:center;gap:12px;padding:18px 20px 12px}
+.ib-du-head-icon{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:#e7f8f1;color:#0f766e}
+.ib-du-head h2{flex:1;margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
+.ib-du-close{flex:none;width:32px;height:32px;display:grid;place-items:center;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#64748b;cursor:pointer}
+.ib-du-close:hover{background:#f8fafc;border-color:#cbd5e1;color:#0f172a}
+.ib-du-body{flex:1;min-height:0;overflow:auto;padding:2px 20px 16px;display:grid;gap:18px;align-content:start}
+.ib-du-message{padding:9px 12px;border-radius:9px;background:#effaf6;border:1px solid #c8eadf;color:#0f766e;font-size:12.5px;line-height:1.6}
+.ib-du-section{display:grid;gap:10px}
+.ib-du-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.ib-du-section-head h3{margin:0;font-size:16px;font-weight:700;color:#0f172a}
+.ib-du-section-head small{color:#94a3b8;font-size:12px}
+.ib-du-diag{border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff}
+.ib-du-diag-grid{display:grid;grid-template-columns:1fr 1fr;column-gap:22px;padding:8px 14px}
+.ib-du-diag-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;font-size:13px;color:#334155;min-width:0}
+.ib-du-diag-row>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-du-diag-status{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:12.5px;color:#0f766e}
+.ib-du-diag-status i{width:7px;height:7px;border-radius:50%;background:#0f9d76}
+.ib-du-diag-status[data-tone=idle]{color:#94a3b8}
+.ib-du-diag-status[data-tone=idle] i{background:#cbd5e1}
+.ib-du-diag-status[data-tone=bad]{color:#c2410c}
+.ib-du-diag-status[data-tone=bad] i{background:#e11d48}
+.ib-du-detail{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;border-top:1px solid #eef2f5;background:#fff;color:#0f766e;padding:10px 14px;font:inherit;font-size:13px;cursor:pointer}
+.ib-du-detail:hover{background:#f6fbf9}
+.ib-du-detail svg{transition:transform .18s}
+.ib-du-detail[aria-expanded=true] svg{transform:rotate(180deg)}
+.ib-du-report{margin:0;padding:0 14px 12px;max-height:220px;overflow:auto;font:11.5px/1.55 ui-monospace,Consolas,monospace;color:#475569;white-space:pre-wrap;word-break:break-word;background:#fff}
+.ib-du-plugin{border:1px solid #e2e8f0;border-radius:12px;background:#fff;padding:14px;display:grid;gap:12px}
+.ib-du-plugin-head{display:flex;align-items:center;gap:10px;min-width:0}
+.ib-du-plugin-icon{flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:#e7f8f1;color:#0f766e}
+.ib-du-plugin-title{flex:1;min-width:0}
+.ib-du-plugin-title b{display:block;font-size:15px;color:#0f172a}
+.ib-du-plugin-title small{display:block;margin-top:1px;font-size:12px;color:#64748b}
+.ib-du-badge{display:inline-flex;align-items:center;gap:6px;flex:none;border-radius:999px;padding:2px 9px;font-size:12px;color:#0f766e;background:#effaf6;border:1px solid #c8eadf;white-space:nowrap}
+.ib-du-badge i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.ib-du-badge[data-tone=warn]{color:#b45309;background:#fdf6e7;border-color:#f3d9a4}
+.ib-du-badge[data-tone=idle]{color:#64748b;background:#f8fafc;border-color:#e2e8f0}
+.ib-du-badge[data-tone=bad]{color:#b91c1c;background:#fef2f2;border-color:#fecaca}
+.ib-du-meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 14px}
+.ib-du-meta-two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:260px}
+.ib-du-meta span{display:block;font-size:12px;color:#94a3b8;margin-bottom:2px}
+.ib-du-meta b{display:block;font-size:13px;font-weight:650;color:#0f172a;overflow-wrap:anywhere}
+.ib-du-notes summary{cursor:pointer;color:#0f766e;font-size:12.5px;list-style:none}
+.ib-du-notes summary::-webkit-details-marker{display:none}
+.ib-du-notes summary::after{content:' \\2304'}
+.ib-du-notes[open] summary::after{content:' \\2303'}
+.ib-du-notes pre{margin:8px 0 0;padding:10px;border-radius:8px;background:#f8fafc;border:1px solid #eef2f5;color:#475569;font-size:12px;line-height:1.6;white-space:pre-wrap;max-height:160px;overflow:auto}
+.ib-du-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.ib-du-hint{color:#94a3b8;font-size:12.5px}
+.ib-du-primary{border:0;border-radius:9px;background:#0f9d76;color:#fff;font:inherit;font-size:13px;font-weight:650;padding:8px 14px;cursor:pointer;white-space:nowrap}
+.ib-du-primary:hover:not(:disabled){background:#0b8a66}
+.ib-du-primary:disabled{opacity:.55;cursor:not-allowed}
+.ib-du-ghost{display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#334155;font:inherit;font-size:13px;padding:8px 13px;cursor:pointer;white-space:nowrap}
+.ib-du-ghost:hover:not(:disabled){border-color:#7dd3c0;color:#0f766e;background:#f6fbf9}
+.ib-du-ghost:disabled{opacity:.5;cursor:not-allowed}
+.ib-du-refresh{border-color:#7dd3c0;color:#0f766e}
+.ib-du-note{margin:0;color:#94a3b8;font-size:12px;line-height:1.6}
+.ib-du-progress{display:grid;gap:8px;padding:12px 14px;border:1px solid #c8eadf;border-radius:12px;background:#f6fbf9}
+.ib-du-progress-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:#0f172a}
+.ib-du-progress-head span{color:#0f766e;font-weight:650}
+.ib-du-bar{position:relative;height:6px;border-radius:999px;background:#dceee7;overflow:hidden}
+.ib-du-bar i{display:block;height:100%;width:0;border-radius:inherit;background:#0f9d76;transition:width .35s ease}
+.ib-du-bar[data-indeterminate=true] i{width:38%;animation:ib-du-sweep 1.25s ease-in-out infinite}
+.ib-du-bar[data-tone=bad] i{background:#e11d48}
+@keyframes ib-du-sweep{0%{transform:translateX(-110%)}100%{transform:translateX(365%)}}
+.ib-du-steps{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
+.ib-du-step{display:flex;align-items:center;gap:7px;font-size:12.5px;color:#94a3b8;min-width:0}
+.ib-du-step>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-du-step-dot{flex:none;width:15px;height:15px;border-radius:50%;border:1.5px solid #cbd5e1;display:grid;place-items:center;font-size:9px;line-height:1;color:transparent}
+.ib-du-step[data-state=done]{color:#0f766e}
+.ib-du-step[data-state=done] .ib-du-step-dot{border-color:#0f9d76;background:#0f9d76;color:#fff}
+.ib-du-step[data-state=active]{color:#0f172a;font-weight:650}
+.ib-du-step[data-state=active] .ib-du-step-dot{border-color:#0f9d76;border-right-color:transparent;animation:ib-du-spin .9s linear infinite}
+@keyframes ib-du-spin{to{transform:rotate(360deg)}}
+.ib-du-warn{display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border-radius:9px;border:1px solid #f3d9a4;background:#fdf6e7;color:#8a5a00;font-size:12.5px;line-height:1.6}
+.ib-du-warn svg{flex:none;margin-top:2px}
+.ib-du-last{display:flex;align-items:center;gap:12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;padding:12px 14px}
+.ib-du-last-main{flex:1;min-width:0}
+.ib-du-last-line{display:flex;align-items:center;gap:9px;min-width:0}
+.ib-du-last-line b{font-size:13px;font-weight:650;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-du-last-main small{display:block;margin-top:4px;color:#94a3b8;font-size:12px}
+.ib-du-link{flex:none;display:inline-flex;align-items:center;gap:2px;border:0;background:none;color:#64748b;font:inherit;font-size:12.5px;cursor:pointer;padding:4px 2px}
+.ib-du-link:hover{color:#0f766e}
+.ib-du-log{margin:0;padding:11px 13px;max-height:220px;overflow:auto;border-radius:9px;background:#0f172a;color:#d7e8e1;font:11.5px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.ib-du-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 20px 16px;border-top:1px solid #eef2f5;background:#fff}
+.ib-du-confirm{position:absolute;inset:0;z-index:2;display:grid;place-items:center;padding:24px;background:rgba(248,250,252,.92);backdrop-filter:blur(2px)}
+.ib-du-confirm-card{width:min(420px,100%);border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:20px;box-shadow:0 20px 50px rgba(15,23,42,.18)}
+.ib-du-confirm-card h3{margin:0 0 8px;font-size:17px;color:#0f172a}
+.ib-du-confirm-card p{margin:0;color:#64748b;font-size:13px;line-height:1.7}
+.ib-du-confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+@media (max-width:640px){.ib-du-diag-grid,.ib-du-steps{grid-template-columns:1fr}.ib-du-meta{grid-template-columns:repeat(2,minmax(0,1fr))}.ib-du-card{max-height:94vh}.ib-du-modal{padding:12px}}
 @media (max-width:980px){.ib-overview-grid{grid-template-columns:minmax(0,1fr)}.ib-overview-org{order:2}}
 @media (max-width:760px){.ib-overview-tools{grid-template-columns:minmax(0,1fr)}.ib-overview-head{flex-direction:column;align-items:stretch}.ib-overview-actions{justify-content:flex-start}}
 `;
@@ -3294,15 +3387,21 @@ function diagnosticStatus(method, result) {
   if (method === "desktop_status") return result.value?.available === true ? "可用" : "未启用";
   return "正常";
 }
+async function runDiagnostics(call) {
+  const methods = CHECKS.map((row2) => row2.method);
+  const results = await Promise.allSettled(methods.map((method) => call(method)));
+  return {
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    checks: Object.fromEntries(results.map((result, i) => [methods[i], result.status === "fulfilled" ? { ok: true, value: result.value } : { ok: false, error: result.reason?.message ?? String(result.reason) }]))
+  };
+}
 function Diagnostics({ call }) {
   const [report, setReport] = (0, import_react2.useState)(null);
   const [busy, setBusy] = (0, import_react2.useState)(false);
   const refresh = async () => {
     setBusy(true);
     try {
-      const methods = CHECKS.map((row2) => row2.method);
-      const results = await Promise.allSettled(methods.map((method) => call(method)));
-      setReport({ checkedAt: (/* @__PURE__ */ new Date()).toISOString(), checks: Object.fromEntries(results.map((result, i) => [methods[i], result.status === "fulfilled" ? { ok: true, value: result.value } : { ok: false, error: result.reason?.message ?? String(result.reason) }])) });
+      setReport(await runDiagnostics(call));
     } finally {
       setBusy(false);
     }
@@ -6287,7 +6386,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
 var import_react19 = require("react");
 var import_react_dom6 = require("react-dom");
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/external.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
   $brand: () => $brand,
@@ -6550,7 +6649,7 @@ __export(external_exports, {
   xor: () => xor
 });
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/index.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/index.js
 var core_exports2 = {};
 __export(core_exports2, {
   $ZodAny: () => $ZodAny,
@@ -6867,7 +6966,7 @@ __export(core_exports2, {
   withParser: () => withParser
 });
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/util.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -7723,7 +7822,7 @@ function constantCatch(value) {
   return fn;
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/core.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/core.js
 var _a;
 var NEVER = /* @__PURE__ */ Object.freeze({
   status: "aborted"
@@ -7845,7 +7944,7 @@ function config(newConfig) {
   return globalConfig;
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/errors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/errors.js
 function _getMessage() {
   const internals = this._zod;
   internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -8037,7 +8136,7 @@ function prettifyError(error62) {
   return lines.join("\n");
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/parse.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
   return { callee: params?.callee ?? callee, Err: params?.Err };
 }
@@ -8197,7 +8296,7 @@ var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 };
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync($ZodRealError);
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/regexes.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js
 var regexes_exports = {};
 __export(regexes_exports, {
   anyString: () => anyString,
@@ -8369,7 +8468,7 @@ var sha512_hex = /^[0-9a-fA-F]{128}$/;
 var sha512_base64 = /* @__PURE__ */ fixedBase64(86, "==");
 var sha512_base64url = /* @__PURE__ */ fixedBase64url(86);
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/checks.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a3;
   inst._zod ?? (inst._zod = {});
@@ -8845,7 +8944,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/doc.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/doc.js
 var Doc = class {
   constructor(args = [], closed = {}) {
     this.content = [];
@@ -8886,14 +8985,14 @@ ${content.join("\n")}
   }
 };
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/versions.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 6,
   patch: 7
 };
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/schemas.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a3;
   inst ?? (inst = {});
@@ -11335,7 +11434,7 @@ function handleRefineResult(result, payload, input3, inst) {
   }
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/memoizer.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
 var $ZodCyclicError = class extends Error {
   constructor() {
     super(`Cannot parse a reference cycle that closes through a transform`);
@@ -11612,7 +11711,7 @@ function isBackEdge(ctx, value) {
   return backEdges !== void 0 && isRef(value) && backEdges.has(value);
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/index.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/index.js
 var locales_exports = {};
 __export(locales_exports, {
   ar: () => ar_default,
@@ -11680,7 +11779,7 @@ __export(locales_exports, {
   zhTW: () => zh_TW_default
 });
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ar.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ar.js
 var error = () => {
   const Sizable = {
     string: { unit: "حرف", verb: "أن يحوي" },
@@ -11792,7 +11891,7 @@ function ar_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/az.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/az.js
 var error2 = () => {
   const Sizable = {
     string: { unit: "simvol", verb: "olmalıdır" },
@@ -11903,7 +12002,7 @@ function az_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/be.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/be.js
 function getBelarusianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -12072,7 +12171,7 @@ function be_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/bg.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/bg.js
 var error4 = () => {
   const Sizable = {
     string: { unit: "символа", verb: "да съдържа" },
@@ -12198,7 +12297,7 @@ function bg_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/bn.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/bn.js
 var error5 = () => {
   const Sizable = {
     string: { unit: "অক্ষর", verb: "থাকতে হবে" },
@@ -12312,7 +12411,7 @@ function bn_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ca.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ca.js
 var error6 = () => {
   const Sizable = {
     string: { unit: "caràcters", verb: "contenir" },
@@ -12426,7 +12525,7 @@ function ca_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ckb.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ckb.js
 var error7 = () => {
   const Sizable = {
     string: { unit: "پیت", verb: "بێت" },
@@ -12559,7 +12658,7 @@ function ckb_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/cs.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/cs.js
 var error8 = () => {
   const Sizable = {
     string: { unit: "znaků", verb: "mít" },
@@ -12676,7 +12775,7 @@ function cs_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/da.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/da.js
 var error9 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "havde" },
@@ -12797,7 +12896,7 @@ function da_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/de.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/de.js
 var error10 = () => {
   const Sizable = {
     string: { unit: "Zeichen", verb: "zu haben" },
@@ -12911,7 +13010,7 @@ function de_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/el.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/el.js
 var error11 = () => {
   const Sizable = {
     string: { unit: "χαρακτήρες", verb: "να έχει" },
@@ -13024,7 +13123,7 @@ function el_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/en.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/en.js
 var error12 = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -13149,7 +13248,7 @@ function en_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/eo.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/eo.js
 var error13 = () => {
   const Sizable = {
     string: { unit: "karaktrojn", verb: "havi" },
@@ -13264,7 +13363,7 @@ function eo_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/es.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/es.js
 var error14 = () => {
   const Sizable = {
     string: { unit: "caracteres", verb: "tener" },
@@ -13401,7 +13500,7 @@ function es_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/fa.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fa.js
 var error15 = () => {
   const Sizable = {
     string: { unit: "کاراکتر", verb: "داشته باشد" },
@@ -13521,7 +13620,7 @@ function fa_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/fi.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fi.js
 var error16 = () => {
   const Sizable = {
     string: { unit: "merkkiä", subject: "merkkijonon" },
@@ -13639,7 +13738,7 @@ function fi_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/fr.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fr.js
 var error17 = () => {
   const Sizable = {
     string: { unit: "caractères", verb: "avoir" },
@@ -13769,7 +13868,7 @@ function fr_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/fr-CA.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fr-CA.js
 var error18 = () => {
   const Sizable = {
     string: { unit: "caractères", verb: "avoir" },
@@ -13882,7 +13981,7 @@ function fr_CA_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/gu.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/gu.js
 var error19 = () => {
   const Sizable = {
     string: { unit: "અક્ષર", verb: "હોવા જોઈએ" },
@@ -13996,7 +14095,7 @@ function gu_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/he.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/he.js
 var error20 = () => {
   const TypeNames = {
     string: { label: "מחרוזת", gender: "f" },
@@ -14198,7 +14297,7 @@ function he_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/hi.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hi.js
 var error21 = () => {
   const Sizable = {
     string: { unit: "अक्षर", verb: "रखने के लिए" },
@@ -14310,7 +14409,7 @@ function hi_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/hr.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hr.js
 var error22 = () => {
   const Sizable = {
     string: { unit: "znakova", verb: "imati" },
@@ -14437,7 +14536,7 @@ function hr_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/hu.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hu.js
 var error23 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "legyen" },
@@ -14551,7 +14650,7 @@ function hu_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/hy.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hy.js
 function getArmenianPlural(count, one, many) {
   return Math.abs(count) === 1 ? one : many;
 }
@@ -14710,7 +14809,7 @@ function hy_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/id.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/id.js
 var error25 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "memiliki" },
@@ -14822,7 +14921,7 @@ function id_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/is.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/is.js
 var error26 = () => {
   const Sizable = {
     string: { unit: "stafi", verb: "að hafa" },
@@ -14937,7 +15036,7 @@ function is_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/it.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/it.js
 var error27 = () => {
   const Sizable = {
     string: { unit: "caratteri", verb: "avere" },
@@ -15051,7 +15150,7 @@ function it_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ja.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ja.js
 var error28 = () => {
   const Sizable = {
     string: { unit: "文字", verb: "である" },
@@ -15164,7 +15263,7 @@ function ja_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ka.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ka.js
 var error29 = () => {
   const Sizable = {
     string: { unit: "სიმბოლო", verb: "უნდა შეიცავდეს" },
@@ -15282,7 +15381,7 @@ function ka_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/km.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/km.js
 var error30 = () => {
   const Sizable = {
     string: { unit: "តួអក្សរ", verb: "គួរមាន" },
@@ -15398,12 +15497,12 @@ function km_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/kh.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/kh.js
 function kh_default() {
   return km_default();
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/kn.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/kn.js
 var error31 = () => {
   const Sizable = {
     string: { unit: "ಅಕ್ಷರಗಳು", verb: "ಹೊಂದಲು" },
@@ -15519,7 +15618,7 @@ function kn_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ko.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ko.js
 var error32 = () => {
   const Sizable = {
     string: { unit: "문자", verb: "to have" },
@@ -15636,7 +15735,7 @@ function ko_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/lt.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/lt.js
 var capitalizeFirstCharacter = (text) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
@@ -15844,7 +15943,7 @@ function lt_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/mk.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/mk.js
 var error34 = () => {
   const Sizable = {
     string: { unit: "знаци", verb: "да имаат" },
@@ -15959,7 +16058,7 @@ function mk_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ms.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ms.js
 var error35 = () => {
   const Sizable = {
     string: { unit: "aksara", verb: "mempunyai" },
@@ -16072,7 +16171,7 @@ function ms_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ne.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ne.js
 var error36 = () => {
   const Sizable = {
     string: { unit: "अक्षर", verb: "हुनुपर्छ" },
@@ -16184,7 +16283,7 @@ function ne_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/nl.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/nl.js
 var error37 = () => {
   const Sizable = {
     string: { unit: "tekens", verb: "heeft" },
@@ -16300,7 +16399,7 @@ function nl_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/nn.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/nn.js
 var error38 = () => {
   const Sizable = {
     string: { unit: "teikn", verb: "å ha" },
@@ -16414,7 +16513,7 @@ function nn_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/no.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/no.js
 var error39 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "å ha" },
@@ -16528,7 +16627,7 @@ function no_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ota.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ota.js
 var error40 = () => {
   const Sizable = {
     string: { unit: "harf", verb: "olmalıdır" },
@@ -16643,7 +16742,7 @@ function ota_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ps.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ps.js
 var error41 = () => {
   const Sizable = {
     string: { unit: "توکي", verb: "ولري" },
@@ -16763,7 +16862,7 @@ function ps_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/pl.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pl.js
 var error42 = () => {
   const Sizable = {
     string: { unit: "znaków", verb: "mieć" },
@@ -16878,7 +16977,7 @@ function pl_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/pt.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pt.js
 var error43 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -17022,7 +17121,7 @@ function pt_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/pt-BR.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pt-BR.js
 var error44 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -17167,7 +17266,7 @@ function pt_BR_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ro.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ro.js
 var error45 = () => {
   const Sizable = {
     string: { unit: "caractere", verb: "să aibă" },
@@ -17290,7 +17389,7 @@ function ro_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ru.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ru.js
 function getRussianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -17459,7 +17558,7 @@ function ru_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/sk.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sk.js
 var error47 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "mať" },
@@ -17576,7 +17675,7 @@ function sk_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/sl.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sl.js
 var error48 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "imeti" },
@@ -17691,7 +17790,7 @@ function sl_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/sv.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sv.js
 var error49 = () => {
   const Sizable = {
     string: { unit: "tecken", verb: "att ha" },
@@ -17807,7 +17906,7 @@ function sv_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ta.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ta.js
 var error50 = () => {
   const Sizable = {
     string: { unit: "எழுத்துக்கள்", verb: "கொண்டிருக்க வேண்டும்" },
@@ -17923,7 +18022,7 @@ function ta_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/tg.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tg.js
 var error51 = () => {
   const Sizable = {
     string: { unit: "аломат", verb: "дошта бошад" },
@@ -18040,7 +18139,7 @@ function tg_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/th.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/th.js
 var error52 = () => {
   const Sizable = {
     string: { unit: "ตัวอักษร", verb: "ควรมี" },
@@ -18156,7 +18255,7 @@ function th_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/tk.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tk.js
 var error53 = () => {
   const Sizable = {
     string: { unit: "simwol", verb: "bolmaly" },
@@ -18264,7 +18363,7 @@ function tk_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/tr.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tr.js
 var error54 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "olmalı" },
@@ -18375,7 +18474,7 @@ function tr_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/uk.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/uk.js
 var error55 = () => {
   const Sizable = {
     string: { unit: "символів", verb: "матиме" },
@@ -18489,12 +18588,12 @@ function uk_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ua.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ua.js
 function ua_default() {
   return uk_default();
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/ur.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ur.js
 var error56 = () => {
   const Sizable = {
     string: { unit: "حروف", verb: "ہونا" },
@@ -18610,7 +18709,7 @@ function ur_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/uz.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/uz.js
 var error57 = () => {
   const Sizable = {
     string: { unit: "belgi", verb: "bo‘lishi kerak" },
@@ -18724,7 +18823,7 @@ function uz_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/vi.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/vi.js
 var error58 = () => {
   const Sizable = {
     string: { unit: "ký tự", verb: "có" },
@@ -18838,7 +18937,7 @@ function vi_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/zh-CN.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/zh-CN.js
 var error59 = () => {
   const Sizable = {
     string: { unit: "字符", verb: "包含" },
@@ -18953,7 +19052,7 @@ function zh_CN_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/zh-TW.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/zh-TW.js
 var error60 = () => {
   const Sizable = {
     string: { unit: "字元", verb: "擁有" },
@@ -19066,7 +19165,7 @@ function zh_TW_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/locales/yo.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/yo.js
 var error61 = () => {
   const Sizable = {
     string: { unit: "àmi", verb: "ní" },
@@ -19179,7 +19278,7 @@ function yo_default() {
   };
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/registries.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = /* @__PURE__ */ Symbol("ZodOutput");
 var $input = /* @__PURE__ */ Symbol("ZodInput");
@@ -19229,7 +19328,7 @@ function registry() {
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/compile.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/compile.js
 var INVALID = Symbol.for("zod.compile.invalid");
 var FALLBACK_FLAG = Symbol.for("zod.compile.fallback");
 var ZodCompileAsyncError = class extends Error {
@@ -20834,7 +20933,7 @@ function generateTransformCheck(doc, ctx, schema, accessor) {
   return accessor;
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/api.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
   if (def.checks)
     def.checks = [...def.checks];
@@ -21893,7 +21992,7 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
   return inst;
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/to-json-schema.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source of sources) {
     for (const key3 of Reflect.ownKeys(source)) {
@@ -22423,7 +22522,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   return finalize(ctx, schema);
 };
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/json-schema-processors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key3, value) => {
   if (agg[key3] === void 0 || value > agg[key3])
     agg[key3] = value;
@@ -23171,7 +23270,7 @@ function toJSONSchema(input3, params) {
   return finalize(ctx, input3);
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/json-schema-generator.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-generator.js
 var JSONSchemaGenerator = class {
   /** @deprecated Access via ctx instead */
   get metadataRegistry() {
@@ -23249,10 +23348,10 @@ var JSONSchemaGenerator = class {
   }
 };
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/json-schema.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema.js
 var json_schema_exports = {};
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/schemas.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -23433,7 +23532,7 @@ __export(schemas_exports2, {
   xor: () => xor
 });
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/checks.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/checks.js
 var checks_exports2 = {};
 __export(checks_exports2, {
   endsWith: () => _endsWith,
@@ -23468,7 +23567,7 @@ __export(checks_exports2, {
   uppercase: () => _uppercase
 });
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/errors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key3, make) {
   Object.defineProperty(proto, key3, {
@@ -23514,7 +23613,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, void 0
   Parent: Error
 });
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/parse.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -23528,7 +23627,7 @@ var safeDecode2 = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync2 = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync2 = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/schemas.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
   if (!globalConfig.localeError)
     config(en_default());
@@ -24993,7 +25092,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/compat.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/compat.js
 var ZodIssueCode = {
   invalid_type: "invalid_type",
   too_big: "too_big",
@@ -25019,7 +25118,7 @@ var ZodFirstPartyTypeKind;
 /* @__PURE__ */ (function(ZodFirstPartyTypeKind2) {
 })(ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {}));
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/iso.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/iso.js
 var iso_exports = {};
 __export(iso_exports, {
   ZodISODate: () => ZodISODate,
@@ -25044,7 +25143,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/from-json-schema.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/from-json-schema.js
 var z = {
   ...schemas_exports2,
   ...checks_exports2,
@@ -25777,7 +25876,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/core/visit.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/visit.js
 var RESOLVING = Symbol("z.visit/resolving");
 function visit(schema, fnOrHandlers) {
   const fn = typeof fnOrHandlers === "function" ? fnOrHandlers : (node2, rewritten) => {
@@ -25932,7 +26031,7 @@ function visit(schema, fnOrHandlers) {
   return run(schema);
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/deep-partial.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/deep-partial.js
 function deepPartial(schema) {
   return visit(schema, {
     object: (s) => s.partial(),
@@ -25944,7 +26043,7 @@ function deepPartial(schema) {
   });
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/in-out.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/in-out.js
 function withChecks(side, checks) {
   if (!checks?.length)
     return side;
@@ -25974,7 +26073,7 @@ function output(schema) {
   });
 }
 
-// C:/Users/admin/AppData/Local/Temp/builddeps/node_modules/zod/v4/classic/coerce.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
 var coerce_exports = {};
 __export(coerce_exports, {
   bigint: () => bigint3,
@@ -29504,7 +29603,7 @@ function translationPrompt(request, translationId) {
 }
 
 // client/src/workbench.js
-var import_react31 = require("react");
+var import_react32 = require("react");
 
 // client/src/project-file-home.js
 var import_react26 = require("react");
@@ -29568,7 +29667,7 @@ async function createProjectFile(call, name) {
 }
 
 // client/src/project-overview.js
-var import_react27 = require("react");
+var import_react28 = require("react");
 
 // client/src/overview-banner.js
 var BANNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="230" viewBox="0 0 1040 230">
@@ -29620,8 +29719,661 @@ var BANNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="2
 </svg>`;
 var OVERVIEW_BANNER = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(BANNER_SVG)}`;
 
-// client/src/project-overview.js
+// client/src/components-diagnostics-updates.js
+var import_react27 = require("react");
+var FINAL_STAGES = /* @__PURE__ */ new Set(["done", "partial", "failed", "rolled-back"]);
+var FINAL_STATUSES = /* @__PURE__ */ new Set(["success", "partial", "failed", "rolled-back"]);
+var CHANNEL_KEY = "ib-mother-update-channel";
+var RESULT_KEY = "ib-mother-update-result";
+function readChannel() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(CHANNEL_KEY));
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+function rememberChannel(value) {
+  try {
+    sessionStorage.setItem(CHANNEL_KEY, JSON.stringify(value));
+  } catch {
+  }
+}
+function forgetChannel() {
+  try {
+    sessionStorage.removeItem(CHANNEL_KEY);
+  } catch {
+  }
+}
+function readResult() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(RESULT_KEY));
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+function rememberResult(result) {
+  if (!result?.nonce) return false;
+  try {
+    sessionStorage.setItem(RESULT_KEY, JSON.stringify(result));
+    return true;
+  } catch {
+    return false;
+  }
+}
+function channelUrlOf(value) {
+  const progress = value?.progress;
+  if (Number.isInteger(progress?.port) && typeof progress?.nonce === "string") {
+    return "http://127.0.0.1:" + progress.port + "/progress/" + progress.nonce;
+  }
+  return null;
+}
+function ackChannel(url2) {
+  if (typeof url2 !== "string" || !url2) return;
+  void fetch(url2.replace(/\/+$/, "") + "/ack", { cache: "no-store" }).catch(() => {
+  });
+}
+function withTimeout(promise2, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    promise2.then((value) => {
+      clearTimeout(timer);
+      resolve(value);
+    }, (error62) => {
+      clearTimeout(timer);
+      reject(error62);
+    });
+  });
+}
+function progressIsNewer(next, current) {
+  const nextAt = Date.parse(next?.updatedAt ?? "");
+  const currentAt = Date.parse(current?.updatedAt ?? "");
+  if (!Number.isFinite(nextAt) || !Number.isFinite(currentAt)) return true;
+  return nextAt >= currentAt;
+}
+var MOTHER_STAGES = [
+  { id: "preparing", label: "准备更新" },
+  { id: "download-mother", label: "下载安装包" },
+  { id: "verify-mother", label: "校验安装包" },
+  { id: "staging-mother", label: "解压并校验内容" },
+  { id: "backup", label: "备份当前版本" },
+  { id: "stop-host", label: "停止宿主" },
+  { id: "install-mother", label: "安装新版本" },
+  { id: "restart-host", label: "重启并检查" }
+];
+var EXTENSION_STAGES = [
+  { id: "download-extension", label: "下载扩展" },
+  { id: "verify-extension", label: "校验扩展" },
+  { id: "install-extension", label: "写入扩展目录" }
+];
 var ICONS = {
+  pulse: "M3 12h4l2-5 4 10 2-5h6",
+  cube: "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 0v18M4 7.5l8 4.5 8-4.5",
+  puzzle: "M10 4a2 2 0 0 1 4 0v1h3a1 1 0 0 1 1 1v3h1a2 2 0 0 1 0 4h-1v4a1 1 0 0 1-1 1h-4v-1a2 2 0 0 0-4 0v1H5a1 1 0 0 1-1-1v-4H3a2 2 0 0 1 0-4h1V6a1 1 0 0 1 1-1h5V4Z",
+  download: "M12 4v10m0 0 4-4m-4 4-4-4M4 18h16",
+  refresh: "M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5",
+  close: "m6 6 12 12M18 6 6 18",
+  chevron: "m9 6 6 6-6 6"
+};
+function Svg({ name, size = 18 }) {
+  return h("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: ICONS[name] }));
+}
+function formatBytes2(value) {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let size = value;
+  let index2 = 0;
+  while (size >= 1024 && index2 < units.length - 1) {
+    size /= 1024;
+    index2 += 1;
+  }
+  return (index2 === 0 ? String(Math.round(size)) : size.toFixed(1)) + " " + units[index2];
+}
+function diagnosticTone(status) {
+  if (status === "失败") return "bad";
+  if (status === "正常" || status === "可用") return "ok";
+  return "idle";
+}
+function updateTone(badge) {
+  if (badge === "已是最新") return "ok";
+  if (badge === "可更新" || badge === "可安装" || badge === "宿主不兼容" || badge === "缺少安装包") return "warn";
+  return "idle";
+}
+function motherBadgeOf(update, motherUpdate) {
+  if (!update) return "检查中";
+  if (motherUpdate?.updateAvailable) return update.canUpdateMother ? "可更新" : "需安装包";
+  if (motherUpdate?.reason === "host-incompatible") return "宿主不兼容";
+  if (motherUpdate?.reason === "artifact-missing") return "缺少安装包";
+  return "已是最新";
+}
+function motherHintOf(update, motherUpdate, updateBusy) {
+  if (!update) return updateBusy ? "正在检查更新…" : "尚未读取更新信息。";
+  if (motherUpdate?.updateAvailable) return update.canUpdateMother ? null : update.motherBlockedReason ?? "请使用完整安装包更新。";
+  if (motherUpdate?.reason === "host-incompatible") return "当前宿主版本不在该版本的兼容范围内。";
+  if (motherUpdate?.reason === "artifact-missing") return "目录没有当前形态可用的安装包。";
+  return "已是最新版本。";
+}
+function extensionBadgeOf(extension) {
+  if (!extension) return "检查中";
+  if (extension.updateAvailable) return extension.installed ? "可更新" : "可安装";
+  if (extension.reason === "not-published") return "未发布";
+  return extension.installed ? "已是最新" : "未安装";
+}
+function extensionHintOf(extension, updateBusy) {
+  if (!extension) return updateBusy ? "正在检查更新…" : "尚未读取扩展信息。";
+  if (extension.updateAvailable) return null;
+  if (!extension.installed) return extension.availableVersion ? "目录没有可安装的扩展。" : "目录未发布浏览器扩展。";
+  return "扩展已是最新版本。";
+}
+function resultLabel(status) {
+  return status === "success" ? "成功" : status === "rolled-back" ? "已回滚" : status === "partial" ? "部分成功" : "失败";
+}
+function progressFlow(actions) {
+  const list = [{ id: "preparing", label: "准备更新" }];
+  if (actions?.includes("mother")) list.push(...MOTHER_STAGES.slice(1));
+  if (actions?.includes("extension")) list.push(...EXTENSION_STAGES);
+  list.push({ id: "done", label: "完成" });
+  return list;
+}
+function DiagnosticsUpdatesModal({ call, onClose }) {
+  const [report, setReport] = (0, import_react27.useState)(null);
+  const [diagBusy, setDiagBusy] = (0, import_react27.useState)(false);
+  const [showReport, setShowReport] = (0, import_react27.useState)(false);
+  const [update, setUpdate] = (0, import_react27.useState)(null);
+  const [updateBusy, setUpdateBusy] = (0, import_react27.useState)(false);
+  const [live, setLive] = (0, import_react27.useState)(null);
+  const [watching, setWatching] = (0, import_react27.useState)(false);
+  const [actions, setActions] = (0, import_react27.useState)(null);
+  const [busy, setBusy] = (0, import_react27.useState)(false);
+  const [error62, setError] = (0, import_react27.useState)("");
+  const [message, setMessage] = (0, import_react27.useState)("");
+  const [confirm, setConfirm] = (0, import_react27.useState)(null);
+  const [showLog, setShowLog] = (0, import_react27.useState)(false);
+  const [hostDown, setHostDown] = (0, import_react27.useState)(false);
+  const appliedNonce = (0, import_react27.useRef)(null);
+  const progressUrl = (0, import_react27.useRef)(null);
+  const applyGeneration = (0, import_react27.useRef)(0);
+  const refreshDiagnostics = async () => {
+    setDiagBusy(true);
+    try {
+      setReport(await runDiagnostics(call));
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setDiagBusy(false);
+    }
+  };
+  const loadUpdate = async ({ quiet = false } = {}) => {
+    setUpdateBusy(true);
+    try {
+      setUpdate(await call("mother_update_check"));
+    } catch (reason) {
+      if (!quiet) setError(reason.message);
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
+  const applyStatus = (value) => setLive((previous) => {
+    const previousProgress = previous?.progress;
+    const nextProgress = value?.progress;
+    const progress2 = previousProgress && (!nextProgress || !progressIsNewer(nextProgress, previousProgress)) ? previousProgress : nextProgress ?? null;
+    return { ...value ?? {}, progress: progress2 };
+  });
+  (0, import_react27.useEffect)(() => {
+    void refreshDiagnostics();
+    void loadUpdate();
+    let cancelled = false;
+    const storedResult = readResult();
+    if (storedResult) setLive({ result: storedResult });
+    const generation = applyGeneration.current;
+    const stored = readChannel();
+    if (stored?.url && stored?.nonce) {
+      progressUrl.current = stored.url;
+      appliedNonce.current = stored.nonce;
+      setActions(Array.isArray(stored.actions) ? stored.actions : ["mother"]);
+      setWatching(true);
+    }
+    void (async () => {
+      try {
+        const value = await call("mother_update_status");
+        if (cancelled) return;
+        const nonce = value?.progress?.nonce ?? value?.pending?.nonce ?? null;
+        if (applyGeneration.current !== generation) {
+          if (!value?.running || !nonce || nonce !== appliedNonce.current) return;
+        }
+        applyStatus(value);
+        if (value?.running) {
+          const actionsForUpdate = value?.progress?.actions ?? value?.pending?.actions ?? ["mother"];
+          if (nonce && stored?.nonce === nonce && stored.url) {
+            progressUrl.current = stored.url;
+            appliedNonce.current = nonce;
+            setActions(Array.isArray(stored.actions) ? stored.actions : actionsForUpdate);
+          } else {
+            const ownChannel = nonce && appliedNonce.current === nonce ? progressUrl.current : null;
+            const statusChannel = channelUrlOf(value) ?? ownChannel;
+            progressUrl.current = statusChannel;
+            appliedNonce.current = statusChannel && nonce ? nonce : null;
+            if (statusChannel && nonce) rememberChannel({ nonce, url: statusChannel, actions: actionsForUpdate });
+            else forgetChannel();
+            setActions(actionsForUpdate);
+          }
+          setWatching(true);
+        } else {
+          const saved = value?.result ? rememberResult(value.result) : false;
+          if (value?.result) {
+            const statusChannel = value.progress?.nonce === value.result.nonce ? channelUrlOf(value) : null;
+            const knownChannel = statusChannel ?? (stored?.nonce === value.result.nonce ? stored.url : null);
+            if (saved && knownChannel && FINAL_STATUSES.has(value.result.status)) ackChannel(knownChannel);
+            if (!saved && knownChannel) {
+              const actionsForUpdate = value.progress?.actions ?? value.pending?.actions ?? ["mother"];
+              progressUrl.current = knownChannel;
+              appliedNonce.current = value.result.nonce;
+              rememberChannel({ nonce: value.result.nonce, url: knownChannel, actions: actionsForUpdate });
+              setActions(actionsForUpdate);
+              setWatching(true);
+              return;
+            }
+          }
+          progressUrl.current = null;
+          appliedNonce.current = null;
+          setWatching(false);
+          setActions(null);
+          forgetChannel();
+        }
+      } catch {
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [call]);
+  (0, import_react27.useEffect)(() => {
+    const onKey = (event) => {
+      if (event.key !== "Escape") return;
+      if (confirm) setConfirm(null);
+      else onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirm, onClose]);
+  (0, import_react27.useEffect)(() => {
+    if (!watching) return void 0;
+    let stopped = false;
+    let finished = false;
+    let hostInFlight = false;
+    let failures = 0;
+    let channelFailures = 0;
+    let polls = 0;
+    const stop = ({ keepChannel = false } = {}) => {
+      finished = true;
+      setWatching(false);
+      setActions(null);
+      appliedNonce.current = null;
+      if (!keepChannel) {
+        progressUrl.current = null;
+        forgetChannel();
+      }
+      setHostDown(false);
+    };
+    const finish = (result2, { refresh = true } = {}) => {
+      const channel = progressUrl.current;
+      const saved = rememberResult(result2);
+      if (saved && channel && FINAL_STATUSES.has(result2?.status) && result2?.nonce && channel.endsWith("/" + result2.nonce)) ackChannel(channel);
+      stop({ keepChannel: !saved });
+      setMessage(result2?.message ?? "更新已结束。");
+      if (result2) setLive((previous) => ({ ...previous ?? {}, result: result2, running: false }));
+      if (refresh) {
+        void loadUpdate();
+        void refreshDiagnostics();
+      } else {
+        window.setTimeout(() => {
+          void loadUpdate({ quiet: true });
+        }, 5e3);
+      }
+    };
+    const exhausted = () => failures >= 8 && (!progressUrl.current || channelFailures >= 8);
+    const readProgressChannel = async () => {
+      const url2 = progressUrl.current;
+      if (!url2) return null;
+      try {
+        const response = await fetch(url2, { cache: "no-store", signal: AbortSignal.timeout(3e3) });
+        if (!response.ok) throw new Error("progress channel unavailable");
+        const payload = await response.json();
+        channelFailures = 0;
+        if (!stopped && !finished && payload?.progress) {
+          setLive((previous) => {
+            const current = previous?.progress;
+            if (appliedNonce.current && payload.progress.nonce && payload.progress.nonce !== appliedNonce.current) return previous;
+            if (current && !progressIsNewer(payload.progress, current)) return previous;
+            return { ...previous ?? {}, progress: payload.progress, running: true };
+          });
+        }
+        return payload;
+      } catch {
+        channelFailures += 1;
+        return null;
+      }
+    };
+    const tick = async () => {
+      if (stopped || finished) return;
+      polls += 1;
+      if (polls > 1200) {
+        stop();
+        setError("等待更新结果超时，请稍后重新检查。");
+        return;
+      }
+      const channel = readProgressChannel();
+      if (!hostInFlight) {
+        hostInFlight = true;
+        try {
+          const value = await withTimeout(call("mother_update_status"), 4e3);
+          if (stopped || finished) return;
+          failures = 0;
+          setHostDown(false);
+          applyStatus(value);
+          const statusChannel = channelUrlOf(value);
+          const statusNonce = value?.progress?.nonce ?? value?.pending?.nonce ?? null;
+          if (value?.running && statusChannel) {
+            const changed = progressUrl.current !== statusChannel || statusNonce && appliedNonce.current !== statusNonce;
+            progressUrl.current = statusChannel;
+            if (statusNonce) appliedNonce.current = statusNonce;
+            if (changed && statusNonce) {
+              rememberChannel({ nonce: statusNonce, url: statusChannel, actions: value.progress?.actions ?? value.pending?.actions ?? ["mother"] });
+            }
+          }
+          const progress2 = value?.progress;
+          const result2 = value?.result;
+          const resultSettled = !value?.running && Boolean(appliedNonce.current) && result2?.nonce === appliedNonce.current && FINAL_STATUSES.has(result2?.status);
+          const progressSettled = !value?.running && progress2 && FINAL_STAGES.has(progress2.stage) && (!appliedNonce.current || result2?.nonce === appliedNonce.current);
+          const abandoned = !value?.running && Boolean(appliedNonce.current) && (!progress2 || progress2.nonce === appliedNonce.current) && !FINAL_STAGES.has(progress2?.stage) && result2?.nonce !== appliedNonce.current;
+          if (abandoned) {
+            stop();
+            setError("更新进程已退出，请重新检查更新状态。");
+            void loadUpdate();
+          } else if (resultSettled || progressSettled) {
+            finish(result2);
+          }
+        } catch {
+          failures += 1;
+          if (!stopped && !finished && failures >= 2) setHostDown(true);
+        } finally {
+          hostInFlight = false;
+        }
+      }
+      const payload = await channel;
+      if (stopped || finished) return;
+      if (payload?.result && FINAL_STATUSES.has(payload.result.status) && payload.result.nonce === appliedNonce.current) {
+        finish(payload.result, { refresh: false });
+        return;
+      }
+      if (exhausted()) {
+        stop();
+        setError("宿主长时间未恢复，请手动重启 iBrain Lab 后重新检查。");
+      }
+    };
+    const timer = setInterval(() => void tick(), 1500);
+    void tick();
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [watching, call]);
+  const startApply = async () => {
+    const next = confirm;
+    if (!next || busy) return;
+    setConfirm(null);
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const value = await call("mother_update_apply", { actions: next });
+      applyGeneration.current += 1;
+      appliedNonce.current = value?.nonce ?? null;
+      progressUrl.current = value?.progressUrl ?? null;
+      if (value?.nonce && value?.progressUrl) rememberChannel({ nonce: value.nonce, url: value.progressUrl, actions: next });
+      else forgetChannel();
+      setActions(next);
+      setMessage(value?.message ?? "更新器已启动。");
+      setWatching(true);
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const exportReport = () => {
+    if (!report) return;
+    const url2 = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url2;
+    a.download = `ibm-plugin-diagnostics-${Date.now()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url2), 3e4);
+  };
+  const motherUpdate = update?.update;
+  const extension = update?.extension;
+  const result = live?.result ?? update?.result;
+  const progress = live?.progress;
+  const activeActions = progress?.actions ?? actions ?? [];
+  const flow = progressFlow(activeActions);
+  const stageIndex = flow.findIndex((row2) => row2.id === progress?.stage);
+  const finalProgress = Boolean(progress && FINAL_STAGES.has(progress.stage));
+  const isRollback = progress?.stage === "rollback";
+  const percent = Number.isFinite(progress?.percent) ? progress.percent : null;
+  const showProgress = Boolean((watching || hostDown) && (actions || progress));
+  const motherBadge = motherBadgeOf(update, motherUpdate);
+  const extensionBadge = extensionBadgeOf(extension);
+  const stepState = (index2) => {
+    if (finalProgress) return "done";
+    if (stageIndex < 0) return index2 === 0 ? "active" : "pending";
+    if (index2 < stageIndex) return "done";
+    return index2 === stageIndex ? "active" : "pending";
+  };
+  const diagnosticsSection = h(
+    "section",
+    { className: "ib-du-section" },
+    h(
+      "div",
+      { className: "ib-du-section-head" },
+      h("h3", null, "系统诊断"),
+      h("small", null, report ? "检查于 " + new Date(report.checkedAt).toLocaleTimeString() : diagBusy ? "检查中…" : "")
+    ),
+    h(
+      "div",
+      { className: "ib-du-diag" },
+      h("div", { className: "ib-du-diag-grid" }, CHECKS.map((row2) => {
+        const check4 = report?.checks?.[row2.method];
+        const status = check4 ? diagnosticStatus(row2.method, check4) : diagBusy ? "检查中" : "未检查";
+        return h(
+          "div",
+          { className: "ib-du-diag-row", key: row2.method },
+          h("span", null, row2.label),
+          h("span", { className: "ib-du-diag-status", "data-tone": diagnosticTone(status) }, h("i"), status)
+        );
+      })),
+      h(
+        "button",
+        { type: "button", className: "ib-du-detail", "aria-expanded": showReport ? "true" : void 0, onClick: () => setShowReport((value) => !value) },
+        h("span", null, showReport ? "收起诊断详情" : "查看诊断详情"),
+        h(Svg, { name: "chevron", size: 14 })
+      ),
+      showReport ? h("pre", { className: "ib-du-report" }, report ? JSON.stringify(report, null, 2) : "尚未生成诊断报告。") : null
+    )
+  );
+  return h(
+    "div",
+    {
+      className: "ib-du-modal",
+      role: "presentation",
+      onClick: (event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }
+    },
+    h(
+      "section",
+      { className: "ib-du-card", role: "dialog", "aria-modal": "true", "aria-label": "诊断与更新" },
+      h(
+        "div",
+        { className: "ib-du-head" },
+        h("span", { className: "ib-du-head-icon" }, h(Svg, { name: "pulse", size: 22 })),
+        h("h2", null, "诊断与更新"),
+        h("button", { type: "button", className: "ib-du-close", "aria-label": "关闭", onClick: onClose }, h(Svg, { name: "close", size: 16 }))
+      ),
+      h(
+        "div",
+        { className: "ib-du-body" },
+        error62 ? h("div", { role: "alert", className: "ib-error" }, error62) : null,
+        message ? h("div", { role: "status", className: "ib-du-message" }, message) : null,
+        showProgress ? h(
+          "div",
+          { className: "ib-du-progress" },
+          h(
+            "div",
+            { className: "ib-du-progress-head" },
+            h("b", null, progress?.label ?? (hostDown ? "等待宿主重启…" : "正在准备更新")),
+            percent !== null ? h("span", null, Math.round(percent) + "%") : null
+          ),
+          h(
+            "div",
+            { className: "ib-du-bar", "data-indeterminate": percent === null && !finalProgress || !progress && hostDown ? "true" : void 0, "data-tone": progress?.stage === "failed" ? "bad" : void 0 },
+            h("i", { style: percent !== null ? { width: Math.round(percent) + "%" } : void 0 })
+          ),
+          progress?.stage?.startsWith("download") && Number.isFinite(progress.total) && progress.total > 0 ? h("small", null, formatBytes2(progress.received) + " / " + formatBytes2(progress.total)) : null,
+          isRollback ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "更新失败，正在恢复旧版本…")) : null,
+          hostDown ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "宿主正在重启，等待重新连接…")) : null,
+          activeActions.includes("mother") && !hostDown && !isRollback ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "更新会停止并重启 iBM Lab，页面将短暂断开；请勿关闭应用，重启后会自动检查新版本。")) : null,
+          !finalProgress && !isRollback ? h("div", { className: "ib-du-steps" }, flow.map((row2, index2) => {
+            const state4 = stepState(index2);
+            return h(
+              "div",
+              { className: "ib-du-step", key: row2.id, "data-state": state4 },
+              h("span", { className: "ib-du-step-dot" }, state4 === "done" ? "✓" : ""),
+              h("span", null, row2.label)
+            );
+          })) : null
+        ) : null,
+        h(
+          "section",
+          { className: "ib-du-section" },
+          h("div", { className: "ib-du-section-head" }, h("h3", null, "插件更新")),
+          h(
+            "div",
+            { className: "ib-du-plugin" },
+            h(
+              "div",
+              { className: "ib-du-plugin-head" },
+              h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "cube", size: 20 })),
+              h("div", { className: "ib-du-plugin-title" }, h("b", null, "母插件"), h("small", null, "dsh-lab-agent")),
+              h("span", { className: "ib-du-badge", "data-tone": updateTone(motherBadge) }, h("i"), motherBadge)
+            ),
+            h(
+              "div",
+              { className: "ib-du-meta" },
+              h("div", null, h("span", null, "当前版本"), h("b", null, update?.currentVersion ?? "未知")),
+              h("div", null, h("span", null, "目录版本"), h("b", null, update?.catalogVersion ?? "未知")),
+              h("div", null, h("span", null, "宿主版本"), h("b", null, update?.hostVersion ?? "未知")),
+              h("div", null, h("span", null, "安装形态"), h("b", null, update?.mode === "desktop" ? "桌面安装版" : "DSH profile"))
+            ),
+            motherUpdate?.notes ? h("details", { className: "ib-du-notes" }, h("summary", null, "更新说明"), h("pre", null, motherUpdate.notes)) : null,
+            h(
+              "div",
+              { className: "ib-du-actions" },
+              motherUpdate?.updateAvailable && update?.canUpdateMother ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching, onClick: () => setConfirm(["mother"]) }, busy ? "处理中…" : "更新到 " + motherUpdate.availableVersion) : h("span", { className: "ib-du-hint" }, motherHintOf(update, motherUpdate, updateBusy))
+            )
+          ),
+          h(
+            "div",
+            { className: "ib-du-plugin" },
+            h(
+              "div",
+              { className: "ib-du-plugin-head" },
+              h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "puzzle", size: 20 })),
+              h("div", { className: "ib-du-plugin-title" }, h("b", null, "浏览器捕获扩展"), h("small", null, "Edge / Chrome")),
+              h("span", { className: "ib-du-badge", "data-tone": updateTone(extensionBadge) }, h("i"), extensionBadge)
+            ),
+            h(
+              "div",
+              { className: "ib-du-meta ib-du-meta-two" },
+              h("div", null, h("span", null, "当前版本"), h("b", null, extension?.currentVersion ?? "未安装")),
+              h("div", null, h("span", null, "目录版本"), h("b", null, extension?.availableVersion ?? "未知"))
+            ),
+            h(
+              "div",
+              { className: "ib-du-actions" },
+              extension?.updateAvailable ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching || !update?.canUpdateExtension, onClick: () => setConfirm(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展") : h("span", { className: "ib-du-hint" }, extensionHintOf(extension, updateBusy))
+            ),
+            h("p", { className: "ib-du-note" }, "开发者模式下，更新后请到 edge://extensions 或 chrome://extensions 重新加载，或重启浏览器。")
+          )
+        ),
+        result ? h(
+          "section",
+          { className: "ib-du-section" },
+          h("div", { className: "ib-du-section-head" }, h("h3", null, "上次更新")),
+          h(
+            "div",
+            { className: "ib-du-last" },
+            h(
+              "div",
+              { className: "ib-du-last-main" },
+              h(
+                "div",
+                { className: "ib-du-last-line" },
+                h("span", { className: "ib-du-badge", "data-tone": result.status === "success" ? "ok" : result.status === "partial" ? "warn" : "bad" }, h("i"), resultLabel(result.status)),
+                h("b", null, result.message ?? "")
+              ),
+              h("small", null, result.finishedAt ? new Date(result.finishedAt).toLocaleString() : "时间未知")
+            ),
+            h("button", {
+              type: "button",
+              className: "ib-du-link",
+              onClick: () => {
+                setShowLog((value) => !value);
+                if (!live) void call("mother_update_status").then(setLive).catch(() => {
+                });
+              }
+            }, "查看日志", h(Svg, { name: "chevron", size: 14 }))
+          ),
+          showLog ? h("pre", { className: "ib-du-log" }, live?.logTail ?? result.log ?? "暂无日志") : null
+        ) : null,
+        diagnosticsSection
+      ),
+      h(
+        "div",
+        { className: "ib-du-foot" },
+        h("button", { type: "button", className: "ib-du-ghost", disabled: diagBusy || !report, onClick: exportReport }, h(Svg, { name: "download", size: 16 }), "导出插件诊断"),
+        h("button", {
+          type: "button",
+          className: "ib-du-ghost ib-du-refresh",
+          disabled: diagBusy || updateBusy,
+          onClick: () => {
+            void refreshDiagnostics();
+            void loadUpdate();
+          }
+        }, h(Svg, { name: "refresh", size: 16 }), diagBusy || updateBusy ? "检查中…" : "重新检查")
+      ),
+      confirm ? h(
+        "div",
+        { className: "ib-du-confirm" },
+        h(
+          "div",
+          { className: "ib-du-confirm-card", role: "alertdialog", "aria-modal": "true", "aria-label": confirm.includes("mother") ? "更新母插件并重启" : "更新浏览器扩展" },
+          h("h3", null, confirm.includes("mother") ? "更新母插件并重启 iBM Lab" : "更新浏览器扩展"),
+          h("p", null, confirm.includes("mother") ? "更新器会先下载并校验安装包，然后停止 iBM Lab、安装新版本并自动重启。请先保存正在编辑的内容；重启期间页面会短暂断开，通常一两分钟后恢复。" : "更新器会下载并校验扩展，然后写入本机扩展目录。完成后需要重启浏览器，或在扩展管理页重新加载。"),
+          h(
+            "div",
+            { className: "ib-du-confirm-actions" },
+            h("button", { type: "button", className: "ib-du-ghost", onClick: () => setConfirm(null) }, "取消"),
+            h("button", { type: "button", className: "ib-du-primary", onClick: () => void startApply() }, confirm.includes("mother") ? "保存好了，开始更新" : "开始更新")
+          )
+        )
+      ) : null
+    )
+  );
+}
+
+// client/src/project-overview.js
+var ICONS2 = {
   book: "M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H4V4Zm9 3a3 3 0 0 1 3-3h5v15h-4a4 4 0 0 0-4 2",
   layers: "m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5",
   flask: "M9 3h6M10 3v6L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 15h8",
@@ -29631,10 +30383,11 @@ var ICONS = {
   folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z",
   file: "M14 3H5v18h14V8l-5-5Zm0 0v6h5",
   plus: "M12 5v14M5 12h14",
-  check: "m5 12 4 4 10-10"
+  check: "m5 12 4 4 10-10",
+  pulse: "M3 12h4l2-5 4 10 2-5h6"
 };
-function Svg({ name, size = 18 }) {
-  return h("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: ICONS[name] }));
+function Svg2({ name, size = 18 }) {
+  return h("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: ICONS2[name] }));
 }
 var OVERVIEW_TOOLS = [
   { id: "literature", plugin: "literature", title: "文献阅读", desc: "文献检索、精读、PPT 与阅读记录", icon: "book" },
@@ -29652,12 +30405,13 @@ function TreeRow({ level = 0, icon: icon2, children, badge, strong }) {
   return h(
     "div",
     { className: "ib-overview-tree-row", "data-level": level },
-    h("span", { className: "ib-overview-tree-icon" }, icon2 ? h(Svg, { name: icon2, size: 15 }) : null),
+    h("span", { className: "ib-overview-tree-icon" }, icon2 ? h(Svg2, { name: icon2, size: 15 }) : null),
     h("span", { className: "ib-overview-tree-label", "data-strong": strong || void 0 }, children),
     badge ? h("span", { className: "ib-overview-entry-badge" }, badge) : null
   );
 }
 function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, call }) {
+  const [duOpen, setDuOpen] = (0, import_react28.useState)(false);
   const enabledCount = rows.filter((row2) => row2.enabled).length;
   const toolRow = (tool) => rows.find((row2) => row2.id === tool.plugin);
   return h(
@@ -29676,8 +30430,9 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
       h(
         "div",
         { className: "ib-overview-actions" },
-        h("button", { type: "button", className: "ib-btn", "data-primary": true, onClick: onCreate }, h(Svg, { name: "plus", size: 16 }), "新建课题"),
-        h("button", { type: "button", className: "ib-btn", onClick: onChoose }, h(Svg, { name: "folder", size: 16 }), "选择课题")
+        h("button", { type: "button", className: "ib-btn ib-overview-diag", disabled: !call, onClick: () => setDuOpen(true) }, h(Svg2, { name: "pulse", size: 16 }), "诊断与更新"),
+        h("button", { type: "button", className: "ib-btn", "data-primary": true, onClick: onCreate }, h(Svg2, { name: "plus", size: 16 }), "新建课题"),
+        h("button", { type: "button", className: "ib-btn", onClick: onChoose }, h(Svg2, { name: "folder", size: 16 }), "选择课题")
       )
     ),
     h(
@@ -29713,7 +30468,7 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
               h(
                 "div",
                 { className: "ib-overview-tool-top" },
-                h("span", { className: "ib-overview-tool-icon" }, h(Svg, { name: tool.icon, size: 21 })),
+                h("span", { className: "ib-overview-tool-icon" }, h(Svg2, { name: tool.icon, size: 21 })),
                 h(
                   "div",
                   { className: "ib-overview-tool-copy" },
@@ -29724,7 +30479,7 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
               h(
                 "div",
                 { className: "ib-overview-tool-foot" },
-                tool.dev ? h("button", { type: "button", className: "ib-overview-add", disabled: true }, "敬请期待") : enabled && !row2?.updateAvailable ? h("button", { type: "button", className: "ib-overview-add", disabled: true }, "已添加") : h("button", { type: "button", className: "ib-overview-add", "data-add": tool.plugin, disabled: installing2, onClick: () => onAdd(row2 ?? { id: tool.plugin, name: tool.title, installed: false }) }, h(Svg, { name: "plus", size: 14 }), installing2 ? "处理中…" : row2?.updateAvailable ? "更新到 " + row2.availableVersion : "添加")
+                tool.dev ? h("button", { type: "button", className: "ib-overview-add", disabled: true }, "敬请期待") : enabled && !row2?.updateAvailable ? h("button", { type: "button", className: "ib-overview-add", disabled: true }, "已添加") : h("button", { type: "button", className: "ib-overview-add", "data-add": tool.plugin, disabled: installing2, onClick: () => onAdd(row2 ?? { id: tool.plugin, name: tool.title, installed: false }) }, h(Svg2, { name: "plus", size: 14 }), installing2 ? "处理中…" : row2?.updateAvailable ? "更新到 " + row2.availableVersion : "添加")
               )
             );
           }))
@@ -29754,31 +30509,26 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
         h(
           "div",
           { className: "ib-overview-org-notes" },
-          h("div", null, h(Svg, { name: "file", size: 15 }), h("span", null, h("b", null, ".ibmproject"), " · 记录课题信息与关联")),
-          h("div", null, h(Svg, { name: "folder", size: 15 }), h("span", null, h("b", null, "所属文件夹"), " · 集中存放研究资料"))
+          h("div", null, h(Svg2, { name: "file", size: 15 }), h("span", null, h("b", null, ".ibmproject"), " · 记录课题信息与关联")),
+          h("div", null, h(Svg2, { name: "folder", size: 15 }), h("span", null, h("b", null, "所属文件夹"), " · 集中存放研究资料"))
         ),
-        h("div", { className: "ib-overview-org-tip" }, h(Svg, { name: "check", size: 16 }), "打开课题文件，即可进入对应的研究空间。"),
+        h("div", { className: "ib-overview-org-tip" }, h(Svg2, { name: "check", size: 16 }), "打开课题文件，即可进入对应的研究空间。"),
         h("button", {
           type: "button",
           className: "ib-btn ib-overview-open-folder",
           disabled: !project?.workspacePath,
           title: project?.workspacePath || "请先打开或新建课题",
           onClick: onOpenFolder
-        }, h(Svg, { name: "folder", size: 16 }), "打开课题文件夹 ↗")
+        }, h(Svg2, { name: "folder", size: 16 }), "打开课题文件夹 ↗")
       )
     ),
-    h(
-      "details",
-      { className: "ib-overview-card ib-plugin-updates", "data-ibm-plugin-updates": true, style: { marginTop: 16 } },
-      h("summary", { style: { cursor: "pointer", fontWeight: 650 } }, "插件更新（母插件与浏览器扩展）"),
-      h("div", { style: { marginTop: 12 } }, h(MotherUpdates, { call }))
-    )
+    duOpen && call ? h(DiagnosticsUpdatesModal, { call, onClose: () => setDuOpen(false) }) : null
   );
 }
 function CreateProjectModal({ onClose, onCreate }) {
-  const [name, setName] = (0, import_react27.useState)("");
-  const [busy, setBusy] = (0, import_react27.useState)(false);
-  const [error62, setError] = (0, import_react27.useState)("");
+  const [name, setName] = (0, import_react28.useState)("");
+  const [busy, setBusy] = (0, import_react28.useState)(false);
+  const [error62, setError] = (0, import_react28.useState)("");
   const submit = async (event) => {
     event.preventDefault();
     if (!name.trim() || busy) return;
@@ -29834,17 +30584,17 @@ function addConversationDrop(ctx, files) {
 }
 
 // client/src/components-reagents.js
-var import_react28 = require("react");
+var import_react29 = require("react");
 var import_react_dom8 = require("react-dom");
 var kinds = { chemical: "化学试剂", biological: "生物试剂", cells: "细胞" };
 var sourceTime = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "";
 function ReagentPanel({ call }) {
   const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
   const [kind, setKind] = useProjectViewValue("_lab", "reagents-kind", "all");
-  const [location2, setLocation] = (0, import_react28.useState)(""), [status, setStatus] = (0, import_react28.useState)("all"), [offset, setOffset] = (0, import_react28.useState)(0);
-  const [data, setData] = (0, import_react28.useState)(null), [loading, setLoading] = (0, import_react28.useState)(true), [error62, setError] = (0, import_react28.useState)(""), [busy, setBusy] = (0, import_react28.useState)(false), [revision, setRevision] = (0, import_react28.useState)(0), [selected, setSelected] = (0, import_react28.useState)(null);
-  const force = (0, import_react28.useRef)(false);
-  (0, import_react28.useEffect)(() => {
+  const [location2, setLocation] = (0, import_react29.useState)(""), [status, setStatus] = (0, import_react29.useState)("all"), [offset, setOffset] = (0, import_react29.useState)(0);
+  const [data, setData] = (0, import_react29.useState)(null), [loading, setLoading] = (0, import_react29.useState)(true), [error62, setError] = (0, import_react29.useState)(""), [busy, setBusy] = (0, import_react29.useState)(false), [revision, setRevision] = (0, import_react29.useState)(0), [selected, setSelected] = (0, import_react29.useState)(null);
+  const force = (0, import_react29.useRef)(false);
+  (0, import_react29.useEffect)(() => {
     let active = true, sequence = 0;
     const load2 = async () => {
       const id = ++sequence;
@@ -29870,7 +30620,7 @@ function ReagentPanel({ call }) {
       clearInterval(timer);
     };
   }, [call, query, kind, location2, status, offset, revision]);
-  (0, import_react28.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     if (!selected) return;
     const escape = (event) => {
       if (event.key === "Escape") setSelected(null);
@@ -29955,7 +30705,7 @@ function ReagentPanel({ call }) {
 }
 
 // client/src/components-knowledge.js
-var import_react29 = require("react");
+var import_react30 = require("react");
 var import_react_dom9 = require("react-dom");
 var roles = { original: "论文正文", reading_note: "精读笔记", metadata_note: "题录资料", supplement: "补充材料", thesis: "学位论文" };
 function knowledgeLocator(loc) {
@@ -29968,13 +30718,13 @@ function knowledgeLocator(loc) {
 }
 function KnowledgePanel({ project, call, openChat, conversation, activeSessionId, headerTarget }) {
   const [keys, setKeys] = useProjectViewValue(project.id, "knowledge-keys", null), [role, setRole] = useProjectViewValue(project.id, "knowledge-role", "");
-  const [state4, setState] = (0, import_react29.useState)(null), [sessionId, setSessionId] = (0, import_react29.useState)(null), [chat, setChat] = (0, import_react29.useState)(null);
-  const [settingsOpen, setSettingsOpen] = (0, import_react29.useState)(false), [sourcesOpen, setSourcesOpen] = (0, import_react29.useState)(false), [sourceTurn, setSourceTurn] = (0, import_react29.useState)(null);
-  const [error62, setError] = (0, import_react29.useState)(""), [notice, setNotice] = (0, import_react29.useState)(""), [busy, setBusy] = (0, import_react29.useState)(false), [opening, setOpening] = (0, import_react29.useState)(true), [dragging, setDragging] = (0, import_react29.useState)(false);
-  const [yearFrom, setYearFrom] = (0, import_react29.useState)(""), [yearTo, setYearTo] = (0, import_react29.useState)("");
-  const input3 = (0, import_react29.useRef)(null), alive = (0, import_react29.useRef)(true), selectionRevision = (0, import_react29.useRef)(0), selection = (0, import_react29.useRef)(null);
+  const [state4, setState] = (0, import_react30.useState)(null), [sessionId, setSessionId] = (0, import_react30.useState)(null), [chat, setChat] = (0, import_react30.useState)(null);
+  const [settingsOpen, setSettingsOpen] = (0, import_react30.useState)(false), [sourcesOpen, setSourcesOpen] = (0, import_react30.useState)(false), [sourceTurn, setSourceTurn] = (0, import_react30.useState)(null);
+  const [error62, setError] = (0, import_react30.useState)(""), [notice, setNotice] = (0, import_react30.useState)(""), [busy, setBusy] = (0, import_react30.useState)(false), [opening, setOpening] = (0, import_react30.useState)(true), [dragging, setDragging] = (0, import_react30.useState)(false);
+  const [yearFrom, setYearFrom] = (0, import_react30.useState)(""), [yearTo, setYearTo] = (0, import_react30.useState)("");
+  const input3 = (0, import_react30.useRef)(null), alive = (0, import_react30.useRef)(true), selectionRevision = (0, import_react30.useRef)(0), selection = (0, import_react30.useRef)(null);
   selection.current = { keys: keys ?? state4?.libraries.filter((item) => item.scope === "project").map((item) => item.key) ?? [], role, yearFrom, yearTo };
-  (0, import_react29.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     alive.current = true;
     return () => {
       alive.current = false;
@@ -30007,10 +30757,10 @@ function KnowledgePanel({ project, call, openChat, conversation, activeSessionId
       if (alive.current) setOpening(false);
     }
   };
-  (0, import_react29.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     void start(false);
   }, [project.id]);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     let active = true, inFlight = false;
     const refresh = async () => {
       if (inFlight) return;
@@ -30300,7 +31050,7 @@ function subscribeMode(listener) {
 }
 
 // client/src/workbench-account.js
-var import_react30 = require("react");
+var import_react31 = require("react");
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 var PROFILE_ID = "ustc";
 var PLATFORM_URL = "https://llm.ustc.edu.cn";
@@ -30313,8 +31063,8 @@ var CAMPUS = {
   unknown: { color: "var(--dsw-alias-label-tertiary)", label: "网络检测中" }
 };
 function useCampusNetwork() {
-  const [state4, setState] = (0, import_react30.useState)("unknown");
-  (0, import_react30.useEffect)(() => {
+  const [state4, setState] = (0, import_react31.useState)("unknown");
+  (0, import_react31.useEffect)(() => {
     let alive = true, timer;
     const poll = () => {
       fetch(CAMPUS_CHECK_URL, { cache: "no-store", signal: AbortSignal.timeout(5e3) }).then((response) => response.ok ? response.json() : null).then((body) => body?.campus === 1 ? "campus" : body?.campus === 0 ? "off-campus" : "unknown", () => "unknown").then((next) => {
@@ -30350,8 +31100,8 @@ function openHostSettings(ctx) {
   invokeSettings(ctx);
 }
 function useAccountMenuEntries(ctx) {
-  const [entries, setEntries] = (0, import_react30.useState)([]);
-  (0, import_react30.useEffect)(() => {
+  const [entries, setEntries] = (0, import_react31.useState)([]);
+  (0, import_react31.useEffect)(() => {
     let alive = true, timer, off = () => {
     };
     const find = () => {
@@ -30381,8 +31131,8 @@ function useAccountMenuEntries(ctx) {
   return entries;
 }
 function useAccountName(accounts) {
-  const [name, setName] = (0, import_react30.useState)("");
-  (0, import_react30.useEffect)(() => {
+  const [name, setName] = (0, import_react31.useState)("");
+  (0, import_react31.useEffect)(() => {
     if (!accounts?.status) return;
     let alive = true, timer;
     const read = () => {
@@ -30414,16 +31164,16 @@ function Chevron() {
 function MenuIcon({ d }) {
   return h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, "aria-hidden": true, style: { flex: "none" } }, h("path", { d }));
 }
-var ICONS2 = {
+var ICONS3 = {
   settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
   platform: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
   logout: "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"
 };
 function WorkbenchAccount({ ctx }) {
-  const [accounts, setAccounts] = (0, import_react30.useState)(null);
-  const [open2, setOpen] = (0, import_react30.useState)(false);
+  const [accounts, setAccounts] = (0, import_react31.useState)(null);
+  const [open2, setOpen] = (0, import_react31.useState)(false);
   const menuEntries = useAccountMenuEntries(ctx);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     let alive = true, timer;
     const find = () => {
       if (!alive) return;
@@ -30517,13 +31267,13 @@ function WorkbenchAccount({ ctx }) {
         items: [{ type: "label", id: "ibm-workbench-account-name", text: name ? `${name} · ${ORGANIZATION}` : ORGANIZATION }]
       },
       ...menuEntries.filter((entry) => typeof entry?.Component === "function").map((entry) => h(entry.Component, { key: entry.id, closeMenu })),
-      h(import_dsh_client_ui_primitives.MenuItemButton, { key: "settings", icon: h(MenuIcon, { d: ICONS2.settings }), onSelect: () => {
+      h(import_dsh_client_ui_primitives.MenuItemButton, { key: "settings", icon: h(MenuIcon, { d: ICONS3.settings }), onSelect: () => {
         closeMenu();
         openHostSettings(ctx);
       } }, "设置"),
       h(import_dsh_client_ui_primitives.MenuItemButton, {
         key: "platform",
-        icon: h(MenuIcon, { d: ICONS2.platform }),
+        icon: h(MenuIcon, { d: ICONS3.platform }),
         onSelect: () => {
           closeMenu();
           window.open(PLATFORM_URL, "_blank", "noopener,noreferrer");
@@ -30531,7 +31281,7 @@ function WorkbenchAccount({ ctx }) {
       }, "大模型公共服务平台"),
       h(import_dsh_client_ui_primitives.MenuItemButton, {
         key: "logout",
-        icon: h(MenuIcon, { d: ICONS2.logout }),
+        icon: h(MenuIcon, { d: ICONS3.logout }),
         separatorBefore: true,
         onSelect: () => {
           closeMenu();
@@ -30584,7 +31334,7 @@ function Icon({ name }) {
   return h("svg", { viewBox: "0 0 24 24", width: 19, height: 19, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: paths[name] || paths.file }));
 }
 function NormalModeSwitch() {
-  const [hover, setHover] = (0, import_react31.useState)(false);
+  const [hover, setHover] = (0, import_react32.useState)(false);
   return h(
     "button",
     {
@@ -30665,7 +31415,7 @@ function PolishingPlaceholder() {
   );
 }
 function SettingsModal({ title, onClose, children }) {
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const onKey = (event) => {
       if (event.key === "Escape") onClose();
     };
@@ -30686,14 +31436,14 @@ function SettingsModal({ title, onClose, children }) {
   );
 }
 function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
-  const [data, setData] = (0, import_react31.useState)(null);
-  const [error62, setError] = (0, import_react31.useState)("");
-  const [busy, setBusy] = (0, import_react31.useState)(false);
-  const [dirty, setDirty] = (0, import_react31.useState)(false);
-  const [askRestart, setAskRestart] = (0, import_react31.useState)(false);
-  const [restarting, setRestarting] = (0, import_react31.useState)(false);
-  const [dragId, setDragId] = (0, import_react31.useState)(null);
-  (0, import_react31.useEffect)(() => {
+  const [data, setData] = (0, import_react32.useState)(null);
+  const [error62, setError] = (0, import_react32.useState)("");
+  const [busy, setBusy] = (0, import_react32.useState)(false);
+  const [dirty, setDirty] = (0, import_react32.useState)(false);
+  const [askRestart, setAskRestart] = (0, import_react32.useState)(false);
+  const [restarting, setRestarting] = (0, import_react32.useState)(false);
+  const [dragId, setDragId] = (0, import_react32.useState)(null);
+  (0, import_react32.useEffect)(() => {
     let alive = true;
     Promise.resolve(call("plugins_list")).then((value) => {
       if (alive) setData(value);
@@ -30829,9 +31579,9 @@ function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
 }
 function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback = false }) {
   const { controller, call, ctx, layout, sidebarRight, launchProject, deleteProject } = runtime2;
-  const [project, setProject] = (0, import_react31.useState)(controller.get);
+  const [project, setProject] = (0, import_react32.useState)(controller.get);
   const [moduleId, setModuleId] = useProjectViewValue(project?.id || "_home", "workbench-module", "literature");
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (!project?.id || project.workspacePath) return;
     let alive = true;
     call("projects_get", { request: { id: project.id } }).then((value) => {
@@ -30842,11 +31592,11 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       alive = false;
     };
   }, [controller, call, project?.id, project?.workspacePath]);
-  const [pluginModules, setPluginModules] = (0, import_react31.useState)(() => listWorkbenchModules());
-  const [pluginOrder, setPluginOrder] = (0, import_react31.useState)([]);
-  (0, import_react31.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);
-  (0, import_react31.useEffect)(() => subscribePluginSwitches(() => setPluginModules(listWorkbenchModules())), []);
-  (0, import_react31.useEffect)(() => {
+  const [pluginModules, setPluginModules] = (0, import_react32.useState)(() => listWorkbenchModules());
+  const [pluginOrder, setPluginOrder] = (0, import_react32.useState)([]);
+  (0, import_react32.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);
+  (0, import_react32.useEffect)(() => subscribePluginSwitches(() => setPluginModules(listWorkbenchModules())), []);
+  (0, import_react32.useEffect)(() => {
     let alive = true;
     Promise.resolve(call("plugins_list")).then((value) => {
       if (!alive || !value) return;
@@ -30876,13 +31626,13 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const pluginPanel = pluginModules.find((item) => item.id === module2.id && typeof item.render === "function" && (item.override === true || !WORKBENCH_MODULES.some((builtin) => builtin.id === item.id)));
   const pageTitle = project ? module2.label : "科研项目";
   const [chatHidden, setChatHidden] = useProjectViewValue("_layout", "chat-hidden", false);
-  const [overview, setOverview] = (0, import_react31.useState)(true);
-  const [pluginRows, setPluginRows] = (0, import_react31.useState)([]);
-  const [createOpen, setCreateOpen] = (0, import_react31.useState)(false);
-  const [notice, setNotice] = (0, import_react31.useState)("");
-  const [installingId, setInstallingId] = (0, import_react31.useState)("");
-  const [installRestart, setInstallRestart] = (0, import_react31.useState)(false);
-  const [installRestarting, setInstallRestarting] = (0, import_react31.useState)(false);
+  const [overview, setOverview] = (0, import_react32.useState)(true);
+  const [pluginRows, setPluginRows] = (0, import_react32.useState)([]);
+  const [createOpen, setCreateOpen] = (0, import_react32.useState)(false);
+  const [notice, setNotice] = (0, import_react32.useState)("");
+  const [installingId, setInstallingId] = (0, import_react32.useState)("");
+  const [installRestart, setInstallRestart] = (0, import_react32.useState)(false);
+  const [installRestarting, setInstallRestarting] = (0, import_react32.useState)(false);
   const overviewActive = overview || !project;
   const installedPlugins = new Set(pluginRows.filter((row2) => row2.installed).map((row2) => row2.id));
   const navModules = pluginRows.length ? allModules.filter((item) => {
@@ -30890,18 +31640,18 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
     return !key3 || installedPlugins.has(key3);
   }) : allModules;
   const [chatWidth, setChatWidth] = useProjectViewValue("_layout", "chat-width", 380);
-  const [templates, setTemplates] = (0, import_react31.useState)(false);
-  const [optionalOpen, setOptionalOpen] = (0, import_react31.useState)(false);
-  const [openingProject, setOpeningProject] = (0, import_react31.useState)(false);
-  const [chatDragging, setChatDragging] = (0, import_react31.useState)(false);
-  const [resourceWidth, setResourceWidth] = (0, import_react31.useState)(800);
-  const [error62, setError] = (0, import_react31.useState)("");
-  const [selection, setSelection] = (0, import_react31.useState)("");
-  const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react31.useState)(null);
-  const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react31.useState)(null);
-  const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react31.useState)(null);
-  const centerRef = (0, import_react31.useRef)(null);
-  (0, import_react31.useEffect)(() => {
+  const [templates, setTemplates] = (0, import_react32.useState)(false);
+  const [optionalOpen, setOptionalOpen] = (0, import_react32.useState)(false);
+  const [openingProject, setOpeningProject] = (0, import_react32.useState)(false);
+  const [chatDragging, setChatDragging] = (0, import_react32.useState)(false);
+  const [resourceWidth, setResourceWidth] = (0, import_react32.useState)(800);
+  const [error62, setError] = (0, import_react32.useState)("");
+  const [selection, setSelection] = (0, import_react32.useState)("");
+  const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react32.useState)(null);
+  const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react32.useState)(null);
+  const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react32.useState)(null);
+  const centerRef = (0, import_react32.useRef)(null);
+  (0, import_react32.useEffect)(() => {
     const frame = requestAnimationFrame(() => {
       const content = centerRef.current?.querySelector(".ib-wb-content:not([hidden])");
       if (content) content.scrollTop = 0;
@@ -30911,18 +31661,18 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const activePanel = usePanelInfo((info) => info.activePanelId);
   const knowledgeActive = Boolean(project && module2.id === "knowledge" && !templates && !activePanel);
   const chatVisible = Boolean(project) && !overviewActive && !chatHidden && !knowledgeActive;
-  const [activeSessionId, setActiveSessionId] = (0, import_react31.useState)(() => currentDesktopSessionId(ctx.sessions));
-  (0, import_react31.useEffect)(() => ctx.sessions.list.subscribe(() => setActiveSessionId(currentDesktopSessionId(ctx.sessions))), [ctx]);
-  const currentProject = (0, import_react31.useRef)(project);
+  const [activeSessionId, setActiveSessionId] = (0, import_react32.useState)(() => currentDesktopSessionId(ctx.sessions));
+  (0, import_react32.useEffect)(() => ctx.sessions.list.subscribe(() => setActiveSessionId(currentDesktopSessionId(ctx.sessions))), [ctx]);
+  const currentProject = (0, import_react32.useRef)(project);
   currentProject.current = project;
-  (0, import_react31.useEffect)(() => controller.subscribe(setProject), [controller]);
-  (0, import_react31.useEffect)(() => controller.onShowChat(() => setChatHidden(false)), [controller, setChatHidden]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => controller.subscribe(setProject), [controller]);
+  (0, import_react32.useEffect)(() => controller.onShowChat(() => setChatHidden(false)), [controller, setChatHidden]);
+  (0, import_react32.useEffect)(() => {
     const hide2 = () => setChatHidden(true);
     window.addEventListener("ibm-lab:hide-chat", hide2);
     return () => window.removeEventListener("ibm-lab:hide-chat", hide2);
   }, [setChatHidden]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const originalTitle = document.title;
     document.title = "iBM Lab";
     let revision = 0;
@@ -30953,13 +31703,13 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       if (document.title === "iBM Lab") document.title = originalTitle;
     };
   }, [controller, ctx, call]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const element = centerRef.current;
     const observer = new ResizeObserver((entries) => setResourceWidth(Math.round(entries[0].contentRect.width)));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const root = centerRef.current;
     if (!root) return;
     const isOpen = () => root.querySelector('[data-sidebar-right-panel][data-sidebar-right-open="true"]') !== null;
@@ -30991,10 +31741,10 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       observer.disconnect();
     };
   }, []);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     setSelection("");
   }, [project?.id, module2.id]);
-  const closeResources = (0, import_react31.useCallback)(() => {
+  const closeResources = (0, import_react32.useCallback)(() => {
     if (sidebarRight.isExpanded()) sidebarRight.toggleExpanded();
   }, [sidebarRight]);
   const navigate = (id) => {
@@ -31160,7 +31910,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       }
     }
   };
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const reopen = (event) => {
       const target = currentProject.current;
       if (!target) return;
@@ -31189,7 +31939,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
 ${selection}` }).catch((reason) => setError(reason.message));
   };
   const [projectTab, setProjectTab] = useProjectViewValue(project?.id || "_home", "workbench-project-tab", "literature");
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (["literature", "characterization", "plotting"].includes(module2.id)) setProjectTab(module2.id);
   }, [module2.id, setProjectTab]);
   const chatDrag = (event) => {
@@ -31373,7 +32123,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
     h("div", { className: "ib-wb-leading" }, renderSlot("shell.leading", {}))
   );
 }
-var WorkbenchFrameBoundary = class extends import_react31.Component {
+var WorkbenchFrameBoundary = class extends import_react32.Component {
   constructor(props) {
     super(props);
     this.state = { error: null };
@@ -31422,8 +32172,8 @@ function registerRootWorkbench(ctx, runtime2) {
 }
 
 // client/src/tokenworks-launcher.js
-var import_react32 = __toESM(require("react"), 1);
-var h2 = import_react32.default.createElement;
+var import_react33 = __toESM(require("react"), 1);
+var h2 = import_react33.default.createElement;
 function FlaskIcon({ size = 19 }) {
   return h2("svg", {
     viewBox: "0 0 24 24",
@@ -31454,7 +32204,7 @@ function reportMissingWorkbench() {
   setTimeout(check4, 800);
 }
 function ResearchLauncher({ wide = true, t }) {
-  const [hover, setHover] = (0, import_react32.useState)(false);
+  const [hover, setHover] = (0, import_react33.useState)(false);
   const title = t("researchMode"), hint = t("researchModeHint");
   const enter = () => {
     setMode("research");

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { verifyArtifactFile } from "./catalog.js";
 
 /** Download an artifact from HTTPS, file:// or a local path, then verify size and SHA-256. */
-export async function downloadArtifact(artifact, target, { log = () => {} } = {}) {
+export async function downloadArtifact(artifact, target, { log = () => {}, onProgress = () => {} } = {}) {
 	await mkdir(dirname(target), { recursive: true });
 	if (/^https:\/\//i.test(artifact.url)) {
 		const response = await fetch(artifact.url, { signal: AbortSignal.timeout(30 * 60 * 1000), redirect: "follow" });
@@ -19,6 +19,7 @@ export async function downloadArtifact(artifact, target, { log = () => {} } = {}
 		const stream = Readable.fromWeb(response.body);
 		stream.on("data", chunk => {
 			received += chunk.length;
+			onProgress(received, total);
 			if (total > 0 && received % (5 * 1024 * 1024) < chunk.length) log("下载进度 " + Math.min(100, Math.round(received / total * 100)) + "%");
 		});
 		await pipeline(stream, createWriteStream(target));
@@ -28,5 +29,6 @@ export async function downloadArtifact(artifact, target, { log = () => {} } = {}
 		await cp(artifact.url, target);
 	}
 	await verifyArtifactFile(target, artifact);
+	onProgress(artifact.size, artifact.size);
 	return target;
 }

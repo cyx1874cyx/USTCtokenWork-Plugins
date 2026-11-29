@@ -15,8 +15,10 @@ import { readPackageManifest } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
 import { assertExtensionTarget, describeExtension } from "../src/mother-update/extension.js";
-import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
+import { acquireLock, lockActive, readJson, readLock, releaseLock, updateLockOwner, writeJsonAtomic } from "../src/mother-update/host.js";
+import { startProgressServer } from "../src/mother-update/progress-server.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
+import { writeTaskResult } from "../src/mother-update/result.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
 import { extractPackageArchive } from "../electron-next/release-runtime.mjs";
 
@@ -35,21 +37,93 @@ const logDir = join(stateDir, "logs");
 const logPath = join(logDir, "update-" + Date.now() + "-" + plan.nonce.slice(0, 8) + ".log");
 await mkdir(logDir, { recursive: true });
 
-const resultPath = join(stateDir, "result.json");
 const pendingPath = join(stateDir, "pending.json");
 const lockPath = join(stateDir, "lock.json");
 const activePath = join(stateDir, "active.json");
+const progressPath = join(stateDir, "progress.json");
+
+const STAGE_LABELS = {
+	preparing: "准备更新",
+	"download-mother": "下载母插件安装包",
+	"verify-mother": "校验母插件安装包",
+	"staging-mother": "解压并校验安装包",
+	backup: "备份当前版本",
+	"stop-host": "停止宿主（即将重启）",
+	"install-mother": "安装新版本",
+	"restart-host": "重启并检查版本",
+	rollback: "更新失败，正在回滚",
+	"download-extension": "下载浏览器扩展",
+	"verify-extension": "校验浏览器扩展",
+	"install-extension": "安装浏览器扩展",
+	done: "更新完成",
+	partial: "母插件已更新，扩展写入失败",
+	failed: "更新失败",
+	"rolled-back": "已回滚到旧版本"
+};
+
+let progressWrittenAt = 0;
+let progressWrite = Promise.resolve();
+let currentProgress = null;
+let currentResult = null;
+let hostStoppedAt = 0;
+// The detached updater cannot talk to the host, so progress is persisted as a
+// file the client polls through mother_update_status. Writes are serialized and
+// throttled to keep download reporting cheap.
+function setProgress(stage, extra = {}, { force = false } = {}) {
+	const now = Date.now();
+	if (!force && now - progressWrittenAt < 300) return progressWrite;
+	progressWrittenAt = now;
+	const payload = {
+		schema: 1,
+		nonce: plan.nonce,
+		stage,
+		label: STAGE_LABELS[stage] ?? stage,
+		fromVersion: plan.fromVersion,
+		toVersion: plan.toVersion,
+		actions: plan.actions,
+		startedAt: plan.createdAt,
+		updatedAt: new Date(now).toISOString(),
+		log: logPath
+	};
+	if (Number.isFinite(extra.percent)) payload.percent = Math.max(0, Math.min(100, Math.round(extra.percent)));
+	if (Number.isFinite(extra.received)) payload.received = extra.received;
+	if (Number.isFinite(extra.total)) payload.total = extra.total;
+	if (Number.isInteger(plan.progressPort)) payload.port = plan.progressPort;
+	currentProgress = payload;
+	progressWrite = progressWrite.then(() => writeJsonAtomic(progressPath, payload).catch(() => {}));
+	return progressWrite;
+}
 
 await log("更新器启动：" + planPath);
+await setProgress("preparing", {}, { force: true });
+// The host is stopped for install/restart, so the page also polls this loopback
+// endpoint to keep showing live stages without the host.
+const progressServer = plan.progressPort
+	? await startProgressServer({
+		port: plan.progressPort,
+		nonce: plan.nonce,
+		getState: () => ({ progress: currentProgress, result: currentResult }),
+		onError: error => void log("进度服务不可用：" + (error?.message ?? error))
+	})
+	: null;
 let result;
 try {
-	const existing = await readJson(lockPath, null);
+	const existing = await readLock(lockPath);
 	if (existing && existing.nonce !== plan.nonce && lockActive(existing)) throw new Error("另一个更新任务正在进行：" + existing.nonce);
 	if (existing && existing.nonce !== plan.nonce) await releaseLock(lockPath, existing.nonce);
 	if (!(await acquireLock(lockPath, { pid: process.pid, nonce: plan.nonce, startedAt: new Date().toISOString() }))) {
-		const owner = await readJson(lockPath, null);
+		const owner = await readLock(lockPath);
 		if (owner?.nonce !== plan.nonce) throw new Error("另一个更新任务正在进行：" + (owner?.nonce ?? "unknown"));
-		await writeJsonAtomic(lockPath, { pid: process.pid, nonce: plan.nonce, startedAt: new Date().toISOString() });
+		if (owner.pid !== process.pid) {
+			// Take over the host's lock before stopping it, otherwise the owner PID
+			// dies with the host and the task looks idle to status and other updates.
+			const moved = await updateLockOwner(lockPath, plan.nonce, {
+				...owner,
+				pid: process.pid,
+				startedAt: owner.startedAt ?? new Date().toISOString()
+			});
+			if (!moved) throw new Error("更新锁已失效，请重试");
+		}
 	}
 	if (plan.actions.includes("mother")) {
 		await writeJsonAtomic(pendingPath, {
@@ -66,11 +140,30 @@ try {
 	await log("更新失败：" + (error?.stack ?? error?.message ?? String(error)));
 	result = { schema: 1, nonce: plan.nonce, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: error?.message ?? String(error), log: logPath };
 }
-await writeJsonAtomic(resultPath, result);
+currentResult = result;
+await writeTaskResult(stateDir, plan.nonce, result);
+await setProgress(
+	result.status === "success" ? "done" : result.status === "partial" ? "partial" : result.status === "rolled-back" ? "rolled-back" : "failed",
+	result.status === "success" ? { percent: 100 } : {},
+	{ force: true }
+);
 const pending = await readJson(pendingPath, null);
 if (!pending || pending.nonce === plan.nonce) await rm(pendingPath, { force: true });
 await releaseLock(lockPath, plan.nonce);
 await log("更新结束：" + result.status + " / " + (result.message ?? ""));
+// Keep the final state readable so a dialog that is watching only the loopback
+// channel cannot miss the result. When a failed update left no host, keep
+// serving until the client actually received the result; a restarted host may
+// exist before its status interface is ready, so its marker alone is no proof.
+if (progressServer) {
+	if (result.status === "failed" && hostStoppedAt) {
+		await log("等待客户端读取失败结果（最长 24 小时）");
+		await waitForResultDelivery(progressServer, 24 * 60 * 60 * 1000);
+	} else {
+		await delay(15000);
+	}
+}
+try { progressServer?.close(); } catch { /* The process exits below. */ }
 process.exit(result.status === "failed" ? 1 : 0);
 
 async function run(plan) {
@@ -85,30 +178,43 @@ async function run(plan) {
 	}
 
 	const tarball = join(cacheDir, safeName(plan.mother.url, plan.mother.version + ".tgz"));
-	await downloadArtifact(plan.mother, tarball, { log });
+	await setProgress("download-mother", {}, { force: true });
+	await downloadArtifact(plan.mother, tarball, {
+		log,
+		onProgress: (received, total) => setProgress("download-mother", { received, total, percent: total > 0 ? received / total * 100 : undefined })
+	});
+	await setProgress("verify-mother", { percent: 100 }, { force: true });
 	await log("母插件产物校验通过：" + tarball);
 	const packageDir = join(stagingDir, "package");
+	await setProgress("staging-mother", {}, { force: true });
 	await extractPackageArchive(await readFile(tarball), packageDir);
 	const staged = await readPackageManifest(packageDir);
 	if (staged.name !== plan.package || staged.version !== plan.toVersion) throw new Error("更新包内容与目录版本不一致：" + staged.name + "@" + staged.version);
 	await log("更新包暂存校验通过：" + staged.name + "@" + staged.version);
 
 	const backupDir = join(stateDir, "backup", plan.fromVersion + "-" + plan.nonce.slice(0, 8));
+	await setProgress("backup", {}, { force: true });
 	await snapshotProfile(plan, backupDir);
 	await log("已备份当前 profile：" + backupDir);
 
+	await setProgress("stop-host", {}, { force: true });
 	await stopHost(plan.host.pid);
+	hostStoppedAt = Date.now();
 	await log("宿主已停止，开始安装 " + plan.toVersion);
 	const startSince = Date.now();
 	let startedHost = null;
 	try {
+		await setProgress("install-mother", {}, { force: true });
 		await installMotherPackage({ cli: plan.cli, profile: plan.profile, profileDir: plan.profileDir, tarball, log });
 		await activateBundle(plan.profileDir, plan.package, log);
 		await verifyInstalledVersion(plan.profileDir, plan.toVersion);
+		await setProgress("restart-host", {}, { force: true });
 		startedHost = await startHost(plan.restart);
-		await waitForActive({ version: plan.toVersion, nonce: plan.nonce, since: startSince, notPid: plan.host.pid, timeoutMs: 120000 });
+		const active = await waitForActive({ version: plan.toVersion, nonce: plan.nonce, since: startSince, notPid: plan.host.pid, timeoutMs: 120000 });
+		await clearActiveNonce(active);
 		await log("新版本已启动：" + plan.toVersion);
 	} catch (error) {
+		await setProgress("rollback", {}, { force: true });
 		await log("安装或启动失败，开始回滚：" + error.message);
 		try {
 			await stopStartedHost(startedHost);
@@ -151,6 +257,7 @@ function validatePlan(plan) {
 	const rel = relative(resolve(plan.home), resolve(plan.profileDir));
 	if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("profileDir 不在 DSH_HOME 内");
 	if (plan.package !== "dsh-lab-agent") throw new Error("更新计划包名无效");
+	if (plan.progressPort !== undefined && (!Number.isInteger(plan.progressPort) || plan.progressPort <= 0 || plan.progressPort > 65535)) throw new Error("更新计划进度端口无效");
 	if (!Array.isArray(plan.actions) || !plan.actions.length) throw new Error("更新计划动作无效");
 	for (const action of plan.actions) if (!["mother", "extension"].includes(action)) throw new Error("未知更新动作：" + action);
 	if (plan.actions.includes("mother")) {
@@ -176,7 +283,12 @@ async function applyExtension(plan, cacheDir, stagingDir) {
 	const target = resolve(plan.extension.targetDir);
 	assertExtensionTarget(target);
 	const zipPath = join(cacheDir, safeName(plan.extension.url, "extension-" + plan.extension.version + ".zip"));
-	await downloadArtifact(plan.extension, zipPath, { log });
+	await setProgress("download-extension", {}, { force: true });
+	await downloadArtifact(plan.extension, zipPath, {
+		log,
+		onProgress: (received, total) => setProgress("download-extension", { received, total, percent: total > 0 ? received / total * 100 : undefined })
+	});
+	await setProgress("verify-extension", { percent: 100 }, { force: true });
 	const staging = join(stagingDir, "extension");
 	await rm(staging, { recursive: true, force: true });
 	await mkdir(staging, { recursive: true });
@@ -185,6 +297,7 @@ async function applyExtension(plan, cacheDir, stagingDir) {
 	const manifest = JSON.parse(await readFile(join(source, "manifest.json"), "utf8"));
 	if (manifest.version !== plan.extension.version) throw new Error("扩展包版本不匹配：" + manifest.version + "，期望 " + plan.extension.version);
 	await log("扩展暂存校验通过：" + manifest.version + "（" + (manifest.name ?? "extension") + "）");
+	await setProgress("install-extension", {}, { force: true });
 	await writeJsonAtomic(join(source, "extension.json"), {
 		schema: 1,
 		...describeExtension(manifest),
@@ -329,6 +442,25 @@ function safeName(url, fallback) {
 
 function delay(ms) {
 	return new Promise(resolvePromise => setTimeout(resolvePromise, ms));
+}
+
+async function waitForResultDelivery(server, timeoutMs) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (server.delivered) return true;
+		await delay(1000);
+	}
+	return false;
+}
+
+/** Keep the instance and start time; drop the task nonce once confirmed. */
+async function clearActiveNonce(active) {
+	if (!active?.nonce) return;
+	try {
+		await writeJsonAtomic(activePath, { ...active, nonce: null, confirmedAt: new Date().toISOString() });
+	} catch (error) {
+		await log("清理启动任务标记失败：" + (error?.message ?? error));
+	}
 }
 
 async function log(message) {

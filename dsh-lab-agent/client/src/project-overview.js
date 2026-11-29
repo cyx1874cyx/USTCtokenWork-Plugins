@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { h } from './h.js';
 import { OVERVIEW_BANNER } from './overview-banner.js';
-import { MotherUpdates } from './components-updates.js';
+import { DiagnosticsUpdatesModal } from './components-diagnostics-updates.js';
 
 const ICONS = {
 	book: 'M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H4V4Zm9 3a3 3 0 0 1 3-3h5v15h-4a4 4 0 0 0-4 2',
@@ -13,7 +13,8 @@ const ICONS = {
 	folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
 	file: 'M14 3H5v18h14V8l-5-5Zm0 0v6h5',
 	plus: 'M12 5v14M5 12h14',
-	check: 'm5 12 4 4 10-10'
+	check: 'm5 12 4 4 10-10',
+	pulse: 'M3 12h4l2-5 4 10 2-5h6'
 };
 
 function Svg({ name, size = 18 }) {
@@ -42,6 +43,7 @@ function TreeRow({ level = 0, icon, children, badge, strong }) {
 }
 
 export function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, call }) {
+	const [duOpen, setDuOpen] = useState(false);
 	const enabledCount = rows.filter(row => row.enabled).length;
 	const toolRow = tool => rows.find(row => row.id === tool.plugin);
 	return h('div', { className: 'ib-overview' },
@@ -51,6 +53,7 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 				h('h1', null, '课题概览'),
 				h('p', null, '从一个课题开始，连接你的科研工作。')),
 			h('div', { className: 'ib-overview-actions' },
+				h('button', { type: 'button', className: 'ib-btn ib-overview-diag', disabled: !call, onClick: () => setDuOpen(true) }, h(Svg, { name: 'pulse', size: 16 }), '诊断与更新'),
 				h('button', { type: 'button', className: 'ib-btn', 'data-primary': true, onClick: onCreate }, h(Svg, { name: 'plus', size: 16 }), '新建课题'),
 				h('button', { type: 'button', className: 'ib-btn', onClick: onChoose }, h(Svg, { name: 'folder', size: 16 }), '选择课题'))),
 		h('div', { className: 'ib-overview-grid' },
@@ -104,9 +107,7 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 					title: project?.workspacePath || '请先打开或新建课题',
 					onClick: onOpenFolder
 				}, h(Svg, { name: 'folder', size: 16 }), '打开课题文件夹 ↗'))),
-		h('details', { className: 'ib-overview-card ib-plugin-updates', 'data-ibm-plugin-updates': true, style: { marginTop: 16 } },
-			h('summary', { style: { cursor: 'pointer', fontWeight: 650 } }, '插件更新（母插件与浏览器扩展）'),
-			h('div', { style: { marginTop: 12 } }, h(MotherUpdates, { call }))));
+		duOpen && call ? h(DiagnosticsUpdatesModal, { call, onClose: () => setDuOpen(false) }) : null);
 }
 
 export function CreateProjectModal({ onClose, onCreate }) {

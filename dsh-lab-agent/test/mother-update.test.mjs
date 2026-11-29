@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { lstat, mkdtemp, readFile, rm, symlink, unlink, writeFile, mkdir } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, rmdir, symlink, unlink, writeFile, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -18,10 +18,13 @@ import {
 	verifyCatalogSignature
 } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherCommand, installMotherPackage } from "../src/mother-update/dsh-cli.js";
-import { acquireLock, lockActive, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli } from "../src/mother-update/host.js";
+import { acquireLock, lockActive, readLock, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli, updateLockOwner } from "../src/mother-update/host.js";
+import { downloadArtifact } from "../src/mother-update/download.js";
 import { MotherUpdater } from "../lib/mother-updater.js";
 import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
+import { findFreeLoopbackPort, startProgressServer } from "../src/mother-update/progress-server.js";
+import { readLatestResult, readTaskResult, writeTaskResult } from "../src/mother-update/result.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
 const artifact = (overrides = {}) => ({ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64), ...overrides });
@@ -177,7 +180,7 @@ test("cmd install reaches dsh.cmd with plugin arguments", { skip: process.platfo
 test("update locks are exclusive and owner-scoped", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
-	const path = join(root, "lock.json");
+	const path = join(root, "lock.d");
 	const lock = nonce => ({ nonce, pid: process.pid, startedAt: new Date().toISOString() });
 	assert.equal(await acquireLock(path, lock("a")), true);
 	assert.equal(await acquireLock(path, lock("b")), false);
@@ -186,6 +189,107 @@ test("update locks are exclusive and owner-scoped", async t => {
 	assert.equal(await acquireLock(path, lock("b")), true);
 	assert.equal(lockActive(lock("b")), true);
 	assert.equal(lockActive({ nonce: "old", startedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() }), false);
+});
+
+test("an old release cannot remove a successor lock", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-release-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.d");
+	assert.equal(await acquireLock(path, { nonce: "old", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	// The old lock was replaced while its release was between ownership checks.
+	await writeFile(join(path, "owner-successor.json"), JSON.stringify({ nonce: "new", pid: process.pid, startedAt: new Date().toISOString() }));
+	assert.equal(await releaseLock(path, "old"), true);
+	assert.equal((await readLock(path))?.nonce, "new");
+	assert.equal(await acquireLock(path, { nonce: "third", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	assert.equal(await releaseLock(path, "new"), true);
+	assert.equal(await readLock(path), null);
+});
+
+test("concurrent lock acquisitions yield exactly one owner", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-race-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const lock = nonce => ({ nonce, pid: process.pid, startedAt: new Date().toISOString() });
+	for (let index = 0; index < 10; index += 1) {
+		const path = join(root, "lock-" + index + ".json");
+		const results = await Promise.all([acquireLock(path, lock("a")), acquireLock(path, lock("b"))]);
+		assert.equal(results.filter(Boolean).length, 1, "iteration " + index);
+		assert.ok(["a", "b"].includes((await readLock(path)).nonce));
+	}
+});
+
+test("an empty leftover lock directory is replaced", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-empty-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	await mkdir(path);
+	assert.equal(await acquireLock(path, { nonce: "new", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	assert.equal((await readLock(path))?.nonce, "new");
+	assert.equal(await releaseLock(path, "new"), true);
+});
+
+test("lock ownership moves to the updater before the host stops", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-move-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	assert.equal(await acquireLock(path, { nonce: "task", pid: 999999, startedAt: new Date().toISOString() }), true);
+	assert.equal(await updateLockOwner(path, "task", { nonce: "task", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	const owner = await readLock(path);
+	assert.equal(owner.pid, process.pid);
+	assert.equal(lockActive(owner), true);
+	assert.equal(await acquireLock(path, { nonce: "other", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	assert.equal(await releaseLock(path, "task"), true);
+});
+
+test("removing an empty lock dir cannot delete a published lock", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-empty-race-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	await mkdir(path);
+	// A saw an empty lock directory, then B cleaned it and published its lock.
+	assert.equal(await acquireLock(path, { nonce: "b", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	// A resumes and may only remove an empty directory.
+	await assert.rejects(() => rmdir(path));
+	assert.equal((await readLock(path))?.nonce, "b");
+	assert.equal(await acquireLock(path, { nonce: "a", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	assert.equal(await releaseLock(path, "b"), true);
+});
+
+test("acquireLock rechecks an empty lock dir after pausing", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-pause-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	await mkdir(path);
+	let resume = () => {};
+	const paused = new Promise(resolvePromise => { resume = resolvePromise; });
+	let reached = () => {};
+	const atHook = new Promise(resolvePromise => { reached = resolvePromise; });
+	const first = acquireLock(
+		path,
+		{ nonce: "a", pid: process.pid, startedAt: new Date().toISOString() },
+		{ beforeEmptyCleanup: async () => { reached(); await paused; } }
+	);
+	await atHook;
+	// The second task removes the empty dir and publishes its own lock.
+	assert.equal(await acquireLock(path, { nonce: "b", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	resume();
+	assert.equal(await first, false, "the paused task must lose to the published lock");
+	assert.equal((await readLock(path))?.nonce, "b");
+	assert.equal(await acquireLock(path, { nonce: "c", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	assert.equal(await releaseLock(path, "b"), true);
+});
+
+test("legacy lock files are read and replaced only when inactive", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-legacy-lock-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	await writeFile(path, JSON.stringify({ nonce: "legacy", pid: process.pid, startedAt: new Date().toISOString() }));
+	assert.equal((await readLock(path))?.nonce, "legacy");
+	assert.equal(await acquireLock(path, { nonce: "new", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	await writeFile(path, JSON.stringify({ nonce: "legacy", startedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() }));
+	assert.equal(await acquireLock(path, { nonce: "new", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	assert.equal((await readLock(path))?.nonce, "new");
+	assert.equal(await releaseLock(path, "new"), true);
+	assert.equal(await readLock(path), null);
 });
 
 test("early updater exit releases the lock for this nonce", async t => {
@@ -202,13 +306,239 @@ test("early updater exit releases the lock for this nonce", async t => {
 	const deadline = Date.now() + 10000;
 	let result = null;
 	while (Date.now() < deadline) {
-		try { result = JSON.parse(await readFile(updater.resultPath, "utf8")); } catch {}
+		result = await readLatestResult(updater.stateDir, updater.resultPath);
 		if (result?.nonce === nonce) break;
 		await new Promise(resolvePromise => setTimeout(resolvePromise, 100));
 	}
 	assert.equal(result?.nonce, nonce);
 	assert.equal(result?.status, "failed");
 	await assert.rejects(() => readFile(updater.lockPath, "utf8"), /ENOENT/);
+});
+
+test("a late updater exit does not replace a newer task result", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-late-exit-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	await mkdir(updater.stateDir, { recursive: true });
+	const launchedAt = Date.now();
+	const newer = {
+		schema: 1,
+		nonce: "newer",
+		status: "success",
+		startedAt: new Date(launchedAt + 1000).toISOString(),
+		finishedAt: new Date(launchedAt + 2000).toISOString()
+	};
+	await writeTaskResult(updater.stateDir, "newer", newer);
+	await updater.writeFallbackFailure("older", launchedAt, "更新器异常退出");
+	assert.deepEqual((await updater.status()).result, newer);
+	await rm(join(updater.stateDir, "results", "newer.json"));
+	const previous = {
+		schema: 1,
+		nonce: "previous",
+		status: "success",
+		startedAt: new Date(launchedAt - 120000).toISOString(),
+		finishedAt: new Date(launchedAt - 60000).toISOString()
+	};
+	await writeTaskResult(updater.stateDir, "previous", previous);
+	await updater.writeFallbackFailure("crashed", launchedAt, "更新器异常退出");
+	const written = (await updater.status()).result;
+	assert.equal(written.nonce, "crashed");
+	assert.equal(written.status, "failed");
+	assert.equal(written.message, "更新器异常退出");
+});
+
+test("per-task results ignore a late write from an older task", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-result-order-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	const newer = {
+		schema: 1,
+		nonce: "newer",
+		status: "success",
+		startedAt: new Date(2000).toISOString(),
+		finishedAt: new Date(2000).toISOString()
+	};
+	const older = {
+		schema: 1,
+		nonce: "older",
+		status: "success",
+		startedAt: new Date(1000).toISOString(),
+		finishedAt: new Date(5000).toISOString()
+	};
+	await writeTaskResult(updater.stateDir, "newer", newer);
+	await writeTaskResult(updater.stateDir, "older", older);
+	const latest = await readLatestResult(updater.stateDir, updater.resultPath);
+	assert.equal(latest.nonce, "newer", "task order decides, not the late write time");
+});
+
+test("startup confirmation does not replace the updater's result", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-active-result-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	await mkdir(updater.stateDir, { recursive: true });
+	const nonce = "task-active";
+	const startedAt = new Date().toISOString();
+	await writeFile(updater.pendingPath, JSON.stringify({
+		schema: 1,
+		nonce,
+		fromVersion: "0.8.0-rc.23",
+		toVersion: updater.packageVersion,
+		actions: ["mother", "extension"],
+		createdAt: startedAt
+	}));
+	const partial = {
+		schema: 1,
+		nonce,
+		status: "partial",
+		startedAt,
+		finishedAt: new Date().toISOString(),
+		message: "母插件已更新，但浏览器扩展更新失败",
+		log: "H:/fake/update.log"
+	};
+	await writeTaskResult(updater.stateDir, nonce, partial);
+	await updater.markActive();
+	const firstActive = JSON.parse(await readFile(updater.activePath, "utf8"));
+	assert.equal(firstActive.nonce, nonce);
+	assert.ok(firstActive.instance, "the active marker identifies this host instance");
+	await updater.markActive();
+	const secondActive = JSON.parse(await readFile(updater.activePath, "utf8"));
+	assert.equal(secondActive.nonce, nonce, "a repeated check must keep the task nonce");
+	assert.equal(secondActive.instance, firstActive.instance);
+	assert.equal(secondActive.startedAt, firstActive.startedAt);
+	const latest = await readLatestResult(updater.stateDir, updater.resultPath);
+	assert.deepEqual(latest, partial);
+	assert.equal(secondActive.version, updater.packageVersion);
+	const pending = JSON.parse(await readFile(updater.pendingPath, "utf8"));
+	assert.equal(pending.nonce, nonce, "the updater cleans the pending task after saving the result");
+});
+
+test("stale cleanup never removes a newer pending task", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-stale-pending-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	await mkdir(updater.stateDir, { recursive: true });
+	const old = {
+		schema: 1,
+		nonce: "old-task",
+		fromVersion: "0.8.0-rc.22",
+		toVersion: "0.8.0-rc.23",
+		actions: ["mother"],
+		createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+	};
+	const newer = {
+		schema: 1,
+		nonce: "new-task",
+		fromVersion: "0.8.0-rc.23",
+		toVersion: "0.8.0-rc.24",
+		actions: ["mother"],
+		createdAt: new Date().toISOString()
+	};
+	await writeFile(updater.pendingPath, JSON.stringify(old));
+	// A new update replaces the file after the stale check read it.
+	await writeFile(updater.pendingPath, JSON.stringify(newer));
+	assert.equal(await updater.cleanupStalePending(old), null);
+	assert.equal(JSON.parse(await readFile(updater.pendingPath, "utf8")).nonce, "new-task");
+	assert.equal(await readTaskResult(updater.stateDir, "old-task"), null);
+	await writeFile(updater.pendingPath, JSON.stringify(old));
+	const existing = {
+		schema: 1,
+		nonce: "old-task",
+		status: "success",
+		startedAt: old.createdAt,
+		finishedAt: new Date().toISOString()
+	};
+	await writeTaskResult(updater.stateDir, "old-task", existing);
+	assert.deepEqual(await updater.cleanupStalePending(old), { timedOut: false });
+	assert.deepEqual(await readTaskResult(updater.stateDir, "old-task"), existing);
+	await assert.rejects(() => readFile(updater.pendingPath, "utf8"), /ENOENT/);
+	const crashed = { ...old, nonce: "crashed-task" };
+	await writeFile(updater.pendingPath, JSON.stringify(crashed));
+	assert.deepEqual(await updater.cleanupStalePending(crashed), { timedOut: true });
+	assert.equal((await readTaskResult(updater.stateDir, "crashed-task")).status, "failed");
+	await assert.rejects(() => readFile(updater.pendingPath, "utf8"), /ENOENT/);
+	await assert.rejects(() => readFile(updater.lockPath, "utf8"), /ENOENT/);
+});
+
+test("status exposes updater progress and only tails the finished update log", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-progress-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const updater = new MotherUpdater(null, { home: root });
+	const logs = join(updater.stateDir, "logs");
+	await mkdir(logs, { recursive: true });
+	const resultLog = join(logs, "update-result.log");
+	const progressLog = join(logs, "update-current.log");
+	await writeFile(resultLog, "result-line-1\nresult-line-2\n");
+	await writeFile(progressLog, "progress-line\n");
+	await writeFile(updater.progressPath, JSON.stringify({ schema: 1, nonce: "n1", stage: "download-mother", percent: 42, log: progressLog }));
+	await writeFile(updater.pendingPath, JSON.stringify({ schema: 1, nonce: "n1", fromVersion: "0.8.0-rc.23", toVersion: "0.8.0-rc.24" }));
+	await writeFile(updater.resultPath, JSON.stringify({ schema: 1, nonce: "n0", status: "success", log: resultLog }));
+	const status = await updater.status();
+	assert.equal(status.progress.stage, "download-mother");
+	assert.equal(status.progress.percent, 42);
+	assert.equal(status.running, false, "a pending file without a live lock is not running");
+	assert.match(status.logTail, /result-line-2/);
+	assert.doesNotMatch(status.logTail, /progress-line/);
+	assert.equal(await acquireLock(updater.lockPath, { pid: process.pid, nonce: "n1", startedAt: new Date().toISOString() }), true);
+	assert.equal((await updater.status()).running, true);
+	const outside = join(root, "secret.log");
+	await writeFile(outside, "secret\n");
+	await writeFile(updater.resultPath, JSON.stringify({ schema: 1, nonce: "n0", status: "success", log: outside }));
+	assert.equal((await updater.status()).logTail, null);
+});
+
+test("progress server serves updater state only for its nonce on loopback", async t => {
+	const port = await findFreeLoopbackPort();
+	assert.ok(Number.isInteger(port) && port > 0);
+	const server = await startProgressServer({
+		port,
+		nonce: "nonce-test",
+		getState: () => ({
+			progress: { schema: 1, nonce: "nonce-test", stage: "install-mother", percent: 50, port: 45678, log: "C:/secret.log" },
+			result: { schema: 1, nonce: "nonce-test", status: "success", log: "C:/secret.log" }
+		})
+	});
+	assert.ok(server, "progress server should listen");
+	t.after(() => server.close());
+	assert.equal(server.delivered, false);
+	const base = "http://127.0.0.1:" + port;
+	const response = await fetch(base + "/progress/nonce-test");
+	assert.equal(response.status, 200);
+	assert.equal(response.headers.get("access-control-allow-origin"), "*");
+	const state = await response.json();
+	assert.equal(state.progress.stage, "install-mother");
+	assert.equal(state.progress.percent, 50);
+	assert.equal(state.progress.port, 45678);
+	assert.equal(state.progress.log, undefined, "log paths stay off the loopback endpoint");
+	assert.equal(state.result.log, undefined);
+	assert.equal(server.delivered, false, "serving a response is not proof that the client read it");
+	assert.equal((await fetch(base + "/progress/other-nonce")).status, 404);
+	assert.equal((await fetch(base + "/progress/nonce-test", { method: "OPTIONS" })).status, 204);
+	const ackPort = await findFreeLoopbackPort();
+	const ackServer = await startProgressServer({
+		port: ackPort,
+		nonce: "nonce-ack",
+		getState: () => ({ progress: null, result: { schema: 1, nonce: "nonce-ack", status: "failed" } })
+	});
+	t.after(() => ackServer.close());
+	assert.equal(ackServer.delivered, false);
+	assert.equal((await fetch("http://127.0.0.1:" + ackPort + "/progress/nonce-ack/ack")).status, 200);
+	assert.equal(ackServer.delivered, true, "an explicit ack counts as delivery");
+	const emptyPort = await findFreeLoopbackPort();
+	const emptyServer = await startProgressServer({ port: emptyPort, nonce: "nonce-empty", getState: () => ({ progress: null, result: null }) });
+	t.after(() => emptyServer.close());
+	assert.equal((await fetch("http://127.0.0.1:" + emptyPort + "/progress/nonce-empty/ack")).status, 409);
+	assert.equal(emptyServer.delivered, false, "an ack without a final result is rejected");
+});
+
+test("artifact downloads report progress for local files", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-download-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const source = join(root, "artifact.bin");
+	await writeFile(source, "abc");
+	const artifact = { url: pathToFileURL(source).href, size: 3, sha256: createHash("sha256").update("abc").digest("hex") };
+	const seen = [];
+	await downloadArtifact(artifact, join(root, "copy.bin"), { onProgress: (received, total) => seen.push([received, total]) });
+	assert.deepEqual(seen.at(-1), [3, 3]);
 });
 
 test("public key files written by setup are used by later updates", async t => {

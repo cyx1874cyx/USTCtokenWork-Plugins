@@ -4,7 +4,7 @@ import { h } from "./h.js";
 const PROVIDERS = { core: "课题与记忆", runtime: "科研运行时", documents: "文档与模板", literature: "文献工作流", design: "实验设计", analysis: "科研分析", experimentTemplates: "实验计划模板", scientificDesktop: "科研浏览器与文件操作" };
 const SPECIALIZED = ["capabilities", "runtime_environment", "convert_available"];
 // 诊断项集中登记：新增检查只需追加 method 与 label，结果会自动进入报告与“其他检查”。
-const CHECKS = [
+export const CHECKS = [
  { method: "capabilities", label: "服务状态" },
  { method: "runtime_environment", label: "运行环境" },
  { method: "convert_available", label: "文档转换" },
@@ -18,16 +18,22 @@ export function diagnosticStatus(method, result) {
  return "正常";
 }
 
+export async function runDiagnostics(call) {
+ const methods = CHECKS.map(row => row.method);
+ const results = await Promise.allSettled(methods.map(method => call(method)));
+ return {
+  checkedAt: new Date().toISOString(),
+  checks: Object.fromEntries(results.map((result, i) => [methods[i], result.status === "fulfilled" ? { ok: true, value: result.value } : { ok: false, error: result.reason?.message ?? String(result.reason) }]))
+ };
+}
+
 export function Diagnostics({ call }) {
  const [report, setReport] = useState(null);
  const [busy, setBusy] = useState(false);
  const refresh = async () => {
   setBusy(true);
-  try {
-   const methods = CHECKS.map(row => row.method);
-   const results = await Promise.allSettled(methods.map(method => call(method)));
-   setReport({ checkedAt: new Date().toISOString(), checks: Object.fromEntries(results.map((result, i) => [methods[i], result.status === "fulfilled" ? { ok: true, value: result.value } : { ok: false, error: result.reason?.message ?? String(result.reason) }])) });
-  } finally { setBusy(false); }
+  try { setReport(await runDiagnostics(call)); }
+  finally { setBusy(false); }
  };
  useEffect(() => { void refresh(); }, [call]);
  const checks = report?.checks;

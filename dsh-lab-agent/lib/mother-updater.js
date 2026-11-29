@@ -9,10 +9,12 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { MOTHER_PACKAGE, evaluateUpdate, readMotherCatalog, selectArtifact } from "../src/mother-update/catalog.js";
+import { findFreeLoopbackPort } from "../src/mother-update/progress-server.js";
+import { readLatestResult, readTaskResult, writeTaskResult } from "../src/mother-update/result.js";
 import {
 	acquireLock,
 	isDesktopManaged,
@@ -20,6 +22,7 @@ import {
 	profileNameOf,
 	readHostVersion,
 	readJson,
+	readLock,
 	readPublicKey,
 	readUpdaterConfig,
 	releaseLock,
@@ -46,6 +49,7 @@ export class MotherUpdater {
 	constructor(ctx, config = {}) {
 		this.ctx = ctx;
 		this.config = config ?? {};
+		this.instance = randomUUID();
 	}
 
 	get home() {
@@ -66,6 +70,10 @@ export class MotherUpdater {
 
 	get resultPath() {
 		return join(this.stateDir, "result.json");
+	}
+
+	get progressPath() {
+		return join(this.stateDir, "progress.json");
 	}
 
 	get lockPath() {
@@ -107,28 +115,22 @@ export class MotherUpdater {
 	async markActive() {
 		try {
 			const pending = await readJson(this.pendingPath, null);
-			const active = {
-				schema: 1,
-				version: this.packageVersion,
-				pid: process.pid,
-				nonce: pending?.nonce ?? null,
-				startedAt: new Date().toISOString()
-			};
-			await writeJsonAtomic(this.activePath, active);
-			if (pending?.nonce && pending?.toVersion === this.packageVersion) {
-				await writeJsonAtomic(this.resultPath, {
+			const current = await readJson(this.activePath, null);
+			const mine = current?.instance === this.instance && current?.pid === process.pid && current?.version === this.packageVersion;
+			if (!mine) {
+				const active = {
 					schema: 1,
-					nonce: pending.nonce,
-					status: "success",
-					fromVersion: pending.fromVersion,
-					toVersion: pending.toVersion,
-					actions: pending.actions,
-					startedAt: pending.createdAt,
-					finishedAt: new Date().toISOString(),
-					message: "母插件已启动并确认版本生效"
-				});
-				await rm(this.pendingPath, { force: true });
+					version: this.packageVersion,
+					pid: process.pid,
+					instance: this.instance,
+					nonce: pending?.nonce ?? null,
+					startedAt: new Date().toISOString()
+				};
+				await writeJsonAtomic(this.activePath, active);
 			}
+			// Do not consume the pending task here: the independent updater removes
+			// it only after persisting the final result, so a crash leaves the task
+			// available for timeout recovery.
 		} catch (error) {
 			this.ctx?.logger?.warn?.("mother updater: cannot write active marker", error);
 		}
@@ -143,24 +145,14 @@ export class MotherUpdater {
 		const mode = isDesktopManaged({ home: this.home, profileDir }) ? "desktop" : "profile";
 		const update = evaluateUpdate({ catalog, currentVersion: this.packageVersion, hostVersion: host.version, mode });
 		const extension = this.extensionStatus(catalog, config);
-		const result = await readJson(this.resultPath, null);
+		let result = await readLatestResult(this.stateDir, this.resultPath);
 		let pending = await readJson(this.pendingPath, null);
-		const lock = await readJson(this.lockPath, null);
+		const lock = await readLock(this.lockPath);
+		const progress = await readJson(this.progressPath, null);
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
-			await writeJsonAtomic(this.resultPath, {
-				schema: 1,
-				nonce: pending.nonce,
-				status: "failed",
-				fromVersion: pending.fromVersion,
-				toVersion: pending.toVersion,
-				actions: pending.actions,
-				startedAt: pending.createdAt,
-				finishedAt: new Date().toISOString(),
-				message: "更新器已超时退出，已清理未完成的更新"
-			});
-			await rm(this.pendingPath, { force: true });
-			await releaseLock(this.lockPath, pending.nonce);
-			pending = null;
+			const cleanup = await this.cleanupStalePending(pending);
+			if (cleanup?.timedOut) result = await readLatestResult(this.stateDir, this.resultPath);
+			pending = await readJson(this.pendingPath, null);
 		}
 		const canUpdateMother = update.updateAvailable && mode !== "desktop";
 		return {
@@ -176,9 +168,47 @@ export class MotherUpdater {
 			extension,
 			canUpdateExtension: extension.updateAvailable,
 			pending,
+			progress,
+			running: lockActive(lock),
 			result,
 			restartRequired: Boolean(pending)
 		};
+	}
+
+	/**
+	 * Remove a stale pending task under the update lock. A concurrent new update
+	 * writes its own pending only while holding this lock, so an old cleanup can
+	 * never delete the newer task's record.
+	 */
+	async cleanupStalePending(pending) {
+		const cleanupNonce = "cleanup-" + pending.nonce;
+		const currentLock = await readLock(this.lockPath);
+		if (currentLock && !lockActive(currentLock)) await releaseLock(this.lockPath, currentLock.nonce);
+		if (!(await acquireLock(this.lockPath, { pid: process.pid, nonce: cleanupNonce, startedAt: new Date().toISOString() }))) return null;
+		try {
+			const currentPending = await readJson(this.pendingPath, null);
+			if (currentPending?.nonce !== pending.nonce) return null;
+			let timedOut = false;
+			// A result written just before a crash must not be replaced by a timeout.
+			if (!(await readTaskResult(this.stateDir, pending.nonce))) {
+				await writeTaskResult(this.stateDir, pending.nonce, {
+					schema: 1,
+					nonce: pending.nonce,
+					status: "failed",
+					fromVersion: pending.fromVersion,
+					toVersion: pending.toVersion,
+					actions: pending.actions,
+					startedAt: pending.createdAt,
+					finishedAt: new Date().toISOString(),
+					message: "更新器已超时退出，已清理未完成的更新"
+				});
+				timedOut = true;
+			}
+			await rm(this.pendingPath, { force: true });
+			return { timedOut };
+		} finally {
+			await releaseLock(this.lockPath, cleanupNonce);
+		}
 	}
 
 	extensionStatus(catalog, config) {
@@ -204,11 +234,22 @@ export class MotherUpdater {
 	}
 
 	async status() {
+		const [active, pending, result, progress, lock] = await Promise.all([
+			readJson(this.activePath, null),
+			readJson(this.pendingPath, null),
+			readLatestResult(this.stateDir, this.resultPath),
+			readJson(this.progressPath, null),
+			readLock(this.lockPath)
+		]);
+		const running = lockActive(lock);
 		return {
 			currentVersion: this.packageVersion,
-			active: await readJson(this.activePath, null),
-			pending: await readJson(this.pendingPath, null),
-			result: await readJson(this.resultPath, null),
+			active,
+			pending,
+			progress,
+			running,
+			result,
+			logTail: await readLogTail(result?.log, join(this.stateDir, "logs")),
 			extensionDir: this.extensionDir
 		};
 	}
@@ -221,7 +262,7 @@ export class MotherUpdater {
 		const mode = isDesktopManaged({ home: this.home, profileDir }) ? "desktop" : "profile";
 		if (actions.includes("mother") && mode === "desktop") throw new MotherUpdateError("desktop-managed", "当前为桌面安装版，母插件由安装包管理；请使用完整安装包更新。");
 		if (!profileDir) throw new MotherUpdateError("profile-missing", "找不到可更新的 DSH profile");
-		const existing = await readJson(this.lockPath, null);
+		const existing = await readLock(this.lockPath);
 		if (lockActive(existing)) throw new MotherUpdateError("updating", "已有更新任务正在进行，请稍后再试");
 		if (existing) await releaseLock(this.lockPath, existing.nonce);
 
@@ -237,6 +278,7 @@ export class MotherUpdater {
 		if (cli) cli.electronRunAsNode = Boolean(process.versions.electron);
 		const restart = resolveRestart({ env: process.env, config });
 		const nonce = randomUUID();
+		const progressPort = await findFreeLoopbackPort().catch(() => null);
 		const plan = {
 			schema: 1,
 			nonce,
@@ -252,11 +294,24 @@ export class MotherUpdater {
 			extension: actions.includes("extension") ? { version: catalog.extension.version, targetDir: resolve(config.extensionDir || this.extensionDir), ...artifactPlan(extension.artifact) } : null,
 			host: { pid: process.pid, execPath: process.execPath, argv: process.argv.slice(0, 2), cwd: process.cwd() },
 			cli,
-			restart
+			restart,
+			progressPort: progressPort ?? undefined
 		};
 		await mkdir(this.stateDir, { recursive: true });
 		if (!(await acquireLock(this.lockPath, { pid: process.pid, nonce, startedAt: new Date().toISOString() }))) throw new MotherUpdateError("updating", "已有更新任务正在进行，请稍后再试");
 		try {
+			const startedAt = new Date().toISOString();
+			await writeJsonAtomic(this.progressPath, {
+				schema: 1,
+				nonce,
+				stage: "preparing",
+				label: "准备更新",
+				fromVersion: plan.fromVersion,
+				toVersion: plan.toVersion,
+				actions,
+				startedAt,
+				updatedAt: startedAt
+			}).catch(() => {});
 			const planPath = join(this.stateDir, "plan-" + nonce + ".json");
 			await writeJsonAtomic(planPath, plan);
 			await this.launch(planPath, nonce);
@@ -271,6 +326,7 @@ export class MotherUpdater {
 			fromVersion: plan.fromVersion,
 			toVersion: plan.toVersion,
 			restartRequired: actions.includes("mother"),
+			progressUrl: progressPort ? "http://127.0.0.1:" + progressPort + "/progress/" + nonce : null,
 			message: actions.includes("mother") ? "更新器已启动，校验和备份完成后会自动停止并重启宿主。" : "扩展更新器已启动，完成后请重启浏览器。"
 		};
 	}
@@ -279,6 +335,7 @@ export class MotherUpdater {
 		if (!existsSync(updaterScript)) throw new Error("更新器脚本不存在：" + updaterScript);
 		const env = { ...process.env };
 		if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+		const launchedAt = Date.now();
 		const child = spawn(process.execPath, [updaterScript, "--plan", planPath], {
 			cwd: process.cwd(),
 			detached: true,
@@ -292,34 +349,52 @@ export class MotherUpdater {
 		});
 		child.on("error", error => {
 			void releaseLock(this.lockPath, nonce).catch(() => {});
-			void writeJsonAtomic(this.resultPath, {
-				schema: 1,
-				nonce,
-				status: "failed",
-				finishedAt: new Date().toISOString(),
-				message: "更新器启动失败：" + (error?.message ?? String(error))
-			}).catch(() => {});
+			void this.writeFallbackFailure(nonce, launchedAt, "更新器启动失败：" + (error?.message ?? String(error))).catch(() => {});
 		});
 		child.once("exit", code => {
 			void (async () => {
 				await releaseLock(this.lockPath, nonce);
-				const result = await readJson(this.resultPath, null);
-				if (result?.nonce === nonce) return;
-				await writeJsonAtomic(this.resultPath, {
-					schema: 1,
-					nonce,
-					status: "failed",
-					finishedAt: new Date().toISOString(),
-					message: "更新器异常退出，退出码 " + code
-				});
+				await this.writeFallbackFailure(nonce, launchedAt, "更新器异常退出，退出码 " + code);
 			})().catch(error => this.ctx?.logger?.warn?.("mother updater: exit cleanup failed", error));
 		});
 		child.unref();
+	}
+
+	/**
+	 * Record a crash message only for a task that has no result yet. Results
+	 * live in per-task files, so a late exit of an older updater writes its own
+	 * file and can never replace a newer task's result.
+	 */
+	async writeFallbackFailure(nonce, launchedAt, message) {
+		if (await readTaskResult(this.stateDir, nonce)) return;
+		await writeTaskResult(this.stateDir, nonce, {
+			schema: 1,
+			nonce,
+			status: "failed",
+			startedAt: new Date(launchedAt).toISOString(),
+			finishedAt: new Date().toISOString(),
+			message
+		});
 	}
 }
 
 function publicArtifact(artifact) {
 	return { id: artifact.id, url: artifact.url, size: artifact.size, sha256: artifact.sha256 };
+}
+
+/** Only expose log tails that live under the updater log directory. */
+async function readLogTail(path, logsDir, { maxLines = 80, maxChars = 8000 } = {}) {
+	if (!path) return null;
+	const base = resolve(logsDir);
+	const target = resolve(path);
+	const rel = relative(base, target);
+	if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+	try {
+		const text = await readFile(target, "utf8");
+		return text.split(/\r?\n/).filter(Boolean).slice(-maxLines).join("\n").slice(-maxChars);
+	} catch {
+		return null;
+	}
 }
 
 function artifactPlan(artifact) {
