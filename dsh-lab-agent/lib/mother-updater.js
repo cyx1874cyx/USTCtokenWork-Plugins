@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import semver from "semver";
 import { MOTHER_PACKAGE, evaluateUpdate, readMotherCatalog, selectArtifact } from "../src/mother-update/catalog.js";
 import { findFreeLoopbackPort } from "../src/mother-update/progress-server.js";
+import { withResultLock } from "../src/mother-update/result.js";
 import {
 	acquireLock,
 	isDesktopManaged,
@@ -121,7 +122,7 @@ export class MotherUpdater {
 			};
 			await writeJsonAtomic(this.activePath, active);
 			if (pending?.nonce && pending?.toVersion === this.packageVersion) {
-				await writeJsonAtomic(this.resultPath, {
+				await withResultLock(this.resultPath, () => writeJsonAtomic(this.resultPath, {
 					schema: 1,
 					nonce: pending.nonce,
 					status: "success",
@@ -131,7 +132,7 @@ export class MotherUpdater {
 					startedAt: pending.createdAt,
 					finishedAt: new Date().toISOString(),
 					message: "母插件已启动并确认版本生效"
-				});
+				}));
 				await rm(this.pendingPath, { force: true });
 			}
 		} catch (error) {
@@ -153,7 +154,7 @@ export class MotherUpdater {
 		const lock = await readJson(this.lockPath, null);
 		const progress = await readJson(this.progressPath, null);
 		if (pending?.createdAt && Date.now() - Date.parse(pending.createdAt) > 60 * 60 * 1000 && !lockActive(lock)) {
-			await writeJsonAtomic(this.resultPath, {
+			await withResultLock(this.resultPath, () => writeJsonAtomic(this.resultPath, {
 				schema: 1,
 				nonce: pending.nonce,
 				status: "failed",
@@ -163,7 +164,7 @@ export class MotherUpdater {
 				startedAt: pending.createdAt,
 				finishedAt: new Date().toISOString(),
 				message: "更新器已超时退出，已清理未完成的更新"
-			});
+			}));
 			await rm(this.pendingPath, { force: true });
 			await releaseLock(this.lockPath, pending.nonce);
 			pending = null;
@@ -344,16 +345,18 @@ export class MotherUpdater {
 	 * its late exit must not replace that newer success with a stale failure.
 	 */
 	async writeFallbackFailure(nonce, launchedAt, message) {
-		const result = await readJson(this.resultPath, null);
-		if (result?.nonce === nonce) return;
-		const finishedAt = Date.parse(result?.finishedAt ?? "");
-		if (Number.isFinite(finishedAt) && finishedAt >= launchedAt) return;
-		await writeJsonAtomic(this.resultPath, {
-			schema: 1,
-			nonce,
-			status: "failed",
-			finishedAt: new Date().toISOString(),
-			message
+		await withResultLock(this.resultPath, async () => {
+			const result = await readJson(this.resultPath, null);
+			if (result?.nonce === nonce) return;
+			const finishedAt = Date.parse(result?.finishedAt ?? "");
+			if (Number.isFinite(finishedAt) && finishedAt >= launchedAt) return;
+			await writeJsonAtomic(this.resultPath, {
+				schema: 1,
+				nonce,
+				status: "failed",
+				finishedAt: new Date().toISOString(),
+				message
+			});
 		});
 	}
 }

@@ -18,6 +18,7 @@ import { assertExtensionTarget, describeExtension } from "../src/mother-update/e
 import { acquireLock, lockActive, readJson, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
 import { startProgressServer } from "../src/mother-update/progress-server.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
+import { withResultLock } from "../src/mother-update/result.js";
 import { extensionRoot, extractZipTo } from "../src/mother-update/zip.js";
 import { extractPackageArchive } from "../electron-next/release-runtime.mjs";
 
@@ -65,6 +66,7 @@ let progressWrittenAt = 0;
 let progressWrite = Promise.resolve();
 let currentProgress = null;
 let currentResult = null;
+let hostStoppedAt = 0;
 // The detached updater cannot talk to the host, so progress is persisted as a
 // file the client polls through mother_update_status. Writes are serialized and
 // throttled to keep download reporting cheap.
@@ -131,7 +133,7 @@ try {
 	result = { schema: 1, nonce: plan.nonce, status: "failed", fromVersion: plan.fromVersion, toVersion: plan.toVersion, actions: plan.actions, startedAt: plan.createdAt, finishedAt: new Date().toISOString(), message: error?.message ?? String(error), log: logPath };
 }
 currentResult = result;
-await writeJsonAtomic(resultPath, result);
+await withResultLock(resultPath, () => writeJsonAtomic(resultPath, result));
 await setProgress(
 	result.status === "success" ? "done" : result.status === "partial" ? "partial" : result.status === "rolled-back" ? "rolled-back" : "failed",
 	result.status === "success" ? { percent: 100 } : {},
@@ -145,9 +147,9 @@ await log("更新结束：" + result.status + " / " + (result.message ?? ""));
 // channel cannot miss the result. A failed update may leave no host at all, so
 // keep serving until a host is alive again instead of expiring on a timer.
 if (progressServer) {
-	if (result.status === "failed" && !(await hostAlive())) {
+	if (result.status === "failed" && hostStoppedAt && !(await hostReachable(plan))) {
 		await log("宿主未恢复，继续提供失败结果通道（最长 24 小时）");
-		await waitForHost(24 * 60 * 60 * 1000);
+		await waitForHost(plan, 24 * 60 * 60 * 1000);
 	} else {
 		await delay(15000);
 	}
@@ -188,6 +190,7 @@ async function run(plan) {
 
 	await setProgress("stop-host", {}, { force: true });
 	await stopHost(plan.host.pid);
+	hostStoppedAt = Date.now();
 	await log("宿主已停止，开始安装 " + plan.toVersion);
 	const startSince = Date.now();
 	let startedHost = null;
@@ -431,15 +434,25 @@ function delay(ms) {
 	return new Promise(resolvePromise => setTimeout(resolvePromise, ms));
 }
 
-async function hostAlive() {
+/**
+ * After the host was stopped, only a marker written after it went down by a
+ * different, live process proves that a host came back. A leftover marker whose
+ * PID happens to be alive (e.g. PID reuse) does not count. A newer update owning
+ * the lock also means this result no longer needs serving.
+ */
+async function hostReachable(plan) {
+	const lock = await readJson(lockPath, null);
+	if (lockActive(lock) && lock.nonce !== plan.nonce) return true;
 	const active = await readJson(activePath, null);
-	return Boolean(active?.pid && active.pid !== process.pid && alive(active.pid));
+	if (!active?.pid || !alive(active.pid)) return false;
+	const started = active.startedAt ? Date.parse(active.startedAt) : NaN;
+	return active.pid !== plan.host.pid && Number.isFinite(started) && started >= hostStoppedAt;
 }
 
-async function waitForHost(timeoutMs) {
+async function waitForHost(plan, timeoutMs) {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
-		if (await hostAlive()) return true;
+		if (await hostReachable(plan)) return true;
 		await delay(2000);
 	}
 	return false;

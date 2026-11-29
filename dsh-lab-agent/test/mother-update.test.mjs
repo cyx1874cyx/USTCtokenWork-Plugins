@@ -24,6 +24,7 @@ import { MotherUpdater } from "../lib/mother-updater.js";
 import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { findFreeLoopbackPort, startProgressServer } from "../src/mother-update/progress-server.js";
+import { withResultLock } from "../src/mother-update/result.js";
 import { extractZipTo } from "../src/mother-update/zip.js";
 
 const artifact = (overrides = {}) => ({ id: "release", url: "./dsh-lab-agent.tgz", size: 3, sha256: "a".repeat(64), ...overrides });
@@ -229,6 +230,34 @@ test("a late updater exit does not overwrite a newer result", async t => {
 	assert.equal(written.nonce, "older");
 	assert.equal(written.status, "failed");
 	assert.equal(written.message, "更新器异常退出");
+});
+
+test("result writes are serialized across late writers", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-result-lock-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "result.json");
+	const order = [];
+	let release = () => {};
+	const held = new Promise(resolvePromise => { release = resolvePromise; });
+	const first = withResultLock(path, async () => {
+		order.push("first-start");
+		await held;
+		await writeFile(path, "first");
+		order.push("first-end");
+	});
+	while (!order.includes("first-start")) await new Promise(resolvePromise => setTimeout(resolvePromise, 20));
+	let secondStarted = false;
+	const second = withResultLock(path, async () => {
+		secondStarted = true;
+		await writeFile(path, "second");
+	});
+	await new Promise(resolvePromise => setTimeout(resolvePromise, 150));
+	assert.equal(secondStarted, false, "a second writer waits for the lock");
+	release();
+	await Promise.all([first, second]);
+	assert.equal(secondStarted, true);
+	assert.equal(await readFile(path, "utf8"), "second");
+	assert.deepEqual(order, ["first-start", "first-end"]);
 });
 
 test("status exposes updater progress and only tails the finished update log", async t => {
