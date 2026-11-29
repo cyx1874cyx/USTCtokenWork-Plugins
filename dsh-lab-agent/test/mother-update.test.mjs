@@ -18,7 +18,7 @@ import {
 	verifyCatalogSignature
 } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherCommand, installMotherPackage } from "../src/mother-update/dsh-cli.js";
-import { acquireLock, lockActive, readLock, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli } from "../src/mother-update/host.js";
+import { acquireLock, lockActive, readLock, readPublicKey, releaseLock, resolveCatalogLocation, resolveDshCli, updateLockOwner } from "../src/mother-update/host.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
 import { MotherUpdater } from "../lib/mother-updater.js";
 import { assertExtensionTarget, extensionKeyHash } from "../src/mother-update/extension.js";
@@ -203,6 +203,41 @@ test("an old release cannot remove a successor lock", async t => {
 	assert.equal(await acquireLock(path, { nonce: "third", pid: process.pid, startedAt: new Date().toISOString() }), false);
 	assert.equal(await releaseLock(path, "new"), true);
 	assert.equal(await readLock(path), null);
+});
+
+test("concurrent lock acquisitions yield exactly one owner", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-race-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const lock = nonce => ({ nonce, pid: process.pid, startedAt: new Date().toISOString() });
+	for (let index = 0; index < 10; index += 1) {
+		const path = join(root, "lock-" + index + ".json");
+		const results = await Promise.all([acquireLock(path, lock("a")), acquireLock(path, lock("b"))]);
+		assert.equal(results.filter(Boolean).length, 1, "iteration " + index);
+		assert.ok(["a", "b"].includes((await readLock(path)).nonce));
+	}
+});
+
+test("an empty leftover lock directory is replaced", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-empty-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	await mkdir(path);
+	assert.equal(await acquireLock(path, { nonce: "new", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	assert.equal((await readLock(path))?.nonce, "new");
+	assert.equal(await releaseLock(path, "new"), true);
+});
+
+test("lock ownership moves to the updater before the host stops", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-move-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	assert.equal(await acquireLock(path, { nonce: "task", pid: 999999, startedAt: new Date().toISOString() }), true);
+	assert.equal(await updateLockOwner(path, "task", { nonce: "task", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	const owner = await readLock(path);
+	assert.equal(owner.pid, process.pid);
+	assert.equal(lockActive(owner), true);
+	assert.equal(await acquireLock(path, { nonce: "other", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	assert.equal(await releaseLock(path, "task"), true);
 });
 
 test("legacy lock files are read and replaced only when inactive", async t => {

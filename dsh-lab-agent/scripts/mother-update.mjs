@@ -15,7 +15,7 @@ import { readPackageManifest } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
 import { assertExtensionTarget, describeExtension } from "../src/mother-update/extension.js";
-import { acquireLock, lockActive, readJson, readLock, releaseLock, writeJsonAtomic } from "../src/mother-update/host.js";
+import { acquireLock, lockActive, readJson, readLock, releaseLock, updateLockOwner, writeJsonAtomic } from "../src/mother-update/host.js";
 import { startProgressServer } from "../src/mother-update/progress-server.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { writeTaskResult } from "../src/mother-update/result.js";
@@ -114,6 +114,16 @@ try {
 	if (!(await acquireLock(lockPath, { pid: process.pid, nonce: plan.nonce, startedAt: new Date().toISOString() }))) {
 		const owner = await readLock(lockPath);
 		if (owner?.nonce !== plan.nonce) throw new Error("另一个更新任务正在进行：" + (owner?.nonce ?? "unknown"));
+		if (owner.pid !== process.pid) {
+			// Take over the host's lock before stopping it, otherwise the owner PID
+			// dies with the host and the task looks idle to status and other updates.
+			const moved = await updateLockOwner(lockPath, plan.nonce, {
+				...owner,
+				pid: process.pid,
+				startedAt: owner.startedAt ?? new Date().toISOString()
+			});
+			if (!moved) throw new Error("更新锁已失效，请重试");
+		}
 	}
 	if (plan.actions.includes("mother")) {
 		await writeJsonAtomic(pendingPath, {

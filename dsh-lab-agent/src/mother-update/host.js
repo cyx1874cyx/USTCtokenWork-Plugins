@@ -30,40 +30,48 @@ export function lockActive(lock, now = Date.now()) {
 }
 
 /**
- * Exclusive lock creation. The lock is a directory whose owner file has a
- * unique name, so releasing a stale lock can only remove its own owner file and
- * never a successor's lock that reused the same path.
+ * Publish the lock and its owner in one atomic rename, then move ownership to
+ * the detached updater before the host stops so the lock stays live.
  */
 export async function acquireLock(path, value) {
 	await mkdir(dirname(path), { recursive: true });
-	for (let attempt = 0; attempt < 3; attempt += 1) {
-		try {
-			await mkdir(path, { mode: 0o700 });
-		} catch (error) {
-			if (error.code !== "EEXIST") throw error;
-			const names = await readdir(path).catch(() => null);
-			if (names) {
-				if (names.some(name => name.startsWith("owner-"))) return false;
-				await rmdir(path).catch(() => {});
-				continue;
-			}
-			// Legacy single-file lock: never replace a live owner.
-			const legacy = readJsonFile(path, null);
-			if (!legacy || lockActive(legacy)) return false;
-			await rm(path, { force: true });
-			continue;
-		}
-		const ownerPath = join(path, "owner-" + randomUUID() + ".json");
-		try {
-			await writeFile(ownerPath, JSON.stringify(value, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
-			return true;
-		} catch (error) {
-			if (error.code === "ENOENT") continue;
-			await rm(path, { recursive: true, force: true }).catch(() => {});
-			throw error;
-		}
+	const existingNames = await readdir(path).catch(() => null);
+	if (existingNames) {
+		if (existingNames.some(name => name.startsWith("owner-") && name.endsWith(".json"))) return false;
+		// Empty or leftover temporary directory: not a valid lock.
+		await rm(path, { recursive: true, force: true }).catch(() => {});
+	} else {
+		const legacy = readJsonFile(path, null);
+		if (legacy && lockActive(legacy)) return false;
+		await rm(path, { force: true }).catch(() => {});
 	}
-	return false;
+	const temporary = path + ".acquire-" + randomUUID();
+	await mkdir(temporary, { mode: 0o700 });
+	const ownerPath = join(temporary, "owner-" + randomUUID() + ".json");
+	await writeFile(ownerPath, JSON.stringify(value, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+	try {
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			try {
+				await rename(temporary, path);
+				return true;
+			} catch (error) {
+				if (!["EEXIST", "ENOTEMPTY", "ENOTDIR", "EPERM", "EACCES"].includes(error.code)) throw error;
+				const names = await readdir(path).catch(() => null);
+				if (names) {
+					if (names.some(name => name.startsWith("owner-") && name.endsWith(".json"))) return false;
+					await rm(path, { recursive: true, force: true }).catch(() => {});
+					continue;
+				}
+				// Legacy single-file lock: never replace a live owner.
+				const legacy = readJsonFile(path, null);
+				if (legacy && lockActive(legacy)) return false;
+				await rm(path, { force: true }).catch(() => {});
+			}
+		}
+		return false;
+	} finally {
+		await rm(temporary, { recursive: true, force: true }).catch(() => {});
+	}
 }
 
 export async function readLock(path) {
@@ -71,6 +79,33 @@ export async function readLock(path) {
 	if (!names) return readJsonFile(path, null);
 	const owner = names.find(name => name.startsWith("owner-") && name.endsWith(".json"));
 	return owner ? readJson(join(path, owner), null) : null;
+}
+
+/** Move a lock to its new owner without releasing the directory. */
+export async function updateLockOwner(path, nonce, value) {
+	const names = await readdir(path).catch(() => null);
+	if (!names) {
+		const legacy = readJsonFile(path, null);
+		if (legacy?.nonce !== nonce) return false;
+		await writeJsonAtomic(path, value);
+		return true;
+	}
+	for (const name of names) {
+		if (!name.startsWith("owner-") || !name.endsWith(".json")) continue;
+		const ownerPath = join(path, name);
+		const lock = await readJson(ownerPath, null);
+		if (lock?.nonce !== nonce) continue;
+		const temporary = ownerPath + ".tmp-" + randomUUID();
+		try {
+			await writeFile(temporary, JSON.stringify(value, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+			await rename(temporary, ownerPath);
+		} catch (error) {
+			await rm(temporary, { force: true }).catch(() => {});
+			throw error;
+		}
+		return true;
+	}
+	return false;
 }
 
 /** Remove a lock only when the caller owns its nonce. */
