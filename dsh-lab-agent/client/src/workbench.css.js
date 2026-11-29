@@ -340,13 +340,16 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 /* 诊断与更新：课题概览右上入口与合并弹窗 */
 .ib-du-modal{position:fixed;inset:0;z-index:9200;display:grid;place-items:center;background:rgba(15,23,42,.38);padding:24px}
-.ib-du-card{position:relative;width:min(560px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
+.ib-du-card{position:relative;width:min(920px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
 .ib-du-head{flex:none;display:flex;align-items:center;gap:12px;padding:18px 20px 12px}
 .ib-du-head-icon{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:#e7f8f1;color:#0f766e}
 .ib-du-head h2{flex:1;margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
 .ib-du-close{flex:none;width:32px;height:32px;display:grid;place-items:center;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#64748b;cursor:pointer}
 .ib-du-close:hover{background:#f8fafc;border-color:#cbd5e1;color:#0f172a}
 .ib-du-body{flex:1;min-height:0;overflow:auto;padding:2px 20px 16px;display:grid;gap:18px;align-content:start}
+.ib-du-columns{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);gap:18px;align-items:start}
+.ib-du-col{display:grid;gap:18px;min-width:0;align-content:start}
+@media(max-width:780px){.ib-du-columns{grid-template-columns:minmax(0,1fr)}}
 .ib-du-message{padding:9px 12px;border-radius:9px;background:#effaf6;border:1px solid #c8eadf;color:#0f766e;font-size:12.5px;line-height:1.6}
 .ib-du-section{display:grid;gap:10px}
 .ib-du-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
