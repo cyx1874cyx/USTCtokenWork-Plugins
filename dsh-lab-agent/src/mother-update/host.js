@@ -33,13 +33,14 @@ export function lockActive(lock, now = Date.now()) {
  * Publish the lock and its owner in one atomic rename, then move ownership to
  * the detached updater before the host stops so the lock stays live.
  */
-export async function acquireLock(path, value) {
+export async function acquireLock(path, value, { beforeEmptyCleanup } = {}) {
 	await mkdir(dirname(path), { recursive: true });
 	const existingNames = await readdir(path).catch(() => null);
 	if (existingNames) {
 		if (existingNames.some(isOwnerFile)) return false;
 		// Only an empty directory may be removed. A recursive delete could erase
 		// a lock that another task publishes between this check and the removal.
+		await beforeEmptyCleanup?.();
 		const removed = await rmdir(path).then(() => true).catch(() => false);
 		if (!removed) return false;
 	} else {
@@ -61,6 +62,7 @@ export async function acquireLock(path, value) {
 				const names = await readdir(path).catch(() => null);
 				if (names) {
 					if (names.some(isOwnerFile)) return false;
+					await beforeEmptyCleanup?.();
 					const removed = await rmdir(path).then(() => true).catch(() => false);
 					if (!removed) return false;
 					continue;

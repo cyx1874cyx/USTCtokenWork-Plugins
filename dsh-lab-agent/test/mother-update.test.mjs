@@ -254,6 +254,30 @@ test("removing an empty lock dir cannot delete a published lock", async t => {
 	assert.equal(await releaseLock(path, "b"), true);
 });
 
+test("acquireLock rechecks an empty lock dir after pausing", async t => {
+	const root = await mkdtemp(join(tmpdir(), "lab-mother-lock-pause-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const path = join(root, "lock.json");
+	await mkdir(path);
+	let resume = () => {};
+	const paused = new Promise(resolvePromise => { resume = resolvePromise; });
+	let reached = () => {};
+	const atHook = new Promise(resolvePromise => { reached = resolvePromise; });
+	const first = acquireLock(
+		path,
+		{ nonce: "a", pid: process.pid, startedAt: new Date().toISOString() },
+		{ beforeEmptyCleanup: async () => { reached(); await paused; } }
+	);
+	await atHook;
+	// The second task removes the empty dir and publishes its own lock.
+	assert.equal(await acquireLock(path, { nonce: "b", pid: process.pid, startedAt: new Date().toISOString() }), true);
+	resume();
+	assert.equal(await first, false, "the paused task must lose to the published lock");
+	assert.equal((await readLock(path))?.nonce, "b");
+	assert.equal(await acquireLock(path, { nonce: "c", pid: process.pid, startedAt: new Date().toISOString() }), false);
+	assert.equal(await releaseLock(path, "b"), true);
+});
+
 test("legacy lock files are read and replaced only when inactive", async t => {
 	const root = await mkdtemp(join(tmpdir(), "lab-mother-legacy-lock-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
