@@ -163,6 +163,8 @@ export const projectsMethods = {
 	async bindProjectWorkspace({ projectId, workspaceId }) {
 		this.requireProject(projectId);
 		const existing = this.getProjectSession(projectId);
+		// 每次 put 都会整文件原子替换 lab_tasks.json；绑定未变时不必落盘。
+		if (existing !== undefined && existing.workspaceId === workspaceId) return existing;
 		const now = new Date().toISOString();
 		const row = projectSessionSchema.parse(existing ?? { projectId, workspaceId, sessionIds: [], createdAt: now });
 		row.workspaceId = workspaceId;
@@ -176,6 +178,13 @@ export const projectsMethods = {
 	async bindProjectSession({ projectId, sessionId, workspaceId }) {
 		this.requireProject(projectId);
 		const existing = this.getProjectSession(projectId);
+		const unchanged = existing !== undefined
+			&& (workspaceId === undefined || existing.workspaceId === workspaceId)
+			&& existing.sessionIds.includes(sessionId);
+		if (unchanged) {
+			this.conversations?.schedule(projectId, sessionId);
+			return existing;
+		}
 		const now = new Date().toISOString();
 		const row = projectSessionSchema.parse(existing ?? { projectId, workspaceId, sessionIds: [], createdAt: now });
 		if (existing === undefined) row.createdAt = now;

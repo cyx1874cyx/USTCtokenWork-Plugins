@@ -9,6 +9,7 @@ import { synthesisTargetSchema, synthesisRouteSchema, synthesisEvidenceSchema, e
 import { plotRecordSchema } from '../../src/plot/models.js';
 import { taskSchema } from '../../src/characterization.js';
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain';
+import { retryTransientWindows } from './retry-transient.js';
 
 const FORMAT = 'ibm-lab-project';
 const MAX_SIZE = 64 * 1024 * 1024;
@@ -63,6 +64,22 @@ async function assetDigest(path, parents = new Set()) {
  return hash.digest('hex');
 }
 
+/** 存储层的 put/delete 落到整文件原子替换；Windows 的瞬时占用交给有界重试。 */
+function retryingDomain(domain) {
+ const tables = new Map();
+ const table = name => {
+  if (!tables.has(name)) tables.set(name, new Proxy(domain.table(name), { get: (source, method) => {
+   if (method === 'put' || method === 'delete') return (...args) => retryTransientWindows(() => source[method](...args));
+   const value = Reflect.get(source, method, source); return typeof value === 'function' ? value.bind(source) : value;
+  } }));
+  return tables.get(name);
+ };
+ return new Proxy(domain, { get: (target, key) => {
+  if (key === 'table') return table;
+  const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value;
+ } });
+}
+
 /** The database is a local index; the project document is the portable source of truth. */
 export class ProjectFileStore {
  constructor({ canSwitch = () => true, onCommitted = () => {} } = {}) { this.domains = new Map(); this.dormant = new Map(); this.dormantErrors = new Map(); this.projects = new Map(); this.errors = new Map(); this.tail = Promise.resolve(); this.canSwitch = canSwitch; this.onCommitted = onCommitted; }
@@ -85,14 +102,15 @@ export class ProjectFileStore {
   }
  }
  async attachDomain(spec, domain) {
-  this.domains.set(spec.name, { spec, domain });
+  const stored = retryingDomain(domain);
+  this.domains.set(spec.name, { spec, domain: stored });
   for (const entry of this.projects.values()) this.validateCollisions(entry, spec.name);
   for (const entry of this.projects.values()) await this.restoreDomain(entry, spec.name);
   const tables = new Map();
-  return new Proxy(domain, { get: (target, key) => {
+  return new Proxy(stored, { get: (target, key) => {
    if (key === 'table') return name => {
     if (!tables.has(name)) {
-     const raw = domain.table(name);
+     const raw = target.table(name);
      tables.set(name, new Proxy(raw, { get: (table, method) => {
       if (method === 'put' || method === 'delete') return (...args) => this.mutate(spec.name, name, method, args);
       const value = Reflect.get(table, method, table); return typeof value === 'function' ? value.bind(table) : value;
