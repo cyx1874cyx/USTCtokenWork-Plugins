@@ -51414,7 +51414,7 @@ function PdfMaterial({ material, request, onDocument, ...props }) {
 }
 function ZipMaterial({ material, request, onDocument, ...props }) {
   const [entries, setEntries] = (0, import_react23.useState)([]), [entry, setEntry] = (0, import_react23.useState)(null), [doc, setDoc] = (0, import_react23.useState)(null), [error, setError] = (0, import_react23.useState)(""), [attempt, setAttempt] = (0, import_react23.useState)(0);
-  const docs = (0, import_react23.useRef)(/* @__PURE__ */ new Set()), currentDoc = (0, import_react23.useRef)(null);
+  const docs = (0, import_react23.useRef)(/* @__PURE__ */ new Set()), currentDoc = (0, import_react23.useRef)(null), mounted = (0, import_react23.useRef)(true), requestSeq = (0, import_react23.useRef)(0);
   const drop = (pdf) => {
     if (!pdf) return;
     docs.current.delete(pdf);
@@ -51428,6 +51428,12 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
     docs.current.add(pdf);
     setDoc(pdf);
   };
+  (0, import_react23.useEffect)(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   (0, import_react23.useEffect)(() => () => {
     for (const pdf of docs.current) void pdf.destroy().catch(() => {
     });
@@ -51436,7 +51442,8 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
   }, []);
   (0, import_react23.useEffect)(() => {
     let alive = true, opened, task;
-    const runtime = readerRuntime(), identity = { ...request, kind: material.kind ?? request.kind };
+    const runtime = readerRuntime(), identity = { ...request, kind: material.kind ?? request.kind }, token = ++requestSeq.current;
+    const current = () => alive && mounted.current && token === requestSeq.current;
     setEntries([]);
     setEntry(null);
     setDoc(null);
@@ -51446,26 +51453,27 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
     void (async () => {
       await loadPdf();
       opened = await runtime.call("tasks_reader_open", { request: identity });
-      if (!alive) return;
+      if (!current()) return;
       if (opened.format !== "zip") throw Error("该材料不是 SI 压缩包");
       const list = (opened.entries ?? []).filter((row) => row.pdf);
       if (!list.length) throw Error("SI 压缩包中没有可预览的 PDF 文件");
       setEntries(list);
       const file = await runtime.call("tasks_reader_zip_pdf", { request: { ...identity, index: list[0].index } });
-      if (!alive) return;
+      if (!current()) return;
       task = pdfTypes().getDocument({ data: decode(file.base64), ...pdfResources((method, args) => runtime.call(method, { request: args })) });
       const pdf = await task.promise;
-      if (!alive) {
-        void pdf.destroy();
+      if (!current()) {
+        void pdf.destroy().catch(() => {
+        });
         return;
       }
       show(pdf);
       setEntry(list[0].index);
       onDocument(props.side, pdf);
     })().catch((reason) => {
-      if (alive) setError(reason.message ?? String(reason));
+      if (current()) setError(reason.message ?? String(reason));
     }).finally(() => {
-      if (alive) props.onLoading(props.side, false);
+      if (current()) props.onLoading(props.side, false);
     });
     return () => {
       alive = false;
@@ -51476,20 +51484,27 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
     };
   }, [material.id, attempt]);
   const choose = async (index) => {
-    const runtime = readerRuntime();
+    const token = ++requestSeq.current, runtime = readerRuntime();
     props.onLoading(props.side, true);
     setError("");
+    const current = () => mounted.current && token === requestSeq.current;
     try {
       const identity = { ...request, kind: material.kind ?? request.kind };
       const file = await runtime.call("tasks_reader_zip_pdf", { request: { ...identity, index } });
+      if (!current()) return;
       const pdf = await pdfTypes().getDocument({ data: decode(file.base64), ...pdfResources((method, args) => runtime.call(method, { request: args })) }).promise;
+      if (!current()) {
+        void pdf.destroy().catch(() => {
+        });
+        return;
+      }
       show(pdf);
       setEntry(index);
       onDocument(props.side, pdf);
     } catch (reason) {
-      setError(reason.message ?? String(reason));
+      if (current()) setError(reason.message ?? String(reason));
     } finally {
-      props.onLoading(props.side, false);
+      if (current()) props.onLoading(props.side, false);
     }
   };
   return h(
@@ -59719,7 +59734,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   };
   const [zoom, setZoom] = (0, import_react25.useState)({ original: 1, zh: 1 }), [pages, setPages] = (0, import_react25.useState)({ original: 1, zh: 1 }), [viewLoading, setViewLoading] = (0, import_react25.useState)({ original: true, zh: false });
   const [wantTranslation, setWantTranslation] = (0, import_react25.useState)(false), [translationAttempt, setTranslationAttempt] = (0, import_react25.useState)(0), [zhError, setZhError] = (0, import_react25.useState)("");
-  const [materials, setMaterials] = (0, import_react25.useState)([]), [choices, setChoices] = (0, import_react25.useState)({ original: "pdf", zh: "" }), [materialDocs, setMaterialDocs] = (0, import_react25.useState)({});
+  const [materials, setMaterials] = (0, import_react25.useState)([]), [choices, setChoices] = (0, import_react25.useState)({ original: "", zh: "" }), [materialDocs, setMaterialDocs] = (0, import_react25.useState)({});
   const [marginHost, setMarginHost] = (0, import_react25.useState)(null);
   const [leaderHost, setLeaderHost] = (0, import_react25.useState)(null);
   const [railHost, setRailHost] = (0, import_react25.useState)(null);
@@ -59775,8 +59790,6 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   }, [key2]);
   (0, import_react25.useEffect)(() => {
     let alive = true;
-    setMaterials([]);
-    setMaterialDocs({});
     void call("tasks_reader_materials", request).then((result) => {
       if (!alive) return;
       const list = result.materials ?? [], panes = list.filter((row) => !row.officeKind), ids = new Set(list.map((row) => row.id)), base = request.kind ?? "pdf", original = panes.find((row) => row.id === base)?.id ?? panes[0]?.id ?? "pdf", zh = panes.find((row) => row.translationId && row.kind === base)?.id ?? panes.find((row) => row.id !== base)?.id ?? list.find((row) => row.officeKind)?.id ?? base;
@@ -60039,6 +60052,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     if (choices[side] === id) return;
     setChoices((old) => ({ ...old, [side]: id }));
     setPages((old) => ({ ...old, [side]: 1 }));
+    setMaterialDocs((old) => ({ ...old, [side]: null }));
     scroll.current.move(side, { page: 1, fraction: 0 }, false);
     setViewLoading((old) => ({ ...old, [side]: true }));
   };
@@ -60065,7 +60079,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       ),
       side === "original" && builtin("original") && state4.format === "pdf" ? h("div", { className: "ib-anno-rail-host", ref: setRailHost }) : null
     );
-    return h("section", { className: "ib-pdf-pane", key: side, hidden: !active, "aria-busy": active && viewLoading[side] }, body);
+    return h("section", { className: "ib-pdf-pane", key: side, "data-side": side, hidden: !active, "aria-busy": active && viewLoading[side] }, body);
   };
   const sharedControls = [
     translation?.status !== "completed" ? button(["queued", "running"].includes(translation?.status) ? "翻译中…" : "翻译", () => void translate(), busy || state4.sourceFormat !== "pdf" || ["queued", "running"].includes(translation?.status)) : null,
@@ -60147,7 +60161,7 @@ var readerStyles = pdf_viewer_default + annotationStyles + `
 .ib-pdf-toolbar{gap:8px;padding:8px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0;min-height:48px}.ib-pdf-toolbar .ib-act{width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;color:#526277;flex:none}.ib-pdf-toolbar .ib-act:hover{background:#e7edf3;color:#1f5164}.ib-pdf-toolbar .ib-act[data-active=true]{background:#e0f1ef;color:#137c72;box-shadow:inset 0 0 0 1px #c2e2df}.ib-toolbar-group{display:flex;align-items:center;gap:3px;padding-right:8px;border-right:1px solid #dfe6ed;flex:none}.ib-toolbar-pages{border-right:0;padding-right:0;margin-left:auto;gap:5px}.ib-pdf-toolbar select{height:30px;border-radius:7px;background:#fff;padding:3px 7px;border-color:#dce4ec;cursor:pointer}.ib-pdf-toolbar .ib-material-select{width:128px}.ib-pdf-toolbar input[type=number]{height:28px;box-sizing:border-box;text-align:center;border-radius:7px;width:42px;appearance:textfield;-moz-appearance:textfield}.ib-pdf-toolbar input[type=number]::-webkit-inner-spin-button{appearance:none}.ib-pdf-toolbar small{color:#7a8796;min-width:24px}.ib-pdf-language{color:#33465b;font-weight:600;padding-right:4px;max-width:140px;overflow:hidden;text-overflow:ellipsis}.ib-pdf-toolbar .ib-act:focus-visible,.ib-pdf-toolbar select:focus-visible,.ib-pdf-toolbar input:focus-visible{outline:2px solid #278c85;outline-offset:2px}@media(max-width:650px){.ib-pdf-toolbar{gap:5px;padding:6px}.ib-toolbar-group{padding-right:4px}.ib-pdf-toolbar .ib-act{width:27px}.ib-pdf-toolbar .ib-material-select{width:112px}.ib-toolbar-pages{margin-left:0}}
 .ib-pdf-viewport{position:relative;flex:1;min-height:0;min-width:0}.ib-reader .ib-pdf-flow{position:absolute;inset:0;padding:0}.ib-reader .pdfViewer{padding:12px;box-sizing:border-box}.ib-reader .pdfViewer .page{margin:0 auto 14px;border:0;background:#fff;box-shadow:0 0 0 1px #e0e3e7,0 2px 5px #0000000b}.ib-reader{--loading-icon-delay:0s;color-scheme:light}
 .ib-pdf-body{position:relative;display:flex;flex:1;min-height:0;min-width:0}.ib-pdf-viewport{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}.ib-anno-margin{position:relative;width:340px;flex:none;border-left:1px solid #dce1e8;background:#f7f9fa;overflow:hidden;min-height:0;z-index:4}.ib-anno-leader-host{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}.ib-anno-leader{width:100%;height:100%;overflow:visible;pointer-events:none}
-.ib-reader[data-anno=true] .pdfViewer{width:calc(100% - 510px)!important;margin-right:510px}
+.ib-reader[data-anno=true] .ib-pdf-pane[data-side=original] .pdfViewer{width:calc(100% - 510px)!important;margin-right:510px}
 .ib-anno-rail-host{position:absolute;right:0;top:0;bottom:0;width:58px;z-index:9;pointer-events:auto}
 .ib-anno-inflow{position:absolute;left:0;top:0;width:100%;pointer-events:none;z-index:6}
 .ib-reader .ib-pdf-flow{will-change:transform}
