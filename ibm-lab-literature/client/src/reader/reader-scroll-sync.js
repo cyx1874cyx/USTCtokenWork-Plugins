@@ -21,6 +21,7 @@ export function createPdfScrollSync({flowFor,linked,onPosition,requestFrame=call
  return {
   onScroll(side,flow){if(!flow.clientHeight||!pageItems(flow)?.length)return;const echo=expected.get(side);if(echo?.flow===flow&&Math.abs(echo.top-flow.scrollTop)<1)return;expected.delete(side);const anchor=pdfPosition(flow);anchors[side]=anchor;lastSide=side;work={side,anchor};if(!frame)frame=requestFrame(flush);},
   capture(side=lastSide){const flow=flowFor(side);if(flow?.clientHeight&&pageItems(flow)?.length)anchors[side]=pdfPosition(flow);return {...anchors[side]};},
+  setAnchor(side,anchor){anchors[side]={...anchor};publish();},
   move(side,anchor,link=linked()){stop();lastSide=side;write(side,anchor);if(link)write(other(side),anchor);publish();},
   restore(side){write(side,anchors[side]);publish();},
   reset(){stop();expected.clear();anchors={original:{page:1,fraction:0},zh:{page:1,fraction:0}};lastSide='original';},

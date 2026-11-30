@@ -51191,6 +51191,10 @@ function createPdfScrollSync({ flowFor, linked, onPosition, requestFrame = (call
       if (flow?.clientHeight && pageItems(flow)?.length) anchors[side] = pdfPosition(flow);
       return { ...anchors[side] };
     },
+    setAnchor(side, anchor) {
+      anchors[side] = { ...anchor };
+      publish();
+    },
     move(side, anchor, link = linked()) {
       stop();
       lastSide = side;
@@ -51547,6 +51551,32 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
     entries.length > 1 ? h("div", { className: "ib-pane-zip-bar" }, h("select", { className: "ib-pane-zip-select", "aria-label": "SI 文件", value: entry ?? "", onChange: (event) => void choose(Number(event.target.value)) }, entries.map((row) => h("option", { key: row.index, value: row.index }, row.name)))) : null,
     error ? h("div", { className: "ib-reader-error", role: "alert" }, error, h("button", { onClick: () => setAttempt((n) => n + 1) }, "重试")) : h(PdfFlow, { ...props, doc })
   );
+}
+
+// client/src/reader/reader-search.js
+async function searchPdf({ pdf, from = 1, query, isCurrent = () => true }) {
+  const needle = String(query ?? "").trim().toLowerCase();
+  if (!pdf || !needle) return null;
+  try {
+    for (let i = 0; i < pdf.numPages; i++) {
+      const page = (from + i - 1) % pdf.numPages + 1, content = await (await pdf.getPage(page)).getTextContent();
+      if (!isCurrent()) return null;
+      if (content.items.map((item) => item.str ?? "").join(" ").toLowerCase().includes(needle)) return page;
+    }
+    return 0;
+  } catch (error) {
+    if (isCurrent()) throw error;
+    return null;
+  }
+}
+async function runPdfSearch({ pdf, from = 1, query, isCurrent = () => true, onFound, onMissing }) {
+  try {
+    const found = await searchPdf({ pdf, from, query, isCurrent });
+    if (found === null || !isCurrent()) return;
+    found ? onFound?.(found) : onMissing?.();
+  } catch (error) {
+    if (isCurrent()) throw error;
+  }
 }
 
 // client/src/reader/reader-annotations.js
@@ -59782,6 +59812,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     return el;
   });
   const slot = (0, import_react25.useRef)(), left = (0, import_react25.useRef)(), right = (0, import_react25.useRef)(), fullscreen = (0, import_react25.useRef)(), extraDocs = (0, import_react25.useRef)(/* @__PURE__ */ new Set()), leases = (0, import_react25.useRef)(/* @__PURE__ */ new Set()), ownsFullscreen = (0, import_react25.useRef)(false);
+  const paperAnchor = (0, import_react25.useRef)({ page: 1, fraction: 0 }), searchSeq = (0, import_react25.useRef)(0), panePdfRef = (0, import_react25.useRef)();
   const preferences = (0, import_react25.useRef)();
   preferences.current = { mode, linked, pdfLinked: !materials.some((row) => Object.values(choices).includes(row.id) && (row.format !== "pdf" || row.officeKind)) };
   const scroll = (0, import_react25.useRef)();
@@ -59980,8 +60011,13 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       if (zhError) setTranslationAttempt((value) => value + 1);
     }
     if (next === preferences.current.mode) return;
-    const previous = preferences.current.mode, side = previous === "dual" ? scroll.current.lastSide : previous === "zh" ? "zh" : "original", anchor = scroll.current.capture(side);
-    if (linked) {
+    const previous = preferences.current.mode, side = previous === "dual" ? scroll.current.lastSide : previous === "zh" ? "zh" : "original";
+    if (next === "si") paperAnchor.current = scroll.current.capture("original");
+    const leavingSi = previous === "si" && next !== "si", anchor = leavingSi ? { ...paperAnchor.current } : scroll.current.capture(side);
+    if (leavingSi) {
+      scroll.current.setAnchor("original", anchor);
+      if (linked && (next === "zh" || next === "dual")) scroll.current.setAnchor("zh", anchor);
+    } else if (linked) {
       const target = next === "zh" ? "zh" : "original";
       scroll.current.move(target, anchor, next === "dual");
     }
@@ -60072,16 +60108,14 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   };
   const downloadName = (material) => material?.officeKind === "docx" ? "精读报告（.docx）" : material?.officeKind === "pptx" ? "PPT（.pptx）" : material ? materialLabel(material) : "当前文献";
   const search = async () => {
-    const side = mode === "dual" ? scroll.current.lastSide : mode === "zh" ? "zh" : "original", pdf = panePdf(side);
+    const request2 = ++searchSeq.current, searchMode = mode, side = mode === "dual" ? scroll.current.lastSide : mode === "zh" ? "zh" : "original", pdf = panePdf(side);
     if (!pdf || !query.trim()) return;
-    for (let i = 0; i < pdf.numPages; i++) {
-      const n = (pages[side] + i - 1) % pdf.numPages + 1, content2 = await (await pdf.getPage(n)).getTextContent();
-      if (content2.items.map((x) => x.str ?? "").join(" ").toLowerCase().includes(query.toLowerCase())) {
-        navigate(side, n);
-        return;
-      }
+    const current = () => request2 === searchSeq.current && preferences.current.mode === searchMode && panePdfRef.current(side) === pdf;
+    try {
+      await runPdfSearch({ pdf, from: pages[side], query, isCurrent: current, onFound: (page) => navigate(side, page), onMissing: () => setError("没有找到该文本") });
+    } catch (error2) {
+      if (current()) onError(error2);
     }
-    setError("没有找到该文本");
   };
   const button = (label, onClick, disabled = false, active = false, title = label) => h("button", { type: "button", className: "ib-act", "data-active": active || void 0, onClick, disabled, title, "aria-label": typeof title === "string" ? title : void 0 }, label);
   const selected = (side) => mode === "dual" ? materials.find((row) => row.id === choices[side]) : side === "original" && mode === "si" ? siMaterial : side === "original" && ["report", "ppt"].includes(mode) ? materials.find((row) => row.officeKind === (mode === "ppt" ? "pptx" : "docx")) : null;
@@ -60090,6 +60124,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     return !material || (side === "original" ? material.id === (request.kind ?? "pdf") && !material.translationId && material.format === "pdf" : Boolean(material.translationId) && material.translationId === readingId && material.kind === request.kind);
   };
   const panePdf = (side) => builtin(side) ? side === "zh" ? zhDoc : doc : materialDocs[side];
+  panePdfRef.current = panePdf;
   const regionAvailable = state4.format === "pdf" && Boolean(doc) && (mode === "original" || mode === "dual" && builtin("original"));
   (0, import_react25.useEffect)(() => {
     if (regionMode && !regionAvailable) selectTool("hand");
@@ -60165,7 +60200,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     button(icon2("search"), () => void search().catch(onError), !controlPdf, "查找"),
     h("button", { type: "button", className: "ib-anno-toggle", "aria-pressed": annotationsOn ? "true" : "false", disabled: !doc || state4.format !== "pdf", onClick: () => setAnnotationsOn((value) => !value), title: "显示/隐藏原文批注" }, "批注", h("i", { "data-on": annotationsOn ? "true" : "false" })),
     h("div", { className: "ib-toolbar-group ib-toolbar-pages" }, button(icon2("previous"), () => navigate(controlSide, pages[controlSide] - 1), !controlPdf || pages[controlSide] <= 1, false, "上一页"), h("input", { "aria-label": "PDF 页码", type: "number", min: 1, max: controlPdf?.numPages ?? 1, value: pages[controlSide], onChange: (event) => navigate(controlSide, Number(event.target.value)) }), h("small", null, "/ " + (controlPdf?.numPages ?? "…")), button(icon2("next"), () => navigate(controlSide, pages[controlSide] + 1), !controlPdf || pages[controlSide] >= controlPdf.numPages, false, "下一页")),
-    mode === "dual" ? null : button(icon2("download"), () => void save(controlSide).catch(onError), !controlPdf && !controlMaterial?.officeKind, false, "下载" + downloadName(controlMaterial))
+    mode === "dual" ? null : button(icon2("download"), () => void save(controlSide).catch(onError), !controlPdf && !controlMaterial, false, "下载" + downloadName(controlMaterial))
   ];
   const controls2 = mode === "dual" ? h("nav", { className: "ib-reader-controls ib-reader-controls-dual", "aria-label": "共享阅读工具" }, ...sharedControls) : h("nav", { className: "ib-reader-controls", "aria-label": "阅读工具栏" }, h("div", { className: "ib-reader-tabs" }, modeButton("原文", "original"), modeButton("中文", "zh", !readingId), request.kind === "si" ? null : modeButton("SI", "si", !siMaterial), modeButton("精读", "report", !materials.some((row) => row.officeKind === "docx")), modeButton("PPT", "ppt", !materials.some((row) => row.officeKind === "pptx"))), modeButton("双栏对照", "dual", !materials.length), ...sharedControls);
   const content = h(
