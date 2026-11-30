@@ -51216,7 +51216,7 @@ function createPdfScrollSync({ flowFor, linked, onPosition, requestFrame = (call
 }
 
 // client/src/reader/reader-pdf-flow.js
-var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, onWheelZoom, failed }) {
+var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, onWheelZoom, failed, label }) {
   const viewerElement = (0, import_react22.useRef)(), engine = (0, import_react22.useRef)(), drag = (0, import_react22.useRef)(), frame = (0, import_react22.useRef)(0), current = (0, import_react22.useRef)(), wheel = (0, import_react22.useRef)({ amount: 0, time: 0 });
   current.current = { active, zoom, failed, onLayout, onLoading, onError, onWheelZoom };
   const report = (0, import_react22.useCallback)(() => {
@@ -51392,7 +51392,7 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
       }
     },
     h("div", { ref: viewerElement, className: "pdfViewer" }),
-    !doc ? h("div", { className: "ib-reader-loading", role: failed ? "alert" : "status" }, failed ? null : h("span", { className: "ib-reader-spinner", "aria-hidden": true }), failed ? "译文加载失败，可重新选择中文视图重试。" : "正在读取 " + (side === "zh" ? "中文" : "原文") + " PDF…") : null
+    !doc ? h("div", { className: "ib-reader-loading", role: failed ? "alert" : "status" }, failed ? null : h("span", { className: "ib-reader-spinner", "aria-hidden": true }), failed ? "译文加载失败，可重新选择中文视图重试。" : "正在读取 " + (label ?? (side === "zh" ? "中文" : "原文")) + " PDF…") : null
   ));
 });
 
@@ -59750,6 +59750,7 @@ function ReaderBody({ useTabInfo, renderFactorySlot, sessionId }) {
 function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, sessionId }) {
   const [state4, setState] = (0, import_react25.useState)({ loading: true }), [doc, setDoc] = (0, import_react25.useState)(null), [zhDoc, setZhDoc] = (0, import_react25.useState)(null), [mode, setMode] = (0, import_react25.useState)("original");
   const [error, setError] = (0, import_react25.useState)(""), [busy, setBusy] = (0, import_react25.useState)(false), [query, setQuery] = (0, import_react25.useState)(""), [refresh, setRefresh] = (0, import_react25.useState)(0);
+  const [materialRefresh, setMaterialRefresh] = (0, import_react25.useState)(0);
   const [linked, setLinked] = (0, import_react25.useState)(true), [stacked, setStacked] = (0, import_react25.useState)(false), [hand, setHand] = (0, import_react25.useState)(true), [textLayer, setTextLayer] = (0, import_react25.useState)(false), [annotationsOn, setAnnotationsOn] = (0, import_react25.useState)(true), [annotationDraft, setAnnotationDraft] = (0, import_react25.useState)(null), [annotationQuestion, setAnnotationQuestion] = (0, import_react25.useState)(""), [regionMode, setRegionMode] = (0, import_react25.useState)(false), [tocSignal, setTocSignal] = (0, import_react25.useState)(0);
   const selectTool = (next) => {
     if (next === "region") {
@@ -59773,7 +59774,8 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   const [leaderHost, setLeaderHost] = (0, import_react25.useState)(null);
   const [railHost, setRailHost] = (0, import_react25.useState)(null);
   const onDocument = (0, import_react25.useCallback)((side, pdf) => setMaterialDocs((old) => ({ ...old, [side]: pdf })), []);
-  const materialLabel = (row) => row.officeKind === "docx" ? "精读报告" : row.officeKind === "pptx" ? "PPT" : row.translationId ? row.kind === "si" ? "SI 翻译" : "翻译" : row.kind === "si" ? "SI" : "原文", materialRank = (row) => row.id === (request.kind ?? "pdf") ? 0 : row.translationId && row.kind === (request.kind ?? "pdf") ? 1 : !row.officeKind && !row.translationId ? 2 : row.translationId ? 3 : row.officeKind === "docx" ? 4 : 5, paneChoices = [...materials].sort((a, b) => materialRank(a) - materialRank(b));
+  const materialLabel = (row) => row.officeKind === "docx" ? "精读报告" : row.officeKind === "pptx" ? "PPT" : row.translationId ? row.kind === "si" ? "SI 翻译" : "翻译" : row.kind === "si" ? "SI" : "原文", materialCategory = (row) => row.officeKind === "docx" ? "report" : row.officeKind === "pptx" ? "ppt" : row.kind === "si" ? row.translationId ? "siTranslation" : "si" : row.translationId ? "translation" : "original", paneCategories = [["original", "原文"], ["translation", "翻译"], ["si", "SI"], ["siTranslation", "SI 翻译"], ["report", "精读报告"], ["ppt", "PPT"]].map(([key3, label]) => ({ key: key3, label, material: materials.filter((row) => materialCategory(row) === key3).at(-1) }));
+  const siMaterial = materials.find((row) => row.kind === "si" && !row.translationId);
   const [host2] = (0, import_react25.useState)(() => {
     const el = document.createElement("div");
     el.className = "ib-reader-host";
@@ -59817,7 +59819,10 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   }, [mode, host2]);
   (0, import_react25.useEffect)(() => {
     const opened = (event) => {
-      if (event.detail.address === key2) setRefresh((value) => value + 1);
+      if (event.detail.address !== key2) return;
+      const preferred = readerPreferredMode(key2);
+      if (preferences.current.mode === "dual" && (preferred === "original" || preferred === "dual")) setMaterialRefresh((value) => value + 1);
+      else setRefresh((value) => value + 1);
     };
     window.addEventListener("ibm-reader-open", opened);
     return () => window.removeEventListener("ibm-reader-open", opened);
@@ -59826,14 +59831,18 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     let alive = true;
     void call("tasks_reader_materials", request).then((result) => {
       if (!alive) return;
-      const list = result.materials ?? [], panes = list.filter((row) => !row.officeKind), ids = new Set(list.map((row) => row.id)), base = request.kind ?? "pdf", original = panes.find((row) => row.id === base)?.id ?? panes[0]?.id ?? "pdf", zh = panes.find((row) => row.translationId && row.kind === base)?.id ?? panes.find((row) => row.id !== base)?.id ?? list.find((row) => row.officeKind)?.id ?? base;
+      const list = result.materials ?? [], panes = list.filter((row) => !row.officeKind), ids = new Set(list.map((row) => row.id)), base = request.kind ?? "pdf";
+      const original = panes.find((row) => row.id === base)?.id ?? panes[0]?.id ?? list[0]?.id ?? "";
+      const zh = panes.find((row) => row.translationId && row.kind === base && row.id !== original)?.id ?? panes.find((row) => row.id !== original)?.id ?? list.find((row) => row.id !== original)?.id ?? original;
       setMaterials(list);
       setChoices((old) => ({ original: ids.has(old.original) ? old.original : original, zh: ids.has(old.zh) ? old.zh : zh }));
-    }).catch(onError);
+    }).catch((error2) => {
+      if (alive) onError(error2);
+    });
     return () => {
       alive = false;
     };
-  }, [key2, refresh, state4.translation?.status]);
+  }, [key2, refresh, materialRefresh, state4.translation?.status]);
   (0, import_react25.useEffect)(() => {
     let alive = true, task, port, range, opened;
     scroll.current.reset();
@@ -59976,7 +59985,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       const target = next === "zh" ? "zh" : "original";
       scroll.current.move(target, anchor, next === "dual");
     }
-    if (["report", "ppt"].includes(next)) {
+    if (["report", "ppt", "si"].includes(next)) {
       setPages((old) => ({ ...old, original: 1 }));
       scroll.current.move("original", { page: 1, fraction: 0 });
     }
@@ -59991,6 +60000,9 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     }
   };
   const exitDual = () => changeMode(readingId ? "zh" : "original");
+  (0, import_react25.useEffect)(() => {
+    if (mode === "si" && materials.length && !siMaterial) changeMode("original");
+  }, [mode, materials.length, siMaterial]);
   (0, import_react25.useEffect)(() => {
     if (mode !== "dual") return;
     const keydown = (event) => {
@@ -60058,6 +60070,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     if (material?.officeKind) return downloadOfficeArtifact(`/api/lab-artifacts?kind=${material.officeKind === "docx" ? "report&format=docx" : "ppt"}&reportId=${encodeURIComponent(material.reportId)}`);
     return downloadVerifiedBinary(translationId ? `/api/lab-artifacts?kind=translation&material=${kind}&projectId=${encodeURIComponent(request.projectId)}&bundleId=${encodeURIComponent(request.bundleId)}&translationId=${encodeURIComponent(translationId)}` : `/api/lab-artifacts?kind=${kind}&bundleId=${encodeURIComponent(request.bundleId)}`);
   };
+  const downloadName = (material) => material?.officeKind === "docx" ? "精读报告（.docx）" : material?.officeKind === "pptx" ? "PPT（.pptx）" : material ? materialLabel(material) : "当前文献";
   const search = async () => {
     const side = mode === "dual" ? scroll.current.lastSide : mode === "zh" ? "zh" : "original", pdf = panePdf(side);
     if (!pdf || !query.trim()) return;
@@ -60071,7 +60084,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     setError("没有找到该文本");
   };
   const button = (label, onClick, disabled = false, active = false, title = label) => h("button", { type: "button", className: "ib-act", "data-active": active || void 0, onClick, disabled, title, "aria-label": typeof title === "string" ? title : void 0 }, label);
-  const selected = (side) => mode === "dual" ? materials.find((row) => row.id === choices[side]) : side === "original" && ["report", "ppt"].includes(mode) ? materials.find((row) => row.officeKind === (mode === "ppt" ? "pptx" : "docx")) : null;
+  const selected = (side) => mode === "dual" ? materials.find((row) => row.id === choices[side]) : side === "original" && mode === "si" ? siMaterial : side === "original" && ["report", "ppt"].includes(mode) ? materials.find((row) => row.officeKind === (mode === "ppt" ? "pptx" : "docx")) : null;
   const builtin = (side) => {
     const material = selected(side);
     return !material || (side === "original" ? material.id === (request.kind ?? "pdf") && !material.translationId && material.format === "pdf" : Boolean(material.translationId) && material.translationId === readingId && material.kind === request.kind);
@@ -60094,19 +60107,23 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     setViewLoading((old) => ({ ...old, [side]: true }));
   };
   const paneTabs = (side) => {
-    const position = stacked ? side === "original" ? "上" : "下" : side === "original" ? "左" : "右";
+    const position = stacked ? side === "original" ? "上" : "下" : side === "original" ? "左" : "右", material = selected(side), downloadable = Boolean(material || panePdf(side)), downloadLabel = "下载" + position + "栏" + downloadName(material);
     return h(
       "div",
       { className: "ib-pane-materials", role: "group", "data-pane": side, "aria-label": position + "栏阅读材料" },
       h("span", { className: "ib-pane-side", "aria-hidden": true }, position),
-      paneChoices.map((row) => h("button", { key: row.id, type: "button", className: "ib-act", "data-material": row.id, "data-active": choices[side] === row.id || void 0, "aria-pressed": choices[side] === row.id ? "true" : "false", title: row.label ?? materialLabel(row), onClick: () => choosePane(side, row.id) }, materialLabel(row)))
+      paneCategories.map(({ key: key3, label, material: latest }) => {
+        const active = Boolean(material && materialCategory(material) === key3), row = active ? material : latest;
+        return h("button", { key: key3, type: "button", className: "ib-act", "data-material": row?.id, "data-active": active || void 0, "data-missing": row ? void 0 : "true", "aria-pressed": active, title: row?.label ?? label + "（暂无）", disabled: !row, onClick: row ? () => choosePane(side, row.id) : void 0 }, label);
+      }),
+      h("button", { type: "button", className: "ib-act ib-pane-download", disabled: !downloadable, title: downloadLabel, "aria-label": downloadLabel, onClick: () => void save(side).catch(onError) }, icon2("download"))
     );
   };
   const pane = (side) => {
-    const active = mode === "dual" || mode === side || side === "original" && ["report", "ppt"].includes(mode), material = selected(side), props = { side, zoom: zoom[side], active, scrollRef: side === "zh" ? right : left, onScroll, onError, hand, textLayer, onLayout, onLoading, onWheelZoom: (steps) => wheelZoom(side, steps) };
+    const active = mode === "dual" || mode === side || side === "original" && (mode === "si" || ["report", "ppt"].includes(mode)), material = selected(side), props = { side, zoom: zoom[side], active, scrollRef: side === "zh" ? right : left, onScroll, onError, hand, textLayer, onLayout, onLoading, onWheelZoom: (steps) => wheelZoom(side, steps), label: side === "zh" ? "中文" : mode === "si" ? "SI" : "原文" };
     const body = h(
       "div",
-      { className: "ib-pdf-body" },
+      { key: "body", className: "ib-pdf-body", "aria-busy": active && viewLoading[side] },
       h(
         "div",
         { className: "ib-pdf-viewport" },
@@ -60116,7 +60133,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       ),
       side === "original" && builtin("original") && state4.format === "pdf" ? h("div", { className: "ib-anno-rail-host", ref: setRailHost }) : null
     );
-    return h("section", { className: "ib-pdf-pane", key: side, "data-side": side, hidden: !active, "aria-busy": active && viewLoading[side] }, body);
+    return h("section", { className: "ib-pdf-pane", key: side, "data-side": side, hidden: !active }, mode === "dual" ? paneTabs(side) : null, body);
   };
   const sharedControls = [
     translation?.status !== "completed" ? button(["queued", "running"].includes(translation?.status) ? "翻译中…" : "翻译", () => void translate(), busy || state4.sourceFormat !== "pdf" || ["queued", "running"].includes(translation?.status)) : null,
@@ -60148,12 +60165,12 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     button(icon2("search"), () => void search().catch(onError), !controlPdf, "查找"),
     h("button", { type: "button", className: "ib-anno-toggle", "aria-pressed": annotationsOn ? "true" : "false", disabled: !doc || state4.format !== "pdf", onClick: () => setAnnotationsOn((value) => !value), title: "显示/隐藏原文批注" }, "批注", h("i", { "data-on": annotationsOn ? "true" : "false" })),
     h("div", { className: "ib-toolbar-group ib-toolbar-pages" }, button(icon2("previous"), () => navigate(controlSide, pages[controlSide] - 1), !controlPdf || pages[controlSide] <= 1, false, "上一页"), h("input", { "aria-label": "PDF 页码", type: "number", min: 1, max: controlPdf?.numPages ?? 1, value: pages[controlSide], onChange: (event) => navigate(controlSide, Number(event.target.value)) }), h("small", null, "/ " + (controlPdf?.numPages ?? "…")), button(icon2("next"), () => navigate(controlSide, pages[controlSide] + 1), !controlPdf || pages[controlSide] >= controlPdf.numPages, false, "下一页")),
-    button(icon2("download"), () => void save(controlSide).catch(onError), !controlPdf && !controlMaterial?.officeKind, false, "下载" + (controlMaterial?.officeKind === "docx" ? "精读报告（.docx）" : controlMaterial?.officeKind === "pptx" ? "PPT（.pptx）" : controlMaterial?.label ?? "当前文献"))
+    mode === "dual" ? null : button(icon2("download"), () => void save(controlSide).catch(onError), !controlPdf && !controlMaterial?.officeKind, false, "下载" + downloadName(controlMaterial))
   ];
-  const controls2 = mode === "dual" ? h("nav", { className: "ib-reader-controls ib-reader-controls-dual", "aria-label": "阅读工具栏" }, paneTabs("original"), h("div", { className: "ib-reader-shared", role: "toolbar", "aria-label": "共享阅读工具" }, ...sharedControls), paneTabs("zh")) : h("nav", { className: "ib-reader-controls", "aria-label": "阅读工具栏" }, h("div", { className: "ib-reader-tabs" }, modeButton("原文", "original"), modeButton("中文", "zh", !readingId), modeButton("精读", "report", !materials.some((row) => row.officeKind === "docx")), modeButton("PPT", "ppt", !materials.some((row) => row.officeKind === "pptx"))), modeButton("双栏对照", "dual", materials.length < 2), ...sharedControls);
+  const controls2 = mode === "dual" ? h("nav", { className: "ib-reader-controls ib-reader-controls-dual", "aria-label": "共享阅读工具" }, ...sharedControls) : h("nav", { className: "ib-reader-controls", "aria-label": "阅读工具栏" }, h("div", { className: "ib-reader-tabs" }, modeButton("原文", "original"), modeButton("中文", "zh", !readingId), request.kind === "si" ? null : modeButton("SI", "si", !siMaterial), modeButton("精读", "report", !materials.some((row) => row.officeKind === "docx")), modeButton("PPT", "ppt", !materials.some((row) => row.officeKind === "pptx"))), modeButton("双栏对照", "dual", !materials.length), ...sharedControls);
   const content = h(
     "div",
-    { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn && (mode !== "dual" || builtin("original")) ? "true" : "false" },
+    { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn && builtin("original") && (mode === "original" || mode === "dual") ? "true" : "false" },
     state4.loading ? loading("正在读取已归档文献…") : state4.error && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-error", role: "alert" }, "无法打开文献：" + state4.error) : h(
       import_react25.default.Fragment,
       null,
@@ -60161,7 +60178,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       controls2,
       error ? h("div", { className: "ib-reader-error", role: "alert" }, error) : null,
       translation?.status === "failed" ? h("small", { className: "ib-reader-status", role: "alert" }, "翻译失败：" + (translation.error || translation.stage || "请重新翻译")) : null,
-      state4.format === "pdf" || mode === "dual" || ["report", "ppt"].includes(mode) ? h("div", { className: "ib-pdf-panes", "data-stacked": stacked && mode === "dual" || void 0 }, pane("original"), pane("zh"), modeLoading ? h("div", { className: "ib-reader-view-status", role: "status", "aria-live": "polite" }, spinner(), "正在加载" + (mode === "dual" ? "对照视图" : mode === "zh" ? "译文" : mode === "report" ? "精读" : mode === "ppt" ? "PPT" : "原文") + "…") : null) : null,
+      state4.format === "pdf" || mode === "dual" || mode === "si" || ["report", "ppt"].includes(mode) ? h("div", { className: "ib-pdf-panes", "data-stacked": stacked && mode === "dual" || void 0 }, pane("original"), pane("zh"), modeLoading ? h("div", { className: "ib-reader-view-status", role: "status", "aria-live": "polite" }, spinner(), "正在加载" + (mode === "dual" ? "对照视图" : mode === "zh" ? "译文" : mode === "report" ? "精读" : mode === "ppt" ? "PPT" : mode === "si" ? "SI" : "原文") + "…") : null) : null,
       state4.format === "zip" && mode !== "dual" && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-files" }, button("保存 SI", () => void save("original").catch(onError)), h("p", null, "SI 文件列表"), (state4.entries ?? []).map((entry) => h("div", { key: entry.index }, entry.name, " · " + Math.round(entry.bytes / 1024) + " KB", entry.pdf ? button("阅读 PDF", async () => {
         try {
           const file = await call("tasks_reader_zip_pdf", { ...request, index: entry.index }), pdf = await pdfTypes().getDocument({ data: decode2(file.base64), ...pdfResources(call) }).promise;
@@ -60208,14 +60225,14 @@ var readerStyles = pdf_viewer_default + annotationStyles + `
 .ib-reader-tabs .ib-act[data-active=true]{background:#e3f2ec;color:#0f766e}
 .ib-reader-controls .ib-act{height:32px;padding:0 9px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;flex:none}
 .ib-reader-controls .ib-act[data-active=true]{background:#e3f2ec;color:#0f766e;box-shadow:none}
-.ib-reader-controls-dual{justify-content:space-between;gap:10px}
-.ib-pane-materials{display:flex;align-items:center;gap:2px;flex:none;min-width:0}
-.ib-pane-materials .ib-act{height:32px;padding:0 10px;border-radius:6px;font-weight:600;flex:none}
+.ib-reader-controls-dual{flex-wrap:wrap}
+.ib-pane-materials{display:flex;align-items:center;flex-wrap:wrap;gap:2px;flex:none;padding:4px 6px;border-bottom:1px solid #e1e5eb}
+.ib-reader .ib-pane-materials .ib-act{height:32px;padding:0 7px;border-radius:6px;font-weight:600;flex:none}
 .ib-pane-materials .ib-act[data-active=true]{background:#e3f2ec;color:#0f766e}
+.ib-pane-materials .ib-act[data-missing=true]{color:#9aa6b2;opacity:.55}
+.ib-reader .ib-pane-materials .ib-pane-download{width:28px;padding:0;display:inline-grid;place-items:center;color:#526277}
+.ib-pane-materials .ib-pane-download:disabled{color:#9aa6b2}
 .ib-pane-side{font-size:11px;color:#7a8796;padding:0 2px;flex:none;white-space:nowrap}
-.ib-reader-shared{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
-@media(max-width:1400px){.ib-reader-controls-dual{gap:6px}.ib-pane-materials .ib-act{padding:0 7px}.ib-reader-shared{gap:6px}.ib-reader-search input{width:90px!important}}
-@media(max-width:1180px){.ib-reader-controls-dual{gap:4px}.ib-pane-materials .ib-act{padding:0 6px}.ib-reader-shared{gap:4px}.ib-reader-search input{width:64px!important}}
 .ib-reader-controls .ib-toolbar-group{border-right:0;padding-right:0;gap:3px;flex:none}
 .ib-reader-controls .ib-toolbar-pages{margin-left:auto}
 .ib-toolbar-divider{width:1px;height:22px;background:#e1e6ea;margin:0 3px;flex:none}
