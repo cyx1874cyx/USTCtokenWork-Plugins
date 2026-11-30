@@ -23,6 +23,7 @@ env:
   GITLAB_PACKAGE: ibm-lab-tokenworks-plugins
   RELEASE_REPO: cyx1874cyx/ibm-lab-tokenworks-plugins
   EXTENSION_VERSION: '0.11.0'
+  SKIP_GITLAB_MOTHER_UPLOAD: ${{ vars.SKIP_GITLAB_MOTHER_UPLOAD }}
 
 jobs:
   build:
@@ -320,6 +321,10 @@ jobs:
             "dist/SHA256SUMS.txt" \
             "dist/subplugins.catalog.json"; do
             name="$(basename "$file")"
+            if [ "$name" = "dsh-lab-agent-$MOTHER.tgz" ] && [ "${SKIP_GITLAB_MOTHER_UPLOAD:-false}" = "true" ]; then
+              echo "::warning::跳过母包 GitLab 上传；目录仍保留 ustc 源，补传后生效"
+              continue
+            fi
             echo "上传 $name"
             curl -fsS --retry 3 --max-time 1800 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
               --upload-file "$file" \
