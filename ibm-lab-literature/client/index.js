@@ -29711,8 +29711,8 @@ var init_pdf = __esm({
           this.#allowClick = true;
           return;
         }
-        const currentMode2 = this.#uiManager.getMode();
-        if (currentMode2 === AnnotationEditorType.STAMP || currentMode2 === AnnotationEditorType.SIGNATURE) {
+        const currentMode = this.#uiManager.getMode();
+        if (currentMode === AnnotationEditorType.STAMP || currentMode === AnnotationEditorType.SIGNATURE) {
           this.#uiManager.unselectAll();
           return;
         }
@@ -42685,9 +42685,6 @@ function registerProjectPanel(panel) {
   };
 }
 
-// ../dsh-lab-agent/client/src/mode.js
-var STATE_KEY = Symbol.for("ibm.lab:mode-state");
-
 // ../dsh-lab-agent/client/src/components-core.js
 var import_react3 = __toESM(require("react"), 1);
 
@@ -51538,6 +51535,15 @@ async function searchPdf({ pdf, from = 1, query, isCurrent = () => true }) {
     return null;
   }
 }
+async function runPdfSearch({ pdf, from = 1, query, isCurrent = () => true, onFound, onMissing }) {
+  try {
+    const found = await searchPdf({ pdf, from, query, isCurrent });
+    if (found === null || !isCurrent()) return;
+    found ? onFound?.(found) : onMissing?.();
+  } catch (error) {
+    if (isCurrent()) throw error;
+  }
+}
 
 // client/src/reader/reader-annotations.js
 var import_react24 = __toESM(require("react"), 1);
@@ -60062,9 +60068,11 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     const request2 = ++searchSeq.current, searchMode = mode, side = mode === "dual" ? scroll.current.lastSide : mode === "zh" ? "zh" : "original", pdf = panePdf(side);
     if (!pdf || !query.trim()) return;
     const current = () => request2 === searchSeq.current && preferences.current.mode === searchMode && panePdfRef.current(side) === pdf;
-    const found = await searchPdf({ pdf, from: pages[side], query, isCurrent: current });
-    if (found === null) return;
-    found ? navigate(side, found) : setError("没有找到该文本");
+    try {
+      await runPdfSearch({ pdf, from: pages[side], query, isCurrent: current, onFound: (page) => navigate(side, page), onMissing: () => setError("没有找到该文本") });
+    } catch (error2) {
+      if (current()) onError(error2);
+    }
   };
   const button = (label, onClick, disabled = false, active = false, title = label) => h("button", { type: "button", className: "ib-act", "data-active": active || void 0, onClick, disabled, title, "aria-label": typeof title === "string" ? title : void 0 }, label);
   const selected = (side) => mode === "dual" ? materials.find((row) => row.id === choices[side]) : side === "original" && mode === "si" ? siMaterial : side === "original" && ["report", "ppt"].includes(mode) ? materials.find((row) => row.officeKind === (mode === "ppt" ? "pptx" : "docx")) : null;

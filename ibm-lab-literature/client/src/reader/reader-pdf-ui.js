@@ -7,7 +7,7 @@ import {readerIdentity,readerRuntime,readerPreferredMode,loadPdf,pdfTypes,reader
 import {PdfFlow} from './reader-pdf-flow.js';
 import {createPdfScrollSync} from './reader-scroll-sync.js';
 import {PdfMaterial,ZipMaterial} from './reader-material.js';
-import {searchPdf} from './reader-search.js';
+import {runPdfSearch} from './reader-search.js';
 import {ReaderAnnotations,annotationStyles} from './reader-annotations.js';
 import pdfViewerStyles from 'dsh-lab-agent/client-vendor/pdfjs/web/pdf_viewer.css';
 const decode=value=>Uint8Array.from(atob(value),char=>char.charCodeAt(0));
@@ -123,9 +123,8 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
   return downloadVerifiedBinary(translationId?`/api/lab-artifacts?kind=translation&material=${kind}&projectId=${encodeURIComponent(request.projectId)}&bundleId=${encodeURIComponent(request.bundleId)}&translationId=${encodeURIComponent(translationId)}`:`/api/lab-artifacts?kind=${kind}&bundleId=${encodeURIComponent(request.bundleId)}`);};
  const search=async()=>{const request=++searchSeq.current,searchMode=mode,side=mode==='dual'?scroll.current.lastSide:mode==='zh'?'zh':'original',pdf=panePdf(side);if(!pdf||!query.trim())return;
   const current=()=>request===searchSeq.current&&preferences.current.mode===searchMode&&panePdfRef.current(side)===pdf;
-  const found=await searchPdf({pdf,from:pages[side],query,isCurrent:current});
-  if(found===null)return;
-  found?navigate(side,found):setError('没有找到该文本');};
+  try{await runPdfSearch({pdf,from:pages[side],query,isCurrent:current,onFound:page=>navigate(side,page),onMissing:()=>setError('没有找到该文本')});}catch(error){if(current())onError(error);}
+ };
  const button=(label,onClick,disabled=false,active=false,title=label)=>h('button',{type:'button',className:'ib-act','data-active':active||undefined,onClick,disabled,title,'aria-label':typeof title==='string'?title:undefined},label);
  const selected=side=>mode==='dual'?materials.find(row=>row.id===choices[side]):side==='original'&&mode==='si'?siMaterial:side==='original'&&['report','ppt'].includes(mode)?materials.find(row=>row.officeKind===(mode==='ppt'?'pptx':'docx')):null;
  const builtin=side=>{const material=selected(side);return !material||(side==='original'?material.id===(request.kind??'pdf')&&!material.translationId&&material.format==='pdf':Boolean(material.translationId)&&material.translationId===readingId&&material.kind===request.kind);};
