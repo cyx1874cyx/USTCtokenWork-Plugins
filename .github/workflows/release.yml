@@ -139,11 +139,15 @@ jobs:
             'scripts/ketcher-shell/pnpm-lock.yaml',
             'scripts/pdf-viewer-shell/pnpm-lock.yaml'
           )
+          function Get-NormalizedHash([string]$file) {
+            $text = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
+            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))
+          }
           foreach ($lock in $locks) {
             $current = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent') $lock
             $previous = Join-Path $extract ('package/' + $lock)
             if (-not (Test-Path -LiteralPath $previous)) { throw "上一版本缺少 $lock，预置载荷需重新生成" }
-            if ((Get-FileHash -LiteralPath $current).Hash -ne (Get-FileHash -LiteralPath $previous).Hash) {
+            if ((Get-NormalizedHash $current) -ne (Get-NormalizedHash $previous)) {
               throw "$lock 与上一版本不一致，预置载荷需重新生成后再发布"
             }
           }
