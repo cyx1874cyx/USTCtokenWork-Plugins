@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DSH_VERSION: '0.2.2-rc.5'
+
+jobs:
+  test:
+    name: ${{ matrix.package }} / Node 24
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [dsh-lab-agent, ibm-lab-literature]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Cache DSH host
+        id: dsh-host
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/dsh-host
+          key: dsh-host-${{ runner.os }}-${{ runner.arch }}-node24-${{ env.DSH_VERSION }}
+
+      - name: Install DSH host and its peers
+        if: steps.dsh-host.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/dsh-host"
+          cd "$RUNNER_TEMP/dsh-host"
+          npm install --ignore-scripts --no-audit --no-fund "@deepseek-ai/dsh@$DSH_VERSION"
+
+      - name: Install package dependencies
+        run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+
+      - name: Link DSH host
+        run: ln -s "$RUNNER_TEMP/dsh-host/node_modules/@deepseek-ai" node_modules/@deepseek-ai
+
+      - name: Install and link mother plugin
+        if: matrix.package == 'ibm-lab-literature'
+        run: |
+          npm ci --prefix ../dsh-lab-agent --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          ln -s "$RUNNER_TEMP/dsh-host/node_modules/@deepseek-ai" ../dsh-lab-agent/node_modules/@deepseek-ai
+          ln -s "$GITHUB_WORKSPACE/dsh-lab-agent" node_modules/dsh-lab-agent
+
+      - name: Check client bundle
+        run: npm run check:client
+
+      - name: Check setup bundle
+        if: matrix.package == 'dsh-lab-agent'
+        run: npm run check:setup
+
+      - name: Run tests
+        run: npm test
