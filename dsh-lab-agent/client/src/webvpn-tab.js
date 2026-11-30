@@ -9,7 +9,7 @@
 //   * DSH 负责让位——push presentation 由右侧栏自己收窄对话列；
 //   * 本模块只负责量出 tab 正文的矩形并上报（逻辑在 webvpn-bridge.js）；
 //   * 原生子 WebView 由 Rust 端 set_bounds 摆到该矩形上，不再改动主 WebView 宽度。
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { h } from "./h.js";
 import { iwanStatusViaShell, openWebVpnPortalViaShell, webVpnBrowserActionViaShell, webVpnStatusViaShell } from "./lib.js";
 import { WEBVPN_MIN_RECT, isWebVpnCaptureArmed, markWebVpnRectReported, sendWebVpnRect, setWebVpnTabOpener } from "./webvpn-bridge.js";
@@ -19,6 +19,11 @@ import { currentMode, subscribeMode } from "./mode.js";
 export const WEBVPN_TAB_ID = "dsh-lab-agent/webvpn";
 /** 页面类型的 kind：ctx.sidebarRight.openTab 用它打开。 */
 export const WEBVPN_TAB_KIND = "lab-webvpn";
+
+/** 当前普通 / 科研模式，随模式事件更新。 */
+function useLabMode() {
+	return useSyncExternalStore(subscribeMode, currentMode, currentMode);
+}
 
 const formatBytes = (bytes) => {
 	if (!Number.isFinite(bytes) || bytes <= 0) return "";
@@ -108,6 +113,7 @@ export function WebVpnTabBody({ useTabInfo }) {
 	const hostRef = useRef(null);
 	const inShell = typeof window !== "undefined" && window.parent !== window;
 	const save = useSaveToProject(visible && inShell);
+	const mode = useLabMode();
 
 	useEffect(() => {
 		if (!visible) { sendWebVpnRect({ visible: false }); return undefined; }
@@ -149,7 +155,8 @@ export function WebVpnTabBody({ useTabInfo }) {
 	// （登录态保留、或正在看某个出版社页面）时绝不重新导航，否则会打断用户。
 	const portalSeeded = useRef(false);
 	useEffect(() => {
-		if (!visible || portalSeeded.current || !inShell) return;
+		// 科研模式已停用旧文献浏览器：恢复出来的旧标签首次可见时不再自动开门户。
+		if (mode !== "normal" || !visible || portalSeeded.current || !inShell) return;
 		portalSeeded.current = true;
 		void (async () => {
 			// 捕获正在布防：控制器马上会把载体开往出版社页面，这里再开一次门户
@@ -164,7 +171,7 @@ export function WebVpnTabBody({ useTabInfo }) {
 			if (iwan?.usable) return;
 			await openWebVpnPortalViaShell().catch(() => {});
 		})();
-	}, [visible, inShell]);
+	}, [visible, inShell, mode]);
 
 	return h("div", { className: "ib-webvpn-tab", "data-shell": inShell ? "desktop" : "browser" },
 		h("div", { ref: hostRef, className: "ib-webvpn-stage" },

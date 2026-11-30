@@ -28919,6 +28919,9 @@ function subscribeMode(listener) {
 // client/src/webvpn-tab.js
 var WEBVPN_TAB_ID = "dsh-lab-agent/webvpn";
 var WEBVPN_TAB_KIND = "lab-webvpn";
+function useLabMode() {
+  return (0, import_react23.useSyncExternalStore)(subscribeMode, currentMode, currentMode);
+}
 var formatBytes = (bytes) => {
   if (!Number.isFinite(bytes) || bytes <= 0) return "";
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -28997,6 +29000,7 @@ function WebVpnTabBody({ useTabInfo }) {
   const hostRef = (0, import_react23.useRef)(null);
   const inShell = typeof window !== "undefined" && window.parent !== window;
   const save = useSaveToProject(visible && inShell);
+  const mode = useLabMode();
   (0, import_react23.useEffect)(() => {
     if (!visible) {
       sendWebVpnRect({ visible: false });
@@ -29043,7 +29047,7 @@ function WebVpnTabBody({ useTabInfo }) {
   }, [visible]);
   const portalSeeded = (0, import_react23.useRef)(false);
   (0, import_react23.useEffect)(() => {
-    if (!visible || portalSeeded.current || !inShell) return;
+    if (mode !== "normal" || !visible || portalSeeded.current || !inShell) return;
     portalSeeded.current = true;
     void (async () => {
       if (isWebVpnCaptureArmed()) return;
@@ -29056,7 +29060,7 @@ function WebVpnTabBody({ useTabInfo }) {
       await openWebVpnPortalViaShell().catch(() => {
       });
     })();
-  }, [visible, inShell]);
+  }, [visible, inShell, mode]);
   return h(
     "div",
     { className: "ib-webvpn-tab", "data-shell": inShell ? "desktop" : "browser" },
@@ -29148,15 +29152,13 @@ function installResearchGuideSeed(ctx, tabs, sidebarRight) {
   const original = tabs.guide;
   let source;
   let mode;
-  let hasGuide;
+  let dockTabOpen;
   let result;
-  const guideOpen = () => {
+  const dockHasTab = () => {
     try {
-      const sessionId = sidebarRight?.mounted?.getSnapshot?.();
-      if (typeof sessionId !== "string") return true;
-      const open2 = sidebarRight?.openTabs?.getSnapshot?.();
-      if (!Array.isArray(open2)) return true;
-      return open2.some((tab) => tab.sessionId === sessionId && tab.kind === "guide");
+      const target = sidebarRight?.commandTarget?.(null);
+      if (target === void 0) return false;
+      return target.tabId !== void 0;
     } catch {
       return true;
     }
@@ -29164,12 +29166,12 @@ function installResearchGuideSeed(ctx, tabs, sidebarRight) {
   const guide = () => {
     const nextSource = original.call(tabs);
     const nextMode = currentMode();
-    const nextGuideOpen = guideOpen();
-    if (nextSource === source && nextMode === mode && nextGuideOpen === hasGuide) return result;
+    const nextDockTabOpen = dockHasTab();
+    if (nextSource === source && nextMode === mode && nextDockTabOpen === dockTabOpen) return result;
     source = nextSource;
     mode = nextMode;
-    hasGuide = nextGuideOpen;
-    if (nextMode !== "research" || nextGuideOpen || !Array.isArray(nextSource)) {
+    dockTabOpen = nextDockTabOpen;
+    if (nextMode !== "research" || nextDockTabOpen || !Array.isArray(nextSource)) {
       result = nextSource;
     } else {
       const files = nextSource.filter((entry) => entry?.kind === FILES_KIND);

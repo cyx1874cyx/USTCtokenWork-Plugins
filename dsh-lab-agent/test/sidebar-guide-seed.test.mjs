@@ -6,7 +6,6 @@ import { setMode } from "../client/src/mode.js";
 
 const STATE_KEY = Symbol.for("ibm.lab:mode-state");
 const PATCHED = Symbol.for("ibm.lab:research-guide-seed");
-const SESSION = "session-1";
 
 test("research mode narrows only the seeded default page, not an opened guide", () => {
 	delete globalThis[STATE_KEY];
@@ -15,10 +14,10 @@ test("research mode narrows only the seeded default page, not an opened guide", 
 	const terminal = { kind: "terminal", id: "new" };
 	const entries = [files, browser, terminal];
 	const tabs = Object.create({ guide() { return entries; } });
-	let openTabs = [];
+	// commandTarget reads only the active dock pane, so a floating guide never shows up here.
+	let dockTabId;
 	const sidebarRight = {
-		mounted: { getSnapshot: () => SESSION },
-		openTabs: { getSnapshot: () => openTabs }
+		commandTarget: () => ({ host: "dock", tabId: dockTabId, navigationRevision: dockTabId === undefined ? 0 : 1 })
 	};
 	const cleanups = [];
 	const ctx = { effect(callback) { cleanups.push(callback()); return () => {}; } };
@@ -29,14 +28,15 @@ test("research mode narrows only the seeded default page, not an opened guide", 
 		assert.equal(tabs.guide(), entries, "normal mode keeps the source array");
 
 		setMode("research");
+		dockTabId = undefined;
 		const narrowed = tabs.guide();
-		assert.deepEqual(narrowed.map(entry => entry.kind), ["files"], "seeding narrows to files");
+		assert.deepEqual(narrowed.map(entry => entry.kind), ["files"], "an empty dock seeds files");
 		assert.equal(tabs.guide(), narrowed, "filtered result is cached while inputs are unchanged");
 
-		openTabs = [{ sessionId: SESSION, tabId: "t1", kind: "guide", contentId: "sidebar://guide" }];
-		assert.equal(tabs.guide(), entries, "an opened guide keeps every type selectable");
+		dockTabId = "t1";
+		assert.equal(tabs.guide(), entries, "an opened dock guide keeps every type selectable");
 
-		openTabs = [];
+		dockTabId = undefined;
 		assert.deepEqual(tabs.guide().map(entry => entry.kind), ["files"], "back to the seed view");
 
 		setMode("normal");
