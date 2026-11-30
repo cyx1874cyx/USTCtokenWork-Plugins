@@ -1,0 +1,84 @@
+name: Backfill mother package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 母插件版本，例如 0.8.0-rc.28
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backfill-mother-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  GITLAB_PROJECT_ID: '10060'
+  GITLAB_PACKAGE: ibm-lab-tokenworks-plugins
+
+jobs:
+  upload:
+    name: Upload mother tgz to GitLab
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+    steps:
+      - name: Preflight
+        run: |
+          set -euo pipefail
+          test -n "$GITLAB_TOKEN" || { echo "::error::缺少 GITLAB_TOKEN secret"; exit 1; }
+          curl -fsS --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+            "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/repository/branches/main" > /dev/null
+
+      - name: Resolve artifact metadata
+        run: |
+          set -euo pipefail
+          VERSION="${{ inputs.version }}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/rc.json" -o rc.json \
+            || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/rc.json" -o rc.json
+          CATALOG_VERSION="$(jq -r .version rc.json)"
+          if [ "$CATALOG_VERSION" != "$VERSION" ]; then
+            echo "::error::目录版本 $CATALOG_VERSION 与输入 $VERSION 不一致"
+            exit 1
+          fi
+          SIZE="$(jq -r '.modes.profile.artifacts[0].size' rc.json)"
+          SHA="$(jq -r '.modes.profile.artifacts[0].sha256' rc.json)"
+          echo "SIZE=$SIZE" >> "$GITHUB_ENV"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+
+      - name: Download and verify tarball
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-all-errors --max-time 3600 \
+            -o "dsh-lab-agent-$VERSION.tgz" \
+            "https://github.com/cyx1874cyx/ibm-lab-tokenworks-plugins/releases/download/v$VERSION-tokenworks/dsh-lab-agent-$VERSION.tgz"
+          ACTUAL_SIZE="$(stat -c %s "dsh-lab-agent-$VERSION.tgz")"
+          ACTUAL_SHA="$(sha256sum "dsh-lab-agent-$VERSION.tgz" | cut -d' ' -f1)"
+          if [ "$ACTUAL_SIZE" != "$SIZE" ] || [ "$ACTUAL_SHA" != "$SHA" ]; then
+            echo "::error::下载产物与目录不一致"
+            exit 1
+          fi
+          echo "已校验 $ACTUAL_SIZE 字节，SHA-256 $ACTUAL_SHA"
+
+      - name: Upload to GitLab generic packages
+        run: |
+          set -euo pipefail
+          FILE="dsh-lab-agent-$VERSION.tgz"
+          URL="https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$VERSION/$FILE"
+          curl -fS --retry 1 --retry-delay 5 --max-time 7200 \
+            --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+            --upload-file "$FILE" "$URL"
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS -o /dev/null --max-time 30 "$URL"; then
+              echo "已上传并通过 HEAD 校验: $URL"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::上传后校验失败: $URL"
+          exit 1
