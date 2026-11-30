@@ -8,6 +8,7 @@ import { applyBranding } from "./branding.js";
 import { Project } from "./components-project.js";
 import { installShellRequestBridge, installProjectShellBridge } from "./lib.js";
 import { registerWebVpnTab, WEBVPN_TAB_KIND } from "./webvpn-tab.js";
+import { installResearchGuideSeed } from "./sidebar-guide-seed.js";
 import { installSidebarBrowser } from "./sidebar-browser.js";
 import { openProjectTab, registerProjectTab, setProjectLoader, setProjectPanelRenderer, setProjectTabOpener } from "./project-tab.js";
 import { installHeroProjectChip, setHeroProjectRuntime } from "./hero-project.js";
@@ -242,6 +243,7 @@ export function applyUi(ctx) {
 	// 只有这一个能力缺失，不阻塞整个面板。
 	ctx.inject(["slots", "sidebarRightTabs", "sidebarRight", "layout"], (tabCtx) => {
   globalThis.__ibmLabWorkbenchHost = true;
+  installResearchGuideSeed(tabCtx, tabCtx.sidebarRightTabs);
   console.info('[iBM Lab] workbench layout services ready');
 		tabCtx.effect(() => {
 			const runtimeWorkbench = { controller: workbench, ctx, call, layout: tabCtx.layout, sidebarRight: tabCtx.sidebarRight, launchProject, deleteProject };

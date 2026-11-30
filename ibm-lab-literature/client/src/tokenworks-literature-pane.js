@@ -299,7 +299,9 @@ export function registerLiteratureEntry(surface, call, t) {
 	let typeDispose;
 	let syncedMode;
 	let closed = false;
-	const sync = (mode = currentMode()) => {
+	const sync = () => {
+		// 模式事件可能因工作台挂载失败被同步回退而变得陈旧；始终读实时模式。
+		const mode = currentMode();
 		if (closed || mode === syncedMode) return;
 		syncedMode = mode;
 		typeDispose?.();

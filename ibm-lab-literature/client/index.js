@@ -60657,7 +60657,8 @@ function registerLiteratureEntry(surface, call, t) {
   let typeDispose;
   let syncedMode;
   let closed = false;
-  const sync = (mode = currentMode()) => {
+  const sync = () => {
+    const mode = currentMode();
     if (closed || mode === syncedMode) return;
     syncedMode = mode;
     typeDispose?.();

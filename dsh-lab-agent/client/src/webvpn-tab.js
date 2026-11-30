@@ -187,23 +187,32 @@ export function WebVpnTabBody({ useTabInfo }) {
 }
 
 /**
- * 注册「文献浏览器」tab 类型与正文。
+ * 注册「文献浏览器」tab 类型与正文（仅普通模式）。
  *
- * 贡献 guide 条目，使右侧栏「+」的类型列表里能选到「文献浏览器」；正文首次可见时
- * 若原生载体还不存在，自动打开到配置的 WebVPN 门户（默认中国科大）。
+ * 科研模式由科研工作台与文献浏览器承接，旧的 WebVPN 侧栏已退役：类型、正文与 guide
+ * 都不再注册，打开 WebVPN 的调用会走 lib.js 的原生兜底路径。
+ * 普通模式贡献 guide 条目，使右侧栏「+」的类型列表里能选到「文献浏览器」；正文首次
+ * 可见时若原生载体还不存在，自动打开到配置的 WebVPN 门户（默认中国科大）。
  *
  * @param ctx - hooks：`openTab` 为 ctx.sidebarRight.openTab 的绑定；其余为 Cordis 装配面。
  */
 export function registerWebVpnTab(ctx, { openTab }) {
 	const disposers = [];
-	let typeDispose;
+	let entryDispose;
 	let syncedMode;
 	let closed = false;
-	const sync = (mode = currentMode()) => {
+	const sync = () => {
+		// 模式事件可能因工作台挂载失败被同步回退而变得陈旧；始终读实时模式。
+		const mode = currentMode();
 		if (closed || mode === syncedMode) return;
 		syncedMode = mode;
-		typeDispose?.();
-		typeDispose = ctx.effect(() => ctx.sidebarRightTabs.register({
+		entryDispose?.();
+		entryDispose = undefined;
+		if (mode !== "normal") {
+			setWebVpnTabOpener(null);
+			return;
+		}
+		const type = ctx.effect(() => ctx.sidebarRightTabs.register({
 			id: WEBVPN_TAB_ID,
 			kind: WEBVPN_TAB_KIND,
 			priority: "extension",
@@ -212,32 +221,31 @@ export function registerWebVpnTab(ctx, { openTab }) {
 			//
 			// 代价要知道：DSH 的默认页规则是「恰好一个 guide 条目 → 直接打开它；零个或多个 →
 			// 打开指南页」。自带「文件」已占一条，所以再加一条会让右侧栏首次展开时的默认页
-			// 从「文件」变成「选择类型」的指南页。这是「+ 里能选浏览器」的唯一扩展点。
-			//
-			// 科研模式由科研工作台 / 官方侧栏浏览器承载浏览器入口，且开始页不应被默认打开；
-			// 此时只保留类型与正文（shell 仍可 openTab 打开），不再贡献 guide。
+			// 从「文件」变成「选择类型」的指南页。这是「+ 里能选浏览器」的唯一扩展点，
+			// 属普通模式下的有意取舍。
 			// 0.1.7 起 SidebarRightGuideEntry.id 是必填（同一 provider 内唯一），
 			// register() 对重复 id 直接抛错；这里补上稳定的身份。
-			...(mode === "normal" ? { guide: [{
+			guide: [{
 				id: "dsh-lab-agent/webvpn",
 				order: 30,
 				title: () => "文献浏览器",
 				description: () => "软件内浏览器：中国科大 WebVPN 门户与出版社页面"
-			}] } : {})
+			}]
 		}), "dsh-lab-agent: 文献浏览器 tab 类型");
+		const body = ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
+			name: "sidebar.right.pane.tab",
+			key: WEBVPN_TAB_ID
+		}, WebVpnTabBody)), "dsh-lab-agent: 文献浏览器 tab 正文");
+		setWebVpnTabOpener(openTab);
+		entryDispose = () => { type?.(); body?.(); setWebVpnTabOpener(null); };
 	};
 	sync();
 	disposers.push(ctx.effect(() => subscribeMode(sync), "dsh-lab-agent: 文献浏览器 tab 模式"));
-	disposers.push(ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
-		name: "sidebar.right.pane.tab",
-		key: WEBVPN_TAB_ID
-	}, WebVpnTabBody)), "dsh-lab-agent: 文献浏览器 tab 正文"));
-	setWebVpnTabOpener(openTab);
 	ctx.effect(() => () => setWebVpnTabOpener(null), "dsh-lab-agent: 文献浏览器 opener");
 	return () => {
 		closed = true;
 		for (const dispose of disposers) dispose?.();
-		typeDispose?.();
+		entryDispose?.();
 		setWebVpnTabOpener(null);
 	};
 }
