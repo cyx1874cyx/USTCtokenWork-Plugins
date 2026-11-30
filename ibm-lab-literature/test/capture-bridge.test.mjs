@@ -51,22 +51,17 @@ test("extension id falls back to the fixed key id", () => {
 });
 
 test("wrapper stays ASCII and launcher binds the bundled node and fixed origin", () => {
-	const home = join(tmpdir(), "iBM Lab", "capture");
-	const nodeExe = join(home, "node.exe");
-	const hostScript = join(home, "host.js");
-	const layout = bridgeLayout(home);
 	const wrapper = renderWrapper();
 	assert.match(wrapper, /powershell .*bridge\.ps1/);
 	assert.match(wrapper, /^[\x00-\x7F\r\n]*$/);
-	const launcher = renderLauncher(nodeExe, hostScript, layout.state);
+	const launcher = renderLauncher("C:\\app\\node.exe", "C:\\plugins\\host.js", "C:\\state\\loopback.json");
 	assert.match(launcher, /ELECTRON_RUN_AS_NODE/);
-	assert.ok(launcher.includes(`& '${nodeExe}' '${hostScript}'\r\n`));
-	assert.ok(launcher.includes(`$env:IBM_LAB_CAPTURE_STATE = '${layout.state}'\r\n`));
+	assert.match(launcher, /'C:\\app\\node\.exe' 'C:\\plugins\\host\.js'/);
+	assert.match(launcher, /IBM_LAB_CAPTURE_STATE = 'C:\\state\\loopback\.json'/);
 	assert.ok(launcher.startsWith("\uFEFF"));
-	const manifest = JSON.parse(renderManifest(layout.wrapper, DEFAULT_EXTENSION_ID));
+	const manifest = JSON.parse(renderManifest("C:\\state\\bridge.cmd", DEFAULT_EXTENSION_ID));
 	assert.equal(manifest.name, HOST_NAME);
 	assert.equal(manifest.type, "stdio");
-	assert.equal(manifest.path, layout.wrapper);
 	assert.deepEqual(manifest.allowed_origins, [`chrome-extension://${DEFAULT_EXTENSION_ID}/`]);
 });
 

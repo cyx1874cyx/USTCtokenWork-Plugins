@@ -22,7 +22,7 @@ export function serializeLabTasks(name, version, global, tables) {
 	return `${JSON.stringify(document, null, 2)}\n`;
 }
 
-export async function writeJsonAtomic(path, text, { platform, wait, renameFile = rename, remove = rm, syncDirectory = fsyncDirectory } = {}) {
+export async function writeJsonAtomic(path, text, { wait, renameFile = rename, remove = rm, syncDirectory = fsyncDirectory } = {}) {
 	await mkdir(dirname(path), { recursive: true });
 	const temporary = join(dirname(path), `.${randomUUID()}.tmp`);
 	try {
@@ -33,7 +33,7 @@ export async function writeJsonAtomic(path, text, { platform, wait, renameFile =
 		throw error;
 	}
 	try {
-		await retryTransientWindows(() => renameFile(temporary, path), { platform, wait });
+		await retryTransientWindows(() => renameFile(temporary, path), { wait });
 		await syncDirectory(dirname(path));
 	} catch (error) {
 		await remove(temporary, { force: true }).catch(() => {});

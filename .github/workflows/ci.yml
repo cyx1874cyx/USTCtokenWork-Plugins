@@ -18,7 +18,7 @@ env:
 jobs:
   test:
     name: ${{ matrix.package }} / Node 24
-    runs-on: ubuntu-latest
+    runs-on: windows-2025
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -26,8 +26,13 @@ jobs:
         package: [dsh-lab-agent, ibm-lab-literature]
     defaults:
       run:
+        shell: pwsh
         working-directory: ${{ matrix.package }}
     steps:
+      - name: Preserve LF line endings for bundle checks
+        working-directory: ${{ github.workspace }}
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -46,29 +51,35 @@ jobs:
       - name: Install DSH host and its peers
         if: steps.dsh-host.outputs.cache-hit != 'true'
         run: |
-          mkdir -p "$RUNNER_TEMP/dsh-host"
-          cd "$RUNNER_TEMP/dsh-host"
-          npm install --ignore-scripts --no-audit --no-fund "@deepseek-ai/dsh@$DSH_VERSION"
+          $dshHost = Join-Path $env:RUNNER_TEMP 'dsh-host'
+          New-Item -ItemType Directory -Path $dshHost -Force | Out-Null
+          Set-Location -LiteralPath $dshHost
+          npm.cmd install --ignore-scripts --no-audit --no-fund "@deepseek-ai/dsh@$env:DSH_VERSION"
 
       - name: Install package dependencies
-        run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+        run: npm.cmd ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
 
       - name: Link DSH host
-        run: ln -s "$RUNNER_TEMP/dsh-host/node_modules/@deepseek-ai" node_modules/@deepseek-ai
+        run: |
+          $dshScope = Join-Path $env:RUNNER_TEMP 'dsh-host/node_modules/@deepseek-ai'
+          New-Item -ItemType Junction -Path 'node_modules/@deepseek-ai' -Target $dshScope | Out-Null
 
       - name: Install and link mother plugin
         if: matrix.package == 'ibm-lab-literature'
         run: |
-          npm ci --prefix ../dsh-lab-agent --legacy-peer-deps --ignore-scripts --no-audit --no-fund
-          ln -s "$RUNNER_TEMP/dsh-host/node_modules/@deepseek-ai" ../dsh-lab-agent/node_modules/@deepseek-ai
-          ln -s "$GITHUB_WORKSPACE/dsh-lab-agent" node_modules/dsh-lab-agent
+          $mother = Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent'
+          npm.cmd ci --prefix $mother --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dshScope = Join-Path $env:RUNNER_TEMP 'dsh-host/node_modules/@deepseek-ai'
+          New-Item -ItemType Junction -Path (Join-Path $mother 'node_modules/@deepseek-ai') -Target $dshScope | Out-Null
+          New-Item -ItemType Junction -Path 'node_modules/dsh-lab-agent' -Target $mother | Out-Null
 
       - name: Check client bundle
-        run: npm run check:client
+        run: npm.cmd run check:client
 
       - name: Check setup bundle
         if: matrix.package == 'dsh-lab-agent'
-        run: npm run check:setup
+        run: npm.cmd run check:setup
 
       - name: Run tests
-        run: npm test
+        run: npm.cmd test
