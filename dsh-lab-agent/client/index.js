@@ -3014,12 +3014,10 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-st-candidates{padding-bottom:120px}
 @container ib-literature (max-width:1199px){.ib-st-paper{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-areas:"check cover copy" "side side side";column-gap:12px;row-gap:8px;align-items:start}.ib-st-paper>.ib-st-check{grid-area:check}.ib-st-paper>.ib-paper-cover{grid-area:cover}.ib-st-paper>.ib-st-paper-copy{grid-area:copy}.ib-st-paper>.ib-st-paper-side{grid-area:side;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px}.ib-st .ib-st-metrics{flex:1 1 100%;flex-wrap:wrap}}
 @container ib-literature (max-width:900px){.ib-st-paper{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"check copy" "side side"}.ib-st-paper>.ib-paper-cover{display:none}.ib-st .ib-st-metrics .ib-lit-metric-box{flex-direction:row;align-items:baseline;gap:6px;padding:4px 8px}}
-/* 宿主「开始」指南页：文献浏览器 / Studio / 文献 已由科研工作台承接，
+/* 宿主「开始」指南页：Studio / 文献 已由科研工作台承接，
    不再作为入口卡片展示；连同外层格位一起隐藏，避免留下空行。 */
-[data-sidebar-right-guide] [data-sidebar-right-guide-entry="lab-webvpn"],
 [data-sidebar-right-guide] [data-sidebar-right-guide-entry="knowledge-studio"],
 [data-sidebar-right-guide] [data-sidebar-right-guide-entry="ibm-literature"]{display:none!important}
-[data-sidebar-right-guide] div:has(> button[data-sidebar-right-guide-entry="lab-webvpn"]),
 [data-sidebar-right-guide] div:has(> button[data-sidebar-right-guide-entry="knowledge-studio"]),
 [data-sidebar-right-guide] div:has(> button[data-sidebar-right-guide-entry="ibm-literature"]){display:none!important}
 /* 课题概览开始页 */
@@ -3347,7 +3345,6 @@ function injectStyles() {
   css += ".sw-struct-edit[data-layer=ketcher]{z-index:3200}.sw04-structure-candidate{display:grid;gap:10px;padding:12px;border:1px solid rgba(81,212,163,.42);border-radius:12px;background:rgba(81,212,163,.07)}.sw04-structure-candidate-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.sw04-structure-candidate-head>div{display:grid;gap:3px}.sw04-structure-candidate-head b{font-size:12px;color:var(--ib-text)}.sw04-structure-candidate-head small{font-size:9.5px;color:var(--ib-muted);line-height:1.5}.sw04-structure-candidate>.sw-struct-card{width:min(280px,100%);max-width:280px}.sw04-structure-candidate>.sw-struct-card img,.sw04-structure-candidate>.sw-struct-card .sw-struct-fallback{height:190px}.sw04-review-feedback{padding:9px 12px;border:1px solid var(--ib-line);border-radius:9px;font-size:10.5px;font-weight:650;line-height:1.5}.sw04-review-feedback[data-state=saving]{border-color:#6da8df;background:rgba(80,148,211,.12);color:#baddff;animation:sw04-pulse 1.1s ease-in-out infinite}.sw04-review-feedback[data-state=saved]{border-color:#51d4a3;background:rgba(81,212,163,.13);color:#b7f4d8}.sw04-review-feedback[data-state=error]{border-color:#ef7282;background:rgba(239,114,130,.12);color:#ffd0d6}.sw04-review-foot .sw-mini-btn[data-selected=true]{border-color:#51d4a3;background:#17684e;color:#fff;box-shadow:0 0 0 2px rgba(81,212,163,.16)}@keyframes sw04-pulse{50%{opacity:.62}}@media(max-width:640px){.sw04-structure-candidate-head{align-items:flex-start;flex-direction:column}.sw04-structure-candidate-head .sw-mini-btn{width:100%}}";
   css += "body.ib-research-chat [class*='_flowItem'][data-turn-process-hidden],body.ib-research-chat [class*='_flowItem'][hidden]{margin-block:0!important;padding:0!important;border:0!important;min-height:0!important}body.ib-research-chat [class*='_flowItem'][data-turn-process-hidden]+[class*='_flowItem']{margin-top:0!important}";
   css += "body.ib-research-chat [class*='_markdown']{min-width:0!important;max-width:100%!important}body.ib-research-chat [class*='_markdown'] [class*='_tableScroll'],body.ib-research-chat [class*='_markdown'] [class*='_tableFill']{display:block!important;position:static!important;inset:auto!important;float:none!important;transform:none!important;box-sizing:border-box!important;width:auto!important;min-width:0!important;max-width:100%!important;margin:14px 0!important;overflow-x:auto!important;overflow-y:hidden!important;padding-bottom:0!important}body.ib-research-chat [class*='_markdown'] [class*='_tableScroll'] table,body.ib-research-chat [class*='_markdown'] [class*='_tableFill'] table{box-sizing:border-box!important;width:100%!important;min-width:100%!important;max-width:100%!important;margin:0!important;table-layout:auto!important}body.ib-research-chat [class*='_markdown'] [class*='_tableScroll'] th,body.ib-research-chat [class*='_markdown'] [class*='_tableScroll'] td,body.ib-research-chat [class*='_markdown'] [class*='_tableFill'] th,body.ib-research-chat [class*='_markdown'] [class*='_tableFill'] td{min-width:72px!important;max-width:min(30vw,320px)!important;border-bottom-width:1px!important;padding-inline:12px!important;white-space:normal!important;overflow-wrap:break-word!important;word-break:normal!important}";
-  css += ".ib-webvpn-tab{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-height:160px;box-sizing:border-box;background:var(--dsw-alias-bg-layer-1,var(--ib-panel));color:var(--dsw-alias-label-secondary,var(--ib-muted));text-align:center}.ib-webvpn-bar{flex:none;display:flex;align-items:center;gap:8px;padding:4px 8px;border-top:1px solid var(--dsw-alias-border-secondary,rgba(148,163,184,.28));min-height:30px;box-sizing:border-box;text-align:left}.ib-webvpn-save{font:600 11px/1.3 'Segoe UI','Microsoft YaHei',sans-serif;padding:4px 9px;border-radius:7px;border:1px solid transparent;background:var(--dsw-alias-bg-layer-2,rgba(148,163,184,.18));color:var(--dsw-alias-label-primary,var(--ib-text));cursor:pointer}.ib-webvpn-save[data-ready=true]{background:#0f172a;color:#f8fafc;cursor:pointer}.ib-webvpn-save:disabled{cursor:default;opacity:.72}.ib-webvpn-bar-note{font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ib-webvpn-stage{flex:1;min-height:0;display:grid;place-items:center;box-sizing:border-box;padding:18px}.ib-webvpn-tab-note{max-width:280px;display:grid;gap:6px}.ib-webvpn-tab-note b{font-size:12.5px;color:var(--dsw-alias-label-primary,var(--ib-text))}.ib-webvpn-tab-note p{margin:0;font-size:10.5px;line-height:1.7}";
   css += ".ib-project-tab{display:flex;flex-direction:column;gap:12px;height:100%;min-height:160px;box-sizing:border-box;padding:14px;overflow:auto;background:var(--dsw-alias-bg-layer-1,var(--ib-panel));color:var(--dsw-alias-label-primary,var(--ib-text))}.ib-project-tab-note{justify-content:flex-start;color:var(--dsw-alias-label-secondary,var(--ib-muted));font-size:11px;line-height:1.7}.ib-project-tab-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.ib-project-tab-head b{min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ib-project-tab-rows{display:grid;gap:7px;border:1px solid var(--dsw-alias-border-l2,var(--ib-line));border-radius:10px;padding:10px 11px;background:var(--dsw-alias-bg-layer-2,var(--ib-panel2))}.ib-project-tab-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:10.5px}.ib-project-tab-row span{flex:none;color:var(--dsw-alias-label-secondary,var(--ib-muted))}.ib-project-tab-row b{min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:560}.ib-project-tab-foot{margin-top:auto;display:flex;justify-content:flex-end}.ib-project-tab-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ib-project-tab-btn{flex:none;margin-left:4px}";
   css += ".ib-overlay.ib-panel-embed{position:static;inset:auto;z-index:auto;height:100%;min-height:0;overflow:auto;box-sizing:border-box}.ib-project-tab-embed{height:100%;min-height:0}.ib-panel-embed .ib-main{max-width:none;margin:0;padding:12px 12px 28px}.ib-panel-embed .ib-grid,.ib-panel-embed .ib-artifacts,.ib-panel-embed .ib-memory,.ib-panel-embed .ib-tm-wrap,.ib-panel-embed .ib-form-grid,.ib-panel-embed .ib-lit{grid-template-columns:minmax(0,1fr)}.ib-panel-embed .ib-project-head{flex-wrap:wrap;align-items:flex-start;gap:8px;margin-bottom:14px}.ib-panel-embed .ib-project-copy{flex:1 1 100%;order:-1}.ib-panel-embed .ib-project-copy h1{font-size:19px}.ib-panel-embed .ib-head{flex-direction:column;align-items:flex-start;gap:10px}.ib-panel-embed .ib-head h1{font-size:20px}.ib-panel-embed .ib-tabs{gap:6px}.ib-panel-embed .ib-tab{padding:9px 8px}.ib-panel-embed .ib-tab strong{font-size:11px}.ib-panel-embed .ib-tab span{font-size:8.5px;line-height:1.35}.ib-panel-embed .ib-preview-drawer{width:min(560px,94vw)}.ib-panel-embed .ib-section-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 62px 24px}";
   css += themeCss;
@@ -4010,40 +4007,46 @@ function followProjectUpdates({ call, projectId, load: load2, getRevision, windo
   };
 }
 
+// client/src/mode.js
+var MODE_STORAGE_KEY = "ibm.lab:mode";
+var MODE_EVENT = "ibm-lab:mode";
+var STATE_KEY = Symbol.for("ibm.lab:mode-state");
+function state() {
+  if (globalThis[STATE_KEY] === void 0) globalThis[STATE_KEY] = { sessionMode: void 0 };
+  return globalThis[STATE_KEY];
+}
+function currentMode() {
+  const sessionMode = state().sessionMode;
+  if (sessionMode) return sessionMode;
+  try {
+    return localStorage.getItem(MODE_STORAGE_KEY) === "normal" ? "normal" : "research";
+  } catch {
+    return "research";
+  }
+}
+function setMode(mode) {
+  const value = mode === "normal" ? "normal" : "research";
+  state().sessionMode = value;
+  try {
+    localStorage.setItem(MODE_STORAGE_KEY, value);
+  } catch {
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(MODE_EVENT, { detail: { mode: value } }));
+}
+function enterNormalMode() {
+  setMode("normal");
+}
+function subscribeMode(listener) {
+  if (typeof window === "undefined") return () => {
+  };
+  const handler = (event) => listener(event.detail?.mode === "normal" ? "normal" : "research");
+  window.addEventListener(MODE_EVENT, handler);
+  return () => window.removeEventListener(MODE_EVENT, handler);
+}
+
 // client/src/webvpn-bridge.js
 var WEBVPN_RECT_MESSAGE = "WEBVPN_SET_RECT";
-var WEBVPN_MIN_RECT = 80;
-var WEBVPN_RECT_READY_TIMEOUT_MS = 800;
-var CAPTURE_ARM_WINDOW_MS = 15e3;
-var openTabAction = null;
-var rectReported = false;
 var lastRectPayload = null;
-var captureArmedAt = 0;
-var rectWaiters = /* @__PURE__ */ new Set();
-function armWebVpnCaptureWindow() {
-  captureArmedAt = Date.now();
-}
-function isWebVpnCaptureArmed() {
-  return captureArmedAt > 0 && Date.now() - captureArmedAt < CAPTURE_ARM_WINDOW_MS;
-}
-function setWebVpnTabOpener(fn) {
-  openTabAction = typeof fn === "function" ? fn : null;
-}
-function markWebVpnRectReported() {
-  if (rectReported) return;
-  rectReported = true;
-  for (const resolve of rectWaiters) resolve(true);
-  rectWaiters.clear();
-}
-function waitForWebVpnRect(timeoutMs = WEBVPN_RECT_READY_TIMEOUT_MS) {
-  if (rectReported) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    rectWaiters.add(resolve);
-    setTimeout(() => {
-      if (rectWaiters.delete(resolve)) resolve(false);
-    }, timeoutMs);
-  });
-}
 function sendWebVpnRect(payload) {
   if (typeof window === "undefined" || !window.parent || window.parent === window) return;
   lastRectPayload = payload;
@@ -4056,22 +4059,6 @@ function sendWebVpnRect(payload) {
     }, "*");
   } catch {
   }
-}
-function replayWebVpnRect() {
-  sendWebVpnRect(lastRectPayload ?? { visible: false });
-}
-async function openWebVpnTab() {
-  if (!openTabAction) return false;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      openTabAction();
-    } catch (reason) {
-      console.warn("[dsh-lab-agent] 打开文献浏览器 tab 失败", reason);
-      return false;
-    }
-    if (await waitForWebVpnRect(attempt === 0 ? WEBVPN_RECT_READY_TIMEOUT_MS : 1500)) return true;
-  }
-  return false;
 }
 
 // client/src/lib.js
@@ -4246,20 +4233,18 @@ var webVpnShellRequest = (type, payload = {}, timeoutMs = 8e3) => new Promise((r
     finish(reject, reason);
   }
 });
-var webVpnStatusViaShell = () => webVpnShellRequest("WEBVPN_STATUS");
-var webVpnBrowserActionViaShell = (payload) => webVpnShellRequest(
-  "WEBVPN_BROWSER_ACTION",
-  payload,
-  payload?.action === "viewer-download" ? 22e4 : 2e4
-);
-var iwanStatusViaShell = () => webVpnShellRequest("IWAN_STATUS");
-var withWebVpnTab = async (request, { armingCapture = false } = {}) => {
-  if (armingCapture) armWebVpnCaptureWindow();
-  await openWebVpnTab();
-  return request();
-};
-var openWebVpnLoginViaShell = async () => await nativeBrowser("open") ?? await withWebVpnTab(() => webVpnShellRequest("WEBVPN_OPEN_LOGIN"));
-var openWebVpnPortalViaShell = () => webVpnShellRequest("WEBVPN_OPEN_LOGIN");
+function requireResearchMode() {
+  if (currentMode() !== "research") throw new Error("此功能仅在科研模式可用");
+}
+async function researchWebVpnRequest(type, payload, timeoutMs) {
+  requireResearchMode();
+  return webVpnShellRequest(type, payload, timeoutMs);
+}
+async function openResearchBrowser(type) {
+  requireResearchMode();
+  return await nativeBrowser("open") ?? await researchWebVpnRequest(type);
+}
+var openWebVpnLoginViaShell = () => openResearchBrowser("WEBVPN_OPEN_LOGIN");
 var onCancelTaskFromBall = null;
 var onRecreateTaskFromBall = null;
 function installShellRequestBridge() {
@@ -4270,7 +4255,7 @@ function installShellRequestBridge() {
     const data = event.data;
     if (!data || data.source !== "ibm-lab-agent-shell") return;
     if (data.type === "OPEN_WEBVPN_REQUEST") {
-      void openWebVpnLoginViaShell().catch(() => {
+      if (currentMode() === "research") void openWebVpnLoginViaShell().catch(() => {
       });
       return;
     }
@@ -4285,7 +4270,7 @@ function installShellRequestBridge() {
       void onRecreateTaskFromBall?.(taskId);
     }
     if (data.type === "WEBVPN_REPLAY_RECT") {
-      replayWebVpnRect();
+      sendWebVpnRect({ visible: false });
     }
   };
   window.addEventListener("message", onMessage);
@@ -28653,11 +28638,11 @@ function load() {
     return {};
   }
 }
-var state = load();
+var state2 = load();
 var listeners = /* @__PURE__ */ new Set();
 function persist() {
   try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
+    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state2));
   } catch {
   }
 }
@@ -28670,11 +28655,11 @@ function notify() {
   }
 }
 function isPluginEnabled(id) {
-  return state[id] !== false;
+  return state2[id] !== false;
 }
 function hydratePluginSwitches(plugins) {
   if (!Array.isArray(plugins)) return;
-  state = Object.fromEntries(plugins.map((plugin) => [plugin.id, plugin.enabled !== false]));
+  state2 = Object.fromEntries(plugins.map((plugin) => [plugin.id, plugin.enabled !== false]));
   persist();
   notify();
 }
@@ -28877,270 +28862,22 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
 }
 
 // client/src/webvpn-tab.js
-var import_react23 = require("react");
-
-// client/src/mode.js
-var MODE_STORAGE_KEY = "ibm.lab:mode";
-var MODE_EVENT = "ibm-lab:mode";
-var STATE_KEY = Symbol.for("ibm.lab:mode-state");
-function state2() {
-  if (globalThis[STATE_KEY] === void 0) globalThis[STATE_KEY] = { sessionMode: void 0 };
-  return globalThis[STATE_KEY];
-}
-function currentMode() {
-  const sessionMode = state2().sessionMode;
-  if (sessionMode) return sessionMode;
-  try {
-    return localStorage.getItem(MODE_STORAGE_KEY) === "normal" ? "normal" : "research";
-  } catch {
-    return "research";
-  }
-}
-function setMode(mode) {
-  const value = mode === "normal" ? "normal" : "research";
-  state2().sessionMode = value;
-  try {
-    localStorage.setItem(MODE_STORAGE_KEY, value);
-  } catch {
-  }
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(MODE_EVENT, { detail: { mode: value } }));
-}
-function enterNormalMode() {
-  setMode("normal");
-}
-function subscribeMode(listener) {
-  if (typeof window === "undefined") return () => {
-  };
-  const handler = (event) => listener(event.detail?.mode === "normal" ? "normal" : "research");
-  window.addEventListener(MODE_EVENT, handler);
-  return () => window.removeEventListener(MODE_EVENT, handler);
-}
-
-// client/src/webvpn-tab.js
-var WEBVPN_TAB_ID = "dsh-lab-agent/webvpn";
-var WEBVPN_TAB_KIND = "lab-webvpn";
-function useLabMode() {
-  return (0, import_react23.useSyncExternalStore)(subscribeMode, currentMode, currentMode);
-}
-var formatBytes = (bytes) => {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "";
-  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-};
-function useSaveToProject(enabled) {
-  const [state5, setState] = (0, import_react23.useState)({ loading: true, taskId: "", documentType: "", payload: null, shellState: "", bytes: 0, totalBytes: 0, busy: false, note: "" });
-  (0, import_react23.useEffect)(() => {
-    if (!enabled) return void 0;
-    let disposed = false;
-    let timer;
-    const poll = async () => {
-      try {
-        const status = await webVpnStatusViaShell();
-        if (disposed) return;
-        setState((current) => ({
-          ...current,
-          loading: false,
-          taskId: status?.pendingTaskId || "",
-          documentType: status?.documentType || "",
-          payload: status?.pdfPayload || null,
-          shellState: status?.state || "",
-          bytes: Number(status?.downloadEventBytes) || 0,
-          totalBytes: Number(status?.downloadTotalBytes) || 0
-        }));
-      } catch {
-      }
-      timer = setTimeout(() => void poll(), 1500);
-    };
-    void poll();
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-    };
-  }, [enabled]);
-  const save = async () => {
-    const taskId = state5.taskId;
-    if (!taskId || state5.busy) return;
-    setState((current) => ({ ...current, busy: true, note: "正在由 PDF 查看器下载…" }));
-    try {
-      const result = await webVpnBrowserActionViaShell({ taskId, action: "viewer-download", observationId: "", elementId: "", scope: "download" });
-      const bytes = Number(result?.bytes) || 0;
-      setState((current) => ({ ...current, busy: false, note: bytes ? `已归档 ${formatBytes(bytes)}` : "已归档到课题" }));
-    } catch (reason) {
-      setState((current) => ({ ...current, busy: false, note: String(reason?.message || reason) }));
-    }
-  };
-  const payload = state5.payload;
-  const ready = payload?.ready === true && payload?.complete === true;
-  let label2 = "下载并归档 PDF";
-  let disabled = true;
-  if (state5.loading) {
-    label2 = "下载并归档 PDF";
-    disabled = true;
-  } else if (!state5.taskId) {
-    label2 = "下载并归档 PDF";
-    disabled = true;
-  } else if (state5.busy || ["downloading", "uploading"].includes(state5.shellState)) {
-    const received = formatBytes(state5.bytes) || "0 KB";
-    label2 = state5.shellState === "uploading" ? "正在归档 PDF…" : state5.shellState === "downloading" ? `正在下载 ${received}${state5.totalBytes ? ` / ${formatBytes(state5.totalBytes)}` : "（总量未知）"}…` : state5.note || "正在下载…";
-    disabled = true;
-  } else if (state5.note.startsWith("已归档")) {
-    label2 = state5.note;
-    disabled = true;
-  } else if (!ready && !/^application\/pdf(?:;|$)/i.test(state5.documentType)) {
-    label2 = "网页预览请点击 Download PDF";
-    disabled = true;
-  } else {
-    label2 = "下载并归档 PDF";
-    disabled = false;
-  }
-  return { label: label2, disabled, save, note: state5.note, hasTask: Boolean(state5.taskId), ready };
-}
-function WebVpnTabBody({ useTabInfo }) {
-  const { tab } = useTabInfo();
-  const visible = tab?.visible === true;
-  const hostRef = (0, import_react23.useRef)(null);
-  const inShell = typeof window !== "undefined" && window.parent !== window;
-  const save = useSaveToProject(visible && inShell);
-  const mode = useLabMode();
-  (0, import_react23.useEffect)(() => {
-    if (!visible) {
-      sendWebVpnRect({ visible: false });
-      return void 0;
-    }
-    const node2 = hostRef.current;
-    if (!node2) {
-      sendWebVpnRect({ visible: false });
-      return void 0;
-    }
-    let frame = 0;
-    let disposed = false;
-    const push = () => {
-      frame = 0;
-      if (disposed) return;
-      const rect = node2.getBoundingClientRect();
-      if (!(rect.width >= WEBVPN_MIN_RECT) || !(rect.height >= WEBVPN_MIN_RECT)) {
-        sendWebVpnRect({ visible: false });
-        return;
-      }
-      markWebVpnRectReported();
-      sendWebVpnRect({ visible: true, x: rect.left, y: rect.top, width: rect.width, height: rect.height });
-    };
-    const schedule = () => {
-      if (frame || disposed) return;
-      frame = requestAnimationFrame(push);
-    };
-    push();
-    let observer = null;
-    if (typeof ResizeObserver === "function") {
-      observer = new ResizeObserver(schedule);
-      observer.observe(node2);
-    }
-    window.addEventListener("resize", schedule, true);
-    window.addEventListener("scroll", schedule, true);
-    return () => {
-      disposed = true;
-      if (frame) cancelAnimationFrame(frame);
-      if (observer) observer.disconnect();
-      window.removeEventListener("resize", schedule, true);
-      window.removeEventListener("scroll", schedule, true);
-      sendWebVpnRect({ visible: false });
-    };
-  }, [visible]);
-  const portalSeeded = (0, import_react23.useRef)(false);
-  (0, import_react23.useEffect)(() => {
-    if (mode !== "normal" || !visible || portalSeeded.current || !inShell) return;
-    portalSeeded.current = true;
-    void (async () => {
-      if (isWebVpnCaptureArmed()) return;
-      const [status, iwan] = await Promise.all([
-        webVpnStatusViaShell().catch(() => null),
-        iwanStatusViaShell().catch(() => null)
-      ]);
-      if (!status || status.windowOpen) return;
-      if (iwan?.usable) return;
-      await openWebVpnPortalViaShell().catch(() => {
-      });
-    })();
-  }, [visible, inShell, mode]);
-  return h(
-    "div",
-    { className: "ib-webvpn-tab", "data-shell": inShell ? "desktop" : "browser" },
-    h(
-      "div",
-      { ref: hostRef, className: "ib-webvpn-stage" },
-      h(
-        "div",
-        { className: "ib-webvpn-tab-note" },
-        h("b", null, "文献浏览器"),
-        h("p", null, inShell ? "软件内浏览器由桌面窗口渲染。若此处为空，请回到「文献工作流」点击「打开 WebVPN」。" : "软件内浏览器仅在 iBM Lab 桌面版可用；网页版请在新标签页打开文献链接。")
-      )
-    ),
-    // 操作条在浏览区域外；仅在捕获任务进行时出现。
-    save.hasTask ? h(
-      "div",
-      { className: "ib-webvpn-bar" },
-      h("button", {
-        className: "ib-webvpn-save",
-        type: "button",
-        disabled: save.disabled,
-        "data-ready": save.ready ? "true" : "false",
-        title: save.hasTask ? "把当前 PDF 归档到课题（与本机文献浏览器同一条归档流程）" : "当前没有进行中的文献捕获任务",
-        onClick: () => void save.save()
-      }, save.label),
-      save.note ? h("span", { className: "ib-webvpn-bar-note" }, save.note) : null
-    ) : null
-  );
-}
-function registerWebVpnTab(ctx, { openTab }) {
-  const disposers = [];
-  let entryDispose;
-  let syncedMode;
-  let closed = false;
-  const sync = () => {
-    const mode = currentMode();
-    if (closed || mode === syncedMode) return;
-    syncedMode = mode;
-    entryDispose?.();
-    entryDispose = void 0;
-    const type = ctx.effect(() => ctx.sidebarRightTabs.register({
-      id: WEBVPN_TAB_ID,
-      kind: WEBVPN_TAB_KIND,
-      priority: "extension",
-      title: () => "文献浏览器",
-      // 贡献 guide 条目 = 在「+」的类型列表里出现「文献浏览器」。
-      //
-      // 代价要知道：DSH 的默认页规则是「恰好一个 guide 条目 → 直接打开它；零个或多个 →
-      // 打开指南页」。自带「文件」已占一条，所以再加一条会让右侧栏首次展开时的默认页
-      // 从「文件」变成「选择类型」的指南页。这是「+ 里能选浏览器」的唯一扩展点，
-      // 属普通模式下的有意取舍；科研模式不贡献入口。
-      // 0.1.7 起 SidebarRightGuideEntry.id 是必填（同一 provider 内唯一），
-      // register() 对重复 id 直接抛错；这里补上稳定的身份。
-      ...mode === "normal" ? { guide: [{
-        id: "dsh-lab-agent/webvpn",
-        order: 30,
-        title: () => "文献浏览器",
-        description: () => "软件内浏览器：中国科大 WebVPN 门户与出版社页面"
-      }] } : {}
-    }), "dsh-lab-agent: 文献浏览器 tab 类型");
-    const body = ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
-      name: "sidebar.right.pane.tab",
-      key: WEBVPN_TAB_ID
-    }, WebVpnTabBody)), "dsh-lab-agent: 文献浏览器 tab 正文");
-    setWebVpnTabOpener(mode === "normal" ? openTab : null);
-    entryDispose = () => {
-      type?.();
-      body?.();
-      setWebVpnTabOpener(null);
-    };
-  };
-  sync();
-  disposers.push(ctx.effect(() => subscribeMode(sync), "dsh-lab-agent: 文献浏览器 tab 模式"));
-  ctx.effect(() => () => setWebVpnTabOpener(null), "dsh-lab-agent: 文献浏览器 opener");
-  return () => {
-    closed = true;
-    for (const dispose of disposers) dispose?.();
-    entryDispose?.();
-    setWebVpnTabOpener(null);
-  };
+var ID = "dsh-lab-agent/webvpn";
+var title = () => "已停用的标签";
+function registerRetiredWebVpnTab(ctx) {
+  ctx.effect(() => ctx.sidebarRightTabs.register({
+    id: ID,
+    kind: "lab-webvpn",
+    title
+  }), "iBM retired sidebar tab");
+  ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
+    name: "sidebar.right.pane.tab",
+    key: ID
+  }, () => h("p", null, "此标签已停用，可以关闭。"))), "iBM retired sidebar tab body");
+  ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab.title", () => ctx.slots.register({
+    name: "sidebar.right.pane.tab.title",
+    key: ID
+  }, title)), "iBM retired sidebar tab title");
 }
 
 // client/src/sidebar-guide-seed.js
@@ -29298,7 +29035,7 @@ function installSidebarBrowser(ctx) {
 }
 
 // client/src/project-tab.js
-var import_react24 = require("react");
+var import_react23 = require("react");
 
 // client/src/project-address.js
 var PROJECT_TAB_ID = "dsh-lab-agent/project";
@@ -29354,8 +29091,8 @@ function projectNameOf(projectId) {
   return projectId === void 0 ? void 0 : projectNames.get(projectId);
 }
 function useProjectName(projectId) {
-  const [, bump] = (0, import_react24.useState)(0);
-  (0, import_react24.useEffect)(() => {
+  const [, bump] = (0, import_react23.useState)(0);
+  (0, import_react23.useEffect)(() => {
     const listener = () => bump((value) => value + 1);
     nameListeners.add(listener);
     return () => {
@@ -29372,21 +29109,21 @@ function ensureProjectName(projectId) {
   });
 }
 var STATUS_LABEL = { active: "进行中", archived: "已归档", closed: "已结束" };
-function row(label2, value, title) {
+function row(label2, value, title2) {
   return h(
     "div",
     { className: "ib-project-tab-row" },
     h("span", null, label2),
-    h("b", { title: title ?? (typeof value === "string" ? value : void 0) }, value)
+    h("b", { title: title2 ?? (typeof value === "string" ? value : void 0) }, value)
   );
 }
 function ProjectTabBody({ useTabInfo }) {
   const { tab } = useTabInfo();
   const projectId = projectIdOf(tab?.contentId);
   const revision = tab?.navigation?.revision ?? 0;
-  const [state5, setState] = (0, import_react24.useState)({ status: "loading" });
+  const [state5, setState] = (0, import_react23.useState)({ status: "loading" });
   const cachedName = useProjectName(projectId);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react23.useEffect)(() => {
     if (projectId === void 0) {
       setState({ status: "invalid" });
       return void 0;
@@ -29460,7 +29197,7 @@ function ProjectTabTitle({ useTabInfo }) {
   const { tab } = useTabInfo();
   const projectId = projectIdOf(tab?.contentId);
   const name = useProjectName(projectId);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react23.useEffect)(() => {
     ensureProjectName(projectId);
   }, [projectId]);
   return h("span", { className: "ib-project-tab-title", title: name || projectId || "" }, name || "课题");
@@ -29492,24 +29229,24 @@ function registerProjectTab(ctx) {
 
 // client/src/hero-project.js
 var import_react_dom7 = __toESM(require("react-dom"), 1);
-var import_react25 = require("react");
+var import_react24 = require("react");
 var runtime = null;
 function setHeroProjectRuntime(next) {
   runtime = next && typeof next === "object" ? next : null;
 }
 function HeroProjectPicker() {
-  const [session, setSession] = (0, import_react25.useState)(() => runtime?.currentSession?.() ?? null);
-  (0, import_react25.useEffect)(() => {
+  const [session, setSession] = (0, import_react24.useState)(() => runtime?.currentSession?.() ?? null);
+  (0, import_react24.useEffect)(() => {
     const timer = setInterval(() => setSession(runtime?.currentSession?.() ?? null), 3e3);
     return () => clearInterval(timer);
   }, []);
   const blank = session === null || session.blank !== false;
-  const [state5, setState] = (0, import_react25.useState)({ projects: [], current: null, loading: true, error: "" });
-  const [menuOpen, setMenuOpen] = (0, import_react25.useState)(false);
-  const [busy, setBusy] = (0, import_react25.useState)("");
-  const [workspaces, setWorkspaces] = (0, import_react25.useState)([]);
+  const [state5, setState] = (0, import_react24.useState)({ projects: [], current: null, loading: true, error: "" });
+  const [menuOpen, setMenuOpen] = (0, import_react24.useState)(false);
+  const [busy, setBusy] = (0, import_react24.useState)("");
+  const [workspaces, setWorkspaces] = (0, import_react24.useState)([]);
   const cwd = session?.cwd;
-  (0, import_react25.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     if (!blank) return void 0;
     let alive = true;
     const call = runtime?.call;
@@ -29540,7 +29277,7 @@ function HeroProjectPicker() {
       clearInterval(timer);
     };
   }, [blank, cwd]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     if (!menuOpen) return void 0;
     const list = runtime?.listWorkspaces;
     if (typeof list === "function") setWorkspaces(list() ?? []);
@@ -29724,10 +29461,10 @@ function translationPrompt(request, translationId) {
 }
 
 // client/src/workbench.js
-var import_react32 = require("react");
+var import_react31 = require("react");
 
 // client/src/project-file-home.js
-var import_react26 = require("react");
+var import_react25 = require("react");
 var hostPathFor = (file5) => globalThis.__DSH_HOST_PATHS__?.pathFor?.(file5) ?? null;
 var joinHostPath = (dir, file5) => `${dir.replace(/[\\/]+$/, "")}${dir.includes("\\") ? "\\" : "/"}${file5}`;
 var projectFileName = (name) => {
@@ -29788,7 +29525,7 @@ async function createProjectFile(call, name) {
 }
 
 // client/src/project-overview.js
-var import_react28 = require("react");
+var import_react27 = require("react");
 
 // client/src/overview-banner.js
 var BANNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="230" viewBox="0 0 1040 230">
@@ -29841,7 +29578,7 @@ var BANNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="2
 var OVERVIEW_BANNER = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(BANNER_SVG)}`;
 
 // client/src/components-diagnostics-updates.js
-var import_react27 = require("react");
+var import_react26 = require("react");
 var FINAL_STAGES = /* @__PURE__ */ new Set(["done", "partial", "failed", "rolled-back"]);
 var FINAL_STATUSES = /* @__PURE__ */ new Set(["success", "partial", "failed", "rolled-back"]);
 var CHANNEL_KEY = "ib-mother-update-channel";
@@ -29940,7 +29677,7 @@ var ICONS = {
 function Svg({ name, size = 18 }) {
   return h("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: ICONS[name] }));
 }
-function formatBytes2(value) {
+function formatBytes(value) {
   if (!Number.isFinite(value) || value <= 0) return "";
   const units = ["B", "KB", "MB", "GB"];
   let size = value;
@@ -29998,23 +29735,23 @@ function progressFlow(actions) {
   return list;
 }
 function DiagnosticsUpdatesModal({ call, onClose }) {
-  const [report, setReport] = (0, import_react27.useState)(null);
-  const [diagBusy, setDiagBusy] = (0, import_react27.useState)(false);
-  const [showReport, setShowReport] = (0, import_react27.useState)(false);
-  const [update, setUpdate] = (0, import_react27.useState)(null);
-  const [updateBusy, setUpdateBusy] = (0, import_react27.useState)(false);
-  const [live, setLive] = (0, import_react27.useState)(null);
-  const [watching, setWatching] = (0, import_react27.useState)(false);
-  const [actions, setActions] = (0, import_react27.useState)(null);
-  const [busy, setBusy] = (0, import_react27.useState)(false);
-  const [error62, setError] = (0, import_react27.useState)("");
-  const [message, setMessage] = (0, import_react27.useState)("");
-  const [confirm, setConfirm] = (0, import_react27.useState)(null);
-  const [showLog, setShowLog] = (0, import_react27.useState)(false);
-  const [hostDown, setHostDown] = (0, import_react27.useState)(false);
-  const appliedNonce = (0, import_react27.useRef)(null);
-  const progressUrl = (0, import_react27.useRef)(null);
-  const applyGeneration = (0, import_react27.useRef)(0);
+  const [report, setReport] = (0, import_react26.useState)(null);
+  const [diagBusy, setDiagBusy] = (0, import_react26.useState)(false);
+  const [showReport, setShowReport] = (0, import_react26.useState)(false);
+  const [update, setUpdate] = (0, import_react26.useState)(null);
+  const [updateBusy, setUpdateBusy] = (0, import_react26.useState)(false);
+  const [live, setLive] = (0, import_react26.useState)(null);
+  const [watching, setWatching] = (0, import_react26.useState)(false);
+  const [actions, setActions] = (0, import_react26.useState)(null);
+  const [busy, setBusy] = (0, import_react26.useState)(false);
+  const [error62, setError] = (0, import_react26.useState)("");
+  const [message, setMessage] = (0, import_react26.useState)("");
+  const [confirm, setConfirm] = (0, import_react26.useState)(null);
+  const [showLog, setShowLog] = (0, import_react26.useState)(false);
+  const [hostDown, setHostDown] = (0, import_react26.useState)(false);
+  const appliedNonce = (0, import_react26.useRef)(null);
+  const progressUrl = (0, import_react26.useRef)(null);
+  const applyGeneration = (0, import_react26.useRef)(0);
   const refreshDiagnostics = async () => {
     setDiagBusy(true);
     try {
@@ -30041,7 +29778,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
     const progress2 = previousProgress && (!nextProgress || !progressIsNewer(nextProgress, previousProgress)) ? previousProgress : nextProgress ?? null;
     return { ...value ?? {}, progress: progress2 };
   });
-  (0, import_react27.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     void refreshDiagnostics();
     void loadUpdate();
     let cancelled = false;
@@ -30109,7 +29846,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       cancelled = true;
     };
   }, [call]);
-  (0, import_react27.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const onKey = (event) => {
       if (event.key !== "Escape") return;
       if (confirm) setConfirm(null);
@@ -30118,7 +29855,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [confirm, onClose]);
-  (0, import_react27.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (!watching) return void 0;
     let stopped = false;
     let finished = false;
@@ -30360,7 +30097,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
             { className: "ib-du-bar", "data-indeterminate": percent === null && !finalProgress || !progress && hostDown ? "true" : void 0, "data-tone": progress?.stage === "failed" ? "bad" : void 0 },
             h("i", { style: percent !== null ? { width: Math.round(percent) + "%" } : void 0 })
           ),
-          progress?.stage?.startsWith("download") && Number.isFinite(progress.total) && progress.total > 0 ? h("small", null, formatBytes2(progress.received) + " / " + formatBytes2(progress.total)) : null,
+          progress?.stage?.startsWith("download") && Number.isFinite(progress.total) && progress.total > 0 ? h("small", null, formatBytes(progress.received) + " / " + formatBytes(progress.total)) : null,
           isRollback ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "更新失败，正在恢复旧版本…")) : null,
           hostDown ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "宿主正在重启，等待重新连接…")) : null,
           activeActions.includes("mother") && !hostDown && !isRollback ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "更新会停止并重启 iBM Lab，页面将短暂断开；请勿关闭应用，重启后会自动检查新版本。")) : null,
@@ -30540,7 +30277,7 @@ function TreeRow({ level = 0, icon: icon2, children, badge, strong }) {
   );
 }
 function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, call }) {
-  const [duOpen, setDuOpen] = (0, import_react28.useState)(false);
+  const [duOpen, setDuOpen] = (0, import_react27.useState)(false);
   const enabledCount = rows.filter((row2) => row2.enabled).length;
   const toolRow = (tool) => rows.find((row2) => row2.id === tool.plugin);
   return h(
@@ -30655,9 +30392,9 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
   );
 }
 function CreateProjectModal({ onClose, onCreate }) {
-  const [name, setName] = (0, import_react28.useState)("");
-  const [busy, setBusy] = (0, import_react28.useState)(false);
-  const [error62, setError] = (0, import_react28.useState)("");
+  const [name, setName] = (0, import_react27.useState)("");
+  const [busy, setBusy] = (0, import_react27.useState)(false);
+  const [error62, setError] = (0, import_react27.useState)("");
   const submit = async (event) => {
     event.preventDefault();
     if (!name.trim() || busy) return;
@@ -30713,17 +30450,17 @@ function addConversationDrop(ctx, files) {
 }
 
 // client/src/components-reagents.js
-var import_react29 = require("react");
+var import_react28 = require("react");
 var import_react_dom8 = require("react-dom");
 var kinds = { chemical: "化学试剂", biological: "生物试剂", cells: "细胞" };
 var sourceTime = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "";
 function ReagentPanel({ call }) {
   const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
   const [kind, setKind] = useProjectViewValue("_lab", "reagents-kind", "all");
-  const [location2, setLocation] = (0, import_react29.useState)(""), [status, setStatus] = (0, import_react29.useState)("all"), [offset, setOffset] = (0, import_react29.useState)(0);
-  const [data, setData] = (0, import_react29.useState)(null), [loading, setLoading] = (0, import_react29.useState)(true), [error62, setError] = (0, import_react29.useState)(""), [busy, setBusy] = (0, import_react29.useState)(false), [revision, setRevision] = (0, import_react29.useState)(0), [selected, setSelected] = (0, import_react29.useState)(null);
-  const force = (0, import_react29.useRef)(false);
-  (0, import_react29.useEffect)(() => {
+  const [location2, setLocation] = (0, import_react28.useState)(""), [status, setStatus] = (0, import_react28.useState)("all"), [offset, setOffset] = (0, import_react28.useState)(0);
+  const [data, setData] = (0, import_react28.useState)(null), [loading, setLoading] = (0, import_react28.useState)(true), [error62, setError] = (0, import_react28.useState)(""), [busy, setBusy] = (0, import_react28.useState)(false), [revision, setRevision] = (0, import_react28.useState)(0), [selected, setSelected] = (0, import_react28.useState)(null);
+  const force = (0, import_react28.useRef)(false);
+  (0, import_react28.useEffect)(() => {
     let active = true, sequence = 0;
     const load2 = async () => {
       const id = ++sequence;
@@ -30749,7 +30486,7 @@ function ReagentPanel({ call }) {
       clearInterval(timer);
     };
   }, [call, query, kind, location2, status, offset, revision]);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!selected) return;
     const escape = (event) => {
       if (event.key === "Escape") setSelected(null);
@@ -30834,7 +30571,7 @@ function ReagentPanel({ call }) {
 }
 
 // client/src/components-knowledge.js
-var import_react30 = require("react");
+var import_react29 = require("react");
 var import_react_dom9 = require("react-dom");
 var roles = { original: "论文正文", reading_note: "精读笔记", metadata_note: "题录资料", supplement: "补充材料", thesis: "学位论文" };
 function knowledgeLocator(loc) {
@@ -30847,13 +30584,13 @@ function knowledgeLocator(loc) {
 }
 function KnowledgePanel({ project, call, openChat, conversation, activeSessionId, headerTarget }) {
   const [keys, setKeys] = useProjectViewValue(project.id, "knowledge-keys", null), [role, setRole] = useProjectViewValue(project.id, "knowledge-role", "");
-  const [state5, setState] = (0, import_react30.useState)(null), [sessionId, setSessionId] = (0, import_react30.useState)(null), [chat, setChat] = (0, import_react30.useState)(null);
-  const [settingsOpen, setSettingsOpen] = (0, import_react30.useState)(false), [sourcesOpen, setSourcesOpen] = (0, import_react30.useState)(false), [sourceTurn, setSourceTurn] = (0, import_react30.useState)(null);
-  const [error62, setError] = (0, import_react30.useState)(""), [notice, setNotice] = (0, import_react30.useState)(""), [busy, setBusy] = (0, import_react30.useState)(false), [opening, setOpening] = (0, import_react30.useState)(true), [dragging, setDragging] = (0, import_react30.useState)(false);
-  const [yearFrom, setYearFrom] = (0, import_react30.useState)(""), [yearTo, setYearTo] = (0, import_react30.useState)("");
-  const input3 = (0, import_react30.useRef)(null), alive = (0, import_react30.useRef)(true), selectionRevision = (0, import_react30.useRef)(0), selection = (0, import_react30.useRef)(null);
+  const [state5, setState] = (0, import_react29.useState)(null), [sessionId, setSessionId] = (0, import_react29.useState)(null), [chat, setChat] = (0, import_react29.useState)(null);
+  const [settingsOpen, setSettingsOpen] = (0, import_react29.useState)(false), [sourcesOpen, setSourcesOpen] = (0, import_react29.useState)(false), [sourceTurn, setSourceTurn] = (0, import_react29.useState)(null);
+  const [error62, setError] = (0, import_react29.useState)(""), [notice, setNotice] = (0, import_react29.useState)(""), [busy, setBusy] = (0, import_react29.useState)(false), [opening, setOpening] = (0, import_react29.useState)(true), [dragging, setDragging] = (0, import_react29.useState)(false);
+  const [yearFrom, setYearFrom] = (0, import_react29.useState)(""), [yearTo, setYearTo] = (0, import_react29.useState)("");
+  const input3 = (0, import_react29.useRef)(null), alive = (0, import_react29.useRef)(true), selectionRevision = (0, import_react29.useRef)(0), selection = (0, import_react29.useRef)(null);
   selection.current = { keys: keys ?? state5?.libraries.filter((item) => item.scope === "project").map((item) => item.key) ?? [], role, yearFrom, yearTo };
-  (0, import_react30.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     alive.current = true;
     return () => {
       alive.current = false;
@@ -30886,10 +30623,10 @@ function KnowledgePanel({ project, call, openChat, conversation, activeSessionId
       if (alive.current) setOpening(false);
     }
   };
-  (0, import_react30.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     void start(false);
   }, [project.id]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     let active = true, inFlight = false;
     const refresh = async () => {
       if (inFlight) return;
@@ -31147,7 +30884,7 @@ function subscribeWorkbenchModules(listener) {
 }
 
 // client/src/workbench-account.js
-var import_react31 = require("react");
+var import_react30 = require("react");
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 var PROFILE_ID = "ustc";
 var PLATFORM_URL = "https://llm.ustc.edu.cn";
@@ -31160,8 +30897,8 @@ var CAMPUS = {
   unknown: { color: "var(--dsw-alias-label-tertiary)", label: "网络检测中" }
 };
 function useCampusNetwork() {
-  const [state5, setState] = (0, import_react31.useState)("unknown");
-  (0, import_react31.useEffect)(() => {
+  const [state5, setState] = (0, import_react30.useState)("unknown");
+  (0, import_react30.useEffect)(() => {
     let alive = true, timer;
     const poll = () => {
       fetch(CAMPUS_CHECK_URL, { cache: "no-store", signal: AbortSignal.timeout(5e3) }).then((response) => response.ok ? response.json() : null).then((body) => body?.campus === 1 ? "campus" : body?.campus === 0 ? "off-campus" : "unknown", () => "unknown").then((next) => {
@@ -31197,8 +30934,8 @@ function openHostSettings(ctx) {
   invokeSettings(ctx);
 }
 function useAccountMenuEntries(ctx) {
-  const [entries, setEntries] = (0, import_react31.useState)([]);
-  (0, import_react31.useEffect)(() => {
+  const [entries, setEntries] = (0, import_react30.useState)([]);
+  (0, import_react30.useEffect)(() => {
     let alive = true, timer, off = () => {
     };
     const find = () => {
@@ -31228,8 +30965,8 @@ function useAccountMenuEntries(ctx) {
   return entries;
 }
 function useAccountName(accounts) {
-  const [name, setName] = (0, import_react31.useState)("");
-  (0, import_react31.useEffect)(() => {
+  const [name, setName] = (0, import_react30.useState)("");
+  (0, import_react30.useEffect)(() => {
     if (!accounts?.status) return;
     let alive = true, timer;
     const read = () => {
@@ -31267,10 +31004,10 @@ var ICONS3 = {
   logout: "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"
 };
 function WorkbenchAccount({ ctx }) {
-  const [accounts, setAccounts] = (0, import_react31.useState)(null);
-  const [open2, setOpen] = (0, import_react31.useState)(false);
+  const [accounts, setAccounts] = (0, import_react30.useState)(null);
+  const [open2, setOpen] = (0, import_react30.useState)(false);
   const menuEntries = useAccountMenuEntries(ctx);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     let alive = true, timer;
     const find = () => {
       if (!alive) return;
@@ -31431,7 +31168,7 @@ function Icon({ name }) {
   return h("svg", { viewBox: "0 0 24 24", width: 19, height: 19, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: paths[name] || paths.file }));
 }
 function NormalModeSwitch() {
-  const [hover, setHover] = (0, import_react32.useState)(false);
+  const [hover, setHover] = (0, import_react31.useState)(false);
   return h(
     "button",
     {
@@ -31511,8 +31248,8 @@ function PolishingPlaceholder() {
     h("p", null, "此功能正在规划中，暂不可用。")
   );
 }
-function SettingsModal({ title, onClose, children }) {
-  (0, import_react32.useEffect)(() => {
+function SettingsModal({ title: title2, onClose, children }) {
+  (0, import_react31.useEffect)(() => {
     const onKey = (event) => {
       if (event.key === "Escape") onClose();
     };
@@ -31526,21 +31263,21 @@ function SettingsModal({ title, onClose, children }) {
     }, style: { position: "fixed", inset: 0, zIndex: 9e3, display: "grid", placeItems: "center", background: "rgba(15,23,42,0.35)", padding: "24px" } },
     h(
       "section",
-      { role: "dialog", "aria-modal": "true", "aria-label": title, "data-settings-modal": title, style: { width: "min(1080px,92vw)", maxHeight: "calc(100vh - 48px)", overflow: "auto", background: "var(--ib-bg)", border: "1px solid var(--ib-line)", borderRadius: "14px", padding: "16px 20px", boxSizing: "border-box", boxShadow: "0 20px 60px rgba(0,0,0,0.25)" } },
-      h("header", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "12px" } }, h("h2", { style: { margin: 0 } }, title), h("button", { className: "ib-btn", "data-modal-close": true, onClick: onClose }, "关闭")),
-      h("div", { "data-plugin-settings-page": title === "插件设置" ? true : void 0 }, children)
+      { role: "dialog", "aria-modal": "true", "aria-label": title2, "data-settings-modal": title2, style: { width: "min(1080px,92vw)", maxHeight: "calc(100vh - 48px)", overflow: "auto", background: "var(--ib-bg)", border: "1px solid var(--ib-line)", borderRadius: "14px", padding: "16px 20px", boxSizing: "border-box", boxShadow: "0 20px 60px rgba(0,0,0,0.25)" } },
+      h("header", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "12px" } }, h("h2", { style: { margin: 0 } }, title2), h("button", { className: "ib-btn", "data-modal-close": true, onClick: onClose }, "关闭")),
+      h("div", { "data-plugin-settings-page": title2 === "插件设置" ? true : void 0 }, children)
     )
   );
 }
 function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
-  const [data, setData] = (0, import_react32.useState)(null);
-  const [error62, setError] = (0, import_react32.useState)("");
-  const [busy, setBusy] = (0, import_react32.useState)(false);
-  const [dirty, setDirty] = (0, import_react32.useState)(false);
-  const [askRestart, setAskRestart] = (0, import_react32.useState)(false);
-  const [restarting, setRestarting] = (0, import_react32.useState)(false);
-  const [dragId, setDragId] = (0, import_react32.useState)(null);
-  (0, import_react32.useEffect)(() => {
+  const [data, setData] = (0, import_react31.useState)(null);
+  const [error62, setError] = (0, import_react31.useState)("");
+  const [busy, setBusy] = (0, import_react31.useState)(false);
+  const [dirty, setDirty] = (0, import_react31.useState)(false);
+  const [askRestart, setAskRestart] = (0, import_react31.useState)(false);
+  const [restarting, setRestarting] = (0, import_react31.useState)(false);
+  const [dragId, setDragId] = (0, import_react31.useState)(null);
+  (0, import_react31.useEffect)(() => {
     let alive = true;
     Promise.resolve(call("plugins_list")).then((value) => {
       if (alive) setData(value);
@@ -31676,9 +31413,9 @@ function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
 }
 function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback = false }) {
   const { controller, call, ctx, layout, sidebarRight, launchProject, deleteProject } = runtime2;
-  const [project, setProject] = (0, import_react32.useState)(controller.get);
+  const [project, setProject] = (0, import_react31.useState)(controller.get);
   const [moduleId, setModuleId] = useProjectViewValue(project?.id || "_home", "workbench-module", "literature");
-  (0, import_react32.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     if (!project?.id || project.workspacePath) return;
     let alive = true;
     call("projects_get", { request: { id: project.id } }).then((value) => {
@@ -31689,11 +31426,11 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       alive = false;
     };
   }, [controller, call, project?.id, project?.workspacePath]);
-  const [pluginModules, setPluginModules] = (0, import_react32.useState)(() => listWorkbenchModules());
-  const [pluginOrder, setPluginOrder] = (0, import_react32.useState)([]);
-  (0, import_react32.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);
-  (0, import_react32.useEffect)(() => subscribePluginSwitches(() => setPluginModules(listWorkbenchModules())), []);
-  (0, import_react32.useEffect)(() => {
+  const [pluginModules, setPluginModules] = (0, import_react31.useState)(() => listWorkbenchModules());
+  const [pluginOrder, setPluginOrder] = (0, import_react31.useState)([]);
+  (0, import_react31.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);
+  (0, import_react31.useEffect)(() => subscribePluginSwitches(() => setPluginModules(listWorkbenchModules())), []);
+  (0, import_react31.useEffect)(() => {
     let alive = true;
     Promise.resolve(call("plugins_list")).then((value) => {
       if (!alive || !value) return;
@@ -31723,13 +31460,13 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const pluginPanel = pluginModules.find((item) => item.id === module2.id && typeof item.render === "function" && (item.override === true || !WORKBENCH_MODULES.some((builtin) => builtin.id === item.id)));
   const pageTitle = project ? module2.label : "科研项目";
   const [chatHidden, setChatHidden] = useProjectViewValue("_layout", "chat-hidden", false);
-  const [overview, setOverview] = (0, import_react32.useState)(true);
-  const [pluginRows, setPluginRows] = (0, import_react32.useState)([]);
-  const [createOpen, setCreateOpen] = (0, import_react32.useState)(false);
-  const [notice, setNotice] = (0, import_react32.useState)("");
-  const [installingId, setInstallingId] = (0, import_react32.useState)("");
-  const [installRestart, setInstallRestart] = (0, import_react32.useState)(false);
-  const [installRestarting, setInstallRestarting] = (0, import_react32.useState)(false);
+  const [overview, setOverview] = (0, import_react31.useState)(true);
+  const [pluginRows, setPluginRows] = (0, import_react31.useState)([]);
+  const [createOpen, setCreateOpen] = (0, import_react31.useState)(false);
+  const [notice, setNotice] = (0, import_react31.useState)("");
+  const [installingId, setInstallingId] = (0, import_react31.useState)("");
+  const [installRestart, setInstallRestart] = (0, import_react31.useState)(false);
+  const [installRestarting, setInstallRestarting] = (0, import_react31.useState)(false);
   const overviewActive = overview || !project;
   const installedPlugins = new Set(pluginRows.filter((row2) => row2.installed).map((row2) => row2.id));
   const navModules = pluginRows.length ? allModules.filter((item) => {
@@ -31737,18 +31474,18 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
     return !key3 || installedPlugins.has(key3);
   }) : allModules;
   const [chatWidth, setChatWidth] = useProjectViewValue("_layout", "chat-width", 380);
-  const [templates, setTemplates] = (0, import_react32.useState)(false);
-  const [optionalOpen, setOptionalOpen] = (0, import_react32.useState)(false);
-  const [openingProject, setOpeningProject] = (0, import_react32.useState)(false);
-  const [chatDragging, setChatDragging] = (0, import_react32.useState)(false);
-  const [resourceWidth, setResourceWidth] = (0, import_react32.useState)(800);
-  const [error62, setError] = (0, import_react32.useState)("");
-  const [selection, setSelection] = (0, import_react32.useState)("");
-  const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react32.useState)(null);
-  const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react32.useState)(null);
-  const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react32.useState)(null);
-  const centerRef = (0, import_react32.useRef)(null);
-  (0, import_react32.useEffect)(() => {
+  const [templates, setTemplates] = (0, import_react31.useState)(false);
+  const [optionalOpen, setOptionalOpen] = (0, import_react31.useState)(false);
+  const [openingProject, setOpeningProject] = (0, import_react31.useState)(false);
+  const [chatDragging, setChatDragging] = (0, import_react31.useState)(false);
+  const [resourceWidth, setResourceWidth] = (0, import_react31.useState)(800);
+  const [error62, setError] = (0, import_react31.useState)("");
+  const [selection, setSelection] = (0, import_react31.useState)("");
+  const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react31.useState)(null);
+  const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react31.useState)(null);
+  const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react31.useState)(null);
+  const centerRef = (0, import_react31.useRef)(null);
+  (0, import_react31.useEffect)(() => {
     const frame = requestAnimationFrame(() => {
       const content = centerRef.current?.querySelector(".ib-wb-content:not([hidden])");
       if (content) content.scrollTop = 0;
@@ -31758,18 +31495,18 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const activePanel = usePanelInfo((info) => info.activePanelId);
   const knowledgeActive = Boolean(project && module2.id === "knowledge" && !templates && !activePanel);
   const chatVisible = Boolean(project) && !overviewActive && !chatHidden && !knowledgeActive;
-  const [activeSessionId, setActiveSessionId] = (0, import_react32.useState)(() => currentDesktopSessionId(ctx.sessions));
-  (0, import_react32.useEffect)(() => ctx.sessions.list.subscribe(() => setActiveSessionId(currentDesktopSessionId(ctx.sessions))), [ctx]);
-  const currentProject = (0, import_react32.useRef)(project);
+  const [activeSessionId, setActiveSessionId] = (0, import_react31.useState)(() => currentDesktopSessionId(ctx.sessions));
+  (0, import_react31.useEffect)(() => ctx.sessions.list.subscribe(() => setActiveSessionId(currentDesktopSessionId(ctx.sessions))), [ctx]);
+  const currentProject = (0, import_react31.useRef)(project);
   currentProject.current = project;
-  (0, import_react32.useEffect)(() => controller.subscribe(setProject), [controller]);
-  (0, import_react32.useEffect)(() => controller.onShowChat(() => setChatHidden(false)), [controller, setChatHidden]);
-  (0, import_react32.useEffect)(() => {
+  (0, import_react31.useEffect)(() => controller.subscribe(setProject), [controller]);
+  (0, import_react31.useEffect)(() => controller.onShowChat(() => setChatHidden(false)), [controller, setChatHidden]);
+  (0, import_react31.useEffect)(() => {
     const hide2 = () => setChatHidden(true);
     window.addEventListener("ibm-lab:hide-chat", hide2);
     return () => window.removeEventListener("ibm-lab:hide-chat", hide2);
   }, [setChatHidden]);
-  (0, import_react32.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const originalTitle = document.title;
     document.title = "iBM Lab";
     let revision = 0;
@@ -31800,13 +31537,13 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       if (document.title === "iBM Lab") document.title = originalTitle;
     };
   }, [controller, ctx, call]);
-  (0, import_react32.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const element = centerRef.current;
     const observer = new ResizeObserver((entries) => setResourceWidth(Math.round(entries[0].contentRect.width)));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  (0, import_react32.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const root = centerRef.current;
     if (!root) return;
     const isOpen = () => root.querySelector('[data-sidebar-right-panel][data-sidebar-right-open="true"]') !== null;
@@ -31838,10 +31575,10 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       observer.disconnect();
     };
   }, []);
-  (0, import_react32.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     setSelection("");
   }, [project?.id, module2.id]);
-  const closeResources = (0, import_react32.useCallback)(() => {
+  const closeResources = (0, import_react31.useCallback)(() => {
     if (sidebarRight.isExpanded()) sidebarRight.toggleExpanded();
   }, [sidebarRight]);
   const navigate = (id) => {
@@ -32007,7 +31744,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       }
     }
   };
-  (0, import_react32.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const reopen = (event) => {
       const target = currentProject.current;
       if (!target) return;
@@ -32036,7 +31773,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
 ${selection}` }).catch((reason) => setError(reason.message));
   };
   const [projectTab, setProjectTab] = useProjectViewValue(project?.id || "_home", "workbench-project-tab", "literature");
-  (0, import_react32.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     if (["literature", "characterization", "plotting"].includes(module2.id)) setProjectTab(module2.id);
   }, [module2.id, setProjectTab]);
   const chatDrag = (event) => {
@@ -32220,7 +31957,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
     h("div", { className: "ib-wb-leading" }, renderSlot("shell.leading", {}))
   );
 }
-var WorkbenchFrameBoundary = class extends import_react32.Component {
+var WorkbenchFrameBoundary = class extends import_react31.Component {
   constructor(props) {
     super(props);
     this.state = { error: null };
@@ -32269,8 +32006,8 @@ function registerRootWorkbench(ctx, runtime2) {
 }
 
 // client/src/tokenworks-launcher.js
-var import_react33 = __toESM(require("react"), 1);
-var h2 = import_react33.default.createElement;
+var import_react32 = __toESM(require("react"), 1);
+var h2 = import_react32.default.createElement;
 function FlaskIcon({ size = 19 }) {
   return h2("svg", {
     viewBox: "0 0 24 24",
@@ -32301,8 +32038,8 @@ function reportMissingWorkbench() {
   setTimeout(check4, 800);
 }
 function ResearchLauncher({ wide = true, t }) {
-  const [hover, setHover] = (0, import_react33.useState)(false);
-  const title = t("researchMode"), hint = t("researchModeHint");
+  const [hover, setHover] = (0, import_react32.useState)(false);
+  const title2 = t("researchMode"), hint = t("researchModeHint");
   const enter = () => {
     setMode("research");
     reportMissingWorkbench();
@@ -32310,8 +32047,8 @@ function ResearchLauncher({ wide = true, t }) {
   if (!wide) {
     return h2("button", {
       type: "button",
-      title,
-      "aria-label": title,
+      title: title2,
+      "aria-label": title2,
       "data-ibm-research-launcher": "",
       onClick: enter,
       onMouseEnter: () => setHover(true),
@@ -32336,8 +32073,8 @@ function ResearchLauncher({ wide = true, t }) {
     "button",
     {
       type: "button",
-      title,
-      "aria-label": title,
+      title: title2,
+      "aria-label": title2,
       "data-ibm-research-launcher": "",
       onClick: enter,
       onMouseEnter: () => setHover(true),
@@ -32363,7 +32100,7 @@ function ResearchLauncher({ wide = true, t }) {
     h2(
       "span",
       { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", lineHeight: 1.3 } },
-      h2("span", { style: { fontSize: 14, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, title),
+      h2("span", { style: { fontSize: 14, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, title2),
       h2("span", { style: { fontSize: 12, color: "var(--dsw-alias-label-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, hint)
     )
   );
@@ -32661,7 +32398,7 @@ function applyUi(ctx) {
       };
     }, "iBM Lab workbench layout");
     if (globalThis.ibmResearchSidebar) tabCtx.effect(() => installSidebarBrowser({ sidebarRight: tabCtx.sidebarRight, workspaces: ctx.workspaces, uiWorkspace: ctx.uiWorkspace, sessions: ctx.sessions }), "iBM 官方侧栏浏览器");
-    else registerWebVpnTab(tabCtx, { openTab: () => tabCtx.sidebarRight.openTab(WEBVPN_TAB_KIND) });
+    registerRetiredWebVpnTab(tabCtx);
     registerProjectTab(tabCtx);
     const readerSessions = /* @__PURE__ */ new Map();
     setReaderRuntime({ call, sessionId: (address) => readerSessions.get(address), translate: async (request, id, prompt) => {

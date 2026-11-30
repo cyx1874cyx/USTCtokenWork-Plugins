@@ -7,7 +7,7 @@ import { buildDescriptors } from "./descriptors.js";
 import { applyBranding } from "./branding.js";
 import { Project } from "./components-project.js";
 import { installShellRequestBridge, installProjectShellBridge } from "./lib.js";
-import { registerWebVpnTab, WEBVPN_TAB_KIND } from "./webvpn-tab.js";
+import { registerRetiredWebVpnTab } from "./webvpn-tab.js";
 import { installResearchGuideSeed } from "./sidebar-guide-seed.js";
 import { installSidebarBrowser } from "./sidebar-browser.js";
 import { openProjectTab, registerProjectTab, setProjectLoader, setProjectPanelRenderer, setProjectTabOpener } from "./project-tab.js";
@@ -238,9 +238,7 @@ export function applyUi(ctx) {
 	};
 	// 词元工坊宿主自己渲染侧栏品牌（Logo / 名称 / 预览版标记），普通模式下必须保持原样。
 	const disposeBranding = globalThis[Symbol.for('ibm.lab.host-skin')] === 'tokenworks' ? null : applyBranding(() => open());
-	// 文献浏览器 tab：DSH 右侧栏是可扩展停靠面，把 WebVPN 子 WebView 挂成其中一类
-	// 页面 tab（与自带「文件」「文档预览」并列）。单独一次 inject，右侧栏未挂载时
-	// 只有这一个能力缺失，不阻塞整个面板。
+	// 单独注入右侧栏服务，宿主缺少这些服务时仍可加载其他功能。
 	ctx.inject(["slots", "sidebarRightTabs", "sidebarRight", "layout"], (tabCtx) => {
   globalThis.__ibmLabWorkbenchHost = true;
   installResearchGuideSeed(tabCtx, tabCtx.sidebarRightTabs, tabCtx.sidebarRight);
@@ -310,9 +308,9 @@ export function applyUi(ctx) {
 				if (dispose) { dispose(); dispose = undefined; workbenchReady = false; }
 			};
 		}, "iBM Lab workbench layout");
-		// 文献浏览器：页面 tab（「+」类型列表里可选）。
+		// 官方浏览器承接科研文献任务。旧标签仅为历史会话提供可关闭的停用提示。
 		if(globalThis.ibmResearchSidebar)tabCtx.effect(()=>installSidebarBrowser({sidebarRight:tabCtx.sidebarRight,workspaces:ctx.workspaces,uiWorkspace:ctx.uiWorkspace,sessions:ctx.sessions}),"iBM 官方侧栏浏览器");
-		else registerWebVpnTab(tabCtx, { openTab: () => tabCtx.sidebarRight.openTab(WEBVPN_TAB_KIND) });
+		registerRetiredWebVpnTab(tabCtx);
 		// 课题：资源 tab，一个课题一个标签页（页面 tab 的身份只由 kind 决定，
 		// 做不到每课题一标签）。
 		registerProjectTab(tabCtx);
@@ -429,7 +427,7 @@ export function applyUi(ctx) {
 	} catch (reason) {
 		console.warn("[dsh-lab-agent] 挂载「hero 课题选择框」失败，已跳过：", reason?.message ?? reason);
 	}
-	// 桌面壳顶栏的 WebVPN 指示器只发请求；由这里先开右侧栏 tab 再开原生窗口。
+	// 接收旧桌面壳发来的科研浏览器与文献任务请求。
 	ctx.effect(() => installShellRequestBridge(), "dsh-lab-agent: shell request bridge");
 	// 桌面壳顶栏「课题入口」桥（本次改版）：常驻推送当前课题 + 接受打开请求。
 	// 空白新会话里 session header 不渲染，只有这条桥能保证入口一直在。

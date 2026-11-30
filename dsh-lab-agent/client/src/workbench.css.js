@@ -278,12 +278,10 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-st-candidates{padding-bottom:120px}
 @container ib-literature (max-width:1199px){.ib-st-paper{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-areas:"check cover copy" "side side side";column-gap:12px;row-gap:8px;align-items:start}.ib-st-paper>.ib-st-check{grid-area:check}.ib-st-paper>.ib-paper-cover{grid-area:cover}.ib-st-paper>.ib-st-paper-copy{grid-area:copy}.ib-st-paper>.ib-st-paper-side{grid-area:side;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px}.ib-st .ib-st-metrics{flex:1 1 100%;flex-wrap:wrap}}
 @container ib-literature (max-width:900px){.ib-st-paper{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"check copy" "side side"}.ib-st-paper>.ib-paper-cover{display:none}.ib-st .ib-st-metrics .ib-lit-metric-box{flex-direction:row;align-items:baseline;gap:6px;padding:4px 8px}}
-/* 宿主「开始」指南页：文献浏览器 / Studio / 文献 已由科研工作台承接，
+/* 宿主「开始」指南页：Studio / 文献 已由科研工作台承接，
    不再作为入口卡片展示；连同外层格位一起隐藏，避免留下空行。 */
-[data-sidebar-right-guide] [data-sidebar-right-guide-entry="lab-webvpn"],
 [data-sidebar-right-guide] [data-sidebar-right-guide-entry="knowledge-studio"],
 [data-sidebar-right-guide] [data-sidebar-right-guide-entry="ibm-literature"]{display:none!important}
-[data-sidebar-right-guide] div:has(> button[data-sidebar-right-guide-entry="lab-webvpn"]),
 [data-sidebar-right-guide] div:has(> button[data-sidebar-right-guide-entry="knowledge-studio"]),
 [data-sidebar-right-guide] div:has(> button[data-sidebar-right-guide-entry="ibm-literature"]){display:none!important}
 /* 课题概览开始页 */

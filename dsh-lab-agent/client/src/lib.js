@@ -1,6 +1,7 @@
 import { nativeArtifact, nativeBrowser } from "./desktop-client.js";
+import { currentMode } from "./mode.js";
 // 工具函数：格式化、下载、desktop shell 通信（从原 client/index.js 单文件抽离）。
-import { armWebVpnCaptureWindow, openWebVpnTab, replayWebVpnRect } from "./webvpn-bridge.js";
+import { sendWebVpnRect } from "./webvpn-bridge.js";
 export const when = (value) => value ? new Date(value).toLocaleString() : "—";
 export const titleOf = (row) => row.title || row.name || row.query || row.id;
 export const statusOf = (row) => ({ succeeded: "已审核", pending: "待处理", running: "生成中", failed: "已退回", draft: "草稿", "under-review": "已暂存·待审核", approved: "已批准", prepared: "待分析", "approved-written": "已审核", "visually-verified": "已确认" })[row.status] || row.status || "已登记";
@@ -310,45 +311,33 @@ const webVpnShellRequest = (type, payload = {}, timeoutMs = 8000) => new Promise
 	catch (reason) { finish(reject, reason); }
 });
 
-export const webVpnStatusViaShell = () => webVpnShellRequest("WEBVPN_STATUS");
+function requireResearchMode() {
+	if (currentMode() !== "research") throw new Error("此功能仅在科研模式可用");
+}
+
+async function researchWebVpnRequest(type, payload, timeoutMs) {
+	requireResearchMode();
+	return webVpnShellRequest(type, payload, timeoutMs);
+}
+
+async function openResearchBrowser(type) {
+	requireResearchMode();
+	return await nativeBrowser("open") ?? await researchWebVpnRequest(type);
+}
+
+export const webVpnStatusViaShell = () => researchWebVpnRequest("WEBVPN_STATUS");
 // 原生 PDF 查看器下载会等实际文件落盘和归档，桥接超时须覆盖两段过程。
-export const webVpnBrowserActionViaShell = (payload) => webVpnShellRequest(
+export const webVpnBrowserActionViaShell = (payload) => researchWebVpnRequest(
 	"WEBVPN_BROWSER_ACTION", payload, payload?.action === "viewer-download" ? 220000 : 20000
 );
-export const iwanStatusViaShell = () => webVpnShellRequest("IWAN_STATUS");
-// 打开原生 WebVPN 之前先打开 DSH 右侧栏的「文献浏览器」tab：只有在 tab 正文上报过
-// 矩形之后，Rust 端才切换为「右侧栏接管布局」模式，否则会先执行一次旧的按比例分栏。
-// 右侧栏不可用时 openWebVpnTab() 返回 false，这里照旧走原生兜底路径。
-const withWebVpnTab = async (request, { armingCapture = false } = {}) => {
-	// 捕获布防要抢在 tab 正文的「初始页」逻辑之前登记：否则正文会先把载体开到
-	// WebVPN 门户，把马上要访问的出版社页面盖掉。
-	if (armingCapture) armWebVpnCaptureWindow();
-	await openWebVpnTab();
-	return request();
-};
-export const openWebVpnLoginViaShell = async () => await nativeBrowser("open") ?? await withWebVpnTab(() => webVpnShellRequest("WEBVPN_OPEN_LOGIN"));
-/**
- * 打开 WebVPN 门户（`config.webvpn.portal_url`，默认中国科大），**不**顺带打开/聚焦右侧栏 tab。
- *
- * 供「文献浏览器」tab 正文自身在首次可见时调用：正文已经在 tab 里，再走
- * `openWebVpnLoginViaShell` 会从 tab 内部再 `openTab` 一次自己（虽幂等，但没必要）。
- */
-export const openWebVpnPortalViaShell = () => webVpnShellRequest("WEBVPN_OPEN_LOGIN");
-export const confirmWebVpnLoginViaShell = () => webVpnShellRequest("WEBVPN_CONFIRM_LOGIN");
-export const openWebVpnCaptureViaShell = (payload) => withWebVpnTab(() => webVpnShellRequest("WEBVPN_OPEN_CAPTURE", payload, 15000), { armingCapture: true });
-export const showWebVpnViaShell = async () => await nativeBrowser("open") ?? await withWebVpnTab(() => webVpnShellRequest("WEBVPN_SHOW"));
+export const iwanStatusViaShell = () => researchWebVpnRequest("IWAN_STATUS");
+export const openWebVpnLoginViaShell = () => openResearchBrowser("WEBVPN_OPEN_LOGIN");
+export const confirmWebVpnLoginViaShell = () => researchWebVpnRequest("WEBVPN_CONFIRM_LOGIN");
+export const openWebVpnCaptureViaShell = (payload) => researchWebVpnRequest("WEBVPN_OPEN_CAPTURE", payload, 15000);
+export const showWebVpnViaShell = () => openResearchBrowser("WEBVPN_SHOW");
 export const cancelWebVpnCaptureViaShell = async taskId => await nativeBrowser("cancel", { taskId }) ?? await webVpnShellRequest("WEBVPN_CANCEL_CAPTURE", { taskId });
 export const clearWebVpnSessionViaShell = () => webVpnShellRequest("WEBVPN_CLEAR_SESSION", {}, 15000);
 
-/**
- * 桌面壳顶栏的 WebVPN 入口：壳直接发消息进来，由客户端接手。
- *
- * 为什么不让壳自己调 `webvpn_open_login`：Rust 只有在收到过右侧栏 tab 正文的矩形之后
- * 才切换为「右侧栏接管布局」，壳抢先调用会先执行一次旧的按比例分栏。所以壳只发请求，
- * 由这里走 `openWebVpnLoginViaShell`（先开 tab、等矩形、再开门户）。
- *
- * @returns 卸载函数；不在桌面壳内时是空操作。
- */
 /**
  * "从小球删除队列任务"的实现由 UI 层注册（它才拿得到插件调用与课题上下文）。
  * 未注册时忽略该请求，不影响其它 shell 桥能力。
@@ -376,7 +365,7 @@ export function installShellRequestBridge() {
 		const data = event.data;
 		if (!data || data.source !== "ibm-lab-agent-shell") return;
 		if (data.type === "OPEN_WEBVPN_REQUEST") {
-			void openWebVpnLoginViaShell().catch(() => {});
+			if (currentMode() === "research") void openWebVpnLoginViaShell().catch(() => {});
 			return;
 		}
 		// 小球上的逐条删除：任务调度的真源在插件里，所以先让插件取消，再清掉
@@ -392,10 +381,9 @@ export function installShellRequestBridge() {
 			if (!taskId) return;
 			void onRecreateTaskFromBall?.(taskId);
 		}
-		// 插件全屏面板关掉后，壳请求重放矩形：由客户端决定浏览器该不该可见
-		// （不用壳侧 webvpn_show 硬显示，避免标签页已经不在时又把它弹出来）。
+		// 旧侧栏正文已停用，通知壳收起依附于它的 WebView。
 		if (data.type === "WEBVPN_REPLAY_RECT") {
-			replayWebVpnRect();
+			sendWebVpnRect({ visible: false });
 		}
 	};
 	window.addEventListener("message", onMessage);
