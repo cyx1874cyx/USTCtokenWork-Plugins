@@ -2,6 +2,7 @@
 // 不依赖母包 client（母包 UI 的 CSS/面板注册在 rc.3 下不适用）；控件用宿主 primitives，文案走 locale。
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Button, Pill, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
+import { currentMode, subscribeMode } from "dsh-lab-agent/client-sdk";
 
 const h = React.createElement;
 const ENTRY_ID = "ibm-literature";
@@ -295,18 +296,29 @@ export function LiteraturePane(props) {
 
 export function registerLiteratureEntry(surface, call, t) {
 	const disposers = [];
-	disposers.push(surface.effect(
-		() => surface.sidebarRightTabs.register({
-			id: ENTRY_ID,
-			kind: ENTRY_ID,
-			title: () => t("literature"),
-			guide: [{ id: ENTRY_ID, order: 40, title: () => t("literature"), description: () => t("literatureGuide") }]
-		}),
-		"iBM literature sidebar tab"));
-	disposers.push(surface.effect(
-		() => surface.slots.inject("sidebar.right.pane.tab", () => surface.slots.register(
-			{ name: "sidebar.right.pane.tab", key: ENTRY_ID, inject: () => ({ call, sidebarRight: surface.sidebarRight, sessions: surface.sessions, t }) },
-			LiteraturePane)),
-		"iBM literature sidebar content"));
-	return () => { for (const dispose of disposers) dispose?.(); };
+	let entryDispose;
+	const sync = () => {
+		entryDispose?.();
+		entryDispose = undefined;
+		// 科研模式由科研工作台承载文献入口；此时再贡献 guide 条目会让右侧栏
+		// 首次展开的默认页从直接打开「文件」变成「选择类型」开始页。
+		if (currentMode() !== "normal") return;
+		const tab = surface.effect(
+			() => surface.sidebarRightTabs.register({
+				id: ENTRY_ID,
+				kind: ENTRY_ID,
+				title: () => t("literature"),
+				guide: [{ id: ENTRY_ID, order: 40, title: () => t("literature"), description: () => t("literatureGuide") }]
+			}),
+			"iBM literature sidebar tab");
+		const body = surface.effect(
+			() => surface.slots.inject("sidebar.right.pane.tab", () => surface.slots.register(
+				{ name: "sidebar.right.pane.tab", key: ENTRY_ID, inject: () => ({ call, sidebarRight: surface.sidebarRight, sessions: surface.sessions, t }) },
+				LiteraturePane)),
+			"iBM literature sidebar content");
+		entryDispose = () => { tab?.(); body?.(); };
+	};
+	sync();
+	disposers.push(surface.effect(() => subscribeMode(sync), "iBM literature sidebar mode"));
+	return () => { for (const dispose of disposers) dispose?.(); entryDispose?.(); };
 }

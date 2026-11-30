@@ -29711,8 +29711,8 @@ var init_pdf = __esm({
           this.#allowClick = true;
           return;
         }
-        const currentMode = this.#uiManager.getMode();
-        if (currentMode === AnnotationEditorType.STAMP || currentMode === AnnotationEditorType.SIGNATURE) {
+        const currentMode2 = this.#uiManager.getMode();
+        if (currentMode2 === AnnotationEditorType.STAMP || currentMode2 === AnnotationEditorType.SIGNATURE) {
           this.#uiManager.unselectAll();
           return;
         }
@@ -42683,6 +42683,26 @@ function registerProjectPanel(panel) {
     state4.panels.delete(row.id);
     for (const listener of state4.listeners ?? []) listener();
   };
+}
+
+// ../dsh-lab-agent/client/src/mode.js
+var MODE_STORAGE_KEY = "ibm.lab:mode";
+var MODE_EVENT = "ibm-lab:mode";
+var sessionMode;
+function currentMode() {
+  if (sessionMode) return sessionMode;
+  try {
+    return localStorage.getItem(MODE_STORAGE_KEY) === "normal" ? "normal" : "research";
+  } catch {
+    return "research";
+  }
+}
+function subscribeMode(listener) {
+  if (typeof window === "undefined") return () => {
+  };
+  const handler = (event) => listener(event.detail?.mode === "normal" ? "normal" : "research");
+  window.addEventListener(MODE_EVENT, handler);
+  return () => window.removeEventListener(MODE_EVENT, handler);
 }
 
 // ../dsh-lab-agent/client/src/components-core.js
@@ -60629,24 +60649,37 @@ function LiteraturePane(props) {
 }
 function registerLiteratureEntry(surface, call, t) {
   const disposers = [];
-  disposers.push(surface.effect(
-    () => surface.sidebarRightTabs.register({
-      id: ENTRY_ID,
-      kind: ENTRY_ID,
-      title: () => t("literature"),
-      guide: [{ id: ENTRY_ID, order: 40, title: () => t("literature"), description: () => t("literatureGuide") }]
-    }),
-    "iBM literature sidebar tab"
-  ));
-  disposers.push(surface.effect(
-    () => surface.slots.inject("sidebar.right.pane.tab", () => surface.slots.register(
-      { name: "sidebar.right.pane.tab", key: ENTRY_ID, inject: () => ({ call, sidebarRight: surface.sidebarRight, sessions: surface.sessions, t }) },
-      LiteraturePane
-    )),
-    "iBM literature sidebar content"
-  ));
+  let entryDispose;
+  const sync = () => {
+    entryDispose?.();
+    entryDispose = void 0;
+    if (currentMode() !== "normal") return;
+    const tab = surface.effect(
+      () => surface.sidebarRightTabs.register({
+        id: ENTRY_ID,
+        kind: ENTRY_ID,
+        title: () => t("literature"),
+        guide: [{ id: ENTRY_ID, order: 40, title: () => t("literature"), description: () => t("literatureGuide") }]
+      }),
+      "iBM literature sidebar tab"
+    );
+    const body = surface.effect(
+      () => surface.slots.inject("sidebar.right.pane.tab", () => surface.slots.register(
+        { name: "sidebar.right.pane.tab", key: ENTRY_ID, inject: () => ({ call, sidebarRight: surface.sidebarRight, sessions: surface.sessions, t }) },
+        LiteraturePane
+      )),
+      "iBM literature sidebar content"
+    );
+    entryDispose = () => {
+      tab?.();
+      body?.();
+    };
+  };
+  sync();
+  disposers.push(surface.effect(() => subscribeMode(sync), "iBM literature sidebar mode"));
   return () => {
     for (const dispose of disposers) dispose?.();
+    entryDispose?.();
   };
 }
 
