@@ -17,6 +17,8 @@ export {
 	projectPanelFor,
 	listProjectPanels
 } from "./panel-registry.js";
+// 普通 / 科研模式共享状态（localStorage + window 事件），子插件可读取并按模式调整注册。
+export { currentMode, subscribeMode } from "./mode.js";
 
 // 共享 UI 套件：母包已实现的通用交互部件，插件只复用、不复制。
 // 这些都不含业务逻辑（元素助手、图标、右键菜单、Ketcher 桥、桌面文件动作）。
