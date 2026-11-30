@@ -7,6 +7,7 @@ import {readerIdentity,readerRuntime,readerPreferredMode,loadPdf,pdfTypes,reader
 import {PdfFlow} from './reader-pdf-flow.js';
 import {createPdfScrollSync} from './reader-scroll-sync.js';
 import {PdfMaterial,ZipMaterial} from './reader-material.js';
+import {searchPdf} from './reader-search.js';
 import {ReaderAnnotations,annotationStyles} from './reader-annotations.js';
 import pdfViewerStyles from 'dsh-lab-agent/client-vendor/pdfjs/web/pdf_viewer.css';
 const decode=value=>Uint8Array.from(atob(value),char=>char.charCodeAt(0));
@@ -41,7 +42,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const siMaterial=materials.find(row=>row.kind==='si'&&!row.translationId);
  const [host]=useState(()=>{const el=document.createElement('div');el.className='ib-reader-host';return el;});
  const slot=useRef(),left=useRef(),right=useRef(),fullscreen=useRef(),extraDocs=useRef(new Set()),leases=useRef(new Set()),ownsFullscreen=useRef(false);
- const paperAnchor=useRef({page:1,fraction:0});
+ const paperAnchor=useRef({page:1,fraction:0}),searchSeq=useRef(0),panePdfRef=useRef();
  const preferences=useRef();preferences.current={mode,linked,pdfLinked:!materials.some(row=>Object.values(choices).includes(row.id)&&(row.format!=='pdf'||row.officeKind))};
  const scroll=useRef();if(!scroll.current)scroll.current=createPdfScrollSync({flowFor:side=>side==='zh'?right.current:left.current,linked:()=>preferences.current.mode==='dual'&&preferences.current.linked&&preferences.current.pdfLinked,
   onPosition:positions=>setPages(old=>old.original===positions.original.page&&old.zh===positions.zh.page?old:{original:positions.original.page,zh:positions.zh.page})});
@@ -120,11 +121,16 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const save=async side=>{const material=selected(side),kind=material?.kind??request.kind,translationId=material?.translationId??(side==='zh'&&!material?readingId:null);
   if(material?.officeKind)return downloadOfficeArtifact(`/api/lab-artifacts?kind=${material.officeKind==='docx'?'report&format=docx':'ppt'}&reportId=${encodeURIComponent(material.reportId)}`);
   return downloadVerifiedBinary(translationId?`/api/lab-artifacts?kind=translation&material=${kind}&projectId=${encodeURIComponent(request.projectId)}&bundleId=${encodeURIComponent(request.bundleId)}&translationId=${encodeURIComponent(translationId)}`:`/api/lab-artifacts?kind=${kind}&bundleId=${encodeURIComponent(request.bundleId)}`);};
- const search=async()=>{const searchMode=mode,side=mode==='dual'?scroll.current.lastSide:mode==='zh'?'zh':'original',pdf=panePdf(side);if(!pdf||!query.trim())return;for(let i=0;i<pdf.numPages;i++){const n=(pages[side]+i-1)%pdf.numPages+1,content=await(await pdf.getPage(n)).getTextContent();if(content.items.map(x=>x.str??'').join(' ').toLowerCase().includes(query.toLowerCase())){if(preferences.current.mode!==searchMode)return;navigate(side,n);return;}}if(preferences.current.mode===searchMode)setError('没有找到该文本');};
+ const search=async()=>{const request=++searchSeq.current,searchMode=mode,side=mode==='dual'?scroll.current.lastSide:mode==='zh'?'zh':'original',pdf=panePdf(side);if(!pdf||!query.trim())return;
+  const current=()=>request===searchSeq.current&&preferences.current.mode===searchMode&&panePdfRef.current(side)===pdf;
+  const found=await searchPdf({pdf,from:pages[side],query,isCurrent:current});
+  if(found===null)return;
+  found?navigate(side,found):setError('没有找到该文本');};
  const button=(label,onClick,disabled=false,active=false,title=label)=>h('button',{type:'button',className:'ib-act','data-active':active||undefined,onClick,disabled,title,'aria-label':typeof title==='string'?title:undefined},label);
  const selected=side=>mode==='dual'?materials.find(row=>row.id===choices[side]):side==='original'&&mode==='si'?siMaterial:side==='original'&&['report','ppt'].includes(mode)?materials.find(row=>row.officeKind===(mode==='ppt'?'pptx':'docx')):null;
  const builtin=side=>{const material=selected(side);return !material||(side==='original'?material.id===(request.kind??'pdf')&&!material.translationId&&material.format==='pdf':Boolean(material.translationId)&&material.translationId===readingId&&material.kind===request.kind);};
  const panePdf=side=>builtin(side)?side==='zh'?zhDoc:doc:materialDocs[side];
+ panePdfRef.current=panePdf;
  const regionAvailable=state.format==='pdf'&&Boolean(doc)&&(mode==='original'||mode==='dual'&&builtin('original'));
  useEffect(()=>{if(regionMode&&!regionAvailable)selectTool('hand');},[regionMode,regionAvailable]);
  const modeLoading=mode==='dual'?viewLoading.original||viewLoading.zh:viewLoading[mode==='zh'?'zh':'original'];

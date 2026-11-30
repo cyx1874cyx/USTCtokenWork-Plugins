@@ -42685,6 +42685,9 @@ function registerProjectPanel(panel) {
   };
 }
 
+// ../dsh-lab-agent/client/src/mode.js
+var STATE_KEY = Symbol.for("ibm.lab:mode-state");
+
 // ../dsh-lab-agent/client/src/components-core.js
 var import_react3 = __toESM(require("react"), 1);
 
@@ -51519,6 +51522,23 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
   );
 }
 
+// client/src/reader/reader-search.js
+async function searchPdf({ pdf, from = 1, query, isCurrent = () => true }) {
+  const needle = String(query ?? "").trim().toLowerCase();
+  if (!pdf || !needle) return null;
+  try {
+    for (let i = 0; i < pdf.numPages; i++) {
+      const page = (from + i - 1) % pdf.numPages + 1, content = await (await pdf.getPage(page)).getTextContent();
+      if (!isCurrent()) return null;
+      if (content.items.map((item) => item.str ?? "").join(" ").toLowerCase().includes(needle)) return page;
+    }
+    return 0;
+  } catch (error) {
+    if (isCurrent()) throw error;
+    return null;
+  }
+}
+
 // client/src/reader/reader-annotations.js
 var import_react24 = __toESM(require("react"), 1);
 var import_react_dom4 = __toESM(require("react-dom"), 1);
@@ -59751,7 +59771,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     return el;
   });
   const slot = (0, import_react25.useRef)(), left = (0, import_react25.useRef)(), right = (0, import_react25.useRef)(), fullscreen = (0, import_react25.useRef)(), extraDocs = (0, import_react25.useRef)(/* @__PURE__ */ new Set()), leases = (0, import_react25.useRef)(/* @__PURE__ */ new Set()), ownsFullscreen = (0, import_react25.useRef)(false);
-  const paperAnchor = (0, import_react25.useRef)({ page: 1, fraction: 0 });
+  const paperAnchor = (0, import_react25.useRef)({ page: 1, fraction: 0 }), searchSeq = (0, import_react25.useRef)(0), panePdfRef = (0, import_react25.useRef)();
   const preferences = (0, import_react25.useRef)();
   preferences.current = { mode, linked, pdfLinked: !materials.some((row) => Object.values(choices).includes(row.id) && (row.format !== "pdf" || row.officeKind)) };
   const scroll = (0, import_react25.useRef)();
@@ -60039,17 +60059,12 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     return downloadVerifiedBinary(translationId ? `/api/lab-artifacts?kind=translation&material=${kind}&projectId=${encodeURIComponent(request.projectId)}&bundleId=${encodeURIComponent(request.bundleId)}&translationId=${encodeURIComponent(translationId)}` : `/api/lab-artifacts?kind=${kind}&bundleId=${encodeURIComponent(request.bundleId)}`);
   };
   const search = async () => {
-    const searchMode = mode, side = mode === "dual" ? scroll.current.lastSide : mode === "zh" ? "zh" : "original", pdf = panePdf(side);
+    const request2 = ++searchSeq.current, searchMode = mode, side = mode === "dual" ? scroll.current.lastSide : mode === "zh" ? "zh" : "original", pdf = panePdf(side);
     if (!pdf || !query.trim()) return;
-    for (let i = 0; i < pdf.numPages; i++) {
-      const n = (pages[side] + i - 1) % pdf.numPages + 1, content2 = await (await pdf.getPage(n)).getTextContent();
-      if (content2.items.map((x) => x.str ?? "").join(" ").toLowerCase().includes(query.toLowerCase())) {
-        if (preferences.current.mode !== searchMode) return;
-        navigate(side, n);
-        return;
-      }
-    }
-    if (preferences.current.mode === searchMode) setError("没有找到该文本");
+    const current = () => request2 === searchSeq.current && preferences.current.mode === searchMode && panePdfRef.current(side) === pdf;
+    const found = await searchPdf({ pdf, from: pages[side], query, isCurrent: current });
+    if (found === null) return;
+    found ? navigate(side, found) : setError("没有找到该文本");
   };
   const button = (label, onClick, disabled = false, active = false, title = label) => h("button", { type: "button", className: "ib-act", "data-active": active || void 0, onClick, disabled, title, "aria-label": typeof title === "string" ? title : void 0 }, label);
   const selected = (side) => mode === "dual" ? materials.find((row) => row.id === choices[side]) : side === "original" && mode === "si" ? siMaterial : side === "original" && ["report", "ppt"].includes(mode) ? materials.find((row) => row.officeKind === (mode === "ppt" ? "pptx" : "docx")) : null;
@@ -60058,6 +60073,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     return !material || (side === "original" ? material.id === (request.kind ?? "pdf") && !material.translationId && material.format === "pdf" : Boolean(material.translationId) && material.translationId === readingId && material.kind === request.kind);
   };
   const panePdf = (side) => builtin(side) ? side === "zh" ? zhDoc : doc : materialDocs[side];
+  panePdfRef.current = panePdf;
   const regionAvailable = state4.format === "pdf" && Boolean(doc) && (mode === "original" || mode === "dual" && builtin("original"));
   (0, import_react25.useEffect)(() => {
     if (regionMode && !regionAvailable) selectTool("hand");
