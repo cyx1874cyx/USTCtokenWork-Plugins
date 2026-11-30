@@ -297,12 +297,14 @@ export function LiteraturePane(props) {
 export function registerLiteratureEntry(surface, call, t) {
 	const disposers = [];
 	let entryDispose;
-	const sync = () => {
+	let closed = false;
+	const sync = (mode = currentMode()) => {
+		if (closed) return;
 		entryDispose?.();
 		entryDispose = undefined;
 		// 科研模式由科研工作台承载文献入口；此时再贡献 guide 条目会让右侧栏
 		// 首次展开的默认页从直接打开「文件」变成「选择类型」开始页。
-		if (currentMode() !== "normal") return;
+		if (mode !== "normal") return;
 		const tab = surface.effect(
 			() => surface.sidebarRightTabs.register({
 				id: ENTRY_ID,
@@ -320,5 +322,5 @@ export function registerLiteratureEntry(surface, call, t) {
 	};
 	sync();
 	disposers.push(surface.effect(() => subscribeMode(sync), "iBM literature sidebar mode"));
-	return () => { for (const dispose of disposers) dispose?.(); entryDispose?.(); };
+	return () => { closed = true; for (const dispose of disposers) dispose?.(); entryDispose?.(); };
 }

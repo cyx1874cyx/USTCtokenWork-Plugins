@@ -60650,10 +60650,12 @@ function LiteraturePane(props) {
 function registerLiteratureEntry(surface, call, t) {
   const disposers = [];
   let entryDispose;
-  const sync = () => {
+  let closed = false;
+  const sync = (mode = currentMode()) => {
+    if (closed) return;
     entryDispose?.();
     entryDispose = void 0;
-    if (currentMode() !== "normal") return;
+    if (mode !== "normal") return;
     const tab = surface.effect(
       () => surface.sidebarRightTabs.register({
         id: ENTRY_ID,
@@ -60678,6 +60680,7 @@ function registerLiteratureEntry(surface, call, t) {
   sync();
   disposers.push(surface.effect(() => subscribeMode(sync), "iBM literature sidebar mode"));
   return () => {
+    closed = true;
     for (const dispose of disposers) dispose?.();
     entryDispose?.();
   };
