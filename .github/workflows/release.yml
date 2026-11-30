@@ -101,10 +101,36 @@ jobs:
           if (-not $artifact) { $artifact = $catalog.modes.profile.artifacts | Select-Object -First 1 }
           if (-not $artifact) { throw '上一版本目录缺少母包产物' }
           $tgz = Join-Path $env:RUNNER_TEMP 'previous-payload.tgz'
-          curl.exe -fsSL --retry 3 --max-time 900 -o $tgz $artifact.url
+          curl.exe -fsSL --retry 3 --retry-all-errors --max-time 900 -o $tgz $artifact.url
+          if ($LASTEXITCODE -ne 0) { throw '下载上一版本母包失败' }
+          if ($artifact.size -and (Get-Item -LiteralPath $tgz).Length -ne [int64]$artifact.size) { throw '上一版本母包大小与目录不符' }
+          if ($artifact.sha256 -and (Get-FileHash -LiteralPath $tgz -Algorithm SHA256).Hash.ToLower() -ne ([string]$artifact.sha256).ToLower()) { throw '上一版本母包 SHA-256 与目录不符' }
           $extract = Join-Path $env:RUNNER_TEMP 'previous-payload'
           New-Item -ItemType Directory -Path $extract -Force | Out-Null
-          tar -xzf $tgz -C $extract 'package/python/wheels' 'package/python/vcrt' 'package/client/assets/ketcher-standalone' 'package/client/assets/pdf-viewer-standalone'
+          $entry = @(
+            'package/python/wheels',
+            'package/python/vcrt',
+            'package/python/requirements.lock',
+            'package/python/requirements-electron-native.lock',
+            'package/python/requirements-linux.lock',
+            'package/python/requirements-markitdown.lock',
+            'package/scripts/ketcher-shell/pnpm-lock.yaml',
+            'package/scripts/pdf-viewer-shell/pnpm-lock.yaml',
+            'package/client/assets/ketcher-standalone',
+            'package/client/assets/pdf-viewer-standalone'
+          )
+          & tar.exe -xzf $tgz -C $extract @entry
+          foreach ($marker in @(
+            'package/python/requirements.lock',
+            'package/python/vcrt/x64/msvcp140.dll',
+            'package/client/assets/ketcher-standalone/index.html',
+            'package/client/assets/pdf-viewer-standalone/index.html'
+          )) {
+            if (-not (Test-Path -LiteralPath (Join-Path $extract $marker))) { throw "上一版本母包缺少 $marker，预置载荷需重新生成" }
+          }
+          if (-not (Get-ChildItem -Path (Join-Path $extract 'package/python/wheels/win-AMD64-cp312') -Filter '*.whl' | Select-Object -First 1)) {
+            throw '上一版本母包缺少 python wheels，预置载荷需重新生成'
+          }
           $locks = @(
             'python/requirements.lock',
             'python/requirements-electron-native.lock',
