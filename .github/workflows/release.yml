@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ['v*-tokenworks']
+    branches: ['release/0.8.0-rc.28']
   workflow_dispatch:
     inputs:
       publish:
