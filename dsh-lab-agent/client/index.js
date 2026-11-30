@@ -3449,7 +3449,7 @@ function Diagnostics({ call }) {
 // client/src/components-updates.js
 var import_react3 = require("react");
 function MotherUpdates({ call }) {
-  const [state4, setState] = (0, import_react3.useState)(null);
+  const [state5, setState] = (0, import_react3.useState)(null);
   const [busy, setBusy] = (0, import_react3.useState)(false);
   const [error62, setError] = (0, import_react3.useState)("");
   const [message, setMessage] = (0, import_react3.useState)("");
@@ -3488,9 +3488,9 @@ function MotherUpdates({ call }) {
       setBusy(false);
     }
   };
-  const update = state4?.update;
-  const extension = state4?.extension;
-  const result = state4?.result;
+  const update = state5?.update;
+  const extension = state5?.extension;
+  const result = state5?.result;
   const versionText = (value) => value ?? "未知";
   return h(
     "div",
@@ -3502,15 +3502,15 @@ function MotherUpdates({ call }) {
       "div",
       { className: "ib-card" },
       h("h3", null, "母插件 dsh-lab-agent"),
-      state4 ? h(
+      state5 ? h(
         "div",
         null,
-        h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(state4.currentVersion))),
-        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(state4.catalogVersion))),
-        h("div", { className: "ib-row" }, h("b", null, "宿主版本"), h("span", null, versionText(state4.hostVersion) + (state4.hostVersionSource ? "（" + state4.hostVersionSource + "）" : ""))),
-        h("div", { className: "ib-row" }, h("b", null, "安装形态"), h("span", null, state4.mode === "desktop" ? "桌面安装版" : "DSH profile")),
-        update?.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4.canUpdateMother, onClick: () => void apply2(["mother"]) }, busy ? "处理中…" : "更新到 " + update.availableVersion)) : h("p", null, state4.mode === "desktop" ? state4.motherBlockedReason ?? "桌面安装版请使用完整安装包更新。" : update?.reason === "host-incompatible" ? "当前宿主版本不在该版本的兼容范围内。" : update?.reason === "artifact-missing" ? "目录没有当前形态可用的安装包。" : "已是最新版本。"),
-        state4.mode === "desktop" ? h("p", null, "提示：浏览器扩展仍可在此更新。") : null,
+        h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(state5.currentVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(state5.catalogVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "宿主版本"), h("span", null, versionText(state5.hostVersion) + (state5.hostVersionSource ? "（" + state5.hostVersionSource + "）" : ""))),
+        h("div", { className: "ib-row" }, h("b", null, "安装形态"), h("span", null, state5.mode === "desktop" ? "桌面安装版" : "DSH profile")),
+        update?.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state5.canUpdateMother, onClick: () => void apply2(["mother"]) }, busy ? "处理中…" : "更新到 " + update.availableVersion)) : h("p", null, state5.mode === "desktop" ? state5.motherBlockedReason ?? "桌面安装版请使用完整安装包更新。" : update?.reason === "host-incompatible" ? "当前宿主版本不在该版本的兼容范围内。" : update?.reason === "artifact-missing" ? "目录没有当前形态可用的安装包。" : "已是最新版本。"),
+        state5.mode === "desktop" ? h("p", null, "提示：浏览器扩展仍可在此更新。") : null,
         update?.notes ? h("details", null, h("summary", null, "更新说明"), h("pre", null, update.notes)) : null
       ) : h("p", null, busy ? "检查中…" : "尚未读取更新信息。"),
       h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", disabled: busy, onClick: () => void load2() }, busy ? "检查中…" : "重新检查"))
@@ -3524,7 +3524,7 @@ function MotherUpdates({ call }) {
         null,
         h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(extension.currentVersion))),
         h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(extension.availableVersion))),
-        extension.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state4?.canUpdateExtension, onClick: () => void apply2(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展")) : h("p", null, extension.installed ? "扩展已是最新版本。" : "目录没有可安装的扩展。"),
+        extension.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state5?.canUpdateExtension, onClick: () => void apply2(["extension"]) }, busy ? "处理中…" : extension.installed ? "更新扩展" : "安装扩展")) : h("p", null, extension.installed ? "扩展已是最新版本。" : "目录没有可安装的扩展。"),
         h("p", null, "扩展以开发者模式加载时，更新后请到 edge://extensions 或 chrome://extensions 重新加载，或重启浏览器。")
       ) : h("p", null, "尚未读取扩展信息。")
     ),
@@ -3537,7 +3537,7 @@ function MotherUpdates({ call }) {
       h("p", null, result.message ?? ""),
       result.log ? h("small", null, "日志：" + result.log) : null
     ) : null,
-    state4?.pending ? h("div", { className: "ib-card" }, h("h3", null, "更新进行中"), h("p", null, "更新器正在处理 " + (state4.pending.fromVersion ?? "") + " → " + (state4.pending.toVersion ?? "") + "。宿主重启后会自动检查结果。")) : null
+    state5?.pending ? h("div", { className: "ib-card" }, h("h3", null, "更新进行中"), h("p", null, "更新器正在处理 " + (state5.pending.fromVersion ?? "") + " → " + (state5.pending.toVersion ?? "") + "。宿主重启后会自动检查结果。")) : null
   );
 }
 
@@ -3946,9 +3946,9 @@ function writeValue(key3, value) {
 }
 function useProjectViewValue(projectId, field, fallback) {
   const key3 = viewKey(projectId, field);
-  const [state4, setState] = (0, import_react5.useState)(() => ({ key: key3, value: readValue(key3, fallback) }));
-  const value = state4.key === key3 ? state4.value : readValue(key3, fallback);
-  if (state4.key !== key3) setState({ key: key3, value });
+  const [state5, setState] = (0, import_react5.useState)(() => ({ key: key3, value: readValue(key3, fallback) }));
+  const value = state5.key === key3 ? state5.value : readValue(key3, fallback);
+  if (state5.key !== key3) setState({ key: key3, value });
   const update = (0, import_react5.useCallback)((next) => {
     const value2 = typeof next === "function" ? next(readValue(key3, fallback)) : next;
     writeValue(key3, value2);
@@ -4785,7 +4785,7 @@ function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, pro
     )
   );
 }
-function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefault }) {
+function NoteTemplates({ call, state: state5, reload, kind, defaultId, onSetDefault }) {
   const isProposal = kind === "proposal";
   const [mode, setMode2] = (0, import_react7.useState)("list");
   const [editing, setEditing] = (0, import_react7.useState)(null);
@@ -4806,13 +4806,13 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
     return () => clearTimeout(timer);
   }, [toast]);
   (0, import_react7.useEffect)(() => {
-    if (!state4.list.length) {
+    if (!state5.list.length) {
       setSelectedId(null);
       return;
     }
-    setSelectedId((previous) => previous && state4.list.some((row2) => row2.id === previous) ? previous : state4.list[0].id);
-  }, [state4.list]);
-  const selected = state4.list.find((row2) => row2.id === selectedId) ?? state4.list[0];
+    setSelectedId((previous) => previous && state5.list.some((row2) => row2.id === previous) ? previous : state5.list[0].id);
+  }, [state5.list]);
+  const selected = state5.list.find((row2) => row2.id === selectedId) ?? state5.list[0];
   const detail = selected ? details[selected.id] : void 0;
   (0, import_react7.useEffect)(() => {
     if (!selected || details[selected.id]) return void 0;
@@ -4959,7 +4959,7 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
         "div",
         { style: { position: "relative", height: 150, padding: 14, overflow: "hidden", background: "linear-gradient(135deg,#dcebe3 0%,#f6f3ea 72%)" } },
         h("div", { style: { fontSize: 9, letterSpacing: 1.6, color: "#3f5f55", textTransform: "uppercase", lineHeight: 1.5 } }, "Research", h("br"), isProposal ? "Proposal" : "Reading", h("br"), isProposal ? "Layout" : "Note"),
-        h("div", { style: { position: "absolute", right: 14, top: 12, fontFamily: "Georgia, 'Songti SC', serif", fontSize: 18, color: "#2f5d50" } }, String(state4.list.indexOf(row2) + 1).padStart(2, "0")),
+        h("div", { style: { position: "absolute", right: 14, top: 12, fontFamily: "Georgia, 'Songti SC', serif", fontSize: 18, color: "#2f5d50" } }, String(state5.list.indexOf(row2) + 1).padStart(2, "0")),
         h("div", { style: { position: "absolute", left: -40, right: -40, bottom: -80, height: 220, borderRadius: "50%", background: "repeating-radial-gradient(circle at 50% 100%, rgba(47,93,80,.18) 0 1px, transparent 1px 10px)" } })
       ),
       h(
@@ -5061,7 +5061,7 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
       "div",
       { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 16 } },
       h("h2", { style: { margin: 0, fontSize: 20, fontWeight: 700, color: "var(--ib-text)", fontFamily: "Georgia, 'Songti SC', serif" } }, isProposal ? "综述申请书模板" : kind === "review" ? "文献综述模板" : "阅读笔记模板"),
-      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state4.list.length} 个模板`),
+      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state5.list.length} 个模板`),
       h(
         "div",
         { style: { marginLeft: "auto" } },
@@ -5071,17 +5071,17 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
         ]
       )
     ),
-    state4.error ? h("div", { className: "ib-error" }, state4.error) : null,
-    state4.loading ? h("div", { className: "ib-empty" }, "正在读取模板…") : state4.list.length ? h(
+    state5.error ? h("div", { className: "ib-error" }, state5.error) : null,
+    state5.loading ? h("div", { className: "ib-empty" }, "正在读取模板…") : state5.list.length ? h(
       "div",
       { style: { display: "flex", gap: 18, alignItems: "flex-start" } },
-      h("div", { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } }, state4.list.map(templateCard)),
+      h("div", { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } }, state5.list.map(templateCard)),
       detailPane
     ) : h("div", { className: "ib-empty" }, isProposal ? "还没有综述申请书模板。点击“新建模板”创建，或使用内置默认模板 proposal-default（默认版式）。" : "还没有阅读笔记模板。点击“导入模板”导入 Markdown 模板，或直接使用内置默认模板 note-default。"),
     toast ? h("div", { className: "ib-toast" }, toast) : null
   );
 }
-function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCloseModal, projectId }) {
+function SkeletonTemplates({ call, state: state5, reload, onStartAgentChat, onCloseModal, projectId }) {
   const [tab, setTab] = (0, import_react7.useState)("preview");
   const [selectedId, setSelectedId] = (0, import_react7.useState)(null);
   const [details, setDetails] = (0, import_react7.useState)({});
@@ -5108,13 +5108,13 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
     };
   }, [call]);
   (0, import_react7.useEffect)(() => {
-    if (state4.list.length === 0) {
+    if (state5.list.length === 0) {
       setSelectedId(null);
       return;
     }
-    setSelectedId((current) => current && state4.list.some((row2) => row2.id === current) ? current : state4.list[0].id);
-  }, [state4.list]);
-  const selected = state4.list.find((row2) => row2.id === selectedId) ?? state4.list[0] ?? null;
+    setSelectedId((current) => current && state5.list.some((row2) => row2.id === current) ? current : state5.list[0].id);
+  }, [state5.list]);
+  const selected = state5.list.find((row2) => row2.id === selectedId) ?? state5.list[0] ?? null;
   const detail = selected ? details[selected.id] : null;
   (0, import_react7.useEffect)(() => {
     if (!selected || details[selected.id]) return void 0;
@@ -5280,7 +5280,7 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
           node2.sourceRef?.paragraph ? h("div", { style: { fontSize: 10, color: "#9a9588", marginTop: 2 } }, `来源：转换文本第 ${node2.sourceRef.paragraph} 段`) : null
         )
       ));
-    })() : h("div", { className: "ib-empty" }, state4.list.length ? "正在载入骨架预览…" : "还没有骨架参考。点击右上角「上传范文，由助手提取」，科研助手会在对话中自动提取并保存。"),
+    })() : h("div", { className: "ib-empty" }, state5.list.length ? "正在载入骨架预览…" : "还没有骨架参考。点击右上角「上传范文，由助手提取」，科研助手会在对话中自动提取并保存。"),
     (detail?.skeletonMeta?.warnings ?? []).length ? h("div", { style: { marginTop: 14, border: "1px solid #c99", borderRadius: 8, background: "#fff6f3", padding: "8px 12px", fontSize: 11.5, color: "#7a3a2a" } }, detail.skeletonMeta.warnings.map((warning, index2) => h("div", { key: index2 }, `· ${warning}`))) : null
   );
   const requirementsPanel = h(
@@ -5325,26 +5325,26 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
       "div",
       { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" } },
       h("h2", { style: { margin: 0, fontSize: 20, fontWeight: 700, color: "var(--ib-text)", fontFamily: "Georgia, 'Songti SC', serif" } }, "综述骨架参考"),
-      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state4.list.length} 个骨架`),
+      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state5.list.length} 个骨架`),
       h("span", { style: { fontSize: 11.5, color: "var(--ib-muted, #8a8a84)" } }, "上传范文后由科研助手自动提取，无需手工校正"),
       h(
         "div",
         { style: { marginLeft: "auto", display: "flex", gap: 6 } },
-        h("button", { type: "button", className: "ib-btn", disabled: state4.loading, onClick: () => void reload() }, "刷新"),
+        h("button", { type: "button", className: "ib-btn", disabled: state5.loading, onClick: () => void reload() }, "刷新"),
         uploadButton
       )
     ),
     fileInput,
     !canHandoff ? h("div", { style: { fontSize: 11.5, color: "var(--ib-muted, #8a8a84)", marginBottom: 10 } }, "上传范文需要科研助手对话：请从「我的科研课题 → 文献阅读 → 模板管理」进入。") : null,
-    state4.error ? h("div", { className: "ib-error", role: "alert" }, state4.error) : null,
+    state5.error ? h("div", { className: "ib-error", role: "alert" }, state5.error) : null,
     error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
-    state4.loading ? h("div", { className: "ib-empty" }, "正在读取骨架参考…") : h(
+    state5.loading ? h("div", { className: "ib-empty" }, "正在读取骨架参考…") : h(
       "div",
       { style: { display: "flex", gap: 18, alignItems: "flex-start" } },
       h(
         "div",
         { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } },
-        state4.list.length ? state4.list.map(skeletonCard) : h("div", { className: "ib-empty", style: { fontSize: 12 } }, "暂无骨架参考。上传一份申请书或已发表综述，助手会自动提取。")
+        state5.list.length ? state5.list.map(skeletonCard) : h("div", { className: "ib-empty", style: { fontSize: 12 } }, "暂无骨架参考。上传一份申请书或已发表综述，助手会自动提取。")
       ),
       h("div", { style: { flex: 1, minWidth: 0 } }, tabsBar, tab === "requirements" ? requirementsPanel : previewPanel)
     ),
@@ -5514,7 +5514,7 @@ function FinalTemplatesPlaceholder() {
     )
   );
 }
-function PptTemplates({ call, state: state4, reload }) {
+function PptTemplates({ call, state: state5, reload }) {
   const [mode, setMode2] = (0, import_react7.useState)("list");
   const [selectedId, setSelectedId] = (0, import_react7.useState)(null);
   const [previews, setPreviews] = (0, import_react7.useState)({});
@@ -5529,13 +5529,13 @@ function PptTemplates({ call, state: state4, reload }) {
     return () => clearTimeout(timer);
   }, [toast]);
   (0, import_react7.useEffect)(() => {
-    if (!state4.list.length) {
+    if (!state5.list.length) {
       setSelectedId(null);
       return;
     }
-    setSelectedId((previous) => previous && state4.list.some((row2) => row2.id === previous) ? previous : state4.list[0].id);
-  }, [state4.list]);
-  const selected = state4.list.find((row2) => row2.id === selectedId) ?? state4.list[0];
+    setSelectedId((previous) => previous && state5.list.some((row2) => row2.id === previous) ? previous : state5.list[0].id);
+  }, [state5.list]);
+  const selected = state5.list.find((row2) => row2.id === selectedId) ?? state5.list[0];
   const preview = selected ? previews[selected.id] : void 0;
   const guide = selected ? guides[selected.id] : void 0;
   (0, import_react7.useEffect)(() => {
@@ -5603,7 +5603,7 @@ function PptTemplates({ call, state: state4, reload }) {
         "div",
         { style: { position: "relative", height: 150, padding: 14, overflow: "hidden", background: "linear-gradient(135deg,#e2ece5 0%,#f6f3ea 72%)" } },
         h("div", { style: { fontSize: 9, letterSpacing: 1.6, color: "#3f5f55", textTransform: "uppercase", lineHeight: 1.5 } }, "Research", h("br"), "Presentation", h("br"), "Template"),
-        h("div", { style: { position: "absolute", right: 14, top: 12, fontFamily: "Georgia, 'Songti SC', serif", fontSize: 18, color: "#2f5d50" } }, String(state4.list.indexOf(row2) + 1).padStart(2, "0")),
+        h("div", { style: { position: "absolute", right: 14, top: 12, fontFamily: "Georgia, 'Songti SC', serif", fontSize: 18, color: "#2f5d50" } }, String(state5.list.indexOf(row2) + 1).padStart(2, "0")),
         h("div", { style: { position: "absolute", left: 16, right: 16, bottom: 18, height: 54, border: "1px solid rgba(47,93,80,.25)", borderRadius: 6, background: "rgba(255,255,255,.45)" } })
       ),
       h(
@@ -5677,14 +5677,14 @@ function PptTemplates({ call, state: state4, reload }) {
       "div",
       { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 16 } },
       h("h2", { style: { margin: 0, fontSize: 20, fontWeight: 700, color: "var(--ib-text)", fontFamily: "Georgia, 'Songti SC', serif" } }, "PPT 模板"),
-      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state4.list.length} 个模板`),
+      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state5.list.length} 个模板`),
       h("div", { style: { marginLeft: "auto" } }, h("button", { className: "ib-btn", "data-primary": true, onClick: () => setMode2("import"), style: { borderRadius: 8, padding: "8px 14px" } }, h("span", { style: { marginRight: 6 } }, "⤓"), "导入 PPT 模板"))
     ),
-    state4.error ? h("div", { className: "ib-error" }, state4.error) : null,
-    state4.loading ? h("div", { className: "ib-empty" }, "正在读取模板…") : state4.list.length ? h(
+    state5.error ? h("div", { className: "ib-error" }, state5.error) : null,
+    state5.loading ? h("div", { className: "ib-empty" }, "正在读取模板…") : state5.list.length ? h(
       "div",
       { style: { display: "flex", gap: 18, alignItems: "flex-start" } },
-      h("div", { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } }, state4.list.map(templateCard)),
+      h("div", { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } }, state5.list.map(templateCard)),
       h("div", { style: { flex: 1, minWidth: 0 } }, tabsBar, tab === "requirements" ? guidePanel : previewPanel)
     ) : h("div", { className: "ib-empty" }, "还没有 PPT 模板。点击“导入 PPT 模板”上传 .pptx，或使用内置默认模板 nature-default。"),
     toast ? h("div", { className: "ib-toast" }, toast) : null
@@ -11596,11 +11596,11 @@ function settle(inst, answer) {
 function isRecursiveSchema(inst) {
   return isRecursive(inst, /* @__PURE__ */ new Set(), true) !== NONE;
 }
-function bucketFor(state4, inst) {
-  let bucket = state4.buckets.get(inst);
+function bucketFor(state5, inst) {
+  let bucket = state5.buckets.get(inst);
   if (!bucket) {
     bucket = /* @__PURE__ */ new WeakMap();
-    state4.buckets.set(inst, bucket);
+    state5.buckets.set(inst, bucket);
   }
   return bucket;
 }
@@ -11658,16 +11658,16 @@ var memo = {
         const input3 = payload.value;
         if (!isRef(input3))
           return base2(payload, ctx);
-        let state4 = ctx[STATE];
-        if (!state4) {
-          state4 = { buckets: /* @__PURE__ */ new WeakMap(), backEdges: void 0 };
-          ctx[STATE] = state4;
+        let state5 = ctx[STATE];
+        if (!state5) {
+          state5 = { buckets: /* @__PURE__ */ new WeakMap(), backEdges: void 0 };
+          ctx[STATE] = state5;
         }
         let bucket;
         if (lastCtx === ctx) {
           bucket = lastBucket;
         } else {
-          bucket = bucketFor(state4, inst);
+          bucket = bucketFor(state5, inst);
           lastCtx = ctx;
           lastBucket = bucket;
         }
@@ -11679,8 +11679,8 @@ var memo = {
               payload.issues.push(...cloneIssues(hit.issues));
           } else {
             payload.memo = true;
-            state4.backEdges ?? (state4.backEdges = /* @__PURE__ */ new WeakSet());
-            state4.backEdges.add(hit.value);
+            state5.backEdges ?? (state5.backEdges = /* @__PURE__ */ new WeakSet());
+            state5.backEdges.add(hit.value);
           }
           return payload;
         }
@@ -28694,9 +28694,9 @@ function store() {
   return created;
 }
 function subscribeProjectPanels(listener) {
-  const state4 = store();
-  (state4.listeners ??= /* @__PURE__ */ new Set()).add(listener);
-  return () => state4.listeners.delete(listener);
+  const state5 = store();
+  (state5.listeners ??= /* @__PURE__ */ new Set()).add(listener);
+  return () => state5.listeners.delete(listener);
 }
 function projectPanelFor(id) {
   const row2 = store().panels.get(id);
@@ -28720,7 +28720,7 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
     setDesktopProject(project.id);
     return () => setDesktopProject(null);
   }, [project.id]);
-  const [state4, setState] = (0, import_react22.useState)({ loading: true, data: null, error: "" });
+  const [state5, setState] = (0, import_react22.useState)({ loading: true, data: null, error: "" });
   const [tab, setTab] = useProjectViewValue(project.id, "active-tab", "literature");
   (0, import_react22.useEffect)(() => {
     if (controlledTab) setTab(controlledTab);
@@ -28794,10 +28794,10 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
     }
   };
   const startTaskChat = async (prompt, autoSubmit = false, translationIdentity, characterizationIdentity, readingIdentity, searchIdentity) => {
-    if (!state4.data || launching) throw new Error("会话正在启动，请稍后重试");
+    if (!state5.data || launching) throw new Error("会话正在启动，请稍后重试");
     setLaunching(true);
     try {
-      const result = await onStartChat(state4.data.project, { memory: state4.data.memory, presetId: state4.data.presetId, prompt, autoSubmit, translationIdentity, characterizationIdentity, readingIdentity, searchIdentity, freshSession: !(readingIdentity || translationIdentity || characterizationIdentity || searchIdentity) });
+      const result = await onStartChat(state5.data.project, { memory: state5.data.memory, presetId: state5.data.presetId, prompt, autoSubmit, translationIdentity, characterizationIdentity, readingIdentity, searchIdentity, freshSession: !(readingIdentity || translationIdentity || characterizationIdentity || searchIdentity) });
       void load2({ quiet: true });
       return result;
     } catch (reason) {
@@ -28808,23 +28808,23 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
     }
   };
   const remove = async () => {
-    if (!state4.data) return;
-    const accepted = window.confirm(`确定彻底删除课题「${state4.data.project.name}」吗？
+    if (!state5.data) return;
+    const accepted = window.confirm(`确定彻底删除课题「${state5.data.project.name}」吗？
 
 将删除课题记录、关联任务、Harness 工作区注册和工作区目录中的全部文件。此操作不可恢复。`);
     if (!accepted) return;
     setDeleting(true);
     try {
-      await onDelete(state4.data.project);
+      await onDelete(state5.data.project);
       onBack();
     } catch (reason) {
       setToast(`删除失败：${reason?.message ?? reason}`);
       setDeleting(false);
     }
   };
-  if (state4.loading) return h("div", { className: "ib-empty" }, "正在打开课题空间…");
-  if (!state4.data) return h("div", { className: "ib-empty" }, state4.error, h("div", { style: { marginTop: 12 } }, h("button", { className: "ib-btn", onClick: onBack }, "返回")));
-  const data = state4.data;
+  if (state5.loading) return h("div", { className: "ib-empty" }, "正在打开课题空间…");
+  if (!state5.data) return h("div", { className: "ib-empty" }, state5.error, h("div", { style: { marginTop: 12 } }, h("button", { className: "ib-btn", onClick: onBack }, "返回")));
+  const data = state5.data;
   const openEntryConversation = (sessionId, entryIdentity, options = {}) => onStartChat(data.project, { openSessionId: sessionId, entryIdentity, entryOpenOnly: true, preserveDraft: true, keepChatClosed: options.reveal === false });
   const characterization = data.characterization || {};
   const available = { literature: (data.capabilities?.literature ?? true) && isPluginEnabled("literature"), characterization: (data.capabilities?.analysis ?? true) && isPluginEnabled("nmr"), plotting: (data.capabilities?.analysis ?? true) && isPluginEnabled("plotting") };
@@ -28878,6 +28878,45 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
 
 // client/src/webvpn-tab.js
 var import_react23 = require("react");
+
+// client/src/mode.js
+var MODE_STORAGE_KEY = "ibm.lab:mode";
+var MODE_EVENT = "ibm-lab:mode";
+var STATE_KEY = Symbol.for("ibm.lab:mode-state");
+function state2() {
+  if (globalThis[STATE_KEY] === void 0) globalThis[STATE_KEY] = { sessionMode: void 0 };
+  return globalThis[STATE_KEY];
+}
+function currentMode() {
+  const sessionMode = state2().sessionMode;
+  if (sessionMode) return sessionMode;
+  try {
+    return localStorage.getItem(MODE_STORAGE_KEY) === "normal" ? "normal" : "research";
+  } catch {
+    return "research";
+  }
+}
+function setMode(mode) {
+  const value = mode === "normal" ? "normal" : "research";
+  state2().sessionMode = value;
+  try {
+    localStorage.setItem(MODE_STORAGE_KEY, value);
+  } catch {
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(MODE_EVENT, { detail: { mode: value } }));
+}
+function enterNormalMode() {
+  setMode("normal");
+}
+function subscribeMode(listener) {
+  if (typeof window === "undefined") return () => {
+  };
+  const handler = (event) => listener(event.detail?.mode === "normal" ? "normal" : "research");
+  window.addEventListener(MODE_EVENT, handler);
+  return () => window.removeEventListener(MODE_EVENT, handler);
+}
+
+// client/src/webvpn-tab.js
 var WEBVPN_TAB_ID = "dsh-lab-agent/webvpn";
 var WEBVPN_TAB_KIND = "lab-webvpn";
 var formatBytes = (bytes) => {
@@ -28885,7 +28924,7 @@ var formatBytes = (bytes) => {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 };
 function useSaveToProject(enabled) {
-  const [state4, setState] = (0, import_react23.useState)({ loading: true, taskId: "", documentType: "", payload: null, shellState: "", bytes: 0, totalBytes: 0, busy: false, note: "" });
+  const [state5, setState] = (0, import_react23.useState)({ loading: true, taskId: "", documentType: "", payload: null, shellState: "", bytes: 0, totalBytes: 0, busy: false, note: "" });
   (0, import_react23.useEffect)(() => {
     if (!enabled) return void 0;
     let disposed = false;
@@ -28915,8 +28954,8 @@ function useSaveToProject(enabled) {
     };
   }, [enabled]);
   const save = async () => {
-    const taskId = state4.taskId;
-    if (!taskId || state4.busy) return;
+    const taskId = state5.taskId;
+    if (!taskId || state5.busy) return;
     setState((current) => ({ ...current, busy: true, note: "正在由 PDF 查看器下载…" }));
     try {
       const result = await webVpnBrowserActionViaShell({ taskId, action: "viewer-download", observationId: "", elementId: "", scope: "download" });
@@ -28926,31 +28965,31 @@ function useSaveToProject(enabled) {
       setState((current) => ({ ...current, busy: false, note: String(reason?.message || reason) }));
     }
   };
-  const payload = state4.payload;
+  const payload = state5.payload;
   const ready = payload?.ready === true && payload?.complete === true;
   let label2 = "下载并归档 PDF";
   let disabled = true;
-  if (state4.loading) {
+  if (state5.loading) {
     label2 = "下载并归档 PDF";
     disabled = true;
-  } else if (!state4.taskId) {
+  } else if (!state5.taskId) {
     label2 = "下载并归档 PDF";
     disabled = true;
-  } else if (state4.busy || ["downloading", "uploading"].includes(state4.shellState)) {
-    const received = formatBytes(state4.bytes) || "0 KB";
-    label2 = state4.shellState === "uploading" ? "正在归档 PDF…" : state4.shellState === "downloading" ? `正在下载 ${received}${state4.totalBytes ? ` / ${formatBytes(state4.totalBytes)}` : "（总量未知）"}…` : state4.note || "正在下载…";
+  } else if (state5.busy || ["downloading", "uploading"].includes(state5.shellState)) {
+    const received = formatBytes(state5.bytes) || "0 KB";
+    label2 = state5.shellState === "uploading" ? "正在归档 PDF…" : state5.shellState === "downloading" ? `正在下载 ${received}${state5.totalBytes ? ` / ${formatBytes(state5.totalBytes)}` : "（总量未知）"}…` : state5.note || "正在下载…";
     disabled = true;
-  } else if (state4.note.startsWith("已归档")) {
-    label2 = state4.note;
+  } else if (state5.note.startsWith("已归档")) {
+    label2 = state5.note;
     disabled = true;
-  } else if (!ready && !/^application\/pdf(?:;|$)/i.test(state4.documentType)) {
+  } else if (!ready && !/^application\/pdf(?:;|$)/i.test(state5.documentType)) {
     label2 = "网页预览请点击 Download PDF";
     disabled = true;
   } else {
     label2 = "下载并归档 PDF";
     disabled = false;
   }
-  return { label: label2, disabled, save, note: state4.note, hasTask: Boolean(state4.taskId), ready };
+  return { label: label2, disabled, save, note: state5.note, hasTask: Boolean(state5.taskId), ready };
 }
 function WebVpnTabBody({ useTabInfo }) {
   const { tab } = useTabInfo();
@@ -29048,32 +29087,51 @@ function WebVpnTabBody({ useTabInfo }) {
   );
 }
 function registerWebVpnTab(ctx, { openTab }) {
-  ctx.effect(() => ctx.sidebarRightTabs.register({
-    id: WEBVPN_TAB_ID,
-    kind: WEBVPN_TAB_KIND,
-    priority: "extension",
-    title: () => "文献浏览器",
-    // 贡献 guide 条目 = 在「+」的类型列表里出现「文献浏览器」。
-    //
-    // 代价要知道：DSH 的默认页规则是「恰好一个 guide 条目 → 直接打开它；零个或多个 →
-    // 打开指南页」。自带「文件」已占一条，所以再加一条会让右侧栏首次展开时的默认页
-    // 从「文件」变成「选择类型」的指南页。这是「+ 里能选浏览器」的唯一扩展点，
-    // 属有意取舍。
-    // 0.1.7 起 SidebarRightGuideEntry.id 是必填（同一 provider 内唯一），
-    // register() 对重复 id 直接抛错；这里补上稳定的身份。
-    guide: [{
-      id: "dsh-lab-agent/webvpn",
-      order: 30,
+  const disposers = [];
+  let typeDispose;
+  let syncedMode;
+  let closed = false;
+  const sync = (mode = currentMode()) => {
+    if (closed || mode === syncedMode) return;
+    syncedMode = mode;
+    typeDispose?.();
+    typeDispose = ctx.effect(() => ctx.sidebarRightTabs.register({
+      id: WEBVPN_TAB_ID,
+      kind: WEBVPN_TAB_KIND,
+      priority: "extension",
       title: () => "文献浏览器",
-      description: () => "软件内浏览器：中国科大 WebVPN 门户与出版社页面"
-    }]
-  }), "dsh-lab-agent: 文献浏览器 tab 类型");
-  ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
+      // 贡献 guide 条目 = 在「+」的类型列表里出现「文献浏览器」。
+      //
+      // 代价要知道：DSH 的默认页规则是「恰好一个 guide 条目 → 直接打开它；零个或多个 →
+      // 打开指南页」。自带「文件」已占一条，所以再加一条会让右侧栏首次展开时的默认页
+      // 从「文件」变成「选择类型」的指南页。这是「+ 里能选浏览器」的唯一扩展点。
+      //
+      // 科研模式由科研工作台 / 官方侧栏浏览器承载浏览器入口，且开始页不应被默认打开；
+      // 此时只保留类型与正文（shell 仍可 openTab 打开），不再贡献 guide。
+      // 0.1.7 起 SidebarRightGuideEntry.id 是必填（同一 provider 内唯一），
+      // register() 对重复 id 直接抛错；这里补上稳定的身份。
+      ...mode === "normal" ? { guide: [{
+        id: "dsh-lab-agent/webvpn",
+        order: 30,
+        title: () => "文献浏览器",
+        description: () => "软件内浏览器：中国科大 WebVPN 门户与出版社页面"
+      }] } : {}
+    }), "dsh-lab-agent: 文献浏览器 tab 类型");
+  };
+  sync();
+  disposers.push(ctx.effect(() => subscribeMode(sync), "dsh-lab-agent: 文献浏览器 tab 模式"));
+  disposers.push(ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
     name: "sidebar.right.pane.tab",
     key: WEBVPN_TAB_ID
-  }, WebVpnTabBody)), "dsh-lab-agent: 文献浏览器 tab 正文");
+  }, WebVpnTabBody)), "dsh-lab-agent: 文献浏览器 tab 正文"));
   setWebVpnTabOpener(openTab);
   ctx.effect(() => () => setWebVpnTabOpener(null), "dsh-lab-agent: 文献浏览器 opener");
+  return () => {
+    closed = true;
+    for (const dispose of disposers) dispose?.();
+    typeDispose?.();
+    setWebVpnTabOpener(null);
+  };
 }
 
 // client/src/sidebar-browser.js
@@ -29139,15 +29197,15 @@ function installSidebarBrowser(ctx) {
   const poll = async () => {
     if (disposed) return;
     try {
-      const state4 = await nativeBrowser("status");
-      if (state4?.window?.contentsId) for (const view of document.querySelectorAll("webview")) {
+      const state5 = await nativeBrowser("status");
+      if (state5?.window?.contentsId) for (const view of document.querySelectorAll("webview")) {
         let id;
         try {
           id = view.getWebContentsId();
         } catch {
           continue;
         }
-        if (id !== state4.window.contentsId) continue;
+        if (id !== state5.window.contentsId) continue;
         const tab = view.closest("[data-sidebar-right-tab]"), input3 = tab?.querySelector("input"), toolbar = input3?.closest("div")?.parentElement;
         if (!toolbar) continue;
         let button4 = toolbar.querySelector("[data-ibm-capture-download]");
@@ -29160,10 +29218,10 @@ function installSidebarBrowser(ctx) {
             button4.title = error62.message;
           });
         }
-        const capture = state4.capture;
+        const capture = state5.capture;
         button4.hidden = !capture;
         button4.textContent = capture?.state === "uploading" ? "正在归档…" : capture?.state === "downloading" ? "正在下载…" : "归档 PDF";
-        button4.disabled = !capture || capture.state !== "waiting-download" || !/^application\/pdf(?:;|$)/i.test(state4.window.documentType ?? "");
+        button4.disabled = !capture || capture.state !== "waiting-download" || !/^application\/pdf(?:;|$)/i.test(state5.window.documentType ?? "");
         button4.title = "将当前 PDF 下载并归档到课题";
       }
     } catch {
@@ -29266,7 +29324,7 @@ function ProjectTabBody({ useTabInfo }) {
   const { tab } = useTabInfo();
   const projectId = projectIdOf(tab?.contentId);
   const revision = tab?.navigation?.revision ?? 0;
-  const [state4, setState] = (0, import_react24.useState)({ status: "loading" });
+  const [state5, setState] = (0, import_react24.useState)({ status: "loading" });
   const cachedName = useProjectName(projectId);
   (0, import_react24.useEffect)(() => {
     if (projectId === void 0) {
@@ -29304,16 +29362,16 @@ function ProjectTabBody({ useTabInfo }) {
   if (renderPanel) {
     return h("div", { className: "ib-project-tab-embed" }, renderPanel(projectId));
   }
-  if (state4.status === "unavailable" || state4.status === "loading") {
+  if (state5.status === "unavailable" || state5.status === "loading") {
     return h("div", { className: "ib-project-tab ib-project-tab-note" }, "正在读取课题…");
   }
-  if (state4.status === "missing") {
+  if (state5.status === "missing") {
     return h("div", { className: "ib-project-tab ib-project-tab-note" }, "该课题已不存在（可能已被删除）。");
   }
-  if (state4.status === "error") {
-    return h("div", { className: "ib-project-tab ib-project-tab-note" }, `读取课题失败：${state4.message}`);
+  if (state5.status === "error") {
+    return h("div", { className: "ib-project-tab ib-project-tab-note" }, `读取课题失败：${state5.message}`);
   }
-  const { project } = state4;
+  const { project } = state5;
   const goal = project.goalProfile;
   const template = project.template;
   return h(
@@ -29386,7 +29444,7 @@ function HeroProjectPicker() {
     return () => clearInterval(timer);
   }, []);
   const blank = session === null || session.blank !== false;
-  const [state4, setState] = (0, import_react25.useState)({ projects: [], current: null, loading: true, error: "" });
+  const [state5, setState] = (0, import_react25.useState)({ projects: [], current: null, loading: true, error: "" });
   const [menuOpen, setMenuOpen] = (0, import_react25.useState)(false);
   const [busy, setBusy] = (0, import_react25.useState)("");
   const [workspaces, setWorkspaces] = (0, import_react25.useState)([]);
@@ -29467,11 +29525,11 @@ function HeroProjectPicker() {
       setBusy("");
     }
   };
-  const label2 = state4.current?.name || (state4.loading ? "读取课题…" : "选择课题");
+  const label2 = state5.current?.name || (state5.loading ? "读取课题…" : "选择课题");
   const others = workspaces.filter((workspace) => workspace.workspaceId !== session?.workspaceId);
-  return renderChip({ label: label2, state: state4, menuOpen, busy, others, setMenuOpen, pickProject, pickWorkspace });
+  return renderChip({ label: label2, state: state5, menuOpen, busy, others, setMenuOpen, pickProject, pickWorkspace });
 }
-function renderChip({ label: label2, state: state4, menuOpen, busy, others, setMenuOpen, pickProject, pickWorkspace }) {
+function renderChip({ label: label2, state: state5, menuOpen, busy, others, setMenuOpen, pickProject, pickWorkspace }) {
   return h(
     "div",
     { className: "ib-hero-project" },
@@ -29482,7 +29540,7 @@ function renderChip({ label: label2, state: state4, menuOpen, busy, others, setM
         className: "ib-hero-chip",
         "aria-haspopup": "true",
         "aria-expanded": menuOpen ? "true" : void 0,
-        title: state4.current ? `当前课题：${state4.current.name}（点击切换）` : "选择这条对话所属的课题",
+        title: state5.current ? `当前课题：${state5.current.name}（点击切换）` : "选择这条对话所属的课题",
         onClick: () => setMenuOpen((value) => !value)
       },
       h("span", { className: "ib-hero-chip-label" }, label2),
@@ -29491,20 +29549,20 @@ function renderChip({ label: label2, state: state4, menuOpen, busy, others, setM
     menuOpen ? h(
       "div",
       { className: "ib-hero-menu", role: "menu" },
-      state4.projects.length ? state4.projects.map((project) => h(
+      state5.projects.length ? state5.projects.map((project) => h(
         "button",
         {
           key: project.id,
           type: "button",
           role: "menuitem",
           className: "ib-hero-menu-item",
-          "data-active": state4.current?.id === project.id ? "true" : void 0,
+          "data-active": state5.current?.id === project.id ? "true" : void 0,
           disabled: Boolean(busy),
           onClick: () => void pickProject(project)
         },
         h("b", null, project.name),
-        h("small", null, busy === project.id ? "正在打开…" : state4.current?.id === project.id ? "当前课题" : project.id)
-      )) : h("div", { className: "ib-hero-menu-empty" }, state4.loading ? "正在读取课题…" : "还没有课题，先在课题面板里新建一个。"),
+        h("small", null, busy === project.id ? "正在打开…" : state5.current?.id === project.id ? "当前课题" : project.id)
+      )) : h("div", { className: "ib-hero-menu-empty" }, state5.loading ? "正在读取课题…" : "还没有课题，先在课题面板里新建一个。"),
       others.length ? h("div", { className: "ib-hero-menu-sep" }, "其他工作目录") : null,
       others.map((workspace) => h("button", {
         key: workspace.workspaceId,
@@ -29523,7 +29581,7 @@ function renderChip({ label: label2, state: state4, menuOpen, busy, others, setM
           runtime?.openPanel?.();
         }
       }, "课题管理面板 / 新建课题"),
-      state4.error ? h("div", { className: "ib-hero-menu-empty" }, `读取失败：${state4.error}`) : null
+      state5.error ? h("div", { className: "ib-hero-menu-empty" }, `读取失败：${state5.error}`) : null
     ) : null
   );
 }
@@ -29580,24 +29638,24 @@ function installHeroProjectChip() {
 
 // client/src/reader-host.js
 var HOST_KEY = Symbol.for("ibm.lab.reader-host");
-function state2() {
+function state3() {
   if (globalThis[HOST_KEY] === void 0) globalThis[HOST_KEY] = { runtime: null, modes: /* @__PURE__ */ new Map() };
   return globalThis[HOST_KEY];
 }
 function setReaderRuntime(value) {
-  const host2 = state2();
+  const host2 = state3();
   host2.runtime = value;
   for (const listener of host2.listeners ?? []) listener();
 }
 
 // client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
-function state3() {
+function state4() {
   if (globalThis[HOST_KEY2] === void 0) globalThis[HOST_KEY2] = { runtime: null };
   return globalThis[HOST_KEY2];
 }
 function setSubagentRuntime(value) {
-  state3().runtime = value;
+  state4().runtime = value;
 }
 
 // client/src/translation-prompt.js
@@ -30247,11 +30305,11 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
           hostDown ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "宿主正在重启，等待重新连接…")) : null,
           activeActions.includes("mother") && !hostDown && !isRollback ? h("div", { className: "ib-du-warn" }, h(Svg, { name: "pulse", size: 16 }), h("span", null, "更新会停止并重启 iBM Lab，页面将短暂断开；请勿关闭应用，重启后会自动检查新版本。")) : null,
           !finalProgress && !isRollback ? h("div", { className: "ib-du-steps" }, flow.map((row2, index2) => {
-            const state4 = stepState(index2);
+            const state5 = stepState(index2);
             return h(
               "div",
-              { className: "ib-du-step", key: row2.id, "data-state": state4 },
-              h("span", { className: "ib-du-step-dot" }, state4 === "done" ? "✓" : ""),
+              { className: "ib-du-step", key: row2.id, "data-state": state5 },
+              h("span", { className: "ib-du-step-dot" }, state5 === "done" ? "✓" : ""),
               h("span", null, row2.label)
             );
           })) : null
@@ -30729,12 +30787,12 @@ function knowledgeLocator(loc) {
 }
 function KnowledgePanel({ project, call, openChat, conversation, activeSessionId, headerTarget }) {
   const [keys, setKeys] = useProjectViewValue(project.id, "knowledge-keys", null), [role, setRole] = useProjectViewValue(project.id, "knowledge-role", "");
-  const [state4, setState] = (0, import_react30.useState)(null), [sessionId, setSessionId] = (0, import_react30.useState)(null), [chat, setChat] = (0, import_react30.useState)(null);
+  const [state5, setState] = (0, import_react30.useState)(null), [sessionId, setSessionId] = (0, import_react30.useState)(null), [chat, setChat] = (0, import_react30.useState)(null);
   const [settingsOpen, setSettingsOpen] = (0, import_react30.useState)(false), [sourcesOpen, setSourcesOpen] = (0, import_react30.useState)(false), [sourceTurn, setSourceTurn] = (0, import_react30.useState)(null);
   const [error62, setError] = (0, import_react30.useState)(""), [notice, setNotice] = (0, import_react30.useState)(""), [busy, setBusy] = (0, import_react30.useState)(false), [opening, setOpening] = (0, import_react30.useState)(true), [dragging, setDragging] = (0, import_react30.useState)(false);
   const [yearFrom, setYearFrom] = (0, import_react30.useState)(""), [yearTo, setYearTo] = (0, import_react30.useState)("");
   const input3 = (0, import_react30.useRef)(null), alive = (0, import_react30.useRef)(true), selectionRevision = (0, import_react30.useRef)(0), selection = (0, import_react30.useRef)(null);
-  selection.current = { keys: keys ?? state4?.libraries.filter((item) => item.scope === "project").map((item) => item.key) ?? [], role, yearFrom, yearTo };
+  selection.current = { keys: keys ?? state5?.libraries.filter((item) => item.scope === "project").map((item) => item.key) ?? [], role, yearFrom, yearTo };
   (0, import_react30.useEffect)(() => {
     alive.current = true;
     return () => {
@@ -30750,7 +30808,7 @@ function KnowledgePanel({ project, call, openChat, conversation, activeSessionId
     setOpening(true);
     setError("");
     try {
-      const data = state4 ?? await load2(), settings = { ...selection.current, keys: keys ?? data.libraries.filter((item) => item.scope === "project").map((item) => item.key) };
+      const data = state5 ?? await load2(), settings = { ...selection.current, keys: keys ?? data.libraries.filter((item) => item.scope === "project").map((item) => item.key) };
       const result2 = await openChat(settings, { fresh });
       if (!alive.current) return;
       setSessionId(result2.sessionId);
@@ -30794,7 +30852,7 @@ function KnowledgePanel({ project, call, openChat, conversation, activeSessionId
       clearInterval(timer);
     };
   }, [call, project.id, sessionId]);
-  const selected = selection.current.keys, libraries = state4?.libraries ?? [], connected = Boolean(sessionId && sessionId === activeSessionId);
+  const selected = selection.current.keys, libraries = state5?.libraries ?? [], connected = Boolean(sessionId && sessionId === activeSessionId);
   const update = async (next) => {
     const revision = ++selectionRevision.current;
     setError("");
@@ -30950,27 +31008,27 @@ function createEntryOperationQueue() {
   };
 }
 async function resolveEntryConversation(ctx, call, { projectId, workspaceId, entry }) {
-  let state4;
-  if (entry.kind === "reading") state4 = await call("tasks_reading_conversation", { request: { projectId, reportId: entry.reportId, bundleId: entry.bundleId } });
+  let state5;
+  if (entry.kind === "reading") state5 = await call("tasks_reading_conversation", { request: { projectId, reportId: entry.reportId, bundleId: entry.bundleId } });
   else if (entry.kind === "review") {
     const result = await call("review_get", { request: { projectId, reviewId: entry.reviewId } });
     const row2 = result?.review ?? result?.task ?? result;
     if (!row2 || row2.projectId !== projectId) throw Error("综述任务不存在或不属于当前课题");
-    state4 = { sessionId: row2.sessionId || null };
+    state5 = { sessionId: row2.sessionId || null };
   } else if (entry.kind === "plot") {
     const result = await call("plot_records_list", { request: { projectId } }), row2 = result.records?.find((row3) => row3.id === entry.recordId && row3.projectId === projectId && row3.workflow);
     if (!row2) throw Error("绘图条目不存在或不属于当前课题");
-    state4 = { sessionId: row2.conversationSessionId || null };
+    state5 = { sessionId: row2.conversationSessionId || null };
   } else if (entry.kind === "search") {
     const result = await call("search_tasks_list", { request: { projectId } }), row2 = result.tasks?.find((row3) => row3.id === entry.taskId);
     if (!row2) throw Error("检索条目不存在或不属于当前课题");
-    state4 = { sessionId: row2.sessionId || null };
+    state5 = { sessionId: row2.sessionId || null };
   } else {
     const result = await call("characterization_list", { request: { projectId } }), row2 = result.tasks?.find((row3) => row3.id === entry.taskId && row3.projectId === projectId);
     if (!row2) throw Error("核磁条目不存在或不属于当前课题");
-    state4 = { sessionId: row2.sessionId || row2.conversationSessionId || null };
+    state5 = { sessionId: row2.sessionId || row2.conversationSessionId || null };
   }
-  let sessionId = state4.sessionId;
+  let sessionId = state5.sessionId;
   if (sessionId) {
     const binding = await call("projects_by_session", { request: { sessionId } });
     if (binding.bound?.project?.id !== projectId) sessionId = null;
@@ -30984,7 +31042,7 @@ async function resolveEntryConversation(ctx, call, { projectId, workspaceId, ent
   }
   const created = !sessionId;
   if (created) sessionId = await ctx.sessions.create({ workspaceId });
-  return { ...state4, sessionId, created };
+  return { ...state5, sessionId, created };
 }
 async function openReadingPreviewConversation(call, launchProject, request) {
   const { project } = await call("projects_get", { request: { id: request.projectId } });
@@ -31023,41 +31081,9 @@ function listWorkbenchModules() {
 }
 function subscribeWorkbenchModules(listener) {
   if (typeof listener !== "function") throw new TypeError("listener 必须是函数");
-  const state4 = store2();
-  state4.listeners.add(listener);
-  return () => state4.listeners.delete(listener);
-}
-
-// client/src/mode.js
-var MODE_STORAGE_KEY = "ibm.lab:mode";
-var MODE_EVENT = "ibm-lab:mode";
-var sessionMode;
-function currentMode() {
-  if (sessionMode) return sessionMode;
-  try {
-    return localStorage.getItem(MODE_STORAGE_KEY) === "normal" ? "normal" : "research";
-  } catch {
-    return "research";
-  }
-}
-function setMode(mode) {
-  const value = mode === "normal" ? "normal" : "research";
-  sessionMode = value;
-  try {
-    localStorage.setItem(MODE_STORAGE_KEY, value);
-  } catch {
-  }
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(MODE_EVENT, { detail: { mode: value } }));
-}
-function enterNormalMode() {
-  setMode("normal");
-}
-function subscribeMode(listener) {
-  if (typeof window === "undefined") return () => {
-  };
-  const handler = (event) => listener(event.detail?.mode === "normal" ? "normal" : "research");
-  window.addEventListener(MODE_EVENT, handler);
-  return () => window.removeEventListener(MODE_EVENT, handler);
+  const state5 = store2();
+  state5.listeners.add(listener);
+  return () => state5.listeners.delete(listener);
 }
 
 // client/src/workbench-account.js
@@ -31074,7 +31100,7 @@ var CAMPUS = {
   unknown: { color: "var(--dsw-alias-label-tertiary)", label: "网络检测中" }
 };
 function useCampusNetwork() {
-  const [state4, setState] = (0, import_react31.useState)("unknown");
+  const [state5, setState] = (0, import_react31.useState)("unknown");
   (0, import_react31.useEffect)(() => {
     let alive = true, timer;
     const poll = () => {
@@ -31090,7 +31116,7 @@ function useCampusNetwork() {
       clearTimeout(timer);
     };
   }, []);
-  return state4;
+  return state5;
 }
 function invokeSettings(ctx) {
   try {
@@ -31162,8 +31188,8 @@ function useAccountName(accounts) {
   }, [accounts]);
   return name;
 }
-function CampusDot({ state: state4 }) {
-  return h("span", { "aria-hidden": true, style: { display: "inline-block", flex: "none", width: 7, height: 7, borderRadius: "50%", background: CAMPUS[state4].color } });
+function CampusDot({ state: state5 }) {
+  return h("span", { "aria-hidden": true, style: { display: "inline-block", flex: "none", width: 7, height: 7, borderRadius: "50%", background: CAMPUS[state5].color } });
 }
 function Chevron() {
   return h(

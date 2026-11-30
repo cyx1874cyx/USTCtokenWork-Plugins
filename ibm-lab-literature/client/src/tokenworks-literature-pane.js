@@ -296,31 +296,32 @@ export function LiteraturePane(props) {
 
 export function registerLiteratureEntry(surface, call, t) {
 	const disposers = [];
-	let entryDispose;
+	let typeDispose;
+	let syncedMode;
 	let closed = false;
 	const sync = (mode = currentMode()) => {
-		if (closed) return;
-		entryDispose?.();
-		entryDispose = undefined;
+		if (closed || mode === syncedMode) return;
+		syncedMode = mode;
+		typeDispose?.();
 		// 科研模式由科研工作台承载文献入口；此时再贡献 guide 条目会让右侧栏
 		// 首次展开的默认页从直接打开「文件」变成「选择类型」开始页。
-		if (mode !== "normal") return;
-		const tab = surface.effect(
+		// 类型本身仍保留（只是不带 guide），已打开或持久化的文献标签才能继续解析。
+		typeDispose = surface.effect(
 			() => surface.sidebarRightTabs.register({
 				id: ENTRY_ID,
 				kind: ENTRY_ID,
 				title: () => t("literature"),
-				guide: [{ id: ENTRY_ID, order: 40, title: () => t("literature"), description: () => t("literatureGuide") }]
+				...(mode === "normal" ? { guide: [{ id: ENTRY_ID, order: 40, title: () => t("literature"), description: () => t("literatureGuide") }] } : {})
 			}),
 			"iBM literature sidebar tab");
-		const body = surface.effect(
-			() => surface.slots.inject("sidebar.right.pane.tab", () => surface.slots.register(
-				{ name: "sidebar.right.pane.tab", key: ENTRY_ID, inject: () => ({ call, sidebarRight: surface.sidebarRight, sessions: surface.sessions, t }) },
-				LiteraturePane)),
-			"iBM literature sidebar content");
-		entryDispose = () => { tab?.(); body?.(); };
 	};
 	sync();
 	disposers.push(surface.effect(() => subscribeMode(sync), "iBM literature sidebar mode"));
-	return () => { closed = true; for (const dispose of disposers) dispose?.(); entryDispose?.(); };
+	// 正文与模式无关，常驻注册，避免切换模式时已打开的标签落到「不可用」占位。
+	disposers.push(surface.effect(
+		() => surface.slots.inject("sidebar.right.pane.tab", () => surface.slots.register(
+			{ name: "sidebar.right.pane.tab", key: ENTRY_ID, inject: () => ({ call, sidebarRight: surface.sidebarRight, sessions: surface.sessions, t }) },
+			LiteraturePane)),
+		"iBM literature sidebar content"));
+	return () => { closed = true; for (const dispose of disposers) dispose?.(); typeDispose?.(); };
 }

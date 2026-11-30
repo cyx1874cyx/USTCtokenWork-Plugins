@@ -1793,9 +1793,9 @@ var init_pdf = __esm({
             } else if (value.prototype) value.prototype = void 0;
           } catch (error) {
           }
-          var state4 = enforceInternalState(value);
-          if (!hasOwn(state4, "source")) {
-            state4.source = join(TEMPLATE, typeof name == "string" ? name : "");
+          var state5 = enforceInternalState(value);
+          if (!hasOwn(state5, "source")) {
+            state5.source = join(TEMPLATE, typeof name == "string" ? name : "");
           }
           return value;
         };
@@ -2080,11 +2080,11 @@ var init_pdf = __esm({
         };
         var getterFor = function(TYPE) {
           return function(it) {
-            var state4;
-            if (!isObject(it) || (state4 = get(it)).type !== TYPE) {
+            var state5;
+            if (!isObject(it) || (state5 = get(it)).type !== TYPE) {
               throw new TypeError2("Incompatible receiver, " + TYPE + " required");
             }
-            return state4;
+            return state5;
           };
         };
         if (NATIVE_WEAK_MAP || shared.state) {
@@ -2694,21 +2694,21 @@ var init_pdf = __esm({
           sumPrecise: function sumPrecise(items) {
             var numbers = [];
             var count = 0;
-            var state4 = MINUS_ZERO;
+            var state5 = MINUS_ZERO;
             iterate(items, function(n2) {
               if (++count >= MAX_SAFE_INTEGER) throw new $RangeError("Maximum allowed index exceeded");
               if (typeof n2 != "number") throw new $TypeError("Value is not a number");
-              if (state4 !== NOT_A_NUMBER) {
-                if (n2 !== n2) state4 = NOT_A_NUMBER;
-                else if (n2 === $Infinity) state4 = state4 === MINUS_INFINITY ? NOT_A_NUMBER : PLUS_INFINITY;
-                else if (n2 === -$Infinity) state4 = state4 === PLUS_INFINITY ? NOT_A_NUMBER : MINUS_INFINITY;
-                else if ((n2 !== 0 || 1 / n2 === $Infinity) && (state4 === MINUS_ZERO || state4 === FINITE)) {
-                  state4 = FINITE;
+              if (state5 !== NOT_A_NUMBER) {
+                if (n2 !== n2) state5 = NOT_A_NUMBER;
+                else if (n2 === $Infinity) state5 = state5 === MINUS_INFINITY ? NOT_A_NUMBER : PLUS_INFINITY;
+                else if (n2 === -$Infinity) state5 = state5 === PLUS_INFINITY ? NOT_A_NUMBER : MINUS_INFINITY;
+                else if ((n2 !== 0 || 1 / n2 === $Infinity) && (state5 === MINUS_ZERO || state5 === FINITE)) {
+                  state5 = FINITE;
                   push(numbers, n2);
                 }
               }
             });
-            switch (state4) {
+            switch (state5) {
               case NOT_A_NUMBER:
                 return $NaN;
               case MINUS_INFINITY:
@@ -3444,8 +3444,8 @@ var init_pdf = __esm({
         var getTypedArrayConstructor = function(it) {
           var proto = getPrototypeOf(it);
           if (!isObject(proto)) return;
-          var state4 = getInternalState(proto);
-          return state4 && hasOwn(state4, TYPED_ARRAY_CONSTRUCTOR) ? state4[TYPED_ARRAY_CONSTRUCTOR] : getTypedArrayConstructor(proto);
+          var state5 = getInternalState(proto);
+          return state5 && hasOwn(state5, TYPED_ARRAY_CONSTRUCTOR) ? state5[TYPED_ARRAY_CONSTRUCTOR] : getTypedArrayConstructor(proto);
         };
         var isTypedArray = function(it) {
           if (!isObject(it)) return false;
@@ -5522,32 +5522,32 @@ var init_pdf = __esm({
           var getInternalState = InternalStateModule.getterFor(IS_ITERATOR ? WRAP_FOR_VALID_ITERATOR : ITERATOR_HELPER);
           return defineBuiltIns(create(IteratorPrototype), {
             next: function next() {
-              var state4 = getInternalState(this);
-              if (IS_ITERATOR) return state4.nextHandler();
-              if (state4.done) return createIterResultObject(void 0, true);
+              var state5 = getInternalState(this);
+              if (IS_ITERATOR) return state5.nextHandler();
+              if (state5.done) return createIterResultObject(void 0, true);
               try {
-                var result = state4.nextHandler();
-                return state4.returnHandlerResult ? result : createIterResultObject(result, state4.done);
+                var result = state5.nextHandler();
+                return state5.returnHandlerResult ? result : createIterResultObject(result, state5.done);
               } catch (error) {
-                state4.done = true;
+                state5.done = true;
                 throw error;
               }
             },
             "return": function() {
-              var state4 = getInternalState(this);
-              var iterator = state4.iterator;
-              state4.done = true;
+              var state5 = getInternalState(this);
+              var iterator = state5.iterator;
+              state5.done = true;
               if (IS_ITERATOR) {
                 var returnMethod = getMethod(iterator, "return");
                 return returnMethod ? call(returnMethod, iterator) : createIterResultObject(void 0, true);
               }
-              if (state4.inner) try {
-                iteratorClose(state4.inner.iterator, NORMAL);
+              if (state5.inner) try {
+                iteratorClose(state5.inner.iterator, NORMAL);
               } catch (error) {
                 return iteratorClose(iterator, THROW, error);
               }
-              if (state4.openIters) try {
-                iteratorCloseAll(state4.openIters, NORMAL);
+              if (state5.openIters) try {
+                iteratorCloseAll(state5.openIters, NORMAL);
               } catch (error) {
                 return iteratorClose(iterator, THROW, error);
               }
@@ -5560,17 +5560,17 @@ var init_pdf = __esm({
         var IteratorHelperPrototype = createIteratorProxyPrototype(false);
         createNonEnumerableProperty(IteratorHelperPrototype, TO_STRING_TAG, "Iterator Helper");
         module2.exports = function(nextHandler, IS_ITERATOR, RETURN_HANDLER_RESULT) {
-          var IteratorProxy = function Iterator2(record, state4) {
-            if (state4) {
-              state4.iterator = record.iterator;
-              state4.next = record.next;
-            } else state4 = record;
-            state4.type = IS_ITERATOR ? WRAP_FOR_VALID_ITERATOR : ITERATOR_HELPER;
-            state4.returnHandlerResult = !!RETURN_HANDLER_RESULT;
-            state4.nextHandler = nextHandler;
-            state4.counter = 0;
-            state4.done = false;
-            setInternalState(this, state4);
+          var IteratorProxy = function Iterator2(record, state5) {
+            if (state5) {
+              state5.iterator = record.iterator;
+              state5.next = record.next;
+            } else state5 = record;
+            state5.type = IS_ITERATOR ? WRAP_FOR_VALID_ITERATOR : ITERATOR_HELPER;
+            state5.returnHandlerResult = !!RETURN_HANDLER_RESULT;
+            state5.nextHandler = nextHandler;
+            state5.counter = 0;
+            state5.done = false;
+            setInternalState(this, state5);
           };
           IteratorProxy.prototype = IS_ITERATOR ? WrapForValidIteratorPrototype : IteratorHelperPrototype;
           return IteratorProxy;
@@ -8879,8 +8879,8 @@ var init_pdf = __esm({
             editor.show(visible);
           }
         }
-        const state4 = this.#showAllStates?.get(AnnotationEditorParamsType.HIGHLIGHT_SHOW_ALL) ?? true;
-        if (state4 !== visible) {
+        const state5 = this.#showAllStates?.get(AnnotationEditorParamsType.HIGHLIGHT_SHOW_ALL) ?? true;
+        if (state5 !== visible) {
           this.#dispatchUpdateUI([[AnnotationEditorParamsType.HIGHLIGHT_SHOW_ALL, visible]]);
         }
       }
@@ -16995,28 +16995,28 @@ var init_pdf = __esm({
         const operator = array[0];
         for (let i = 1; i < length; i++) {
           const element = array[i];
-          let state4;
+          let state5;
           if (Array.isArray(element)) {
-            state4 = this.#evaluateVisibilityExpression(element);
+            state5 = this.#evaluateVisibilityExpression(element);
           } else if (this.#groups.has(element)) {
-            state4 = this.#groups.get(element).visible;
+            state5 = this.#groups.get(element).visible;
           } else {
             warn(`Optional content group not found: ${element}`);
             return true;
           }
           switch (operator) {
             case "And":
-              if (!state4) {
+              if (!state5) {
                 return false;
               }
               break;
             case "Or":
-              if (state4) {
+              if (state5) {
                 return true;
               }
               break;
             case "Not":
-              return !state4;
+              return !state5;
             default:
               return true;
           }
@@ -17111,11 +17111,11 @@ var init_pdf = __esm({
         this.#cachedGetHash = null;
       }
       setOCGState({
-        state: state4,
+        state: state5,
         preserveRB
       }) {
         let operator;
-        for (const elem of state4) {
+        for (const elem of state5) {
           switch (elem) {
             case "ON":
             case "OFF":
@@ -30225,21 +30225,21 @@ function watchScroll(viewAreaElement, callback, abortSignal = void 0) {
     rAF = window.requestAnimationFrame(function viewAreaElementScrolled() {
       rAF = null;
       const currentX = viewAreaElement.scrollLeft;
-      const lastX = state4.lastX;
+      const lastX = state5.lastX;
       if (currentX !== lastX) {
-        state4.right = currentX > lastX;
+        state5.right = currentX > lastX;
       }
-      state4.lastX = currentX;
+      state5.lastX = currentX;
       const currentY = viewAreaElement.scrollTop;
-      const lastY = state4.lastY;
+      const lastY = state5.lastY;
       if (currentY !== lastY) {
-        state4.down = currentY > lastY;
+        state5.down = currentY > lastY;
       }
-      state4.lastY = currentY;
-      callback(state4);
+      state5.lastY = currentY;
+      callback(state5);
     });
   };
-  const state4 = {
+  const state5 = {
     right: true,
     down: true,
     lastX: viewAreaElement.scrollLeft,
@@ -30254,7 +30254,7 @@ function watchScroll(viewAreaElement, callback, abortSignal = void 0) {
   abortSignal?.addEventListener("abort", () => window.cancelAnimationFrame(rAF), {
     once: true
   });
-  return state4;
+  return state5;
 }
 function parseQueryString(query) {
   const params = /* @__PURE__ */ new Map();
@@ -31442,9 +31442,9 @@ var init_pdf_viewer = __esm({
             } else if (value.prototype) value.prototype = void 0;
           } catch (error) {
           }
-          var state4 = enforceInternalState(value);
-          if (!hasOwn(state4, "source")) {
-            state4.source = join(TEMPLATE, typeof name == "string" ? name : "");
+          var state5 = enforceInternalState(value);
+          if (!hasOwn(state5, "source")) {
+            state5.source = join(TEMPLATE, typeof name == "string" ? name : "");
           }
           return value;
         };
@@ -31659,11 +31659,11 @@ var init_pdf_viewer = __esm({
         };
         var getterFor = function(TYPE) {
           return function(it) {
-            var state4;
-            if (!isObject(it) || (state4 = get(it)).type !== TYPE) {
+            var state5;
+            if (!isObject(it) || (state5 = get(it)).type !== TYPE) {
               throw new TypeError2("Incompatible receiver, " + TYPE + " required");
             }
-            return state4;
+            return state5;
           };
         };
         if (NATIVE_WEAK_MAP || shared.state) {
@@ -32761,8 +32761,8 @@ var init_pdf_viewer = __esm({
         var getTypedArrayConstructor = function(it) {
           var proto = getPrototypeOf(it);
           if (!isObject(proto)) return;
-          var state4 = getInternalState(proto);
-          return state4 && hasOwn(state4, TYPED_ARRAY_CONSTRUCTOR) ? state4[TYPED_ARRAY_CONSTRUCTOR] : getTypedArrayConstructor(proto);
+          var state5 = getInternalState(proto);
+          return state5 && hasOwn(state5, TYPED_ARRAY_CONSTRUCTOR) ? state5[TYPED_ARRAY_CONSTRUCTOR] : getTypedArrayConstructor(proto);
         };
         var isTypedArray = function(it) {
           if (!isObject(it)) return false;
@@ -34428,32 +34428,32 @@ var init_pdf_viewer = __esm({
           var getInternalState = InternalStateModule.getterFor(IS_ITERATOR ? WRAP_FOR_VALID_ITERATOR : ITERATOR_HELPER);
           return defineBuiltIns(create(IteratorPrototype), {
             next: function next() {
-              var state4 = getInternalState(this);
-              if (IS_ITERATOR) return state4.nextHandler();
-              if (state4.done) return createIterResultObject(void 0, true);
+              var state5 = getInternalState(this);
+              if (IS_ITERATOR) return state5.nextHandler();
+              if (state5.done) return createIterResultObject(void 0, true);
               try {
-                var result = state4.nextHandler();
-                return state4.returnHandlerResult ? result : createIterResultObject(result, state4.done);
+                var result = state5.nextHandler();
+                return state5.returnHandlerResult ? result : createIterResultObject(result, state5.done);
               } catch (error) {
-                state4.done = true;
+                state5.done = true;
                 throw error;
               }
             },
             "return": function() {
-              var state4 = getInternalState(this);
-              var iterator = state4.iterator;
-              state4.done = true;
+              var state5 = getInternalState(this);
+              var iterator = state5.iterator;
+              state5.done = true;
               if (IS_ITERATOR) {
                 var returnMethod = getMethod(iterator, "return");
                 return returnMethod ? call(returnMethod, iterator) : createIterResultObject(void 0, true);
               }
-              if (state4.inner) try {
-                iteratorClose(state4.inner.iterator, NORMAL);
+              if (state5.inner) try {
+                iteratorClose(state5.inner.iterator, NORMAL);
               } catch (error) {
                 return iteratorClose(iterator, THROW, error);
               }
-              if (state4.openIters) try {
-                iteratorCloseAll(state4.openIters, NORMAL);
+              if (state5.openIters) try {
+                iteratorCloseAll(state5.openIters, NORMAL);
               } catch (error) {
                 return iteratorClose(iterator, THROW, error);
               }
@@ -34466,17 +34466,17 @@ var init_pdf_viewer = __esm({
         var IteratorHelperPrototype = createIteratorProxyPrototype(false);
         createNonEnumerableProperty(IteratorHelperPrototype, TO_STRING_TAG, "Iterator Helper");
         module2.exports = function(nextHandler, IS_ITERATOR, RETURN_HANDLER_RESULT) {
-          var IteratorProxy = function Iterator2(record, state4) {
-            if (state4) {
-              state4.iterator = record.iterator;
-              state4.next = record.next;
-            } else state4 = record;
-            state4.type = IS_ITERATOR ? WRAP_FOR_VALID_ITERATOR : ITERATOR_HELPER;
-            state4.returnHandlerResult = !!RETURN_HANDLER_RESULT;
-            state4.nextHandler = nextHandler;
-            state4.counter = 0;
-            state4.done = false;
-            setInternalState(this, state4);
+          var IteratorProxy = function Iterator2(record, state5) {
+            if (state5) {
+              state5.iterator = record.iterator;
+              state5.next = record.next;
+            } else state5 = record;
+            state5.type = IS_ITERATOR ? WRAP_FOR_VALID_ITERATOR : ITERATOR_HELPER;
+            state5.returnHandlerResult = !!RETURN_HANDLER_RESULT;
+            state5.nextHandler = nextHandler;
+            state5.counter = 0;
+            state5.done = false;
+            setInternalState(this, state5);
           };
           IteratorProxy.prototype = IS_ITERATOR ? WrapForValidIteratorPrototype : IteratorHelperPrototype;
           return IteratorProxy;
@@ -34948,18 +34948,18 @@ var init_pdf_viewer = __esm({
         this._pdfDocument = pdfDocument;
         this._firstPageCapability.resolve();
       }
-      #onFind(state4) {
-        if (!state4) {
+      #onFind(state5) {
+        if (!state5) {
           return;
         }
         const pdfDocument = this._pdfDocument;
         const {
           type
-        } = state4;
-        if (this.#state === null || this.#shouldDirtyMatch(state4)) {
+        } = state5;
+        if (this.#state === null || this.#shouldDirtyMatch(state5)) {
           this._dirtyMatch = true;
         }
-        this.#state = state4;
+        this.#state = state5;
         if (type !== "highlightallchange") {
           this.#updateUIState(FindState.PENDING);
         }
@@ -35061,8 +35061,8 @@ var init_pdf_viewer = __esm({
         }
         return (query || []).filter((q) => !!q).map((q) => normalize(q)[0]);
       }
-      #shouldDirtyMatch(state4) {
-        const newQuery = state4.query, prevQuery = this.#state.query;
+      #shouldDirtyMatch(state5) {
+        const newQuery = state5.query, prevQuery = this.#state.query;
         const newType = typeof newQuery, prevType = typeof prevQuery;
         if (newType !== prevType) {
           return true;
@@ -35074,7 +35074,7 @@ var init_pdf_viewer = __esm({
         } else if (JSON.stringify(newQuery) !== JSON.stringify(prevQuery)) {
           return true;
         }
-        switch (state4.type) {
+        switch (state5.type) {
           case "again":
             const pageNumber = this._selected.pageIdx + 1;
             const linkService = this._linkService;
@@ -35378,19 +35378,19 @@ var init_pdf_viewer = __esm({
         }
       }
       #updateMatch(found = false) {
-        let state4 = FindState.NOT_FOUND;
+        let state5 = FindState.NOT_FOUND;
         const wrapped = this._offset.wrapped;
         this._offset.wrapped = false;
         if (found) {
           const previousPage = this._selected.pageIdx;
           this._selected.pageIdx = this._offset.pageIdx;
           this._selected.matchIdx = this._offset.matchIdx;
-          state4 = wrapped ? FindState.WRAPPED : FindState.FOUND;
+          state5 = wrapped ? FindState.WRAPPED : FindState.FOUND;
           if (previousPage !== -1 && previousPage !== this._selected.pageIdx) {
             this.#updatePage(previousPage);
           }
         }
-        this.#updateUIState(state4, this.#state.findPrevious);
+        this.#updateUIState(state5, this.#state.findPrevious);
         if (this._selected.pageIdx !== -1) {
           this._scrollMatches = true;
           this.#updatePage(this._selected.pageIdx);
@@ -35459,13 +35459,13 @@ var init_pdf_viewer = __esm({
           matchesCount: this.#requestMatchesCount()
         });
       }
-      #updateUIState(state4, previous = false) {
-        if (!this.#updateMatchesCountOnProgress && (this.#visitedPagesCount !== this._linkService.pagesCount || state4 === FindState.PENDING)) {
+      #updateUIState(state5, previous = false) {
+        if (!this.#updateMatchesCountOnProgress && (this.#visitedPagesCount !== this._linkService.pagesCount || state5 === FindState.PENDING)) {
           return;
         }
         this._eventBus.dispatch("updatefindcontrolstate", {
           source: this,
-          state: state4,
+          state: state5,
           previous,
           entireWord: this.#state?.entireWord ?? null,
           matchesCount: this.#requestMatchesCount(),
@@ -35935,12 +35935,12 @@ var init_pdf_viewer = __esm({
           this.div.hidden = false;
         }
       }
-      #updatePresentationModeState(state4) {
+      #updatePresentationModeState(state5) {
         if (!this.div) {
           return;
         }
         let disableFormElements = false;
-        switch (state4) {
+        switch (state5) {
           case PresentationModeState.FULLSCREEN:
             disableFormElements = true;
             break;
@@ -37179,7 +37179,7 @@ var init_pdf_viewer = __esm({
         this._updateUrl = updateUrl === true;
         this._initialized = true;
         this.#bindEvents();
-        const state4 = window.history.state;
+        const state5 = window.history.state;
         this._popStateInProgress = false;
         this._blockHashChange = 0;
         this._currentHash = getCurrentHash();
@@ -37187,7 +37187,7 @@ var init_pdf_viewer = __esm({
         this._uid = this._maxUid = 0;
         this._destination = null;
         this._position = null;
-        if (!this.#isValidState(state4, true) || resetHistory) {
+        if (!this.#isValidState(state5, true) || resetHistory) {
           const {
             hash,
             page,
@@ -37204,8 +37204,8 @@ var init_pdf_viewer = __esm({
           }, true);
           return;
         }
-        const destination = state4.destination;
-        this.#updateInternalState(destination, state4.uid, true);
+        const destination = state5.destination;
+        this.#updateInternalState(destination, state5.uid, true);
         if (destination.rotation !== void 0) {
           this._initialRotation = destination.rotation;
         }
@@ -37315,8 +37315,8 @@ var init_pdf_viewer = __esm({
         if (!this._initialized || this._popStateInProgress) {
           return;
         }
-        const state4 = window.history.state;
-        if (this.#isValidState(state4) && state4.uid > 0) {
+        const state5 = window.history.state;
+        if (this.#isValidState(state5) && state5.uid > 0) {
           window.history.back();
         }
       }
@@ -37324,8 +37324,8 @@ var init_pdf_viewer = __esm({
         if (!this._initialized || this._popStateInProgress) {
           return;
         }
-        const state4 = window.history.state;
-        if (this.#isValidState(state4) && state4.uid < this._maxUid) {
+        const state5 = window.history.state;
+        if (this.#isValidState(state5) && state5.uid < this._maxUid) {
           window.history.forward();
         }
       }
@@ -37397,13 +37397,13 @@ var init_pdf_viewer = __esm({
       #isValidPage(val) {
         return Number.isInteger(val) && val > 0 && val <= this.linkService.pagesCount;
       }
-      #isValidState(state4, checkReload = false) {
-        if (!state4) {
+      #isValidState(state5, checkReload = false) {
+        if (!state5) {
           return false;
         }
-        if (state4.fingerprint !== this._fingerprint) {
+        if (state5.fingerprint !== this._fingerprint) {
           if (checkReload) {
-            if (typeof state4.fingerprint !== "string" || state4.fingerprint.length !== this._fingerprint.length) {
+            if (typeof state5.fingerprint !== "string" || state5.fingerprint.length !== this._fingerprint.length) {
               return false;
             }
             const [perfEntry] = performance.getEntriesByType("navigation");
@@ -37414,10 +37414,10 @@ var init_pdf_viewer = __esm({
             return false;
           }
         }
-        if (!Number.isInteger(state4.uid) || state4.uid < 0) {
+        if (!Number.isInteger(state5.uid) || state5.uid < 0) {
           return false;
         }
-        if (state4.destination === null || typeof state4.destination !== "object") {
+        if (state5.destination === null || typeof state5.destination !== "object") {
           return false;
         }
         return true;
@@ -37478,11 +37478,11 @@ var init_pdf_viewer = __esm({
         }
       }
       #popState({
-        state: state4
+        state: state5
       }) {
         const newHash = getCurrentHash(), hashChanged = this._currentHash !== newHash;
         this._currentHash = newHash;
-        if (!state4) {
+        if (!state5) {
           this._uid++;
           const {
             hash,
@@ -37496,7 +37496,7 @@ var init_pdf_viewer = __esm({
           }, true);
           return;
         }
-        if (!this.#isValidState(state4)) {
+        if (!this.#isValidState(state5)) {
           return;
         }
         this._popStateInProgress = true;
@@ -37510,8 +37510,8 @@ var init_pdf_viewer = __esm({
             this._blockHashChange--;
           });
         }
-        const destination = state4.destination;
-        this.#updateInternalState(destination, state4.uid, true);
+        const destination = state5.destination;
+        this.#updateInternalState(destination, state5.uid, true);
         if (isValidRotation(destination.rotation)) {
           this.linkService.rotation = destination.rotation;
         }
@@ -38164,16 +38164,16 @@ var init_pdf_viewer = __esm({
       get renderingState() {
         return this.#renderingState;
       }
-      set renderingState(state4) {
-        if (state4 === this.#renderingState) {
+      set renderingState(state5) {
+        if (state5 === this.#renderingState) {
           return;
         }
-        this.#renderingState = state4;
+        this.#renderingState = state5;
         if (this.#loadingId) {
           clearTimeout(this.#loadingId);
           this.#loadingId = null;
         }
-        switch (state4) {
+        switch (state5) {
           case RenderingStates.PAUSED:
             this.div.classList.remove("loading");
             this.#startTime = 0;
@@ -41580,13 +41580,13 @@ var init_pdf_viewer = __esm({
         if (this._scrollMode !== ScrollMode.PAGE) {
           throw new Error("#ensurePageViewVisible: Invalid scrollMode value.");
         }
-        const pageNumber = this._currentPageNumber, state4 = this.#scrollModePageState, viewer = this.viewer;
+        const pageNumber = this._currentPageNumber, state5 = this.#scrollModePageState, viewer = this.viewer;
         viewer.textContent = "";
-        state4.pages.length = 0;
+        state5.pages.length = 0;
         if (this._spreadMode === SpreadMode.NONE && !this.isInPresentationMode) {
           const pageView = this._pages[pageNumber - 1];
           viewer.append(pageView.div);
-          state4.pages.push(pageView);
+          state5.pages.push(pageView);
         } else {
           const pageIndexSet = /* @__PURE__ */ new Set(), parity = this._spreadMode - 1;
           if (parity === -1) {
@@ -41611,12 +41611,12 @@ var init_pdf_viewer = __esm({
               continue;
             }
             spread.append(pageView.div);
-            state4.pages.push(pageView);
+            state5.pages.push(pageView);
           }
           viewer.append(spread);
         }
-        state4.scrollDown = pageNumber >= state4.previousPageNumber;
-        state4.previousPageNumber = pageNumber;
+        state5.scrollDown = pageNumber >= state5.previousPageNumber;
+        state5.previousPageNumber = pageNumber;
       }
       _scrollUpdate() {
         if (this.pagesCount === 0) {
@@ -42600,9 +42600,9 @@ function writeValue(key2, value) {
 }
 function useProjectViewValue(projectId, field, fallback) {
   const key2 = viewKey(projectId, field);
-  const [state4, setState] = (0, import_react2.useState)(() => ({ key: key2, value: readValue(key2, fallback) }));
-  const value = state4.key === key2 ? state4.value : readValue(key2, fallback);
-  if (state4.key !== key2) setState({ key: key2, value });
+  const [state5, setState] = (0, import_react2.useState)(() => ({ key: key2, value: readValue(key2, fallback) }));
+  const value = state5.key === key2 ? state5.value : readValue(key2, fallback);
+  if (state5.key !== key2) setState({ key: key2, value });
   const update = (0, import_react2.useCallback)((next) => {
     const value2 = typeof next === "function" ? next(readValue(key2, fallback)) : next;
     writeValue(key2, value2);
@@ -42673,23 +42673,28 @@ function registerProjectPanel(panel) {
   if (panel === null || typeof panel !== "object") throw new TypeError("项目面板必须是对象");
   if (typeof panel.id !== "string" || panel.id.length === 0) throw new TypeError("项目面板缺少 id");
   if (typeof panel.render !== "function") throw new TypeError(`项目面板 ${panel.id} 缺少 render 组件`);
-  const state4 = store();
+  const state5 = store();
   const row = Object.freeze({ label: void 0, ...panel });
-  state4.panels.set(row.id, row);
-  for (const listener of state4.listeners ?? []) listener();
+  state5.panels.set(row.id, row);
+  for (const listener of state5.listeners ?? []) listener();
   return () => {
-    const current = state4.panels.get(row.id);
+    const current = state5.panels.get(row.id);
     if (current !== row) return;
-    state4.panels.delete(row.id);
-    for (const listener of state4.listeners ?? []) listener();
+    state5.panels.delete(row.id);
+    for (const listener of state5.listeners ?? []) listener();
   };
 }
 
 // ../dsh-lab-agent/client/src/mode.js
 var MODE_STORAGE_KEY = "ibm.lab:mode";
 var MODE_EVENT = "ibm-lab:mode";
-var sessionMode;
+var STATE_KEY = Symbol.for("ibm.lab:mode-state");
+function state2() {
+  if (globalThis[STATE_KEY] === void 0) globalThis[STATE_KEY] = { sessionMode: void 0 };
+  return globalThis[STATE_KEY];
+}
 function currentMode() {
+  const sessionMode = state2().sessionMode;
   if (sessionMode) return sessionMode;
   try {
     return localStorage.getItem(MODE_STORAGE_KEY) === "normal" ? "normal" : "research";
@@ -43180,7 +43185,7 @@ function Templates({ call, onBack, sections, onStartAgentChat, onCloseModal, pro
     )
   );
 }
-function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefault }) {
+function NoteTemplates({ call, state: state5, reload, kind, defaultId, onSetDefault }) {
   const isProposal = kind === "proposal";
   const [mode, setMode] = (0, import_react4.useState)("list");
   const [editing, setEditing] = (0, import_react4.useState)(null);
@@ -43201,13 +43206,13 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
     return () => clearTimeout(timer);
   }, [toast]);
   (0, import_react4.useEffect)(() => {
-    if (!state4.list.length) {
+    if (!state5.list.length) {
       setSelectedId(null);
       return;
     }
-    setSelectedId((previous) => previous && state4.list.some((row) => row.id === previous) ? previous : state4.list[0].id);
-  }, [state4.list]);
-  const selected = state4.list.find((row) => row.id === selectedId) ?? state4.list[0];
+    setSelectedId((previous) => previous && state5.list.some((row) => row.id === previous) ? previous : state5.list[0].id);
+  }, [state5.list]);
+  const selected = state5.list.find((row) => row.id === selectedId) ?? state5.list[0];
   const detail = selected ? details[selected.id] : void 0;
   (0, import_react4.useEffect)(() => {
     if (!selected || details[selected.id]) return void 0;
@@ -43354,7 +43359,7 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
         "div",
         { style: { position: "relative", height: 150, padding: 14, overflow: "hidden", background: "linear-gradient(135deg,#dcebe3 0%,#f6f3ea 72%)" } },
         h("div", { style: { fontSize: 9, letterSpacing: 1.6, color: "#3f5f55", textTransform: "uppercase", lineHeight: 1.5 } }, "Research", h("br"), isProposal ? "Proposal" : "Reading", h("br"), isProposal ? "Layout" : "Note"),
-        h("div", { style: { position: "absolute", right: 14, top: 12, fontFamily: "Georgia, 'Songti SC', serif", fontSize: 18, color: "#2f5d50" } }, String(state4.list.indexOf(row) + 1).padStart(2, "0")),
+        h("div", { style: { position: "absolute", right: 14, top: 12, fontFamily: "Georgia, 'Songti SC', serif", fontSize: 18, color: "#2f5d50" } }, String(state5.list.indexOf(row) + 1).padStart(2, "0")),
         h("div", { style: { position: "absolute", left: -40, right: -40, bottom: -80, height: 220, borderRadius: "50%", background: "repeating-radial-gradient(circle at 50% 100%, rgba(47,93,80,.18) 0 1px, transparent 1px 10px)" } })
       ),
       h(
@@ -43456,7 +43461,7 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
       "div",
       { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 16 } },
       h("h2", { style: { margin: 0, fontSize: 20, fontWeight: 700, color: "var(--ib-text)", fontFamily: "Georgia, 'Songti SC', serif" } }, isProposal ? "综述申请书模板" : kind === "review" ? "文献综述模板" : "阅读笔记模板"),
-      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state4.list.length} 个模板`),
+      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state5.list.length} 个模板`),
       h(
         "div",
         { style: { marginLeft: "auto" } },
@@ -43466,17 +43471,17 @@ function NoteTemplates({ call, state: state4, reload, kind, defaultId, onSetDefa
         ]
       )
     ),
-    state4.error ? h("div", { className: "ib-error" }, state4.error) : null,
-    state4.loading ? h("div", { className: "ib-empty" }, "正在读取模板…") : state4.list.length ? h(
+    state5.error ? h("div", { className: "ib-error" }, state5.error) : null,
+    state5.loading ? h("div", { className: "ib-empty" }, "正在读取模板…") : state5.list.length ? h(
       "div",
       { style: { display: "flex", gap: 18, alignItems: "flex-start" } },
-      h("div", { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } }, state4.list.map(templateCard)),
+      h("div", { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } }, state5.list.map(templateCard)),
       detailPane
     ) : h("div", { className: "ib-empty" }, isProposal ? "还没有综述申请书模板。点击“新建模板”创建，或使用内置默认模板 proposal-default（默认版式）。" : "还没有阅读笔记模板。点击“导入模板”导入 Markdown 模板，或直接使用内置默认模板 note-default。"),
     toast ? h("div", { className: "ib-toast" }, toast) : null
   );
 }
-function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCloseModal, projectId }) {
+function SkeletonTemplates({ call, state: state5, reload, onStartAgentChat, onCloseModal, projectId }) {
   const [tab, setTab] = (0, import_react4.useState)("preview");
   const [selectedId, setSelectedId] = (0, import_react4.useState)(null);
   const [details, setDetails] = (0, import_react4.useState)({});
@@ -43503,13 +43508,13 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
     };
   }, [call]);
   (0, import_react4.useEffect)(() => {
-    if (state4.list.length === 0) {
+    if (state5.list.length === 0) {
       setSelectedId(null);
       return;
     }
-    setSelectedId((current) => current && state4.list.some((row) => row.id === current) ? current : state4.list[0].id);
-  }, [state4.list]);
-  const selected = state4.list.find((row) => row.id === selectedId) ?? state4.list[0] ?? null;
+    setSelectedId((current) => current && state5.list.some((row) => row.id === current) ? current : state5.list[0].id);
+  }, [state5.list]);
+  const selected = state5.list.find((row) => row.id === selectedId) ?? state5.list[0] ?? null;
   const detail = selected ? details[selected.id] : null;
   (0, import_react4.useEffect)(() => {
     if (!selected || details[selected.id]) return void 0;
@@ -43675,7 +43680,7 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
           node.sourceRef?.paragraph ? h("div", { style: { fontSize: 10, color: "#9a9588", marginTop: 2 } }, `来源：转换文本第 ${node.sourceRef.paragraph} 段`) : null
         )
       ));
-    })() : h("div", { className: "ib-empty" }, state4.list.length ? "正在载入骨架预览…" : "还没有骨架参考。点击右上角「上传范文，由助手提取」，科研助手会在对话中自动提取并保存。"),
+    })() : h("div", { className: "ib-empty" }, state5.list.length ? "正在载入骨架预览…" : "还没有骨架参考。点击右上角「上传范文，由助手提取」，科研助手会在对话中自动提取并保存。"),
     (detail?.skeletonMeta?.warnings ?? []).length ? h("div", { style: { marginTop: 14, border: "1px solid #c99", borderRadius: 8, background: "#fff6f3", padding: "8px 12px", fontSize: 11.5, color: "#7a3a2a" } }, detail.skeletonMeta.warnings.map((warning, index) => h("div", { key: index }, `· ${warning}`))) : null
   );
   const requirementsPanel = h(
@@ -43720,26 +43725,26 @@ function SkeletonTemplates({ call, state: state4, reload, onStartAgentChat, onCl
       "div",
       { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" } },
       h("h2", { style: { margin: 0, fontSize: 20, fontWeight: 700, color: "var(--ib-text)", fontFamily: "Georgia, 'Songti SC', serif" } }, "综述骨架参考"),
-      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state4.list.length} 个骨架`),
+      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state5.list.length} 个骨架`),
       h("span", { style: { fontSize: 11.5, color: "var(--ib-muted, #8a8a84)" } }, "上传范文后由科研助手自动提取，无需手工校正"),
       h(
         "div",
         { style: { marginLeft: "auto", display: "flex", gap: 6 } },
-        h("button", { type: "button", className: "ib-btn", disabled: state4.loading, onClick: () => void reload() }, "刷新"),
+        h("button", { type: "button", className: "ib-btn", disabled: state5.loading, onClick: () => void reload() }, "刷新"),
         uploadButton
       )
     ),
     fileInput,
     !canHandoff ? h("div", { style: { fontSize: 11.5, color: "var(--ib-muted, #8a8a84)", marginBottom: 10 } }, "上传范文需要科研助手对话：请从「我的科研课题 → 文献阅读 → 模板管理」进入。") : null,
-    state4.error ? h("div", { className: "ib-error", role: "alert" }, state4.error) : null,
+    state5.error ? h("div", { className: "ib-error", role: "alert" }, state5.error) : null,
     error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
-    state4.loading ? h("div", { className: "ib-empty" }, "正在读取骨架参考…") : h(
+    state5.loading ? h("div", { className: "ib-empty" }, "正在读取骨架参考…") : h(
       "div",
       { style: { display: "flex", gap: 18, alignItems: "flex-start" } },
       h(
         "div",
         { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } },
-        state4.list.length ? state4.list.map(skeletonCard) : h("div", { className: "ib-empty", style: { fontSize: 12 } }, "暂无骨架参考。上传一份申请书或已发表综述，助手会自动提取。")
+        state5.list.length ? state5.list.map(skeletonCard) : h("div", { className: "ib-empty", style: { fontSize: 12 } }, "暂无骨架参考。上传一份申请书或已发表综述，助手会自动提取。")
       ),
       h("div", { style: { flex: 1, minWidth: 0 } }, tabsBar, tab === "requirements" ? requirementsPanel : previewPanel)
     ),
@@ -43909,7 +43914,7 @@ function FinalTemplatesPlaceholder() {
     )
   );
 }
-function PptTemplates({ call, state: state4, reload }) {
+function PptTemplates({ call, state: state5, reload }) {
   const [mode, setMode] = (0, import_react4.useState)("list");
   const [selectedId, setSelectedId] = (0, import_react4.useState)(null);
   const [previews, setPreviews] = (0, import_react4.useState)({});
@@ -43924,13 +43929,13 @@ function PptTemplates({ call, state: state4, reload }) {
     return () => clearTimeout(timer);
   }, [toast]);
   (0, import_react4.useEffect)(() => {
-    if (!state4.list.length) {
+    if (!state5.list.length) {
       setSelectedId(null);
       return;
     }
-    setSelectedId((previous) => previous && state4.list.some((row) => row.id === previous) ? previous : state4.list[0].id);
-  }, [state4.list]);
-  const selected = state4.list.find((row) => row.id === selectedId) ?? state4.list[0];
+    setSelectedId((previous) => previous && state5.list.some((row) => row.id === previous) ? previous : state5.list[0].id);
+  }, [state5.list]);
+  const selected = state5.list.find((row) => row.id === selectedId) ?? state5.list[0];
   const preview = selected ? previews[selected.id] : void 0;
   const guide = selected ? guides[selected.id] : void 0;
   (0, import_react4.useEffect)(() => {
@@ -43998,7 +44003,7 @@ function PptTemplates({ call, state: state4, reload }) {
         "div",
         { style: { position: "relative", height: 150, padding: 14, overflow: "hidden", background: "linear-gradient(135deg,#e2ece5 0%,#f6f3ea 72%)" } },
         h("div", { style: { fontSize: 9, letterSpacing: 1.6, color: "#3f5f55", textTransform: "uppercase", lineHeight: 1.5 } }, "Research", h("br"), "Presentation", h("br"), "Template"),
-        h("div", { style: { position: "absolute", right: 14, top: 12, fontFamily: "Georgia, 'Songti SC', serif", fontSize: 18, color: "#2f5d50" } }, String(state4.list.indexOf(row) + 1).padStart(2, "0")),
+        h("div", { style: { position: "absolute", right: 14, top: 12, fontFamily: "Georgia, 'Songti SC', serif", fontSize: 18, color: "#2f5d50" } }, String(state5.list.indexOf(row) + 1).padStart(2, "0")),
         h("div", { style: { position: "absolute", left: 16, right: 16, bottom: 18, height: 54, border: "1px solid rgba(47,93,80,.25)", borderRadius: 6, background: "rgba(255,255,255,.45)" } })
       ),
       h(
@@ -44072,14 +44077,14 @@ function PptTemplates({ call, state: state4, reload }) {
       "div",
       { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 16 } },
       h("h2", { style: { margin: 0, fontSize: 20, fontWeight: 700, color: "var(--ib-text)", fontFamily: "Georgia, 'Songti SC', serif" } }, "PPT 模板"),
-      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state4.list.length} 个模板`),
+      h("span", { style: { fontSize: 12, color: "var(--ib-muted, #8a8a84)" } }, `| ${state5.list.length} 个模板`),
       h("div", { style: { marginLeft: "auto" } }, h("button", { className: "ib-btn", "data-primary": true, onClick: () => setMode("import"), style: { borderRadius: 8, padding: "8px 14px" } }, h("span", { style: { marginRight: 6 } }, "⤓"), "导入 PPT 模板"))
     ),
-    state4.error ? h("div", { className: "ib-error" }, state4.error) : null,
-    state4.loading ? h("div", { className: "ib-empty" }, "正在读取模板…") : state4.list.length ? h(
+    state5.error ? h("div", { className: "ib-error" }, state5.error) : null,
+    state5.loading ? h("div", { className: "ib-empty" }, "正在读取模板…") : state5.list.length ? h(
       "div",
       { style: { display: "flex", gap: 18, alignItems: "flex-start" } },
-      h("div", { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } }, state4.list.map(templateCard)),
+      h("div", { style: { width: 260, flex: "0 0 260px", display: "grid", gap: 12 } }, state5.list.map(templateCard)),
       h("div", { style: { flex: 1, minWidth: 0 } }, tabsBar, tab === "requirements" ? guidePanel : previewPanel)
     ) : h("div", { className: "ib-empty" }, "还没有 PPT 模板。点击“导入 PPT 模板”上传 .pptx，或使用内置默认模板 nature-default。"),
     toast ? h("div", { className: "ib-toast" }, toast) : null
@@ -44217,29 +44222,29 @@ var import_react8 = require("react");
 // ../dsh-lab-agent/client/src/reader-host.js
 var PREFIX = "dsh-resource://lab-reader/";
 var HOST_KEY = Symbol.for("ibm.lab.reader-host");
-function state2() {
+function state3() {
   if (globalThis[HOST_KEY] === void 0) globalThis[HOST_KEY] = { runtime: null, modes: /* @__PURE__ */ new Map() };
   return globalThis[HOST_KEY];
 }
 function subscribeReaderRuntime(listener) {
-  const host2 = state2();
+  const host2 = state3();
   (host2.listeners ??= /* @__PURE__ */ new Set()).add(listener);
   return () => host2.listeners.delete(listener);
 }
 function readerRuntime() {
-  return state2().runtime;
+  return state3().runtime;
 }
 function setReaderPreferredMode(address, mode) {
-  state2().modes.set(address, mode ?? "original");
+  state3().modes.set(address, mode ?? "original");
 }
 function readerPreferredMode(address) {
-  return state2().modes.get(address) ?? "original";
+  return state3().modes.get(address) ?? "original";
 }
 function readerAddress({ projectId, bundleId, kind = "pdf" }) {
   return PREFIX + [projectId, bundleId, kind].map(encodeURIComponent).join("/");
 }
 async function openReader(request) {
-  const runtime = state2().runtime;
+  const runtime = state3().runtime;
   if (!runtime) throw Error("侧栏阅读器尚未就绪");
   const address = readerAddress(request);
   setReaderPreferredMode(address, request.mode);
@@ -44249,12 +44254,12 @@ async function openReader(request) {
 
 // ../dsh-lab-agent/client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
-function state3() {
+function state4() {
   if (globalThis[HOST_KEY2] === void 0) globalThis[HOST_KEY2] = { runtime: null };
   return globalThis[HOST_KEY2];
 }
 async function openSubagentChat(address, options = {}) {
-  const runtime = state3().runtime;
+  const runtime = state4().runtime;
   if (!runtime) throw Error("子智能体对话尚未就绪");
   await runtime.open(address, options);
 }
@@ -48040,7 +48045,7 @@ function ProposalEditDialog({ review, proposal, api, notify, onClose, onSaved })
   );
 }
 function SkeletonPickerDialog({ review, api, notify, onClose, onRefresh }) {
-  const [state4, setState] = (0, import_react17.useState)({ loading: true, list: [], error: "" });
+  const [state5, setState] = (0, import_react17.useState)({ loading: true, list: [], error: "" });
   const [busy, setBusy] = (0, import_react17.useState)("");
   (0, import_react17.useEffect)(() => {
     let alive = true;
@@ -48091,10 +48096,10 @@ function SkeletonPickerDialog({ review, api, notify, onClose, onRefresh }) {
       { className: "ib-rw-dialog ib-rw-dialog-wide" },
       h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "选择骨架参考"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon, { name: "close" }))),
       h("p", { className: "ib-rw-hint" }, "骨架只借鉴章节组织方式，不是申请书/全文的格式限制。选择后任务冻结该版本快照；大纲与检索不会自动变化。"),
-      state4.error ? h("div", { className: "ib-rw-error", role: "alert" }, state4.error) : null,
-      state4.loading ? h("div", { className: "ib-rw-loading", role: "status" }, "正在读取骨架参考…") : null,
-      !state4.loading && state4.list.length === 0 ? h("div", { className: "ib-rw-empty" }, "模板管理中还没有综述骨架参考。请先到「模板管理 → 综述骨架参考 → 从文件提取」建立。") : null,
-      state4.list.length ? h("div", { style: { display: "grid", gap: 8, maxHeight: 380, overflow: "auto" } }, state4.list.map((row) => h(
+      state5.error ? h("div", { className: "ib-rw-error", role: "alert" }, state5.error) : null,
+      state5.loading ? h("div", { className: "ib-rw-loading", role: "status" }, "正在读取骨架参考…") : null,
+      !state5.loading && state5.list.length === 0 ? h("div", { className: "ib-rw-empty" }, "模板管理中还没有综述骨架参考。请先到「模板管理 → 综述骨架参考 → 从文件提取」建立。") : null,
+      state5.list.length ? h("div", { style: { display: "grid", gap: 8, maxHeight: 380, overflow: "auto" } }, state5.list.map((row) => h(
         "button",
         {
           key: row.id,
@@ -51271,11 +51276,11 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
       const view = new PDFViewer2({ container: flow, viewer: viewerElement.current, eventBus, linkService, abortSignal: lifecycle.signal, annotationEditorMode: -1, annotationMode: 1, textLayerMode: textLayer ? 1 : 0, maxCanvasPixels: 15e5, enableDetailCanvas: false, enableAutoLinking: false, minDurationToUpdateCanvas: 100, removePageBorders: true });
       engine.current = { viewer: view, finished: RenderingStates2.FINISHED, pageWidth: first.getViewport({ scale: 1 }).width };
       flow.dataset.pdfEngine = "PDF.js 5.4.624";
-      const markPage = (number, state4) => {
+      const markPage = (number, state5) => {
         const page = view.getPageView(number - 1);
         if (!page) return;
-        page.div.dataset.pdfState = state4;
-        page.div.dataset.pdfReady = String(state4 === "ready");
+        page.div.dataset.pdfState = state5;
+        page.div.dataset.pdfReady = String(state5 === "ready");
         page.div.dataset.pdfPage = String(number);
         page.div.classList.add("ib-pdf-page");
         page.div.querySelector(".textLayer")?.classList.add("ib-reader-text-layer");
@@ -51332,13 +51337,13 @@ var PdfFlow = import_react22.default.memo(function PdfFlow2({ doc, side, zoom, a
     const onWheel = (event) => {
       if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
       event.preventDefault();
-      const delta = -event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 80 : 1), state4 = wheel.current, now = performance.now();
-      if (now - state4.time > 400 || state4.amount && Math.sign(state4.amount) !== Math.sign(delta)) state4.amount = 0;
-      state4.time = now;
-      state4.amount += delta;
-      const steps = Math.trunc(state4.amount / 80);
+      const delta = -event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 80 : 1), state5 = wheel.current, now = performance.now();
+      if (now - state5.time > 400 || state5.amount && Math.sign(state5.amount) !== Math.sign(delta)) state5.amount = 0;
+      state5.time = now;
+      state5.amount += delta;
+      const steps = Math.trunc(state5.amount / 80);
       if (!steps) return;
-      state4.amount -= steps * 80;
+      state5.amount -= steps * 80;
       current.current.onWheelZoom?.(steps);
     };
     flow.addEventListener("wheel", onWheel, { passive: false });
@@ -59734,7 +59739,7 @@ function ReaderBody({ useTabInfo, renderFactorySlot, sessionId }) {
   return h(ReaderDocument, { key: address, address, request, runtime, renderFactorySlot, sessionId });
 }
 function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, sessionId }) {
-  const [state4, setState] = (0, import_react25.useState)({ loading: true }), [doc, setDoc] = (0, import_react25.useState)(null), [zhDoc, setZhDoc] = (0, import_react25.useState)(null), [mode, setMode] = (0, import_react25.useState)("original");
+  const [state5, setState] = (0, import_react25.useState)({ loading: true }), [doc, setDoc] = (0, import_react25.useState)(null), [zhDoc, setZhDoc] = (0, import_react25.useState)(null), [mode, setMode] = (0, import_react25.useState)("original");
   const [error, setError] = (0, import_react25.useState)(""), [busy, setBusy] = (0, import_react25.useState)(false), [query, setQuery] = (0, import_react25.useState)(""), [refresh, setRefresh] = (0, import_react25.useState)(0);
   const [linked, setLinked] = (0, import_react25.useState)(true), [stacked, setStacked] = (0, import_react25.useState)(false), [hand, setHand] = (0, import_react25.useState)(true), [textLayer, setTextLayer] = (0, import_react25.useState)(false), [annotationsOn, setAnnotationsOn] = (0, import_react25.useState)(true), [annotationDraft, setAnnotationDraft] = (0, import_react25.useState)(null), [annotationQuestion, setAnnotationQuestion] = (0, import_react25.useState)(""), [regionMode, setRegionMode] = (0, import_react25.useState)(false), [tocSignal, setTocSignal] = (0, import_react25.useState)(0);
   const selectTool = (next) => {
@@ -59782,8 +59787,8 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     host2.remove();
   }, [host2]);
   (0, import_react25.useEffect)(() => {
-    if (state4.format === "pdf") window.dispatchEvent(new Event("ibm-lab:hide-chat"));
-  }, [state4.format]);
+    if (state5.format === "pdf") window.dispatchEvent(new Event("ibm-lab:hide-chat"));
+  }, [state5.format]);
   (0, import_react25.useLayoutEffect)(() => {
     host2.dataset.fullscreen = String(mode === "dual");
     const destination = mode === "dual" ? document.body : slot.current;
@@ -59819,7 +59824,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     return () => {
       alive = false;
     };
-  }, [key2, refresh, state4.translation?.status]);
+  }, [key2, refresh, state5.translation?.status]);
   (0, import_react25.useEffect)(() => {
     let alive = true, task, port, range, opened;
     scroll.current.reset();
@@ -59886,7 +59891,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       });
     };
   }, [key2, refresh]);
-  const translation = state4.translation, tid = translation?.id, readable = translation?.status === "completed" ? translation : state4.completedTranslation, readingId = readable?.id;
+  const translation = state5.translation, tid = translation?.id, readable = translation?.status === "completed" ? translation : state5.completedTranslation, readingId = readable?.id;
   (0, import_react25.useEffect)(() => {
     if (!tid) return;
     let alive = true, timer;
@@ -59907,7 +59912,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     };
   }, [key2, tid]);
   (0, import_react25.useEffect)(() => {
-    if (state4.loading || !wantTranslation || !readingId) return;
+    if (state5.loading || !wantTranslation || !readingId) return;
     let alive = true, task, range, opened, loaded = false;
     setError("");
     setZhError("");
@@ -59950,7 +59955,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
         });
       }
     };
-  }, [key2, refresh, readingId, wantTranslation, state4.loading, translationAttempt]);
+  }, [key2, refresh, readingId, wantTranslation, state5.loading, translationAttempt]);
   const changeMode = (next) => {
     if (next === "zh" || next === "dual") {
       setWantTranslation(true);
@@ -60063,7 +60068,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     return !material || (side === "original" ? material.id === (request.kind ?? "pdf") && !material.translationId && material.format === "pdf" : Boolean(material.translationId) && material.translationId === readingId && material.kind === request.kind);
   };
   const panePdf = (side) => builtin(side) ? side === "zh" ? zhDoc : doc : materialDocs[side];
-  const regionAvailable = state4.format === "pdf" && Boolean(doc) && (mode === "original" || mode === "dual" && builtin("original"));
+  const regionAvailable = state5.format === "pdf" && Boolean(doc) && (mode === "original" || mode === "dual" && builtin("original"));
   (0, import_react25.useEffect)(() => {
     if (regionMode && !regionAvailable) selectTool("hand");
   }, [regionMode, regionAvailable]);
@@ -60097,15 +60102,15 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
         "div",
         { className: "ib-pdf-viewport" },
         builtin(side) ? h(PdfFlow, { ...props, doc: side === "zh" ? zhDoc : doc, failed: side === "zh" && !!zhError }) : material?.format === "zip" ? h(ZipMaterial, { key: material.id, material, request, onDocument, ...props }) : h(PdfMaterial, { key: material.id, material, request, onDocument, ...props }),
-        side === "original" && builtin("original") && state4.format === "pdf" ? h(ReaderAnnotations, { call, request, doc, flowRef: left, zoom: zoom.original, active: mode === "original" || mode === "dual", enabled: annotationsOn || regionMode || Boolean(annotationDraft) || textLayer, panelVisible: annotationsOn, textLayer, draft: annotationDraft, setDraft: setAnnotationDraft, draftQuestion: annotationQuestion, setDraftQuestion: setAnnotationQuestion, onCreated: () => setAnnotationsOn(true), hand, regionMode, openTocSignal: tocSignal, page: pages.original, railHost, onRegionDone: () => selectTool("hand") }) : null,
+        side === "original" && builtin("original") && state5.format === "pdf" ? h(ReaderAnnotations, { call, request, doc, flowRef: left, zoom: zoom.original, active: mode === "original" || mode === "dual", enabled: annotationsOn || regionMode || Boolean(annotationDraft) || textLayer, panelVisible: annotationsOn, textLayer, draft: annotationDraft, setDraft: setAnnotationDraft, draftQuestion: annotationQuestion, setDraftQuestion: setAnnotationQuestion, onCreated: () => setAnnotationsOn(true), hand, regionMode, openTocSignal: tocSignal, page: pages.original, railHost, onRegionDone: () => selectTool("hand") }) : null,
         h("span", { className: "ib-pdf-page-indicator" }, pages[side] + " / " + (panePdf(side)?.numPages ?? "…"))
       ),
-      side === "original" && builtin("original") && state4.format === "pdf" ? h("div", { className: "ib-anno-rail-host", ref: setRailHost }) : null
+      side === "original" && builtin("original") && state5.format === "pdf" ? h("div", { className: "ib-anno-rail-host", ref: setRailHost }) : null
     );
     return h("section", { className: "ib-pdf-pane", key: side, "data-side": side, hidden: !active, "aria-busy": active && viewLoading[side] }, body);
   };
   const sharedControls = [
-    translation?.status !== "completed" ? button(["queued", "running"].includes(translation?.status) ? "翻译中…" : "翻译", () => void translate(), busy || state4.sourceFormat !== "pdf" || ["queued", "running"].includes(translation?.status)) : null,
+    translation?.status !== "completed" ? button(["queued", "running"].includes(translation?.status) ? "翻译中…" : "翻译", () => void translate(), busy || state5.sourceFormat !== "pdf" || ["queued", "running"].includes(translation?.status)) : null,
     ["queued", "running"].includes(translation?.status) ? button("取消翻译", async () => {
       try {
         const result = await call("tasks_translation_cancel", { ...request, translationId: tid });
@@ -60132,7 +60137,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       if (e.key === "Enter") void search().catch(onError);
     } })),
     button(icon2("search"), () => void search().catch(onError), !controlPdf, "查找"),
-    h("button", { type: "button", className: "ib-anno-toggle", "aria-pressed": annotationsOn ? "true" : "false", disabled: !doc || state4.format !== "pdf", onClick: () => setAnnotationsOn((value) => !value), title: "显示/隐藏原文批注" }, "批注", h("i", { "data-on": annotationsOn ? "true" : "false" })),
+    h("button", { type: "button", className: "ib-anno-toggle", "aria-pressed": annotationsOn ? "true" : "false", disabled: !doc || state5.format !== "pdf", onClick: () => setAnnotationsOn((value) => !value), title: "显示/隐藏原文批注" }, "批注", h("i", { "data-on": annotationsOn ? "true" : "false" })),
     h("div", { className: "ib-toolbar-group ib-toolbar-pages" }, button(icon2("previous"), () => navigate(controlSide, pages[controlSide] - 1), !controlPdf || pages[controlSide] <= 1, false, "上一页"), h("input", { "aria-label": "PDF 页码", type: "number", min: 1, max: controlPdf?.numPages ?? 1, value: pages[controlSide], onChange: (event) => navigate(controlSide, Number(event.target.value)) }), h("small", null, "/ " + (controlPdf?.numPages ?? "…")), button(icon2("next"), () => navigate(controlSide, pages[controlSide] + 1), !controlPdf || pages[controlSide] >= controlPdf.numPages, false, "下一页")),
     button(icon2("download"), () => void save(controlSide).catch(onError), !controlPdf && !controlMaterial?.officeKind, false, "下载" + (controlMaterial?.officeKind === "docx" ? "精读报告（.docx）" : controlMaterial?.officeKind === "pptx" ? "PPT（.pptx）" : controlMaterial?.label ?? "当前文献"))
   ];
@@ -60140,15 +60145,15 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   const content = h(
     "div",
     { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn && (mode !== "dual" || builtin("original")) ? "true" : "false" },
-    state4.loading ? loading("正在读取已归档文献…") : state4.error && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-error", role: "alert" }, "无法打开文献：" + state4.error) : h(
+    state5.loading ? loading("正在读取已归档文献…") : state5.error && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-error", role: "alert" }, "无法打开文献：" + state5.error) : h(
       import_react25.default.Fragment,
       null,
-      h("header", { className: "ib-reader-header" }, h("span", { title: state4.title }, state4.title), mode === "dual" ? button("退出全屏", exitDual) : null),
+      h("header", { className: "ib-reader-header" }, h("span", { title: state5.title }, state5.title), mode === "dual" ? button("退出全屏", exitDual) : null),
       controls2,
       error ? h("div", { className: "ib-reader-error", role: "alert" }, error) : null,
       translation && translation.status !== "completed" ? h("small", { className: "ib-reader-status" }, translation.stage + (translation.totalBlocks ? ` · ${translation.completedBlocks ?? 0}/${translation.totalBlocks} 段` : "") + (translation.error ? " · " + translation.error : "")) : null,
-      state4.format === "pdf" || mode === "dual" || ["report", "ppt"].includes(mode) ? h("div", { className: "ib-pdf-panes", "data-stacked": stacked && mode === "dual" || void 0 }, pane("original"), pane("zh"), modeLoading ? h("div", { className: "ib-reader-view-status", role: "status", "aria-live": "polite" }, spinner(), "正在加载" + (mode === "dual" ? "对照视图" : mode === "zh" ? "译文" : mode === "report" ? "精读" : mode === "ppt" ? "PPT" : "原文") + "…") : null) : null,
-      state4.format === "zip" && mode !== "dual" && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-files" }, button("保存 SI", () => void save("original").catch(onError)), h("p", null, "SI 文件列表"), (state4.entries ?? []).map((entry) => h("div", { key: entry.index }, entry.name, " · " + Math.round(entry.bytes / 1024) + " KB", entry.pdf ? button("阅读 PDF", async () => {
+      state5.format === "pdf" || mode === "dual" || ["report", "ppt"].includes(mode) ? h("div", { className: "ib-pdf-panes", "data-stacked": stacked && mode === "dual" || void 0 }, pane("original"), pane("zh"), modeLoading ? h("div", { className: "ib-reader-view-status", role: "status", "aria-live": "polite" }, spinner(), "正在加载" + (mode === "dual" ? "对照视图" : mode === "zh" ? "译文" : mode === "report" ? "精读" : mode === "ppt" ? "PPT" : "原文") + "…") : null) : null,
+      state5.format === "zip" && mode !== "dual" && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-files" }, button("保存 SI", () => void save("original").catch(onError)), h("p", null, "SI 文件列表"), (state5.entries ?? []).map((entry) => h("div", { key: entry.index }, entry.name, " · " + Math.round(entry.bytes / 1024) + " KB", entry.pdf ? button("阅读 PDF", async () => {
         try {
           const file = await call("tasks_reader_zip_pdf", { ...request, index: entry.index }), pdf = await pdfTypes().getDocument({ data: decode2(file.base64), ...pdfResources(call) }).promise;
           extraDocs.current.add(pdf);
@@ -60158,14 +60163,14 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
           onError(error2);
         }
       }) : null))) : null,
-      state4.sourceFormat === "zip" && state4.format === "pdf" ? button("返回 SI 文件列表", () => {
+      state5.sourceFormat === "zip" && state5.format === "pdf" ? button("返回 SI 文件列表", () => {
         setDoc(null);
         void doc?.destroy().catch(() => {
         });
         extraDocs.current.delete(doc);
         setState((old) => ({ ...old, format: "zip" }));
       }) : null,
-      state4.format === "unsupported" && mode !== "dual" && !["report", "ppt"].includes(mode) ? h("p", null, "此格式请保存后使用对应软件打开。", button("保存材料", () => void save("original").catch(onError))) : null
+      state5.format === "unsupported" && mode !== "dual" && !["report", "ppt"].includes(mode) ? h("p", null, "此格式请保存后使用对应软件打开。", button("保存材料", () => void save("original").catch(onError))) : null
     )
   );
   return h(import_react25.default.Fragment, null, h("div", { className: "ib-reader-mount" }, h("div", { ref: slot, className: "ib-reader-slot", hidden: mode === "dual" }), mode === "dual" ? h("div", { className: "ib-reader" }, "材料对照已全屏打开", button("返回侧栏", exitDual)) : null), import_react_dom5.default.createPortal(content, host2));
@@ -60412,7 +60417,7 @@ function LiteraturePane(props) {
   const sessionId = props.sessionId ?? list.current;
   const cwd = (sessionId ? list.byId[sessionId]?.cwd : "") || "";
   const [revision, setRevision] = (0, import_react26.useState)(0);
-  const [state4, setState] = (0, import_react26.useState)({ phase: "idle", loading: false, error: "", project: null, workspace: null, reviews: [] });
+  const [state5, setState] = (0, import_react26.useState)({ phase: "idle", loading: false, error: "", project: null, workspace: null, reviews: [] });
   const [notice, setNotice] = (0, import_react26.useState)("");
   const [pendingCapture, setPendingCapture] = (0, import_react26.useState)(null);
   const [bridgePrompt, setBridgePrompt] = (0, import_react26.useState)(null);
@@ -60487,14 +60492,14 @@ function LiteraturePane(props) {
   };
   const openBundle = async (bundle) => {
     try {
-      await sidebarRight.openResource(readerAddress2({ projectId: state4.project.id, bundleId: bundle.id }));
+      await sidebarRight.openResource(readerAddress2({ projectId: state5.project.id, bundleId: bundle.id }));
       if (!sidebarRight.isExpanded()) sidebarRight.toggleExpanded();
     } catch (error) {
       setNotice(error.message || String(error));
     }
   };
   const openCapture = async (bundle, kind) => {
-    const result = await call("manual_capture_browser", { projectId: state4.project.id, bundleId: bundle.id, kind });
+    const result = await call("manual_capture_browser", { projectId: state5.project.id, bundleId: bundle.id, kind });
     if (result?.needsBridge) {
       setBridgePrompt({ bundle, kind, reason: result.bridge?.reason ?? "" });
       setNotice(t("captureNeedsBridge"));
@@ -60536,7 +60541,7 @@ function LiteraturePane(props) {
       setCapturingKey("");
     }
   };
-  const literature = state4.workspace?.literature ?? null;
+  const literature = state5.workspace?.literature ?? null;
   const searches = literature?.searches ?? [];
   const bundles = literature?.bundles ?? [];
   const reports = literature?.reports ?? [];
@@ -60544,7 +60549,7 @@ function LiteraturePane(props) {
     [t("searchCount"), searches.length],
     [t("bundleCount"), bundles.length],
     [t("reportCount"), reports.length],
-    [t("reviewCount"), state4.reviews.length]
+    [t("reviewCount"), state5.reviews.length]
   ];
   return h3(
     "div",
@@ -60559,9 +60564,9 @@ function LiteraturePane(props) {
         "div",
         { style: { flex: 1, minWidth: 0 } },
         h3("strong", { style: { fontSize: 14 } }, t("literature")),
-        h3("div", { style: { marginTop: 2, fontSize: 10.5, color: color.secondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: cwd }, state4.project?.name ?? (cwd || t("noWorkspace")))
+        h3("div", { style: { marginTop: 2, fontSize: 10.5, color: color.secondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: cwd }, state5.project?.name ?? (cwd || t("noWorkspace")))
       ),
-      h3(import_dsh_client_ui_primitives2.Button, { size: "sm", variant: "outline", onClick: reload, disabled: state4.loading, title: t("refresh") }, state4.loading ? t("reading") : t("refresh"))
+      h3(import_dsh_client_ui_primitives2.Button, { size: "sm", variant: "outline", onClick: reload, disabled: state5.loading, title: t("refresh") }, state5.loading ? t("reading") : t("refresh"))
     ),
     notice ? h3("div", { style: { marginTop: 8, fontSize: 11, color: color.secondary } }, notice) : null,
     bridgePrompt ? h3(
@@ -60582,9 +60587,9 @@ function LiteraturePane(props) {
       { style: { marginTop: 8, fontSize: 11, color: color.secondary } },
       fill(t("capturePending"), { kind: pendingCapture.kind === "pdf" ? t("capturePdf") : t("captureSi") })
     ) : null,
-    state4.error ? h3("div", { style: { marginTop: 10 } }, h3(ErrorBox, { message: state4.error })) : null,
-    state4.phase === "no-cwd" ? h3("div", { style: { marginTop: 12 } }, h3(Empty, null, t("noWorkspace"))) : null,
-    state4.phase === "unbound" ? h3(
+    state5.error ? h3("div", { style: { marginTop: 10 } }, h3(ErrorBox, { message: state5.error })) : null,
+    state5.phase === "no-cwd" ? h3("div", { style: { marginTop: 12 } }, h3(Empty, null, t("noWorkspace"))) : null,
+    state5.phase === "unbound" ? h3(
       "div",
       { style: { marginTop: 12, display: "grid", gap: 10 } },
       h3(Empty, null, t("unbound")),
@@ -60594,7 +60599,7 @@ function LiteraturePane(props) {
         h3(import_dsh_client_ui_primitives2.Button, { size: "sm", variant: "primary", onClick: createProject }, t("createProject"))
       )
     ) : null,
-    state4.phase === "ready" ? h3(
+    state5.phase === "ready" ? h3(
       import_react26.default.Fragment,
       null,
       h3(
@@ -60636,53 +60641,49 @@ function LiteraturePane(props) {
       ),
       h3(
         Section,
-        { title: t("reviews"), hint: state4.reviews.length ? countHint(t, "reviewHint", state4.reviews.length) : "" },
-        state4.reviews.length ? state4.reviews.map((review) => h3(Row, {
+        { title: t("reviews"), hint: state5.reviews.length ? countHint(t, "reviewHint", state5.reviews.length) : "" },
+        state5.reviews.length ? state5.reviews.map((review) => h3(Row, {
           key: review.id,
           title: review.title || review.id,
           meta: [review.runStatus, review.stage || review.phase, review.updatedAt ? String(review.updatedAt).slice(0, 16).replace("T", " ") : ""].filter(Boolean).join(" · ")
         })) : h3(Empty, null, t("noReviews"))
       )
     ) : null,
-    state4.phase === "idle" ? h3("div", { style: { marginTop: 12 } }, h3(Empty, null, t("loadingProject"))) : null
+    state5.phase === "idle" ? h3("div", { style: { marginTop: 12 } }, h3(Empty, null, t("loadingProject"))) : null
   );
 }
 function registerLiteratureEntry(surface, call, t) {
   const disposers = [];
-  let entryDispose;
+  let typeDispose;
+  let syncedMode;
   let closed = false;
   const sync = (mode = currentMode()) => {
-    if (closed) return;
-    entryDispose?.();
-    entryDispose = void 0;
-    if (mode !== "normal") return;
-    const tab = surface.effect(
+    if (closed || mode === syncedMode) return;
+    syncedMode = mode;
+    typeDispose?.();
+    typeDispose = surface.effect(
       () => surface.sidebarRightTabs.register({
         id: ENTRY_ID,
         kind: ENTRY_ID,
         title: () => t("literature"),
-        guide: [{ id: ENTRY_ID, order: 40, title: () => t("literature"), description: () => t("literatureGuide") }]
+        ...mode === "normal" ? { guide: [{ id: ENTRY_ID, order: 40, title: () => t("literature"), description: () => t("literatureGuide") }] } : {}
       }),
       "iBM literature sidebar tab"
     );
-    const body = surface.effect(
-      () => surface.slots.inject("sidebar.right.pane.tab", () => surface.slots.register(
-        { name: "sidebar.right.pane.tab", key: ENTRY_ID, inject: () => ({ call, sidebarRight: surface.sidebarRight, sessions: surface.sessions, t }) },
-        LiteraturePane
-      )),
-      "iBM literature sidebar content"
-    );
-    entryDispose = () => {
-      tab?.();
-      body?.();
-    };
   };
   sync();
   disposers.push(surface.effect(() => subscribeMode(sync), "iBM literature sidebar mode"));
+  disposers.push(surface.effect(
+    () => surface.slots.inject("sidebar.right.pane.tab", () => surface.slots.register(
+      { name: "sidebar.right.pane.tab", key: ENTRY_ID, inject: () => ({ call, sidebarRight: surface.sidebarRight, sessions: surface.sessions, t }) },
+      LiteraturePane
+    )),
+    "iBM literature sidebar content"
+  ));
   return () => {
     closed = true;
     for (const dispose of disposers) dispose?.();
-    entryDispose?.();
+    typeDispose?.();
   };
 }
 
