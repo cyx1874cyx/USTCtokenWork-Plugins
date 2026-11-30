@@ -50247,6 +50247,9 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const selectedTranslation = selectedReport ? (selectedBundle.translations ?? []).filter((row) => row.kind === "pdf" && (!selectedBundle.pdfSha256 || row.sourceSha256 === selectedBundle.pdfSha256)).at(-1) : null;
   const selectedTranslationDone = selectedTranslation?.status === "completed";
   const selectedTranslationBusy = ["queued", "running"].includes(selectedTranslation?.status);
+  const selectedTranslationFailed = selectedTranslation?.status === "failed";
+  const selectedTranslationPercent = selectedTranslationBusy && selectedTranslation?.totalBlocks ? Math.min(100, Math.round((selectedTranslation.completedBlocks ?? 0) / selectedTranslation.totalBlocks * 100)) : null;
+  const selectedTranslationStage = selectedTranslationBusy ? selectedTranslationPercent !== null ? `进行中 · ${selectedTranslation.completedBlocks ?? 0}/${selectedTranslation.totalBlocks} 段` : selectedTranslation?.stage || "进行中…" : "";
   const selectedPresentation = selectedReport ? presentationByReport[selectedReport.id] : null;
   const selectedReadingDone = Boolean(selectedReport?.docxPath);
   const selectedPptDone = Boolean(selectedPresentation?.pptxPath);
@@ -50268,6 +50271,15 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(stop);
     };
   }, [watchPpt, onChanged]);
+  (0, import_react20.useEffect)(() => {
+    if (!selectedTranslationBusy) return void 0;
+    const timer = setInterval(() => onChanged?.(), 4e3);
+    const stop = setTimeout(() => clearInterval(timer), 60 * 60 * 1e3);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(stop);
+    };
+  }, [selectedTranslationBusy, selectedTranslation?.id, onChanged]);
   (0, import_react20.useEffect)(() => {
     if (selectedReadingDone) setWatchReading(false);
   }, [selectedReadingDone]);
@@ -50409,7 +50421,8 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       "section",
       { className: "ib-lit-detail-section" },
       h("div", { className: "ib-lit-detail-section-head" }, h("h4", null, "翻译")),
-      h("div", { className: "ib-lit-file-row" }, h("span", { className: "ib-lit-file-icon" }, "文"), h("div", null, h("b", null, "全文翻译"), h("small", null, selectedTranslationDone ? "已完成" : selectedTranslationBusy ? "进行中…" : "待翻译")), h("button", { type: "button", className: "ib-lit-mini-btn", disabled: !selectedPdfUrl || selectedTranslationBusy, onClick: (event) => selectedTranslationDone ? void openReader({ projectId, bundleId: selectedBundle.id, kind: "pdf", mode: "zh" }).catch((reason) => notify(reason.message)) : translateSelected(event) }, selectedTranslationDone ? "查看译文" : selectedTranslationBusy ? "翻译中…" : "开始翻译"))
+      h("div", { className: "ib-lit-file-row" }, h("span", { className: "ib-lit-file-icon" }, "文"), h("div", null, h("b", null, "全文翻译"), h("small", { title: selectedTranslationBusy ? selectedTranslation?.stage : selectedTranslationFailed ? selectedTranslation?.error : void 0 }, selectedTranslationDone ? "已完成" : selectedTranslationBusy ? selectedTranslationStage : selectedTranslationFailed ? "翻译失败，可重试" : "待翻译")), h("button", { type: "button", className: "ib-lit-mini-btn", disabled: !selectedPdfUrl || selectedTranslationBusy, onClick: (event) => selectedTranslationDone ? void openReader({ projectId, bundleId: selectedBundle.id, kind: "pdf", mode: "zh" }).catch((reason) => notify(reason.message)) : translateSelected(event) }, selectedTranslationDone ? "查看译文" : selectedTranslationBusy ? "翻译中…" : selectedTranslationFailed ? "重试翻译" : "开始翻译")),
+      selectedTranslationPercent !== null ? h("div", { className: "ib-lit-translate-progress", role: "progressbar", "aria-label": "翻译进度", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": selectedTranslationPercent }, h("i", { style: { width: `${selectedTranslationPercent}%` } })) : null
     ),
     h(
       "div",
@@ -60126,7 +60139,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       h("header", { className: "ib-reader-header" }, h("span", { title: state4.title }, state4.title), mode === "dual" ? button("退出全屏", exitDual) : null),
       controls2,
       error ? h("div", { className: "ib-reader-error", role: "alert" }, error) : null,
-      translation && translation.status !== "completed" ? h("small", { className: "ib-reader-status" }, translation.stage + (translation.totalBlocks ? ` · ${translation.completedBlocks ?? 0}/${translation.totalBlocks} 段` : "") + (translation.error ? " · " + translation.error : "")) : null,
+      translation?.status === "failed" ? h("small", { className: "ib-reader-status", role: "alert" }, "翻译失败：" + (translation.error || translation.stage || "请重新翻译")) : null,
       state4.format === "pdf" || mode === "dual" || ["report", "ppt"].includes(mode) ? h("div", { className: "ib-pdf-panes", "data-stacked": stacked && mode === "dual" || void 0 }, pane("original"), pane("zh"), modeLoading ? h("div", { className: "ib-reader-view-status", role: "status", "aria-live": "polite" }, spinner(), "正在加载" + (mode === "dual" ? "对照视图" : mode === "zh" ? "译文" : mode === "report" ? "精读" : mode === "ppt" ? "PPT" : "原文") + "…") : null) : null,
       state4.format === "zip" && mode !== "dual" && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-files" }, button("保存 SI", () => void save("original").catch(onError)), h("p", null, "SI 文件列表"), (state4.entries ?? []).map((entry) => h("div", { key: entry.index }, entry.name, " · " + Math.round(entry.bytes / 1024) + " KB", entry.pdf ? button("阅读 PDF", async () => {
         try {

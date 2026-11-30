@@ -217,6 +217,8 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-lit-file-row>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .ib-lit-file-row b{font:600 14px/1.2 var(--ib-font,system-ui)}
 .ib-lit-file-row small{font:400 12px/1.2 var(--ib-font,system-ui);color:var(--ib-muted)}
+.ib-lit-translate-progress{height:4px;margin:-4px 0 8px;border-radius:999px;background:#e3ede8;overflow:hidden}
+.ib-lit-translate-progress i{display:block;height:100%;border-radius:inherit;background:var(--ib-accent);transition:width .3s ease}
 .ib-lit-file-icon{width:22px;text-align:center;color:var(--ib-accent)}
 .ib-lit-dot{width:7px;height:7px;border-radius:50%;background:var(--ib-muted);flex:none}
 .ib-lit-dot[data-ready=true]{background:var(--ib-accent)}

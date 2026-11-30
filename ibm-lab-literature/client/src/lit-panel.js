@@ -768,6 +768,9 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 			const selectedTranslation = selectedReport ? (selectedBundle.translations ?? []).filter((row) => row.kind === 'pdf' && (!selectedBundle.pdfSha256 || row.sourceSha256 === selectedBundle.pdfSha256)).at(-1) : null;
 			const selectedTranslationDone = selectedTranslation?.status === 'completed';
 			const selectedTranslationBusy = ['queued', 'running'].includes(selectedTranslation?.status);
+			const selectedTranslationFailed = selectedTranslation?.status === 'failed';
+			const selectedTranslationPercent = selectedTranslationBusy && selectedTranslation?.totalBlocks ? Math.min(100, Math.round((selectedTranslation.completedBlocks ?? 0) / selectedTranslation.totalBlocks * 100)) : null;
+			const selectedTranslationStage = selectedTranslationBusy ? (selectedTranslationPercent !== null ? `进行中 · ${selectedTranslation.completedBlocks ?? 0}/${selectedTranslation.totalBlocks} 段` : selectedTranslation?.stage || '进行中…') : '';
 			const selectedPresentation = selectedReport ? presentationByReport[selectedReport.id] : null;
 			const selectedReadingDone = Boolean(selectedReport?.docxPath);
 			const selectedPptDone = Boolean(selectedPresentation?.pptxPath);
@@ -783,6 +786,12 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				const stop = setTimeout(() => setWatchPpt(false), 10 * 60 * 1000);
 				return () => { clearInterval(timer); clearTimeout(stop); };
 			}, [watchPpt, onChanged]);
+			useEffect(() => {
+				if (!selectedTranslationBusy) return undefined;
+				const timer = setInterval(() => onChanged?.(), 4000);
+				const stop = setTimeout(() => clearInterval(timer), 60 * 60 * 1000);
+				return () => { clearInterval(timer); clearTimeout(stop); };
+			}, [selectedTranslationBusy, selectedTranslation?.id, onChanged]);
 			useEffect(() => { if (selectedReadingDone) setWatchReading(false); }, [selectedReadingDone]);
 			useEffect(() => { if (selectedPptDone) setWatchPpt(false); }, [selectedPptDone]);
 			const startReadingNote = () => {
@@ -863,7 +872,8 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 					captureHintNode(selectedBundle?.id),
 				h('section', { className: 'ib-lit-detail-section' },
 					h('div', { className: 'ib-lit-detail-section-head' }, h('h4', null, '翻译')),
-					h('div', { className: 'ib-lit-file-row' }, h('span', { className: 'ib-lit-file-icon' }, '文'), h('div', null, h('b', null, '全文翻译'), h('small', null, selectedTranslationDone ? '已完成' : selectedTranslationBusy ? '进行中…' : '待翻译')), h('button', { type: 'button', className: 'ib-lit-mini-btn', disabled: !selectedPdfUrl || selectedTranslationBusy, onClick: (event) => selectedTranslationDone ? void openReader({ projectId, bundleId: selectedBundle.id, kind: 'pdf', mode: 'zh' }).catch((reason) => notify(reason.message)) : translateSelected(event) }, selectedTranslationDone ? '查看译文' : selectedTranslationBusy ? '翻译中…' : '开始翻译'))),
+					h('div', { className: 'ib-lit-file-row' }, h('span', { className: 'ib-lit-file-icon' }, '文'), h('div', null, h('b', null, '全文翻译'), h('small', { title: selectedTranslationBusy ? selectedTranslation?.stage : selectedTranslationFailed ? selectedTranslation?.error : undefined }, selectedTranslationDone ? '已完成' : selectedTranslationBusy ? selectedTranslationStage : selectedTranslationFailed ? '翻译失败，可重试' : '待翻译')), h('button', { type: 'button', className: 'ib-lit-mini-btn', disabled: !selectedPdfUrl || selectedTranslationBusy, onClick: (event) => selectedTranslationDone ? void openReader({ projectId, bundleId: selectedBundle.id, kind: 'pdf', mode: 'zh' }).catch((reason) => notify(reason.message)) : translateSelected(event) }, selectedTranslationDone ? '查看译文' : selectedTranslationBusy ? '翻译中…' : selectedTranslationFailed ? '重试翻译' : '开始翻译')),
+					selectedTranslationPercent !== null ? h('div', { className: 'ib-lit-translate-progress', role: 'progressbar', 'aria-label': '翻译进度', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': selectedTranslationPercent }, h('i', { style: { width: `${selectedTranslationPercent}%` } })) : null),
 				h('div', { className: 'ib-lit-detail-actions' },
 					h('button', { type: 'button', className: 'ib-lit-primary', disabled: !selectedPdfUrl, title: selectedPdfUrl ? '开始阅读' : '未获取正文，暂时无法阅读', onClick: openSelectedPdf }, h(BookSvg, null), selectedPdfUrl ? '开始阅读' : '在线浏览'),
 					h('button', { type: 'button', className: 'ib-lit-secondary', 'data-done': selectedReadingDone ? 'true' : 'false', disabled: !selectedPdfUrl, onClick: startReadingNote }, h(ReadingNoteSvg, null), selectedReadingDone ? '查看阅读笔记' : '阅读笔记'),
