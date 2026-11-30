@@ -74,8 +74,13 @@ if (process.env.IB_LAB_BUILD_STDOUT === "1" && !checkOnly) {
   process.stdout.write(body);
 } else if (checkOnly) {
   const current = await readFile(runtimeEntry, "utf8");
+  // 本地 pnpm 与 CI npm 的 node_modules 布局不同，esbuild 会在产物里写入
+  // node_modules/.pnpm/<pkg>/node_modules/ 前缀；比较前抹平该前缀，
+  // 仅忽略安装布局差异，不放过真实的依赖或源码变更。
   const normalizeEol = (value) => value.replace(/\r\n/g, "\n");
-  if (normalizeEol(current) !== normalizeEol(body)) {
+  const normalizeLayout = (value) => value.replace(/node_modules[\\/]\.pnpm[\\/][^\\/"']+[\\/]node_modules[\\/]/g, "node_modules/");
+  const normalizeBundle = (value) => normalizeLayout(normalizeEol(value));
+  if (normalizeBundle(current) !== normalizeBundle(body)) {
     throw new Error("client/index.js 与 client/src 不一致；请先运行 npm run build:client 并提交生成产物");
   }
   console.log(`[build:client] 一致性检查通过 → ${runtimeEntry}（${body.length} 字节）`);

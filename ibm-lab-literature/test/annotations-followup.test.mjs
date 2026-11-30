@@ -60,7 +60,9 @@ async function setup(t, item = annotation()) {
 }
 
 async function settle(service, id = annotationId) {
-	for (let attempt = 0; attempt < 200; attempt += 1) {
+	// Transport retries wait 1.5 seconds before calling the model again.
+	const deadline = performance.now() + 5000;
+	while (performance.now() < deadline) {
 		if (!service.annotationJobs.has(id)) return;
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	}

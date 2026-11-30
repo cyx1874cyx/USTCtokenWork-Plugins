@@ -50,7 +50,12 @@ if (process.env.IB_LAB_BUILD_STDOUT === "1" && !checkOnly) {
 	process.stdout.write(body);
 } else if (checkOnly) {
 	const current = await readFile(runtimeEntry, "utf8");
-	if (current.replace(/\r\n/g, "\n") !== body.replace(/\r\n/g, "\n")) {
+	// 本地 pnpm 与 CI npm 的 node_modules 布局不同，esbuild 会在产物里写入
+	// node_modules/.pnpm/<pkg>/node_modules/ 前缀；比较前抹平该前缀。
+	const normalizeLayout = (value) => value.replace(/\r\n/g, "\n")
+		.replace(/node_modules[\\/]\.pnpm[\\/][^\\/"']+[\\/]node_modules[\\/]/g, "node_modules/")
+		.replace(/(?:\.\.[\\/]|node_modules[\\/])dsh-lab-agent[\\/]/g, "dsh-lab-agent/");
+	if (normalizeLayout(current) !== normalizeLayout(body)) {
 		throw new Error(`${runtimeEntry} 与 client/src 不一致；请先运行本脚本重建`);
 	}
 	console.log(`[build-plugin-client] ${id} 一致性检查通过（${body.length} 字节）`);

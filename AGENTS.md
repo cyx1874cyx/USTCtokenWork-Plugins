@@ -1,0 +1,37 @@
+# AGENTS.md
+
+## 项目结构
+
+- `dsh-lab-agent/`：母插件（DSH 主机端插件），ESM，Node >= 20。
+- `ibm-lab-literature/`：文献子插件，运行时从 `dsh-lab-agent/*` 导入母包能力；母包是 private 包，不在 npm 上。
+- `release/`：发布产物与目录，`*.tgz` 不入库。
+- 分支流程：需求开新分支，验收关闭后再合并到 `main`；发布走 USTC GitLab，不在本仓库打 Release。
+
+## 本地校验
+
+```bash
+cd dsh-lab-agent
+npm install --legacy-peer-deps
+npm run check:client
+npm run check:setup
+npm test
+```
+
+```bash
+cd ibm-lab-literature
+npm install --legacy-peer-deps
+npm install --no-save ../dsh-lab-agent
+npm run check:client
+npm test
+```
+
+## Code Review Rules
+
+- 只报告会导致错误、回归、安全问题或数据损坏的缺陷，默认关注 P0/P1，不评论纯风格偏好。
+- `client/index.js` 是 `client/src` 的构建产物：源码改动必须同步重建，不能出现两者不一致。
+- 跨包契约：`ibm-lab-literature` 引用的 `dsh-lab-agent/*` 导出路径必须仍然存在且签名兼容。
+- 更新与发布链路：`src/mother-update/` 的签名校验、SHA256、版本号与 catalog 一致性不能被绕过或削弱。
+- 安全：检查 `exec`/`spawn` 的命令拼接注入、zip 解包路径穿越、密钥或令牌泄露、网络请求缺少超时与失败处理。
+- 兼容性：保持 ESM 与 Node >= 20；涉及 Windows 路径（盘符、`\`、`.cmd`）的分支不能被破坏。
+- 测试：新增行为应有 `node:test` 覆盖；不允许通过删除或跳过测试来让 CI 通过。
+- 依赖：不新增运行时依赖，除非现有依赖确实无法完成需求。

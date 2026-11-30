@@ -23,7 +23,10 @@ const result = await build({
 const body = result.outputFiles[0].text;
 if (process.argv.includes("--check")) {
 	const current = await readFile(output, "utf8").catch(() => null);
-	if (current !== body) {
+	// 本地 pnpm 与 CI npm 的 node_modules 布局不同，esbuild 会在产物里写入
+	// node_modules/.pnpm/<pkg>/node_modules/ 前缀；比较前抹平该前缀。
+	const normalizeLayout = (value) => (value ?? "").replace(/node_modules[\\/]\.pnpm[\\/][^\\/"']+[\\/]node_modules[\\/]/g, "node_modules/");
+	if (normalizeLayout(current) !== normalizeLayout(body)) {
 		process.stderr.write("[build:setup] 一致性检查失败，请运行 pnpm build:setup\n");
 		process.exit(1);
 	}
