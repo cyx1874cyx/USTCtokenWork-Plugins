@@ -6,7 +6,7 @@ export function LiteratureProjectPanel(props) {
 	const [snapshot, setSnapshot] = useState(null);
 	const [error, setError] = useState("");
 	const sequence = useRef(0);
-	const refresh = useCallback(async () => {
+	const refresh = useCallback(async ({ background = false } = {}) => {
 		const request = ++sequence.current;
 		try {
 			const data = await call("literature_workspace", { request: { projectId } });
@@ -15,7 +15,7 @@ export function LiteratureProjectPanel(props) {
 				setError("");
 			}
 		} catch (reason) {
-			if (request === sequence.current) setError(reason.message ?? String(reason));
+			if (request === sequence.current && !background) setError(reason.message ?? String(reason));
 		}
 	}, [call, projectId]);
 	useEffect(() => {

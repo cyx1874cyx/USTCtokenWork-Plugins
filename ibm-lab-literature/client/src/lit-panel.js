@@ -117,7 +117,7 @@ function DatabaseRow({ id, name, value, status, call, projectId, onChange, onSav
 				} catch (error) { onMessage(error.message); }
 			} }, '保存')));
 }
-export function LitPanel({ projectId, searches, reports, bundles, presentations, call, notify, onRequestArtifact, onOpenConversation, onChanged, headerTarget = null, onHideChat = null, onShowChat = null, onStartSearchChat = null, onStartReviewChat = null, searchRevision }) {
+export function LitPanel({ projectId, searches, reports, bundles, presentations, call, notify, onRequestArtifact, onOpenConversation, onChanged, headerTarget = null, onHideChat = null, onShowChat = null, onStartSearchChat = null, onStartReviewChat = null, searchRevision, active = true }) {
 			const titleByBundle = bundleIndex(bundles);
 			const bundleById = bundleRecordIndex(bundles);
 			const presentationByReport = {};
@@ -768,6 +768,19 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 			const selectedTranslation = selectedReport ? (selectedBundle.translations ?? []).filter((row) => row.kind === 'pdf' && (!selectedBundle.pdfSha256 || row.sourceSha256 === selectedBundle.pdfSha256)).at(-1) : null;
 			const selectedTranslationDone = selectedTranslation?.status === 'completed';
 			const selectedTranslationBusy = ['queued', 'running'].includes(selectedTranslation?.status);
+			const selectedTranslationFailed = selectedTranslation?.status === 'failed';
+			const selectedTranslationPaused = selectedTranslation?.status === 'paused';
+			const selectedTranslationCancelled = selectedTranslation?.status === 'cancelled';
+			const selectedTranslationStarting = busy[`translation:${selectedBundle?.id}`];
+			const completedBlocks = selectedTranslation?.completedBlocks ?? 0;
+			const totalBlocks = selectedTranslation?.totalBlocks ?? 0;
+			const selectedTranslationPercent = selectedTranslationBusy && selectedTranslation.phase !== 'extracting' && totalBlocks > 0
+				? Math.min(100, Math.floor(completedBlocks / totalBlocks * 100))
+				: undefined;
+			const selectedTranslationStage = selectedTranslationPercent === undefined
+				? selectedTranslation?.stage || '进行中…'
+				: `进行中 · ${completedBlocks}/${totalBlocks} 段`;
+			const showDetail = litTab === 'reading' && Boolean(selectedReport);
 			const selectedPresentation = selectedReport ? presentationByReport[selectedReport.id] : null;
 			const selectedReadingDone = Boolean(selectedReport?.docxPath);
 			const selectedPptDone = Boolean(selectedPresentation?.pptxPath);
@@ -783,6 +796,21 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				const stop = setTimeout(() => setWatchPpt(false), 10 * 60 * 1000);
 				return () => { clearInterval(timer); clearTimeout(stop); };
 			}, [watchPpt, onChanged]);
+			useEffect(() => {
+				if (!active || !showDetail || !selectedTranslationBusy || !onChanged) return undefined;
+				let disposed = false;
+				const poll = async () => {
+					try {
+						await onChanged({ background: true });
+					} catch {
+						// Retry on the next tick while the detail remains visible.
+					} finally {
+						if (!disposed) timer = setTimeout(poll, 4000);
+					}
+				};
+				let timer = setTimeout(poll, 4000);
+				return () => { disposed = true; clearTimeout(timer); };
+			}, [active, showDetail, selectedReportId, selectedTranslationBusy, selectedTranslation?.id, onChanged]);
 			useEffect(() => { if (selectedReadingDone) setWatchReading(false); }, [selectedReadingDone]);
 			useEffect(() => { if (selectedPptDone) setWatchPpt(false); }, [selectedPptDone]);
 			const startReadingNote = () => {
@@ -819,25 +847,29 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				};
 			const selectedReadingPrompt = selectedReport ? `请精读文献「${selectedReport.titleZh || selectedBundle.title || selectedReport.id}」（bundleId: ${selectedReport.bundleId || selectedBundle.id || "未登记"}，reportId: ${selectedReport.id}）。先读取本课题已归档的 PDF/SI 和当前阅读笔记模板，按模板完成精读报告，并调用 lab_tasks_register_report 登记到该 reportId。` + (noteTemplateId ? `\n使用阅读笔记模板：${noteTemplateId}（调用 lab_tasks_get_reading_inputs 时传 noteTemplateId，登记报告时沿用该模板）。` : '') : '';
 			const selectedPptPrompt = selectedReport ? `请为文献「${selectedReport.titleZh || selectedBundle.title || selectedReport.id}」（reportId: ${selectedReport.id}）制作汇报 PPT。先读取已归档 PDF/SI、已有精读报告和当前 PPT 模板，按模板生成 PPTX，并调用 lab_tasks_register_presentation 登记。` : '';
-			const translateSelected = async (event) => {
+			const startTranslation = async (event, bundle) => {
 				event.stopPropagation();
-				if (!selectedBundle) return;
+				const req = { projectId, bundleId: bundle.id, kind: 'pdf' };
+				const busyKey = `translation:${req.bundleId}`;
+				if (busy[busyKey]) return;
 				let created;
-				const req = { projectId, bundleId: selectedBundle.id, kind: 'pdf' };
+				markBusy(busyKey, true);
 				try {
 					const result = await call('tasks_translation_create', { request: req });
 					created = result;
+					void onChanged?.({ background: true });
 					if (result.translation.status === 'completed') await openReader({ ...req, mode: 'zh' });
 					else if (result.readyToCompose) { await call('tasks_translation_finish', { request: { ...req, translationId: result.translation.id } }); await openReader({ ...req, mode: 'zh' }); }
 					else if (!result.reused) await onRequestArtifact(translationPrompt(req, result.translation.id), true, { ...req, translationId: result.translation.id });
-					else notify('此翻译任务已在进行；打开正文侧栏可查看进度。');
-					onChanged?.();
+					else notify('此翻译任务已在进行，可在文献详情查看进度。');
 				} catch (error) {
 					if (created && !created.reused && !created.readyToCompose) await call('tasks_translation_cancel', { request: { ...req, translationId: created.translation.id } }).catch(() => {});
 					notify('翻译启动失败：' + error.message);
+				} finally {
+					markBusy(busyKey, false);
+					void onChanged?.({ background: true });
 				}
 			};
-			const showDetail = litTab === 'reading' && Boolean(selectedReport);
 			const detailNode = showDetail ? h('aside', { className: 'ib-lit-detail', 'aria-label': '文献详情' },
 				h('div', { className: 'ib-lit-detail-head' }, h('h2', null, '文献详情')),
 				h('div', { className: 'ib-lit-detail-lead' },
@@ -863,7 +895,15 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 					captureHintNode(selectedBundle?.id),
 				h('section', { className: 'ib-lit-detail-section' },
 					h('div', { className: 'ib-lit-detail-section-head' }, h('h4', null, '翻译')),
-					h('div', { className: 'ib-lit-file-row' }, h('span', { className: 'ib-lit-file-icon' }, '文'), h('div', null, h('b', null, '全文翻译'), h('small', null, selectedTranslationDone ? '已完成' : selectedTranslationBusy ? '进行中…' : '待翻译')), h('button', { type: 'button', className: 'ib-lit-mini-btn', disabled: !selectedPdfUrl || selectedTranslationBusy, onClick: (event) => selectedTranslationDone ? void openReader({ projectId, bundleId: selectedBundle.id, kind: 'pdf', mode: 'zh' }).catch((reason) => notify(reason.message)) : translateSelected(event) }, selectedTranslationDone ? '查看译文' : selectedTranslationBusy ? '翻译中…' : '开始翻译'))),
+					h('div', { className: 'ib-lit-file-row' },
+						h('span', { className: 'ib-lit-file-icon' }, '文'),
+						h('div', null, h('b', null, '全文翻译'),
+							h('small', { title: selectedTranslation?.error || selectedTranslation?.stage },
+								selectedTranslationDone ? '已完成' : selectedTranslationBusy ? selectedTranslationStage : selectedTranslationFailed ? '翻译失败，可重试' : selectedTranslationPaused ? '翻译已暂停，可继续' : selectedTranslationCancelled ? '翻译已取消' : '待翻译')),
+						h('button', { type: 'button', className: 'ib-lit-mini-btn', disabled: !selectedPdfUrl || selectedTranslationBusy || selectedTranslationStarting, onClick: (event) => selectedTranslationDone ? void openReader({ projectId, bundleId: selectedBundle.id, kind: 'pdf', mode: 'zh' }).catch((reason) => notify(reason.message)) : void startTranslation(event, selectedBundle) },
+							selectedTranslationDone ? '查看译文' : selectedTranslationBusy ? '翻译中…' : selectedTranslationStarting ? '启动中…' : selectedTranslationPaused ? '继续翻译' : selectedTranslationFailed || selectedTranslationCancelled ? '重试翻译' : '开始翻译')),
+					selectedTranslationBusy ? h('div', { className: 'ib-lit-translate-progress', role: 'progressbar', 'aria-label': '翻译进度', 'aria-valuenow': selectedTranslationPercent, 'data-indeterminate': selectedTranslationPercent === undefined ? 'true' : undefined },
+						h('i', { style: selectedTranslationPercent === undefined ? undefined : { width: `${selectedTranslationPercent}%` } })) : null),
 				h('div', { className: 'ib-lit-detail-actions' },
 					h('button', { type: 'button', className: 'ib-lit-primary', disabled: !selectedPdfUrl, title: selectedPdfUrl ? '开始阅读' : '未获取正文，暂时无法阅读', onClick: openSelectedPdf }, h(BookSvg, null), selectedPdfUrl ? '开始阅读' : '在线浏览'),
 					h('button', { type: 'button', className: 'ib-lit-secondary', 'data-done': selectedReadingDone ? 'true' : 'false', disabled: !selectedPdfUrl, onClick: startReadingNote }, h(ReadingNoteSvg, null), selectedReadingDone ? '查看阅读笔记' : '阅读笔记'),
@@ -1044,7 +1084,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 						const translation=(bundle.translations??[]).filter(row=>row.kind==='pdf'&&(!bundle.pdfSha256||row.sourceSha256===bundle.pdfSha256)).at(-1);
 						const translationDone = translation?.status === 'completed';
 						const translationBusy = ['queued', 'running'].includes(translation?.status);
-						const translateEntry=async(event)=>{event.stopPropagation();let created;const request={projectId,bundleId:bundle.id,kind:'pdf'};try{const result=await call('tasks_translation_create',{request});created=result;if(result.translation.status==='completed')await openReader({...request,mode:'zh'});else if(result.readyToCompose){await call('tasks_translation_finish',{request:{...request,translationId:result.translation.id}});await openReader({...request,mode:'zh'});}else if(!result.reused)await onRequestArtifact(translationPrompt(request,result.translation.id),true,{...request,translationId:result.translation.id});else notify('此翻译任务已在进行；打开正文侧栏可查看进度或取消后重试。');onChanged?.();}catch(error){if(created&&!created.reused&&!created.readyToCompose)await call('tasks_translation_cancel',{request:{...request,translationId:created.translation.id}}).catch(()=>{});onChanged?.();notify('翻译启动失败：'+error.message);}};
+						const translationStarting = Boolean(busy[`translation:${bundle.id}`]);
 						const readingBusy = Boolean(busy[`open-report:${report.id}`]);
 						const pptDone = Boolean(presentation?.pptxPath);
 						const pptBusy = Boolean(busy[`open-ppt:${report.id}`]);
@@ -1086,8 +1126,8 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 									h("div", { className: "ib-reading-act-row", "data-row": "artifacts" },
 									h('button', {
 										className: 'ib-icon-btn', 'aria-label':'翻译', 'data-kind': 'translation', 'data-done': translationDone ? 'true' : 'false', 'data-busy': translationBusy ? 'true' : undefined,
-										'aria-busy': translationBusy, disabled: !bundlePdfUrl || translationBusy, onClick: translateEntry,
-										title: translationBusy ? '翻译进行中，可在正文侧栏查看进度' : translationDone ? '在侧栏阅读已完成的中文译文' : '全文翻译并在侧栏进行中文/双栏对照阅读'
+										'aria-busy': translationBusy || translationStarting, disabled: !bundlePdfUrl || translationBusy || translationStarting, onClick: (event) => void startTranslation(event, bundle),
+										title: translationBusy ? '翻译进行中，可在文献详情查看进度' : translationDone ? '在侧栏阅读已完成的中文译文' : '全文翻译并在侧栏进行中文/双栏对照阅读'
 									}, translationBusy ? h(SpinSvg, null) : h(TranslateSvg,null)),
 									h("button", {
 										className: "ib-icon-btn", "aria-label":"精读", "data-kind": "reading", "data-done": readingDone ? "true" : "false", "data-busy": readingBusy ? "true" : undefined, "aria-busy": readingBusy,
