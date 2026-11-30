@@ -59981,12 +59981,15 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     try {
       created = await call("tasks_translation_create", { ...request, improve: improve === true });
       setState((old) => ({ ...old, completedTranslation: old.translation?.status === "completed" ? old.translation : old.completedTranslation, translation: created.translation }));
-      if (created.translation.status === "completed") changeMode("zh");
-      else if (created.readyToCompose) {
+      if (created.translation.status === "completed") {
+        if (preferences.current.mode !== "dual") changeMode("zh");
+      } else if (created.readyToCompose) {
         const done = await call("tasks_translation_finish", { ...request, translationId: created.translation.id });
         setState((old) => ({ ...old, translation: done.translation, completedTranslation: done.translation }));
-        setRefresh((n) => n + 1);
-        changeMode("zh");
+        if (preferences.current.mode !== "dual") {
+          setRefresh((n) => n + 1);
+          changeMode("zh");
+        }
       } else if (!created.reused) await runtime.translate(request, created.translation.id, translationPrompt(request, created.translation.id));
       else setError("任务正在进行，请查看翻译对话。");
     } catch (error2) {
