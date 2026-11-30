@@ -59747,6 +59747,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     return el;
   });
   const slot = (0, import_react25.useRef)(), left = (0, import_react25.useRef)(), right = (0, import_react25.useRef)(), fullscreen = (0, import_react25.useRef)(), extraDocs = (0, import_react25.useRef)(/* @__PURE__ */ new Set()), leases = (0, import_react25.useRef)(/* @__PURE__ */ new Set()), ownsFullscreen = (0, import_react25.useRef)(false);
+  const paperAnchor = (0, import_react25.useRef)({ page: 1, fraction: 0 });
   const preferences = (0, import_react25.useRef)();
   preferences.current = { mode, linked, pdfLinked: !materials.some((row) => Object.values(choices).includes(row.id) && (row.format !== "pdf" || row.officeKind)) };
   const scroll = (0, import_react25.useRef)();
@@ -59938,7 +59939,9 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       if (zhError) setTranslationAttempt((value) => value + 1);
     }
     if (next === preferences.current.mode) return;
-    const previous = preferences.current.mode, side = previous === "dual" ? scroll.current.lastSide : previous === "zh" ? "zh" : "original", anchor = scroll.current.capture(side);
+    const previous = preferences.current.mode, side = previous === "dual" ? scroll.current.lastSide : previous === "zh" ? "zh" : "original";
+    if (next === "si") paperAnchor.current = scroll.current.capture("original");
+    const anchor = previous === "si" && next !== "si" ? { ...paperAnchor.current } : scroll.current.capture(side);
     if (linked) {
       const target = next === "zh" ? "zh" : "original";
       scroll.current.move(target, anchor, next === "dual");

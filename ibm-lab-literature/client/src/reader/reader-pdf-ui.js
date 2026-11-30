@@ -41,6 +41,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const siMaterial=materials.find(row=>row.kind==='si'&&!row.translationId);
  const [host]=useState(()=>{const el=document.createElement('div');el.className='ib-reader-host';return el;});
  const slot=useRef(),left=useRef(),right=useRef(),fullscreen=useRef(),extraDocs=useRef(new Set()),leases=useRef(new Set()),ownsFullscreen=useRef(false);
+ const paperAnchor=useRef({page:1,fraction:0});
  const preferences=useRef();preferences.current={mode,linked,pdfLinked:!materials.some(row=>Object.values(choices).includes(row.id)&&(row.format!=='pdf'||row.officeKind))};
  const scroll=useRef();if(!scroll.current)scroll.current=createPdfScrollSync({flowFor:side=>side==='zh'?right.current:left.current,linked:()=>preferences.current.mode==='dual'&&preferences.current.linked&&preferences.current.pdfLinked,
   onPosition:positions=>setPages(old=>old.original===positions.original.page&&old.zh===positions.zh.page?old:{original:positions.original.page,zh:positions.zh.page})});
@@ -97,7 +98,10 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const changeMode=next=>{
   if(next==='zh'||next==='dual'){setWantTranslation(true);if(zhError)setTranslationAttempt(value=>value+1);}
   if(next===preferences.current.mode)return;
-  const previous=preferences.current.mode,side=previous==='dual'?scroll.current.lastSide:previous==='zh'?'zh':'original',anchor=scroll.current.capture(side);
+  const previous=preferences.current.mode,side=previous==='dual'?scroll.current.lastSide:previous==='zh'?'zh':'original';
+  // SI 是另一份 PDF：进入时记住正文位置，离开 SI 时恢复，避免两份文档互相带偏页码。
+  if(next==='si')paperAnchor.current=scroll.current.capture('original');
+  const anchor=previous==='si'&&next!=='si'?{...paperAnchor.current}:scroll.current.capture(side);
   if(linked){const target=next==='zh'?'zh':'original';scroll.current.move(target,anchor,next==='dual');}
   if(['report','ppt','si'].includes(next)){setPages(old=>({...old,original:1}));scroll.current.move('original',{page:1,fraction:0});}preferences.current.mode=next;setViewLoading(old=>({...old,...(next==='dual'?{original:true,zh:true}:{[next==='zh'?'zh':'original']:true})}));setMode(next);
   if(next!=='dual'){const owned=ownsFullscreen.current;ownsFullscreen.current=false;if(owned&&document.fullscreenElement)void document.exitFullscreen().catch(()=>{});}
