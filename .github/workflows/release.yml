@@ -324,34 +324,6 @@ jobs:
               "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$MOTHER/$name"
           done
 
-      - name: Update GitLab release repository
-        if: env.PUBLISH == 'true'
-        run: |
-          set -euo pipefail
-          base="https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID"
-          old_notes="$(curl -fsSL --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/RELEASE_NOTES.md/raw?ref=main")"
-          { cat dist/release-body.md; printf '\n'; printf '%s\n' "$old_notes"; } > dist/RELEASE_NOTES.md
-          if curl -fsS -o /dev/null --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/catalogs%2F$MOTHER.json?ref=main"; then
-            CATALOG_ACTION=update
-          else
-            CATALOG_ACTION=create
-          fi
-          jq -n \
-            --arg msg "chore: publish $TAG" \
-            --arg action "$CATALOG_ACTION" \
-            --arg catalog_path "catalogs/$MOTHER.json" \
-            --rawfile rc dist/mother/rc.json \
-            --rawfile catalog "dist/catalogs/$MOTHER.json" \
-            --rawfile notes dist/RELEASE_NOTES.md \
-            '{branch:"main", commit_message:$msg, actions:[
-              {action:"update", file_path:"mother/rc.json", content:$rc},
-              {action:$action, file_path:$catalog_path, content:$catalog},
-              {action:"update", file_path:"RELEASE_NOTES.md", content:$notes}
-            ]}' > gitlab-commit.json
-          curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
-            --header "Content-Type: application/json" --data @gitlab-commit.json \
-            "$base/repository/commits" > /dev/null
-
       - name: Create GitLab release
         if: env.PUBLISH == 'true'
         run: |
@@ -370,8 +342,9 @@ jobs:
             title="${entry%%:*}"
             file="${entry#*:}"
             jq -n --arg name "$title" \
+              --arg filepath "/$file" \
               --arg url "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$MOTHER/$file" \
-              '{name:$name, url:$url, link_type:"package", filepath:"/"}' > gitlab-link.json
+              '{name:$name, url:$url, link_type:"package", filepath:$filepath}' > gitlab-link.json
             curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
               --header "Content-Type: application/json" --data @gitlab-link.json \
               "$base/releases/$TAG/assets/links" > /dev/null
@@ -412,3 +385,32 @@ jobs:
           gh api "repos/$RELEASE_REPO/contents/RELEASE_NOTES.md" --jq .content | tr -d '\n' | base64 -d > old-github-notes.md
           { cat dist/release-body.md; printf '\n'; cat old-github-notes.md; } > dist/RELEASE_NOTES.md
           put_content "RELEASE_NOTES.md" "dist/RELEASE_NOTES.md"
+
+      - name: Update GitLab release repository
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          base="https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID"
+          old_notes="$(curl -fsSL --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/RELEASE_NOTES.md/raw?ref=main")"
+          { cat dist/release-body.md; printf '\n'; printf '%s\n' "$old_notes"; } > dist/RELEASE_NOTES.md
+          if curl -fsS -o /dev/null --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/catalogs%2F$MOTHER.json?ref=main"; then
+            CATALOG_ACTION=update
+          else
+            CATALOG_ACTION=create
+          fi
+          jq -n \
+            --arg msg "chore: publish $TAG" \
+            --arg action "$CATALOG_ACTION" \
+            --arg catalog_path "catalogs/$MOTHER.json" \
+            --rawfile rc dist/mother/rc.json \
+            --rawfile catalog "dist/catalogs/$MOTHER.json" \
+            --rawfile notes dist/RELEASE_NOTES.md \
+            '{branch:"main", commit_message:$msg, actions:[
+              {action:"update", file_path:"mother/rc.json", content:$rc},
+              {action:$action, file_path:$catalog_path, content:$catalog},
+              {action:"update", file_path:"RELEASE_NOTES.md", content:$notes}
+            ]}' > gitlab-commit.json
+          curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+            --header "Content-Type: application/json" --data @gitlab-commit.json \
+            "$base/repository/commits" > /dev/null
+
