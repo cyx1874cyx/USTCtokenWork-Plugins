@@ -44,27 +44,30 @@ export function PdfMaterial({material,request,onDocument,...props}){
 
 export function ZipMaterial({material,request,onDocument,...props}){
  const [entries,setEntries]=useState([]),[entry,setEntry]=useState(null),[doc,setDoc]=useState(null),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
- const docs=useRef(new Set()),currentDoc=useRef(null);
+ const docs=useRef(new Set()),currentDoc=useRef(null),mounted=useRef(true),requestSeq=useRef(0);
  const drop=pdf=>{if(!pdf)return;docs.current.delete(pdf);if(currentDoc.current===pdf)currentDoc.current=null;void pdf.destroy().catch(()=>{});};
  const show=pdf=>{drop(currentDoc.current);currentDoc.current=pdf;docs.current.add(pdf);setDoc(pdf);};
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  useEffect(()=>()=>{for(const pdf of docs.current)void pdf.destroy().catch(()=>{});docs.current.clear();currentDoc.current=null;},[]);
  useEffect(()=>{
-  let alive=true,opened,task;const runtime=readerRuntime(),identity={...request,kind:material.kind??request.kind};
+  let alive=true,opened,task;const runtime=readerRuntime(),identity={...request,kind:material.kind??request.kind},token=++requestSeq.current;
+  const current=()=>alive&&mounted.current&&token===requestSeq.current;
   setEntries([]);setEntry(null);setDoc(null);setError('');onDocument(props.side,null);props.onLoading(props.side,true);
   void(async()=>{
-   await loadPdf();opened=await runtime.call('tasks_reader_open',{request:identity});if(!alive)return;
+   await loadPdf();opened=await runtime.call('tasks_reader_open',{request:identity});if(!current())return;
    if(opened.format!=='zip')throw Error('该材料不是 SI 压缩包');
    const list=(opened.entries??[]).filter(row=>row.pdf);if(!list.length)throw Error('SI 压缩包中没有可预览的 PDF 文件');setEntries(list);
-   const file=await runtime.call('tasks_reader_zip_pdf',{request:{...identity,index:list[0].index}});if(!alive)return;
+   const file=await runtime.call('tasks_reader_zip_pdf',{request:{...identity,index:list[0].index}});if(!current())return;
    task=pdfTypes().getDocument({data:decode(file.base64),...pdfResources((method,args)=>runtime.call(method,{request:args}))});
-   const pdf=await task.promise;if(!alive){void pdf.destroy();return;}
+   const pdf=await task.promise;if(!current()){void pdf.destroy().catch(()=>{});return;}
    show(pdf);setEntry(list[0].index);onDocument(props.side,pdf);
-  })().catch(reason=>{if(alive)setError(reason.message??String(reason));}).finally(()=>{if(alive)props.onLoading(props.side,false);});
+  })().catch(reason=>{if(current())setError(reason.message??String(reason));}).finally(()=>{if(current())props.onLoading(props.side,false);});
   return()=>{alive=false;if(task)void task.destroy().catch(()=>{});if(opened?.lease)void runtime.call('tasks_reader_close',{request:{...identity,lease:opened.lease}}).catch(()=>{});};
  },[material.id,attempt]);
  const choose=async index=>{
-  const runtime=readerRuntime();props.onLoading(props.side,true);setError('');
-  try{const identity={...request,kind:material.kind??request.kind};const file=await runtime.call('tasks_reader_zip_pdf',{request:{...identity,index}});const pdf=await pdfTypes().getDocument({data:decode(file.base64),...pdfResources((method,args)=>runtime.call(method,{request:args}))}).promise;show(pdf);setEntry(index);onDocument(props.side,pdf);}catch(reason){setError(reason.message??String(reason));}finally{props.onLoading(props.side,false);}
+  const token=++requestSeq.current,runtime=readerRuntime();props.onLoading(props.side,true);setError('');
+  const current=()=>mounted.current&&token===requestSeq.current;
+  try{const identity={...request,kind:material.kind??request.kind};const file=await runtime.call('tasks_reader_zip_pdf',{request:{...identity,index}});if(!current())return;const pdf=await pdfTypes().getDocument({data:decode(file.base64),...pdfResources((method,args)=>runtime.call(method,{request:args}))}).promise;if(!current()){void pdf.destroy().catch(()=>{});return;}show(pdf);setEntry(index);onDocument(props.side,pdf);}catch(reason){if(current())setError(reason.message??String(reason));}finally{if(current())props.onLoading(props.side,false);}
  };
  return h('div',{className:'ib-pane-zip'},
   entries.length>1?h('div',{className:'ib-pane-zip-bar'},h('select',{className:'ib-pane-zip-select','aria-label':'SI 文件',value:entry??'',onChange:event=>void choose(Number(event.target.value))},entries.map(row=>h('option',{key:row.index,value:row.index},row.name)))):null,
