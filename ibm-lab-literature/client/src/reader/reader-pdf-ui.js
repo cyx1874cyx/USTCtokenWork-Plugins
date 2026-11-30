@@ -37,7 +37,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const [leaderHost,setLeaderHost]=useState(null);
  const [railHost,setRailHost]=useState(null);
  const onDocument=useCallback((side,pdf)=>setMaterialDocs(old=>({...old,[side]:pdf})),[]);
- const materialLabel=row=>row.officeKind==='docx'?'精读报告':row.officeKind==='pptx'?'PPT':row.translationId?(row.kind==='si'?'SI 翻译':'翻译'):row.kind==='si'?'SI':'原文',materialRank=row=>row.id===(request.kind??'pdf')?0:row.translationId&&row.kind===(request.kind??'pdf')?1:!row.officeKind&&!row.translationId?2:row.translationId?3:row.officeKind==='docx'?4:5,paneChoices=[...materials].sort((a,b)=>materialRank(a)-materialRank(b));
+ const materialLabel=row=>row.officeKind==='docx'?'精读报告':row.officeKind==='pptx'?'PPT':row.translationId?(row.kind==='si'?'SI 翻译':'翻译'):row.kind==='si'?'SI':'原文',materialCategory=row=>row.officeKind==='docx'?'report':row.officeKind==='pptx'?'ppt':row.kind==='si'?(row.translationId?'siTranslation':'si'):row.translationId?'translation':'original',paneCategories=[['original','原文'],['translation','翻译'],['si','SI'],['siTranslation','SI 翻译'],['report','精读报告'],['ppt','PPT']].map(([key,label])=>({key,label,material:materials.filter(row=>materialCategory(row)===key).at(-1)}));
  const siMaterial=materials.find(row=>row.kind==='si'&&!row.translationId);
  const [host]=useState(()=>{const el=document.createElement('div');el.className='ib-reader-host';return el;});
  const slot=useRef(),left=useRef(),right=useRef(),fullscreen=useRef(),extraDocs=useRef(new Set()),leases=useRef(new Set()),ownsFullscreen=useRef(false);
@@ -114,6 +114,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const save=async side=>{const material=selected(side),kind=material?.kind??request.kind,translationId=material?.translationId??(side==='zh'&&!material?readingId:null);
   if(material?.officeKind)return downloadOfficeArtifact(`/api/lab-artifacts?kind=${material.officeKind==='docx'?'report&format=docx':'ppt'}&reportId=${encodeURIComponent(material.reportId)}`);
   return downloadVerifiedBinary(translationId?`/api/lab-artifacts?kind=translation&material=${kind}&projectId=${encodeURIComponent(request.projectId)}&bundleId=${encodeURIComponent(request.bundleId)}&translationId=${encodeURIComponent(translationId)}`:`/api/lab-artifacts?kind=${kind}&bundleId=${encodeURIComponent(request.bundleId)}`);};
+ const downloadName=material=>material?.officeKind==='docx'?'精读报告（.docx）':material?.officeKind==='pptx'?'PPT（.pptx）':material?materialLabel(material):'当前文献';
  const search=async()=>{const side=mode==='dual'?scroll.current.lastSide:mode==='zh'?'zh':'original',pdf=panePdf(side);if(!pdf||!query.trim())return;for(let i=0;i<pdf.numPages;i++){const n=(pages[side]+i-1)%pdf.numPages+1,content=await(await pdf.getPage(n)).getTextContent();if(content.items.map(x=>x.str??'').join(' ').toLowerCase().includes(query.toLowerCase())){navigate(side,n);return;}}setError('没有找到该文本');};
  const button=(label,onClick,disabled=false,active=false,title=label)=>h('button',{type:'button',className:'ib-act','data-active':active||undefined,onClick,disabled,title,'aria-label':typeof title==='string'?title:undefined},label);
  const selected=side=>mode==='dual'?materials.find(row=>row.id===choices[side]):side==='original'&&mode==='si'?siMaterial:side==='original'&&['report','ppt'].includes(mode)?materials.find(row=>row.officeKind===(mode==='ppt'?'pptx':'docx')):null;
@@ -127,10 +128,11 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const controlPdf=panePdf(controlSide),controlMaterial=selected(controlSide),controlZoom=zoom[controlSide];
  const choosePane=(side,id)=>{if(choices[side]===id)return;setChoices(old=>({...old,[side]:id}));setPages(old=>({...old,[side]:1}));setMaterialDocs(old=>({...old,[side]:null}));scroll.current.move(side,{page:1,fraction:0},false);setViewLoading(old=>({...old,[side]:true}));};
  const paneTabs=side=>{
-  const position=stacked?(side==='original'?'上':'下'):(side==='original'?'左':'右');
+  const position=stacked?(side==='original'?'上':'下'):(side==='original'?'左':'右'),material=selected(side),downloadable=Boolean(material?.officeKind||material||panePdf(side)),downloadLabel='下载'+downloadName(material);
   return h('div',{className:'ib-pane-materials',role:'group','data-pane':side,'aria-label':position+'栏阅读材料'},
    h('span',{className:'ib-pane-side','aria-hidden':true},position),
-   paneChoices.map(row=>h('button',{key:row.id,type:'button',className:'ib-act','data-material':row.id,'data-active':choices[side]===row.id||undefined,'aria-pressed':choices[side]===row.id?'true':'false',title:row.label??materialLabel(row),onClick:()=>choosePane(side,row.id)},materialLabel(row))));
+   paneCategories.map(({key,label,material:row})=>h('button',{key,type:'button',className:'ib-act','data-material':row?.id,'data-active':row&&choices[side]===row.id||undefined,'data-missing':row?undefined:'true','aria-pressed':row&&choices[side]===row.id?'true':'false',title:row?.label??label+'（暂无）',disabled:!row,onClick:()=>choosePane(side,row.id)},label)),
+   h('button',{type:'button',className:'ib-act ib-pane-download',disabled:!downloadable,title:downloadLabel,'aria-label':downloadLabel,onClick:()=>void save(side).catch(onError)},icon('download')));
  };
  const pane=side=>{
   const active=mode==='dual'||mode===side||side==='original'&&(mode==='si'||['report','ppt'].includes(mode)),material=selected(side),props={side,zoom:zoom[side],active,scrollRef:side==='zh'?right:left,onScroll,onError,hand,textLayer,onLayout,onLoading,onWheelZoom:steps=>wheelZoom(side,steps),label:side==='zh'?'中文':mode==='si'?'SI':'原文'};
@@ -155,7 +157,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
   button(icon('search'),()=>void search().catch(onError),!controlPdf,'查找'),
   h('button',{type:'button',className:'ib-anno-toggle','aria-pressed':annotationsOn?'true':'false',disabled:!doc||state.format!=='pdf',onClick:()=>setAnnotationsOn(value=>!value),title:'显示/隐藏原文批注'},'批注',h('i',{'data-on':annotationsOn?'true':'false'})),
   h('div',{className:'ib-toolbar-group ib-toolbar-pages'},button(icon('previous'),()=>navigate(controlSide,pages[controlSide]-1),!controlPdf||pages[controlSide]<=1,false,'上一页'),h('input',{'aria-label':'PDF 页码',type:'number',min:1,max:controlPdf?.numPages??1,value:pages[controlSide],onChange:event=>navigate(controlSide,Number(event.target.value))}),h('small',null,'/ '+(controlPdf?.numPages??'…')),button(icon('next'),()=>navigate(controlSide,pages[controlSide]+1),!controlPdf||pages[controlSide]>=controlPdf.numPages,false,'下一页')),
-  button(icon('download'),()=>void save(controlSide).catch(onError),!controlPdf&&!controlMaterial?.officeKind,false,'下载'+(controlMaterial?.officeKind==='docx'?'精读报告（.docx）':controlMaterial?.officeKind==='pptx'?'PPT（.pptx）':controlMaterial?.label??'当前文献'))
+  mode==='dual'?null:button(icon('download'),()=>void save(controlSide).catch(onError),!controlPdf&&!controlMaterial?.officeKind,false,'下载'+downloadName(controlMaterial))
  ];
  const controls=mode==='dual'
   ?h('nav',{className:'ib-reader-controls ib-reader-controls-dual','aria-label':'阅读工具栏'},paneTabs('original'),h('div',{className:'ib-reader-shared',role:'toolbar','aria-label':'共享阅读工具'},...sharedControls),paneTabs('zh'))
@@ -201,6 +203,9 @@ export const readerStyles=pdfViewerStyles+annotationStyles+`
 .ib-pane-materials{display:flex;align-items:center;gap:2px;flex:none;min-width:0}
 .ib-pane-materials .ib-act{height:32px;padding:0 10px;border-radius:6px;font-weight:600;flex:none}
 .ib-pane-materials .ib-act[data-active=true]{background:#e3f2ec;color:#0f766e}
+.ib-pane-materials .ib-act[data-missing=true]{color:#9aa6b2;opacity:.55}
+.ib-pane-materials .ib-pane-download{width:28px;padding:0!important;justify-content:center;color:#526277}
+.ib-pane-materials .ib-pane-download:disabled{color:#9aa6b2}
 .ib-pane-side{font-size:11px;color:#7a8796;padding:0 2px;flex:none;white-space:nowrap}
 .ib-reader-shared{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
 @media(max-width:1400px){.ib-reader-controls-dual{gap:6px}.ib-pane-materials .ib-act{padding:0 7px}.ib-reader-shared{gap:6px}.ib-reader-search input{width:90px!important}}
