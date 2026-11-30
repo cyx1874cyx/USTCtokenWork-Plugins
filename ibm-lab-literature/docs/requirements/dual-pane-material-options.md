@@ -30,6 +30,6 @@
 
 ## 验证记录
 
-- 在独立 worktree 中重新构建客户端，`node scripts/build-client.mjs --check` 通过（4,709,996 字节）。
+- 在独立 worktree 中重新构建客户端，`node scripts/build-client.mjs --check` 通过（4,709,918 字节）。
 - 插件测试 18 项通过；`annotations-followup`、`upgrade` 两项因本机 `node_modules` 缺少 `@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-typert-protocol` 宿主包无法导入，与本次改动无关（与基线一致）。
 - 代码路径核对：类别解析、缺失置灰、按栏下载、单栏下载保留；双栏工具栏沿用既有 `overflow-x:auto` 兜底。未在真实宿主阅读器中手动验收界面，建议按上表手动核对。
