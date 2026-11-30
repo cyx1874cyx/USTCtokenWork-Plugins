@@ -25,7 +25,7 @@ npm run check:client
 npm test
 ```
 
-## Review guidelines
+## Code Review Rules
 
 - 只报告会导致错误、回归、安全问题或数据损坏的缺陷，默认关注 P0/P1，不评论纯风格偏好。
 - `client/index.js` 是 `client/src` 的构建产物：源码改动必须同步重建，不能出现两者不一致。
