@@ -30,6 +30,7 @@ npm test
 - 推送 tag `v<母插件版本>-tokenworks` 触发 `.github/workflows/release.yml`：Windows 上构建、检查、测试、打包，再发布到科大 GitLab 与 GitHub；`workflow_dispatch` 默认只构建并上传 artifact。
 - 更新目录、校验文件与 Release 正文由 `.github/release/build-assets.mjs` 生成，发布说明取自 `release/发布说明.md` 对应版本小节。
 - 母包预置载荷（`python/wheels`、`python/vcrt`、`client/assets/*-standalone`）不入库，由发布工作流从上一版本 tgz 恢复，并用 requirements/pnpm lock 指纹校验；指纹变化时必须先重新生成载荷。
+- 仓库变量 `SKIP_GITLAB_MOTHER_UPLOAD=true` 时跳过母包上传到科大 GitLab（目录仍保留 ustc 源），用于国内上传带宽不足时先发 GitHub，事后补传。
 - 工作流依赖仓库 secrets：`GITLAB_TOKEN`（项目 10060，`api` + `write_repository`）与 `RELEASE_GITHUB_TOKEN`（产物仓库 contents 写权限）。
 
 ## Code Review Rules
