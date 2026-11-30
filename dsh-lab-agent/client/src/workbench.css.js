@@ -219,6 +219,9 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-lit-file-row small{font:400 12px/1.2 var(--ib-font,system-ui);color:var(--ib-muted)}
 .ib-lit-translate-progress{height:4px;margin:-4px 0 8px;border-radius:999px;background:#e3ede8;overflow:hidden}
 .ib-lit-translate-progress i{display:block;height:100%;border-radius:inherit;background:var(--ib-accent);transition:width .3s ease}
+.ib-lit-translate-progress[data-indeterminate=true] i{width:35%;animation:ib-lit-translate-progress 1.4s ease-in-out infinite alternate}
+@keyframes ib-lit-translate-progress{to{transform:translateX(185%)}}
+@media(prefers-reduced-motion:reduce){.ib-lit-translate-progress i{animation:none!important;transition:none}}
 .ib-lit-file-icon{width:22px;text-align:center;color:var(--ib-accent)}
 .ib-lit-dot{width:7px;height:7px;border-radius:50%;background:var(--ib-muted);flex:none}
 .ib-lit-dot[data-ready=true]{background:var(--ib-accent)}
