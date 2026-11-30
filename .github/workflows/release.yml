@@ -84,6 +84,50 @@ jobs:
           New-Item -ItemType Junction -Path (Join-Path $mother 'node_modules/@deepseek-ai') -Target $dshScope | Out-Null
           New-Item -ItemType Junction -Path 'node_modules/dsh-lab-agent' -Target $mother | Out-Null
 
+      - name: Restore prebuilt payload
+        if: matrix.package == 'dsh-lab-agent'
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          $catalog = $null
+          foreach ($url in @(
+            'https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/rc.json',
+            'https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/rc.json'
+          )) {
+            try { $catalog = Invoke-RestMethod -Uri $url -TimeoutSec 30; break } catch { }
+          }
+          if (-not $catalog) { throw '无法读取上一版本更新目录' }
+          $artifact = $catalog.modes.profile.artifacts | Where-Object { $_.id -eq 'github' } | Select-Object -First 1
+          if (-not $artifact) { $artifact = $catalog.modes.profile.artifacts | Select-Object -First 1 }
+          if (-not $artifact) { throw '上一版本目录缺少母包产物' }
+          $tgz = Join-Path $env:RUNNER_TEMP 'previous-payload.tgz'
+          curl.exe -fsSL --retry 3 --max-time 900 -o $tgz $artifact.url
+          $extract = Join-Path $env:RUNNER_TEMP 'previous-payload'
+          New-Item -ItemType Directory -Path $extract -Force | Out-Null
+          tar -xzf $tgz -C $extract 'package/python/wheels' 'package/python/vcrt' 'package/client/assets/ketcher-standalone' 'package/client/assets/pdf-viewer-standalone'
+          $locks = @(
+            'python/requirements.lock',
+            'python/requirements-electron-native.lock',
+            'python/requirements-linux.lock',
+            'python/requirements-markitdown.lock',
+            'scripts/ketcher-shell/pnpm-lock.yaml',
+            'scripts/pdf-viewer-shell/pnpm-lock.yaml'
+          )
+          foreach ($lock in $locks) {
+            $current = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent') $lock
+            $previous = Join-Path $extract ('package/' + $lock)
+            if (-not (Test-Path -LiteralPath $previous)) { throw "上一版本缺少 $lock，预置载荷需重新生成" }
+            if ((Get-FileHash -LiteralPath $current).Hash -ne (Get-FileHash -LiteralPath $previous).Hash) {
+              throw "$lock 与上一版本不一致，预置载荷需重新生成后再发布"
+            }
+          }
+          foreach ($dir in @('python/wheels', 'python/vcrt', 'client/assets/ketcher-standalone', 'client/assets/pdf-viewer-standalone')) {
+            $source = Join-Path $extract ('package/' + $dir)
+            $target = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent') $dir
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
+          }
+
       - name: Check client bundle
         run: npm.cmd run check:client
 
@@ -99,6 +143,23 @@ jobs:
           $staging = Join-Path $env:GITHUB_WORKSPACE 'staging'
           New-Item -ItemType Directory -Path $staging -Force | Out-Null
           npm.cmd pack --pack-destination $staging
+
+      - name: Verify packaged payload
+        if: matrix.package == 'dsh-lab-agent'
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          $tgz = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'staging') -Filter 'dsh-lab-agent-*.tgz' | Select-Object -First 1
+          if (-not $tgz) { throw '未找到母包产物' }
+          $entries = tar -tzf $tgz.FullName
+          foreach ($marker in @(
+            'package/python/wheels/win-AMD64-cp312/',
+            'package/python/vcrt/x64/msvcp140.dll',
+            'package/client/assets/ketcher-standalone/index.html',
+            'package/client/assets/pdf-viewer-standalone/index.html'
+          )) {
+            if (-not ($entries | Where-Object { $_.StartsWith($marker) })) { throw "产物缺少 $marker" }
+          }
 
       - uses: actions/upload-artifact@v4
         with:
