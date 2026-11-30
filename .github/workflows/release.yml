@@ -120,6 +120,8 @@ jobs:
             'package/client/assets/pdf-viewer-standalone'
           )
           & tar.exe -xzf $tgz -C $extract @entry
+          # tar 在非 ASCII 文件名上报警告并返回 1，以解压结果校验为准
+          $LASTEXITCODE = 0
           foreach ($marker in @(
             'package/python/requirements.lock',
             'package/python/vcrt/x64/msvcp140.dll',
@@ -182,6 +184,7 @@ jobs:
           $tgz = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'staging') -Filter 'dsh-lab-agent-*.tgz' | Select-Object -First 1
           if (-not $tgz) { throw '未找到母包产物' }
           $entries = tar -tzf $tgz.FullName
+          $LASTEXITCODE = 0
           foreach ($marker in @(
             'package/python/wheels/win-AMD64-cp312/',
             'package/python/vcrt/x64/msvcp140.dll',
