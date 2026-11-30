@@ -29097,10 +29097,6 @@ function registerWebVpnTab(ctx, { openTab }) {
     syncedMode = mode;
     entryDispose?.();
     entryDispose = void 0;
-    if (mode !== "normal") {
-      setWebVpnTabOpener(null);
-      return;
-    }
     const type = ctx.effect(() => ctx.sidebarRightTabs.register({
       id: WEBVPN_TAB_ID,
       kind: WEBVPN_TAB_KIND,
@@ -29111,21 +29107,21 @@ function registerWebVpnTab(ctx, { openTab }) {
       // 代价要知道：DSH 的默认页规则是「恰好一个 guide 条目 → 直接打开它；零个或多个 →
       // 打开指南页」。自带「文件」已占一条，所以再加一条会让右侧栏首次展开时的默认页
       // 从「文件」变成「选择类型」的指南页。这是「+ 里能选浏览器」的唯一扩展点，
-      // 属普通模式下的有意取舍。
+      // 属普通模式下的有意取舍；科研模式不贡献入口。
       // 0.1.7 起 SidebarRightGuideEntry.id 是必填（同一 provider 内唯一），
       // register() 对重复 id 直接抛错；这里补上稳定的身份。
-      guide: [{
+      ...mode === "normal" ? { guide: [{
         id: "dsh-lab-agent/webvpn",
         order: 30,
         title: () => "文献浏览器",
         description: () => "软件内浏览器：中国科大 WebVPN 门户与出版社页面"
-      }]
+      }] } : {}
     }), "dsh-lab-agent: 文献浏览器 tab 类型");
     const body = ctx.effect(() => ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
       name: "sidebar.right.pane.tab",
       key: WEBVPN_TAB_ID
     }, WebVpnTabBody)), "dsh-lab-agent: 文献浏览器 tab 正文");
-    setWebVpnTabOpener(openTab);
+    setWebVpnTabOpener(mode === "normal" ? openTab : null);
     entryDispose = () => {
       type?.();
       body?.();
@@ -29146,20 +29142,34 @@ function registerWebVpnTab(ctx, { openTab }) {
 // client/src/sidebar-guide-seed.js
 var FILES_KIND = "files";
 var PATCHED = Symbol.for("ibm.lab:research-guide-seed");
-function installResearchGuideSeed(ctx, tabs) {
+function installResearchGuideSeed(ctx, tabs, sidebarRight) {
   if (typeof tabs?.guide !== "function" || tabs[PATCHED] !== void 0) return () => {
   };
   const original = tabs.guide;
   let source;
   let mode;
+  let hasGuide;
   let result;
+  const guideOpen = () => {
+    try {
+      const sessionId = sidebarRight?.mounted?.getSnapshot?.();
+      if (typeof sessionId !== "string") return true;
+      const open2 = sidebarRight?.openTabs?.getSnapshot?.();
+      if (!Array.isArray(open2)) return true;
+      return open2.some((tab) => tab.sessionId === sessionId && tab.kind === "guide");
+    } catch {
+      return true;
+    }
+  };
   const guide = () => {
     const nextSource = original.call(tabs);
     const nextMode = currentMode();
-    if (nextSource === source && nextMode === mode) return result;
+    const nextGuideOpen = guideOpen();
+    if (nextSource === source && nextMode === mode && nextGuideOpen === hasGuide) return result;
     source = nextSource;
     mode = nextMode;
-    if (nextMode !== "research" || !Array.isArray(nextSource)) {
+    hasGuide = nextGuideOpen;
+    if (nextMode !== "research" || nextGuideOpen || !Array.isArray(nextSource)) {
       result = nextSource;
     } else {
       const files = nextSource.filter((entry) => entry?.kind === FILES_KIND);
@@ -32570,7 +32580,7 @@ function applyUi(ctx) {
   const disposeBranding = globalThis[Symbol.for("ibm.lab.host-skin")] === "tokenworks" ? null : applyBranding(() => open2());
   ctx.inject(["slots", "sidebarRightTabs", "sidebarRight", "layout"], (tabCtx) => {
     globalThis.__ibmLabWorkbenchHost = true;
-    installResearchGuideSeed(tabCtx, tabCtx.sidebarRightTabs);
+    installResearchGuideSeed(tabCtx, tabCtx.sidebarRightTabs, tabCtx.sidebarRight);
     console.info("[iBM Lab] workbench layout services ready");
     tabCtx.effect(() => {
       const runtimeWorkbench = { controller: workbench, ctx, call, layout: tabCtx.layout, sidebarRight: tabCtx.sidebarRight, launchProject, deleteProject };

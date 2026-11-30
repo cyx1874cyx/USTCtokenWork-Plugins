@@ -243,7 +243,7 @@ export function applyUi(ctx) {
 	// 只有这一个能力缺失，不阻塞整个面板。
 	ctx.inject(["slots", "sidebarRightTabs", "sidebarRight", "layout"], (tabCtx) => {
   globalThis.__ibmLabWorkbenchHost = true;
-  installResearchGuideSeed(tabCtx, tabCtx.sidebarRightTabs);
+  installResearchGuideSeed(tabCtx, tabCtx.sidebarRightTabs, tabCtx.sidebarRight);
   console.info('[iBM Lab] workbench layout services ready');
 		tabCtx.effect(() => {
 			const runtimeWorkbench = { controller: workbench, ctx, call, layout: tabCtx.layout, sidebarRight: tabCtx.sidebarRight, launchProject, deleteProject };
