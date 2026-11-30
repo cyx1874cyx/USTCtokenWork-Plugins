@@ -1,0 +1,418 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*-tokenworks']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 构建后立即发布到科大 GitLab 与 GitHub
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  DSH_VERSION: '0.2.2-rc.5'
+  GITLAB_PROJECT_ID: '10060'
+  GITLAB_PACKAGE: ibm-lab-tokenworks-plugins
+  RELEASE_REPO: cyx1874cyx/ibm-lab-tokenworks-plugins
+  EXTENSION_VERSION: '0.11.0'
+
+jobs:
+  build:
+    name: ${{ matrix.package }} / package
+    runs-on: windows-2025
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [dsh-lab-agent, ibm-lab-literature]
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: ${{ matrix.package }}
+    steps:
+      - name: Preserve LF line endings for bundle checks
+        working-directory: ${{ github.workspace }}
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Cache DSH host
+        id: dsh-host
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/dsh-host
+          key: dsh-host-${{ runner.os }}-${{ runner.arch }}-node24-${{ env.DSH_VERSION }}
+
+      - name: Install DSH host and its peers
+        if: steps.dsh-host.outputs.cache-hit != 'true'
+        run: |
+          $dshHost = Join-Path $env:RUNNER_TEMP 'dsh-host'
+          New-Item -ItemType Directory -Path $dshHost -Force | Out-Null
+          Set-Location -LiteralPath $dshHost
+          npm.cmd install --ignore-scripts --no-audit --no-fund "@deepseek-ai/dsh@$env:DSH_VERSION"
+
+      - name: Install package dependencies
+        run: npm.cmd ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+
+      - name: Link DSH host
+        run: |
+          $dshScope = Join-Path $env:RUNNER_TEMP 'dsh-host/node_modules/@deepseek-ai'
+          New-Item -ItemType Junction -Path 'node_modules/@deepseek-ai' -Target $dshScope | Out-Null
+
+      - name: Install and link mother plugin
+        if: matrix.package == 'ibm-lab-literature'
+        run: |
+          $mother = Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent'
+          npm.cmd ci --prefix $mother --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dshScope = Join-Path $env:RUNNER_TEMP 'dsh-host/node_modules/@deepseek-ai'
+          New-Item -ItemType Junction -Path (Join-Path $mother 'node_modules/@deepseek-ai') -Target $dshScope | Out-Null
+          New-Item -ItemType Junction -Path 'node_modules/dsh-lab-agent' -Target $mother | Out-Null
+
+      - name: Restore prebuilt payload
+        if: matrix.package == 'dsh-lab-agent'
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          $catalog = $null
+          foreach ($url in @(
+            'https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/rc.json',
+            'https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/rc.json'
+          )) {
+            try { $catalog = Invoke-RestMethod -Uri $url -TimeoutSec 30; break } catch { }
+          }
+          if (-not $catalog) { throw '无法读取上一版本更新目录' }
+          $artifact = $catalog.modes.profile.artifacts | Where-Object { $_.id -eq 'github' } | Select-Object -First 1
+          if (-not $artifact) { $artifact = $catalog.modes.profile.artifacts | Select-Object -First 1 }
+          if (-not $artifact) { throw '上一版本目录缺少母包产物' }
+          $tgz = Join-Path $env:RUNNER_TEMP 'previous-payload.tgz'
+          curl.exe -fsSL --retry 3 --retry-all-errors --max-time 900 -o $tgz $artifact.url
+          if ($LASTEXITCODE -ne 0) { throw '下载上一版本母包失败' }
+          if ($artifact.size -and (Get-Item -LiteralPath $tgz).Length -ne [int64]$artifact.size) { throw '上一版本母包大小与目录不符' }
+          if ($artifact.sha256 -and (Get-FileHash -LiteralPath $tgz -Algorithm SHA256).Hash.ToLower() -ne ([string]$artifact.sha256).ToLower()) { throw '上一版本母包 SHA-256 与目录不符' }
+          $extract = Join-Path $env:RUNNER_TEMP 'previous-payload'
+          New-Item -ItemType Directory -Path $extract -Force | Out-Null
+          $entry = @(
+            'package/python/wheels',
+            'package/python/vcrt',
+            'package/python/requirements.lock',
+            'package/python/requirements-electron-native.lock',
+            'package/python/requirements-linux.lock',
+            'package/python/requirements-markitdown.lock',
+            'package/scripts/ketcher-shell/pnpm-lock.yaml',
+            'package/scripts/pdf-viewer-shell/pnpm-lock.yaml',
+            'package/client/assets/ketcher-standalone',
+            'package/client/assets/pdf-viewer-standalone'
+          )
+          & tar.exe -xzf $tgz -C $extract @entry
+          # tar 在非 ASCII 文件名上报警告并返回 1，以解压结果校验为准
+          $LASTEXITCODE = 0
+          foreach ($marker in @(
+            'package/python/requirements.lock',
+            'package/python/vcrt/x64/msvcp140.dll',
+            'package/client/assets/ketcher-standalone/index.html',
+            'package/client/assets/pdf-viewer-standalone/index.html'
+          )) {
+            if (-not (Test-Path -LiteralPath (Join-Path $extract $marker))) { throw "上一版本母包缺少 $marker，预置载荷需重新生成" }
+          }
+          if (-not (Get-ChildItem -Path (Join-Path $extract 'package/python/wheels/win-AMD64-cp312') -Filter '*.whl' | Select-Object -First 1)) {
+            throw '上一版本母包缺少 python wheels，预置载荷需重新生成'
+          }
+          $locks = @(
+            'python/requirements.lock',
+            'python/requirements-electron-native.lock',
+            'python/requirements-linux.lock',
+            'python/requirements-markitdown.lock',
+            'scripts/ketcher-shell/pnpm-lock.yaml',
+            'scripts/pdf-viewer-shell/pnpm-lock.yaml'
+          )
+          function Get-NormalizedHash([string]$file) {
+            $text = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
+            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))
+          }
+          foreach ($lock in $locks) {
+            $current = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent') $lock
+            $previous = Join-Path $extract ('package/' + $lock)
+            if (-not (Test-Path -LiteralPath $previous)) { throw "上一版本缺少 $lock，预置载荷需重新生成" }
+            if ((Get-NormalizedHash $current) -ne (Get-NormalizedHash $previous)) {
+              throw "$lock 与上一版本不一致，预置载荷需重新生成后再发布"
+            }
+          }
+          foreach ($dir in @('python/wheels', 'python/vcrt', 'client/assets/ketcher-standalone', 'client/assets/pdf-viewer-standalone')) {
+            $source = Join-Path $extract ('package/' + $dir)
+            $target = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent') $dir
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
+          }
+
+      - name: Check client bundle
+        run: npm.cmd run check:client
+
+      - name: Check setup bundle
+        if: matrix.package == 'dsh-lab-agent'
+        run: npm.cmd run check:setup
+
+      - name: Run tests
+        run: npm.cmd test
+
+      - name: Pack tarball
+        run: |
+          $staging = Join-Path $env:GITHUB_WORKSPACE 'staging'
+          New-Item -ItemType Directory -Path $staging -Force | Out-Null
+          npm.cmd pack --pack-destination $staging
+
+      - name: Verify packaged payload
+        if: matrix.package == 'dsh-lab-agent'
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          $tgz = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'staging') -Filter 'dsh-lab-agent-*.tgz' | Select-Object -First 1
+          if (-not $tgz) { throw '未找到母包产物' }
+          $entries = tar -tzf $tgz.FullName
+          $LASTEXITCODE = 0
+          foreach ($marker in @(
+            'package/python/wheels/win-AMD64-cp312/',
+            'package/python/vcrt/x64/msvcp140.dll',
+            'package/client/assets/ketcher-standalone/index.html',
+            'package/client/assets/pdf-viewer-standalone/index.html'
+          )) {
+            if (-not ($entries | Where-Object { $_.StartsWith($marker) })) { throw "产物缺少 $marker" }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.package }}
+          path: staging/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.ref_type == 'tag' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+      RELEASE_GITHUB_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          path: staging
+          merge-multiple: true
+
+      - name: Resolve versions
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+            MOTHER="${TAG#v}"
+            MOTHER="${MOTHER%-tokenworks}"
+          else
+            MOTHER="$(jq -r .version dsh-lab-agent/package.json)"
+            TAG="v${MOTHER}-tokenworks"
+          fi
+          LITERATURE="$(jq -r .version ibm-lab-literature/package.json)"
+          PACKAGE_VERSION="$(jq -r .version dsh-lab-agent/package.json)"
+          if [ "$PACKAGE_VERSION" != "$MOTHER" ]; then
+            echo "::error::标签 $TAG 与母插件版本 $PACKAGE_VERSION 不一致"
+            exit 1
+          fi
+          {
+            echo "TAG=$TAG"
+            echo "MOTHER=$MOTHER"
+            echo "LITERATURE=$LITERATURE"
+          } >> "$GITHUB_ENV"
+          echo "母插件 $MOTHER，文献子包 $LITERATURE，标识 $TAG"
+
+      - name: Load previous catalog
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/rc.json" -o previous-rc.json \
+            || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/rc.json" -o previous-rc.json
+          PREV="$(jq -r .version previous-rc.json)"
+          HOST_MIN="$(jq -r '.host.min' previous-rc.json)"
+          if [ "$PREV" = "$MOTHER" ]; then
+            echo "::error::版本 $MOTHER 已发布，更新目录已指向该版本"
+            exit 1
+          fi
+          {
+            echo "PREV=$PREV"
+            echo "HOST_MIN=$HOST_MIN"
+          } >> "$GITHUB_ENV"
+          echo "上一版本 $PREV，宿主最低版本 $HOST_MIN"
+
+      - name: Generate release assets
+        run: |
+          set -euo pipefail
+          node .github/release/build-assets.mjs \
+            --mother "$MOTHER" \
+            --literature "$LITERATURE" \
+            --extension "$EXTENSION_VERSION" \
+            --tag "$TAG" \
+            --previous "$PREV" \
+            --host-min "$HOST_MIN" \
+            --mother-file "staging/dsh-lab-agent-$MOTHER.tgz" \
+            --literature-file "staging/ibm-lab-literature-$LITERATURE.tgz" \
+            --extension-file "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+            --notes "release/发布说明.md" \
+            --out dist
+          cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stage release artifacts
+        run: |
+          set -euo pipefail
+          cp "staging/dsh-lab-agent-$MOTHER.tgz" \
+             "staging/ibm-lab-literature-$LITERATURE.tgz" \
+             "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+             dist/
+
+      - name: Decide publish mode
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ] || [ "${{ inputs.publish }}" = "true" ]; then
+            echo "PUBLISH=true" >> "$GITHUB_ENV"
+          else
+            echo "PUBLISH=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Preflight release credentials
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          test -n "$GITLAB_TOKEN" || { echo "::error::缺少 GITLAB_TOKEN secret"; exit 1; }
+          test -n "$RELEASE_GITHUB_TOKEN" || { echo "::error::缺少 RELEASE_GITHUB_TOKEN secret"; exit 1; }
+          curl -fsS --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+            "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/repository/branches/main" > /dev/null
+          gh api "repos/$RELEASE_REPO" --jq .full_name > /dev/null
+
+      - name: Upload GitLab generic packages
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          for file in \
+            "dist/dsh-lab-agent-$MOTHER.tgz" \
+            "dist/ibm-lab-literature-$LITERATURE.tgz" \
+            "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+            "dist/SHA256SUMS.txt" \
+            "dist/subplugins.catalog.json"; do
+            name="$(basename "$file")"
+            echo "上传 $name"
+            curl -fsS --retry 3 --max-time 1800 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+              --upload-file "$file" \
+              "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$MOTHER/$name"
+          done
+
+      - name: Create GitLab release
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          base="https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID"
+          jq -n --arg tag "$TAG" --arg name "iBM Lab · TokenWorks v$MOTHER" --rawfile body dist/release-body.md \
+            '{name:$name, tag_name:$tag, ref:"main", description:$body}' > gitlab-release.json
+          curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+            --header "Content-Type: application/json" --data @gitlab-release.json "$base/releases" > /dev/null
+          for entry in \
+            "母插件 dsh-lab-agent $MOTHER:dsh-lab-agent-$MOTHER.tgz" \
+            "文献子包 ibm-lab-literature $LITERATURE:ibm-lab-literature-$LITERATURE.tgz" \
+            "浏览器扩展 ibm-literature-capture-edge $EXTENSION_VERSION:ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+            "校验文件 SHA256SUMS.txt:SHA256SUMS.txt" \
+            "更新目录 subplugins.catalog.json:subplugins.catalog.json"; do
+            title="${entry%%:*}"
+            file="${entry#*:}"
+            jq -n --arg name "$title" \
+              --arg filepath "/$file" \
+              --arg url "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$MOTHER/$file" \
+              '{name:$name, url:$url, link_type:"package", filepath:$filepath}' > gitlab-link.json
+            curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+              --header "Content-Type: application/json" --data @gitlab-link.json \
+              "$base/releases/$TAG/assets/links" > /dev/null
+          done
+
+      - name: Create GitHub release
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            --repo "$RELEASE_REPO" \
+            --target main \
+            --title "iBM Lab · TokenWorks v$MOTHER" \
+            --notes-file dist/release-body.md \
+            "dist/dsh-lab-agent-$MOTHER.tgz" \
+            "dist/ibm-lab-literature-$LITERATURE.tgz" \
+            "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+            "dist/SHA256SUMS.txt" \
+            "dist/subplugins.catalog.json"
+
+      - name: Update GitHub release repository
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          put_content() {
+            local path="$1" file="$2" sha
+            sha="$(gh api "repos/$RELEASE_REPO/contents/$path" --jq .sha 2>/dev/null || true)"
+            if [ -n "$sha" ]; then
+              gh api --method PUT "repos/$RELEASE_REPO/contents/$path" \
+                -f message="chore: publish $TAG" -f content="$(base64 -w0 "$file")" -f sha="$sha" > /dev/null
+            else
+              gh api --method PUT "repos/$RELEASE_REPO/contents/$path" \
+                -f message="chore: publish $TAG" -f content="$(base64 -w0 "$file")" > /dev/null
+            fi
+          }
+          put_content "mother/rc.json" "dist/mother/rc.json"
+          put_content "catalogs/$MOTHER.json" "dist/catalogs/$MOTHER.json"
+          gh api "repos/$RELEASE_REPO/contents/RELEASE_NOTES.md" --jq .content | tr -d '\n' | base64 -d > old-github-notes.md
+          { cat dist/release-body.md; printf '\n'; cat old-github-notes.md; } > dist/RELEASE_NOTES.md
+          put_content "RELEASE_NOTES.md" "dist/RELEASE_NOTES.md"
+
+      - name: Update GitLab release repository
+        if: env.PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          base="https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID"
+          old_notes="$(curl -fsSL --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/RELEASE_NOTES.md/raw?ref=main")"
+          { cat dist/release-body.md; printf '\n'; printf '%s\n' "$old_notes"; } > dist/RELEASE_NOTES.md
+          if curl -fsS -o /dev/null --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/catalogs%2F$MOTHER.json?ref=main"; then
+            CATALOG_ACTION=update
+          else
+            CATALOG_ACTION=create
+          fi
+          jq -n \
+            --arg msg "chore: publish $TAG" \
+            --arg action "$CATALOG_ACTION" \
+            --arg catalog_path "catalogs/$MOTHER.json" \
+            --rawfile rc dist/mother/rc.json \
+            --rawfile catalog "dist/catalogs/$MOTHER.json" \
+            --rawfile notes dist/RELEASE_NOTES.md \
+            '{branch:"main", commit_message:$msg, actions:[
+              {action:"update", file_path:"mother/rc.json", content:$rc},
+              {action:$action, file_path:$catalog_path, content:$catalog},
+              {action:"update", file_path:"RELEASE_NOTES.md", content:$notes}
+            ]}' > gitlab-commit.json
+          curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+            --header "Content-Type: application/json" --data @gitlab-commit.json \
+            "$base/repository/commits" > /dev/null
+
