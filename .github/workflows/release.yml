@@ -251,6 +251,14 @@ jobs:
             --out dist
           cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Stage release artifacts
+        run: |
+          set -euo pipefail
+          cp "staging/dsh-lab-agent-$MOTHER.tgz" \
+             "staging/ibm-lab-literature-$LITERATURE.tgz" \
+             "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+             dist/
+
       - name: Decide publish mode
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ] || [ "${{ inputs.publish }}" = "true" ]; then
