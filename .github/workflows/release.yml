@@ -321,7 +321,7 @@ jobs:
             "dist/subplugins.catalog.json"; do
             name="$(basename "$file")"
             echo "上传 $name"
-            curl -fsS --retry 3 --max-time 900 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
+            curl -fsS --retry 3 --max-time 1800 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
               --upload-file "$file" \
               "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$MOTHER/$name"
           done
