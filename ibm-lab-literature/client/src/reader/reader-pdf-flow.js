@@ -5,7 +5,7 @@ import {pdfPosition} from './reader-scroll-sync.js';
 
 // PDF.js owns page rendering, text layers, visible-page priority and canvas cache.
 // This adapter only connects its events to our toolbar, loading state and anchors.
-export const PdfFlow=React.memo(function PdfFlow({doc,side,zoom,active,scrollRef,onScroll,onError,hand,textLayer=false,onLayout,onLoading,onWheelZoom,failed}){
+export const PdfFlow=React.memo(function PdfFlow({doc,side,zoom,active,scrollRef,onScroll,onError,hand,textLayer=false,onLayout,onLoading,onWheelZoom,failed,label}){
  const viewerElement=useRef(),engine=useRef(),drag=useRef(),frame=useRef(0),current=useRef(),wheel=useRef({amount:0,time:0});
  current.current={active,zoom,failed,onLayout,onLoading,onError,onWheelZoom};
  const report=useCallback(()=>{
@@ -70,5 +70,5 @@ export const PdfFlow=React.memo(function PdfFlow({doc,side,zoom,active,scrollRef
    event.preventDefault();drag.current={x:event.clientX,y:event.clientY,left:event.currentTarget.scrollLeft,top:event.currentTarget.scrollTop};event.currentTarget.setPointerCapture(event.pointerId);
   },
   onPointerMove:event=>{if(!drag.current)return;event.currentTarget.scrollLeft=drag.current.left+drag.current.x-event.clientX;event.currentTarget.scrollTop=drag.current.top+drag.current.y-event.clientY;},onPointerUp:()=>{drag.current=null;},onPointerCancel:()=>{drag.current=null;}},
-  h('div',{ref:viewerElement,className:'pdfViewer'}),!doc?h('div',{className:'ib-reader-loading',role:failed?'alert':'status'},failed?null:h('span',{className:'ib-reader-spinner','aria-hidden':true}),failed?'译文加载失败，可重新选择中文视图重试。':'正在读取 '+(side==='zh'?'中文':'原文')+' PDF…'):null));
+  h('div',{ref:viewerElement,className:'pdfViewer'}),!doc?h('div',{className:'ib-reader-loading',role:failed?'alert':'status'},failed?null:h('span',{className:'ib-reader-spinner','aria-hidden':true}),failed?'译文加载失败，可重新选择中文视图重试。':'正在读取 '+(label??(side==='zh'?'中文':'原文'))+' PDF…'):null));
 });
