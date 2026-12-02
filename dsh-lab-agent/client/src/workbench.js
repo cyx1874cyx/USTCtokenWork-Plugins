@@ -194,10 +194,24 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
   if (!project?.id || project.workspacePath) return;
   let alive = true;
   call('projects_get', { request: { id: project.id } })
-   .then(value => { if (alive && value?.project) controller.open(value.project); })
-   .catch(() => {});
+   .then(value => { if (alive && value?.project) controller.open(value.project); else if (alive && value && !value.project) controller.open(null); })
+   .catch(reason => { if (alive && /not found/i.test(String(reason?.message ?? reason))) controller.open(null); });
   return () => { alive = false; };
  }, [controller, call, project?.id, project?.workspacePath]);
+ // 首次打开且尚未选择课题时，自动选中默认项目空间（或首个已有课题），让研究工具立即可用。
+ useEffect(() => {
+  if (project?.id) return;
+  let alive = true;
+  call('projects_list')
+   .then(value => {
+    if (!alive || currentProject.current) return;
+    const rows = Array.isArray(value?.projects) ? value.projects : [];
+    const target = rows.find(row => row.id === 'project-default-workspace') || rows[0];
+    if (target) controller.open(target);
+   })
+   .catch(() => {});
+  return () => { alive = false; };
+ }, [controller, call, project?.id]);
  // 插件自带模块（由各自 client bundle 通过注册表登记）。
  // 默认内置优先；插件声明 override:true 时接管同名内置页面（迁移期语义）。
  const [pluginModules, setPluginModules] = useState(() => listWorkbenchModules());

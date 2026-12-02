@@ -128,7 +128,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 			}
 			const [busy, setBusy] = useState({});
 			const [overview, setOverview] = useState({});
-			const [litGuideOpen, setLitGuideOpen] = useState(false);
+			const [litGuideStage, setLitGuideStage] = useState(null);
 			const [expandedSearch, setExpandedSearch] = useProjectViewValue(projectId, 'expanded-search', '');
 			const [folders,setFolders]=useState([]),[selectedFolder,setSelectedFolder]=useProjectViewValue(projectId,'reading-folder','all'),[importingRis,setImportingRis]=useState(false);
 			const [foldersLoaded,setFoldersLoaded]=useState(false);
@@ -911,27 +911,32 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 					h('button', { type: 'button', className: 'ib-lit-primary', disabled: !selectedPdfUrl, title: selectedPdfUrl ? '开始阅读' : '未获取正文，暂时无法阅读', onClick: openSelectedPdf }, h(BookSvg, null), selectedPdfUrl ? '开始阅读' : '在线浏览'),
 					h('button', { type: 'button', className: 'ib-lit-secondary', 'data-done': selectedReadingDone ? 'true' : 'false', disabled: !selectedPdfUrl, onClick: startReadingNote }, h(ReadingNoteSvg, null), selectedReadingDone ? '查看阅读笔记' : '阅读笔记'),
 					h('button', { type: 'button', className: 'ib-lit-secondary', 'data-done': selectedPptDone ? 'true' : 'false', disabled: !selectedPdfUrl, onClick: startPpt }, h(PresentationSvg, null), selectedPptDone ? '查看 PPT' : '生成 PPT'))) : null;
+			const tabGuideStage = litTab === 'search' ? 'search' : litTab === 'review' ? 'review' : 'catalog';
 			const litGuideBlocked = !active || templatesOpen || databaseOpen || linkOpen || uploadMenuOpen;
 			useEffect(() => {
-				if (litGuideBlocked || litGuideOpen || !shouldAutoStartLitStage('catalog')) return undefined;
+				if (litGuideStage && litGuideStage !== tabGuideStage) {
+					setLitGuideStage(null);
+					return undefined;
+				}
+				if (litGuideBlocked || litGuideStage || !shouldAutoStartLitStage(tabGuideStage)) return undefined;
 				let timer = 0;
 				const attempt = () => {
-					if (!shouldAutoStartLitStage('catalog')) return;
+					if (!shouldAutoStartLitStage(tabGuideStage)) return;
 					if (typeof document !== 'undefined' && document.querySelector('.ib-guide-layer')) {
 						timer = setTimeout(attempt, 600);
 						return;
 					}
-					setLitGuideOpen(true);
+					setLitGuideStage(tabGuideStage);
 				};
 				timer = setTimeout(attempt, 260);
 				return () => clearTimeout(timer);
-			}, [litGuideBlocked, litGuideOpen]);
-			const finishLitGuide = useCallback(() => {
-				markLitOnboardingStageDone('catalog');
-				setLitGuideOpen(false);
-			}, []);
+			}, [litGuideBlocked, litGuideStage, tabGuideStage]);
+			const finishLitGuide = useCallback((stage) => {
+				markLitOnboardingStageDone(stage || tabGuideStage);
+				setLitGuideStage(null);
+			}, [tabGuideStage]);
 			const toolbarNode = h('div', { className: 'ib-lit-toolbar' },
-						h('button', { type: 'button', className: 'ib-act', 'data-lit-guide-trigger': 'catalog', title: '重新查看文献阅读新手指引', onClick: () => setLitGuideOpen(true) }, '? 新手指引'),
+						h('button', { type: 'button', className: 'ib-act', 'data-lit-guide-trigger': tabGuideStage, title: '重新查看当前页面新手指引', onClick: () => setLitGuideStage(tabGuideStage) }, '? 新手指引'),
 						h('button', { className: 'ib-act', 'data-lit-guide': 'templates', onClick: () => setTemplatesOpen(true) }, '▤ 模板管理'),
 						h('button', { className: 'ib-act', disabled: importingRis, onClick: () => risPicker.current?.click() }, '↑ 上传 RIS'),
 						h('div', { className: 'ib-lit-upload-wrap', 'data-lit-guide': 'upload' },
@@ -1001,7 +1006,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				entryMenu ? h(ReadingContextMenu, { menu: entryMenu, onClose: closeEntryMenu, onDelete: deleteReports,
 					extraItems: [{ label: entryMenu.reportIds.length > 1 ? `批量从浏览器获取正文（${entryMenu.reportIds.length} 篇）` : '从浏览器获取正文', onSelect: () => void batchCaptureReports(entryMenu.reportIds) }] }) : null,
 				templatesOpen ? h('div', { role: 'presentation', onClick: (event) => { if (event.target === event.currentTarget) setTemplatesOpen(false); }, style: { position: 'fixed', inset: 0, zIndex: 9000, display: 'grid', placeItems: 'center', background: 'rgba(15,23,42,0.35)', padding: '24px' } }, h('section', { role: 'dialog', 'aria-modal': 'true', style: { width: 'min(1020px,68vw)', height: '65vh', background: 'var(--ib-bg)', border: '1px solid var(--ib-line)', borderRadius: '14px', overflow: 'hidden' } }, h('div', { style: { display: 'flex', padding: '12px 20px', borderBottom: '1px solid var(--ib-hair)' } }, h('b', null, '模板管理'), h('button', { className: 'ib-btn', style: { marginLeft: 'auto' }, onClick: () => setTemplatesOpen(false) }, '关闭')), h('div', { style: { padding: '16px 20px', overflow: 'auto', height: 'calc(100% - 56px)' } }, h(TemplateLibrary, { call, projectId, sections: ['notes', 'proposal', 'skeleton', 'final', 'ppt'], onStartAgentChat: onRequestArtifact ? (prompt) => onRequestArtifact(prompt, true) : null, onCloseModal: () => setTemplatesOpen(false) })))) : null, previewNode,
-				typeof document !== 'undefined' && document.body ? createPortal(h(LitOnboardingGuide, { stage: 'catalog', active: litGuideOpen && !litGuideBlocked, onFinish: finishLitGuide, onSkip: finishLitGuide }), document.body) : null);
+				typeof document !== 'undefined' && document.body ? createPortal(h(LitOnboardingGuide, { stage: litGuideStage, active: Boolean(litGuideStage) && !litGuideBlocked, onFinish: finishLitGuide, onSkip: finishLitGuide }), document.body) : null);
 			return h(React.Fragment, null, h("div", { className: "ib-lit", ref: literatureRoot },
 				// ── 分组一：检索记录 ────────────────────────────────────────────────
 				// 视觉改版：不再套「文献资料」外层大框与重复标题、不再写布局
