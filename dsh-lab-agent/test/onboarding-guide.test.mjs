@@ -67,6 +67,37 @@ test("onboarding state falls back to memory when storage throws or holds invalid
 	resetOnboardingState(brokenStorage);
 });
 
+test("onboarding state preserves in-memory completion when setItem fails over stale storage", () => {
+	const backing = createMemoryStorage({
+		[ONBOARDING_STORAGE_KEY]: JSON.stringify({ overview: true, workspace: false }),
+	});
+	let failWrites = true;
+	const quotaExhaustedStorage = {
+		getItem(key) { return backing.getItem(key); },
+		setItem(key, value) {
+			if (failWrites) throw new Error("QuotaExceededError");
+			backing.setItem(key, value);
+		},
+		removeItem(key) {
+			if (failWrites) throw new Error("QuotaExceededError");
+			backing.removeItem(key);
+		},
+	};
+
+	assert.equal(shouldAutoStartStage("workspace", quotaExhaustedStorage), true);
+	markOnboardingStageDone("workspace", quotaExhaustedStorage);
+	// Even though storage still contains stale workspace:false, subsequent reads must
+	// prefer the newer in-memory state instead of reopening the dismissed guide.
+	assert.deepEqual(readOnboardingState(quotaExhaustedStorage), { overview: true, workspace: true });
+	assert.equal(shouldAutoStartStage("workspace", quotaExhaustedStorage), false);
+
+	// Once writes recover, reset persists normally again.
+	failWrites = false;
+	resetOnboardingState(quotaExhaustedStorage);
+	assert.equal(backing.getItem(ONBOARDING_STORAGE_KEY), null);
+	assert.equal(shouldAutoStartStage("overview", quotaExhaustedStorage), true);
+});
+
 test("resolveVisibleSteps skips missing targets, honors fallbackTarget, and degrades gracefully", () => {
 	const onlyChatToggle = resolveVisibleSteps(
 		"workspace",

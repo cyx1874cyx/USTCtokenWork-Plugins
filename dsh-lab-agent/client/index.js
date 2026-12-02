@@ -31194,6 +31194,7 @@ var import_react31 = require("react");
 // client/src/onboarding-state.js
 var ONBOARDING_STORAGE_KEY = "ib-onboarding:v1";
 var MEMORY_STATE_KEY = Symbol.for("ibm.lab:onboarding-state");
+var DIRTY_STORAGES_KEY = Symbol.for("ibm.lab:onboarding-dirty-storages");
 var ONBOARDING_STAGES = Object.freeze({
   overview: Object.freeze({
     id: "overview",
@@ -31283,6 +31284,12 @@ function resolveStorage(storage) {
     return null;
   }
 }
+function dirtyStorages() {
+  if (!(globalThis[DIRTY_STORAGES_KEY] instanceof WeakSet)) {
+    globalThis[DIRTY_STORAGES_KEY] = /* @__PURE__ */ new WeakSet();
+  }
+  return globalThis[DIRTY_STORAGES_KEY];
+}
 function readMemoryState() {
   return normalizeState(globalThis[MEMORY_STATE_KEY]);
 }
@@ -31291,7 +31298,7 @@ function writeMemoryState(state5) {
 }
 function readOnboardingState(storage) {
   const store3 = resolveStorage(storage);
-  if (store3) {
+  if (store3 && !dirtyStorages().has(store3)) {
     try {
       const raw = store3.getItem(ONBOARDING_STORAGE_KEY);
       if (raw) {
@@ -31311,7 +31318,9 @@ function writeOnboardingState(nextState, storage) {
   if (store3) {
     try {
       store3.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(normalized));
+      dirtyStorages().delete(store3);
     } catch {
+      dirtyStorages().add(store3);
     }
   }
   return normalized;

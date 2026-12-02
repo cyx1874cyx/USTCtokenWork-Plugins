@@ -2,6 +2,7 @@
 
 export const ONBOARDING_STORAGE_KEY = 'ib-onboarding:v1';
 const MEMORY_STATE_KEY = Symbol.for('ibm.lab:onboarding-state');
+const DIRTY_STORAGES_KEY = Symbol.for('ibm.lab:onboarding-dirty-storages');
 
 export const ONBOARDING_STAGES = Object.freeze({
 	overview: Object.freeze({
@@ -96,6 +97,13 @@ function resolveStorage(storage) {
 	}
 }
 
+function dirtyStorages() {
+	if (!(globalThis[DIRTY_STORAGES_KEY] instanceof WeakSet)) {
+		globalThis[DIRTY_STORAGES_KEY] = new WeakSet();
+	}
+	return globalThis[DIRTY_STORAGES_KEY];
+}
+
 function readMemoryState() {
 	return normalizeState(globalThis[MEMORY_STATE_KEY]);
 }
@@ -106,7 +114,7 @@ function writeMemoryState(state) {
 
 export function readOnboardingState(storage) {
 	const store = resolveStorage(storage);
-	if (store) {
+	if (store && !dirtyStorages().has(store)) {
 		try {
 			const raw = store.getItem(ONBOARDING_STORAGE_KEY);
 			if (raw) {
@@ -126,7 +134,10 @@ export function writeOnboardingState(nextState, storage) {
 	if (store) {
 		try {
 			store.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(normalized));
-		} catch { /* 忽略配额或隐私模式异常 */ }
+			dirtyStorages().delete(store);
+		} catch {
+			dirtyStorages().add(store);
+		}
 	}
 	return normalized;
 }
@@ -144,7 +155,10 @@ export function resetOnboardingState(storage) {
 	if (store) {
 		try {
 			store.removeItem(ONBOARDING_STORAGE_KEY);
-		} catch { /* 忽略异常 */ }
+			dirtyStorages().delete(store);
+		} catch {
+			dirtyStorages().add(store);
+		}
 	}
 	return fresh;
 }
