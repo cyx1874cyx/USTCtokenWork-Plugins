@@ -15,6 +15,46 @@ export function inferMotherChannel(version) {
   return /(?:^|[-.])preview(?:[-.]|$)/i.test(String(version ?? '')) ? 'preview' : 'rc';
 }
 
+export function compareSemver(left, right) {
+  const parse = (raw) => {
+    const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(String(raw ?? '').trim());
+    if (!match) return null;
+    return {
+      core: [Number(match[1]), Number(match[2]), Number(match[3])],
+      pre: match[4] ? match[4].split('.').map((p) => (/^\d+$/.test(p) ? Number(p) : p)) : [],
+    };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  if (!a || !b) return String(left ?? '').localeCompare(String(right ?? ''));
+  for (let i = 0; i < 3; i += 1) {
+    if (a.core[i] !== b.core[i]) return a.core[i] - b.core[i];
+  }
+  if (a.pre.length === 0 && b.pre.length === 0) return 0;
+  if (a.pre.length === 0) return 1;
+  if (b.pre.length === 0) return -1;
+  const len = Math.max(a.pre.length, b.pre.length);
+  for (let i = 0; i < len; i += 1) {
+    if (a.pre[i] === undefined) return -1;
+    if (b.pre[i] === undefined) return 1;
+    if (a.pre[i] === b.pre[i]) continue;
+    const aNum = typeof a.pre[i] === 'number';
+    const bNum = typeof b.pre[i] === 'number';
+    if (aNum && bNum) return a.pre[i] - b.pre[i];
+    if (aNum) return -1;
+    if (bNum) return 1;
+    return String(a.pre[i]).localeCompare(String(b.pre[i]));
+  }
+  return 0;
+}
+
+function mergeLatestPluginEntry(existingEntry, nextEntry) {
+  if (existingEntry?.version && compareSemver(existingEntry.version, nextEntry.version) > 0) {
+    return existingEntry;
+  }
+  return nextEntry;
+}
+
 export function extractReleaseSection(markdown, version) {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const start = lines.findIndex((line) => line.startsWith(`## ${version}`));
@@ -95,15 +135,16 @@ export function buildAssets(options) {
       defaultSummary: `文献阅读子插件 @ibm-lab/literature 独立更新至 ${literature}。`,
     });
 
+    const nextLiteratureEntry = {
+      package: '@ibm-lab/literature',
+      version: literature,
+      sources: artifactUrls(packageKey, releaseTag, literatureName),
+    };
     const latestCatalog = {
       schema: 1,
       plugins: {
         ...(existingCatalog?.plugins ?? {}),
-        literature: {
-          package: '@ibm-lab/literature',
-          version: literature,
-          sources: artifactUrls(packageKey, releaseTag, literatureName),
-        },
+        literature: mergeLatestPluginEntry(existingCatalog?.plugins?.literature, nextLiteratureEntry),
       },
     };
     const subpluginsCatalog = {
@@ -185,15 +226,23 @@ export function buildAssets(options) {
     expect(literatureFile, literatureName);
     const literatureMeta = meta(literatureFile);
 
+    const nextLiteratureEntry = {
+      package: '@ibm-lab/literature',
+      version: literature,
+      sources: artifactUrls(mother, tag, literatureName),
+    };
     const catalog = {
       schema: 1,
       plugins: {
         ...(existingCatalog?.plugins ?? {}),
-        literature: {
-          package: '@ibm-lab/literature',
-          version: literature,
-          sources: artifactUrls(mother, tag, literatureName),
-        },
+        literature: nextLiteratureEntry,
+      },
+    };
+    const latestCatalog = {
+      schema: 1,
+      plugins: {
+        ...(existingCatalog?.plugins ?? {}),
+        literature: mergeLatestPluginEntry(existingCatalog?.plugins?.literature, nextLiteratureEntry),
       },
     };
     const subpluginsCatalog = {
@@ -211,9 +260,8 @@ export function buildAssets(options) {
       [literatureName, literatureMeta.sha256],
       ['subplugins.catalog.json', createHash('sha256').update(subpluginsContent).digest('hex')],
     );
-    const catalogText = `${JSON.stringify(catalog, null, 2)}\n`;
-    outputs['catalogs/latest.json'] = catalogText;
-    outputs[`catalogs/${mother}.json`] = catalogText;
+    outputs['catalogs/latest.json'] = `${JSON.stringify(latestCatalog, null, 2)}\n`;
+    outputs[`catalogs/${mother}.json`] = `${JSON.stringify(catalog, null, 2)}\n`;
     outputs['subplugins.catalog.json'] = subpluginsContent;
   } else if (existingCatalog?.plugins && Object.keys(existingCatalog.plugins).length > 0) {
     outputs[`catalogs/${mother}.json`] = `${JSON.stringify({ schema: 1, plugins: existingCatalog.plugins }, null, 2)}\n`;

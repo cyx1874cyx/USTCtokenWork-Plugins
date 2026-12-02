@@ -367,6 +367,9 @@ export class MotherUpdater {
 		const targetChannel = requestedChannel ?? activeChannel;
 		const singleOverride = Boolean((config.catalog || process.env.IBM_LAB_MOTHER_CATALOG) && !config.catalogs);
 		const catalog = singleOverride ? await this.catalog() : await this.catalog(targetChannel);
+		const extensionCatalog = !actions.includes("extension") || singleOverride || targetChannel === "rc"
+			? catalog
+			: (await this.catalog("rc").catch(() => null)) ?? catalog;
 		const update = evaluateUpdate({
 			catalog,
 			currentVersion: this.packageVersion,
@@ -374,7 +377,7 @@ export class MotherUpdater {
 			mode,
 			baseRcVersion: config.baseRcVersion ?? catalog.baseRc ?? null
 		});
-		const extension = this.extensionStatus(catalog, config);
+		const extension = this.extensionStatus(extensionCatalog, config);
 		const allowMotherInstall = update.updateAvailable || Boolean(requestedChannel && update.switchable);
 		if (actions.includes("mother") && !allowMotherInstall) {
 			if (update.hostCompatible === false) throw new MotherUpdateError("host-incompatible", "当前宿主版本不在该母插件版本的兼容范围内");
@@ -405,7 +408,7 @@ export class MotherUpdater {
 			toVersion: actions.includes("mother") ? update.availableVersion : this.packageVersion,
 			actions,
 			mother: actions.includes("mother") ? { version: update.availableVersion, ...artifactPlan(update.artifact) } : null,
-			extension: actions.includes("extension") ? { version: catalog.extension.version, targetDir: resolve(config.extensionDir || this.extensionDir), ...artifactPlan(extension.artifact) } : null,
+			extension: actions.includes("extension") ? { version: extensionCatalog.extension.version, targetDir: resolve(config.extensionDir || this.extensionDir), ...artifactPlan(extension.artifact) } : null,
 			host: { pid: process.pid, execPath: process.execPath, argv: process.argv.slice(0, 2), cwd: process.cwd() },
 			cli,
 			restart,

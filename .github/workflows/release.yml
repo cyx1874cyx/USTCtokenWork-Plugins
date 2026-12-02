@@ -107,8 +107,8 @@ jobs:
                 || curl -fsSL --max-time 20 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/latest.json" -o latest-subplugins.json 2>/dev/null; then
                 REMOTE_LIT="$(jq -r '.plugins.literature.version // empty' latest-subplugins.json)"
               fi
-              if [ -n "$REMOTE_LIT" ] && [ "$REMOTE_LIT" = "$LITERATURE" ]; then
-                echo "子插件 @ibm-lab/literature $LITERATURE 已在线发布，本次母插件 ($CHANNEL) 独立构建"
+              if [ -n "$REMOTE_LIT" ] && node --input-type=module -e "import { compareSemver } from './.github/release/build-assets.mjs'; process.exit(compareSemver(process.argv[1], process.argv[2]) >= 0 ? 0 : 1);" "$REMOTE_LIT" "$LITERATURE"; then
+                echo "子插件 @ibm-lab/literature 在线版本 $REMOTE_LIT >= 本地版本 $LITERATURE，本次母插件 ($CHANNEL) 独立构建并保留在线子插件版本"
                 MODE="mother"
                 PACKAGES='["dsh-lab-agent"]'
               else

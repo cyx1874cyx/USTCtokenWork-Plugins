@@ -195,3 +195,55 @@ test("subplugin catalog reads decoupled catalogs/latest.json first and falls bac
 	assert.equal(isSubpluginCompatible({ version: "0.2.15", mother: { min: "0.9.0-rc.1" } }, "0.8.0-rc.30"), false);
 	assert.equal(isSubpluginCompatible({ version: "0.2.15", mother: { min: "0.8.0-rc.1" } }, "0.8.0-rc.30"), true);
 });
+
+test("MotherUpdater.apply uses the same RC extension catalog that check() advertises on preview channel", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "lab-ext-parity-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const home = join(root, "home");
+	const profileDir = join(home, "profiles", "ibm-lab");
+	const extensionDir = join(home, "lab-agent", "extension");
+	await mkdir(profileDir, { recursive: true });
+	await mkdir(extensionDir, { recursive: true });
+	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab", dependencies: { "dsh-lab-agent": "0.8.0-preview.2" } }));
+	await writeFile(join(extensionDir, "extension.json"), JSON.stringify({ schema: 1, version: "0.11.0" }));
+
+	const rcFile = join(root, "rc.json");
+	const previewFile = join(root, "preview.json");
+	await writeFile(rcFile, JSON.stringify({
+		schema: 1,
+		channel: "rc",
+		package: "dsh-lab-agent",
+		version: "0.8.0-rc.30",
+		modes: { profile: { artifacts: [sampleArtifact()] } },
+		extension: { version: "0.12.0", artifacts: [{ id: "github", url: "https://example.org/ext-0.12.0.zip", size: 24, sha256: "b".repeat(64) }] },
+	}));
+	await writeFile(previewFile, JSON.stringify({
+		schema: 1,
+		channel: "preview",
+		package: "dsh-lab-agent",
+		version: "0.8.0-preview.2",
+		baseRc: "0.8.0-rc.30",
+		modes: { profile: { artifacts: [sampleArtifact()] } },
+		extension: { version: "0.11.0", artifacts: [{ id: "github", url: "https://example.org/ext-0.11.0.zip", size: 20, sha256: "c".repeat(64) }] },
+	}));
+
+	let capturedPlan = null;
+	const updater = new MotherUpdater(null, {
+		home,
+		profileDir,
+		extensionDir,
+		channel: "preview",
+		catalogs: { rc: rcFile, preview: previewFile },
+	});
+	updater.launch = async (planPath) => {
+		capturedPlan = JSON.parse(await readFile(planPath, "utf8"));
+	};
+
+	const checked = await updater.check();
+	assert.equal(checked.extension.availableVersion, "0.12.0");
+	assert.equal(checked.canUpdateExtension, true);
+
+	await updater.apply({ actions: ["extension"] });
+	assert.equal(capturedPlan?.extension?.version, "0.12.0");
+	assert.equal(capturedPlan?.extension?.url, "https://example.org/ext-0.12.0.zip");
+});

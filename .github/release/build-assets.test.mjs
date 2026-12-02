@@ -181,3 +181,22 @@ test('支持子插件完全独立发布并更新 catalogs/latest.json', () => {
   assert.match(latest.plugins.literature.sources[0].url, /packages\/generic\/ibm-lab-tokenworks-plugins\/literature-0\.2\.11\/ibm-lab-literature-0\.2\.11\.tgz$/);
   assert.match(latest.plugins.literature.sources[1].url, /releases\/download\/literature-v0\.2\.11-tokenworks\/ibm-lab-literature-0\.2\.11\.tgz$/);
 });
+
+test('合并发布时 catalogs/latest.json 不得回退已独立发布的更新版本子插件', () => {
+  const assets = buildAssets(options({
+    existingCatalog: {
+      schema: 1,
+      plugins: {
+        literature: {
+          package: '@ibm-lab/literature',
+          version: '0.2.15',
+          sources: [{ id: 'github', url: 'https://example.com/ibm-lab-literature-0.2.15.tgz' }],
+        },
+      },
+    },
+  }));
+  const latest = JSON.parse(assets['catalogs/latest.json']);
+  const perMother = JSON.parse(assets['catalogs/0.8.0-rc.28.json']);
+  assert.equal(latest.plugins.literature.version, '0.2.15');
+  assert.equal(perMother.plugins.literature.version, '0.2.8');
+});
