@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { workbenchCss } from "../client/src/workbench.css.js";
 import {
 	ONBOARDING_STAGES,
 	ONBOARDING_STORAGE_KEY,
@@ -134,4 +135,20 @@ test("computePopoverLayout keeps card inside viewport, flips on overflow, and ce
 	);
 	assert.equal(clamped.placement, "bottom");
 	assert.ok(clamped.left >= 16);
+});
+
+test("workbench CSS keeps literature header toolbar beside title when right guide opens", () => {
+	assert.doesNotMatch(
+		workbenchCss,
+		/\[data-ib-guide=open\][^\n]*\.ib-lit-head-slot\{[^}]*flex-basis:100%/
+	);
+	assert.match(
+		workbenchCss,
+		/\[data-ib-guide=open\][^\n]*\.ib-lit-head-slot\{position:static;flex:1 1 0;min-width:0\}/
+	);
+	assert.match(
+		workbenchCss,
+		/\[data-ib-guide=open\][^\n]*\.ib-lit-toolbar\{flex-wrap:wrap;gap:6px;max-width:100%\}/
+	);
+	assert.doesNotMatch(workbenchCss, /\.ib-lit-head-slot\{[^}]*overflow/);
 });

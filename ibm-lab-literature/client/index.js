@@ -49254,29 +49254,43 @@ var LIT_ONBOARDING_STAGES = Object.freeze({
         id: "lit-upload",
         target: '[data-lit-guide="upload"]',
         title: "多种方式导入文献",
-        body: "点击「+ 上传文献」可从本地导入 PDF/DOCX 或粘贴 DOI/文章链接；也可以直接把文件拖入列表，或用「上传 RIS」批量导入题录。",
+        body: "点击「+ 上传文献」可从本地导入 PDF/DOCX 或粘贴 DOI、出版商/公众号链接；也可直接把 PDF/DOCX 拖入下方列表，或点击「上传 RIS」批量导入题录。",
         placement: "bottom"
       }),
       Object.freeze({
         id: "lit-tabs",
         target: '[data-lit-guide="tabs"]',
-        title: "精读、检索与综述一体化",
-        body: "在「精读文献」阅读与归档文献；在「检索记录」查看检索结果并拖拽条目加入精读；在「文献综述」围绕选中文献生成综述。",
+        title: "精读、检索与综述三大工作区",
+        body: "在「精读文献」阅读与归档单篇文献；切换到「检索记录」发起多轮 AI 文献检索与筛选；切换到「文献综述」基于已归档文献规划并撰写综述。",
+        placement: "bottom"
+      }),
+      Object.freeze({
+        id: "lit-search-flow",
+        target: '[data-lit-guide="tab-search"]',
+        fallbackTarget: '[data-lit-guide="tabs"]',
+        title: "检索任务创建与执行流程",
+        body: "进入「检索记录」新建任务并填写标题与研究需求后，系统会自动打开科研助手对话：先帮你细化研究对象、材料方法、时间范围与排除条件，再转成英文检索式执行多源检索并回写中文摘要、匹配理由与推荐级别；勾选或拖拽候选条目即可批量加入「精读文献」。",
+        placement: "bottom"
+      }),
+      Object.freeze({
+        id: "lit-database",
+        target: '[data-lit-guide="database"]',
+        title: "数据库管理与检索降级链路",
+        body: "在「数据库管理」中可配置 API Key 并测试连通性。执行检索时系统按「Web of Science → Scopus → 开放库（OpenAlex / Semantic Scholar / CORE / PubMed / Crossref / arXiv）→ 网页搜索」顺序自动降级；未配商业库密钥也能免费用开放库，配置后可获更全权威题录覆盖。",
+        placement: "bottom"
+      }),
+      Object.freeze({
+        id: "lit-templates",
+        target: '[data-lit-guide="templates"]',
+        title: "模板管理与对应生成文件格式",
+        body: "在「模板管理」中可自定义格式并设为默认：① 精读模板 → 单篇精读报告（.docx / .md）；② 综述申请书模板 → 综述立项/申请书文稿（.docx / .md）；③ 综述骨架参考 → 综述章节大纲结构；④ 综述最终格式模板（规划中）；⑤ PPT 模板 → 文献汇报幻灯片（.pptx）。",
         placement: "bottom"
       }),
       Object.freeze({
         id: "lit-folders",
         target: '[data-lit-guide="folders"]',
-        title: "按主题分组管理文献",
-        body: "点击「+」新建分组并拖拽文献归类；右键分组或文献条目可批量从浏览器捕获正文与管理条目。",
-        placement: "bottom"
-      }),
-      Object.freeze({
-        id: "lit-config",
-        target: '[data-lit-guide="templates"]',
-        fallbackTarget: '[data-lit-guide="database"]',
-        title: "自定义模板与检索数据库",
-        body: "通过「模板管理」定制精读笔记、综述与 PPT 模板；通过「数据库管理」配置 Scopus、WoS、OpenAlex 等检索库凭据。",
+        title: "按主题分组与批量捕获正文",
+        body: "点击「+」新建分组并拖拽文献归类；右键分组或选中文献条目，支持批量通过浏览器扩展从出版商页面捕获正文 PDF 与补充材料（SI）。",
         placement: "bottom"
       }),
       Object.freeze({
@@ -49284,7 +49298,7 @@ var LIT_ONBOARDING_STAGES = Object.freeze({
         target: '[data-lit-guide="detail"]',
         fallbackTarget: '[data-lit-guide="catalog-list"]',
         title: "选中条目查看详情与一键产出",
-        body: "点击任意文献即可在右侧管理原文/SI 文件、启动全文翻译、打开阅读器，并一键生成精读笔记与汇报 PPT。",
+        body: "点击任意文献即可在右侧管理原文/SI 文件、启动全文翻译、打开阅读器，并按已选模板一键生成精读报告（.docx）与汇报 PPT（.pptx）。",
         placement: "left"
       })
     ])
@@ -51069,7 +51083,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           }, onDragLeave: (event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) setSearchDropActive(false);
           }, onDrop: dropSearchCandidates }, "精读文献 ", h("span", null, readingReports.length)),
-          h("button", { type: "button", className: "ib-lit-tab", "data-active": litTab === "search" ? "true" : void 0, onClick: () => {
+          h("button", { type: "button", className: "ib-lit-tab", "data-lit-guide": "tab-search", "data-active": litTab === "search" ? "true" : void 0, onClick: () => {
             onHideChat?.();
             setActiveLitTab("search");
           } }, "检索记录 ", h("span", null, searchTaskCount)),
@@ -61352,7 +61366,7 @@ var litOnboardingCss = `
 .ib-lit-guide-layer{position:fixed;inset:0;z-index:2147483100;pointer-events:auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif}
 .ib-lit-guide-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.56);transition:opacity .2s ease}
 .ib-lit-guide-spotlight{position:fixed;border-radius:10px;border:2px solid var(--ib-accent,#0f9d76);box-shadow:0 0 0 9999px rgba(15,23,42,.56),0 0 0 4px color-mix(in srgb,var(--ib-accent,#0f9d76) 28%,transparent);pointer-events:none;transition:top .22s ease,left .22s ease,width .22s ease,height .22s ease}
-.ib-lit-guide-card{position:fixed;width:min(368px,calc(100vw - 32px));border:1px solid var(--ib-line,#d8e4e0);border-radius:14px;background:var(--ib-bg,#ffffff);color:var(--ib-text,#0f172a);padding:16px 18px 15px;box-sizing:border-box;box-shadow:0 22px 56px rgba(15,23,42,.28);transition:top .22s ease,left .22s ease}
+.ib-lit-guide-card{position:fixed;width:min(404px,calc(100vw - 32px));border:1px solid var(--ib-line,#d8e4e0);border-radius:14px;background:var(--ib-bg,#ffffff);color:var(--ib-text,#0f172a);padding:16px 18px 15px;box-sizing:border-box;box-shadow:0 22px 56px rgba(15,23,42,.28);transition:top .22s ease,left .22s ease}
 .ib-lit-guide-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .ib-lit-guide-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--ib-accent-soft,#e7f8f1);color:var(--ib-accent-ink,#0f766e);font-size:12px;font-weight:650;line-height:1.3}
 .ib-lit-guide-head-right{display:flex;align-items:center;gap:8px;flex:none}

@@ -124,3 +124,14 @@ test("computeLitPopoverLayout keeps card inside viewport and flips on overflow",
 	assert.equal(flipped.placement, "top");
 	assert.ok(flipped.top >= 16 && flipped.top + 200 <= 784);
 });
+
+test("catalog onboarding covers search task flow, database fallback, and template formats", () => {
+	const byId = new Map(LIT_ONBOARDING_STAGES.catalog.steps.map(step => [step.id, step]));
+	assert.ok(byId.has("lit-search-flow"));
+	assert.ok(byId.has("lit-database"));
+	assert.ok(byId.has("lit-templates"));
+	assert.match(byId.get("lit-search-flow").body, /新建任务/);
+	assert.match(byId.get("lit-database").body, /Web of Science.*Scopus.*开放库/);
+	assert.match(byId.get("lit-templates").body, /\.docx/);
+	assert.match(byId.get("lit-templates").body, /\.pptx/);
+});
