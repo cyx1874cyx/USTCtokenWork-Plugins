@@ -5,10 +5,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
-	DEFAULT_PROJECT_ID,
+	DEFAULT_PROJECT_ID_PREFIX,
 	DEFAULT_PROJECT_MARKER,
 	DEFAULT_PROJECT_NAME,
 	ensureDefaultProject,
+	readDefaultProjectMarker,
 } from "../lib/core/default-project.js";
 
 function createFakeCore(projectsRoot, initialProjects = []) {
@@ -40,29 +41,40 @@ function createFakeCore(projectsRoot, initialProjects = []) {
 	};
 }
 
-test("ensureDefaultProject creates default workspace once and respects deletion", async () => {
-	const root = await mkdtemp(join(tmpdir(), "ibm-default-project-"));
+test("ensureDefaultProject creates unique default workspace once and respects deletion", async () => {
+	const rootA = await mkdtemp(join(tmpdir(), "ibm-default-project-a-"));
+	const rootB = await mkdtemp(join(tmpdir(), "ibm-default-project-b-"));
 	try {
-		const core = createFakeCore(root);
-		const first = await ensureDefaultProject(core);
+		const coreA = createFakeCore(rootA);
+		const first = await ensureDefaultProject(coreA);
 		assert.equal(first.created, true);
-		assert.equal(first.project.id, DEFAULT_PROJECT_ID);
+		assert.ok(first.project.id.startsWith(DEFAULT_PROJECT_ID_PREFIX));
 		assert.equal(first.project.name, DEFAULT_PROJECT_NAME);
-		assert.equal(core.createdCalls.length, 1);
-		assert.equal(existsSync(join(root, DEFAULT_PROJECT_MARKER)), true);
+		assert.equal(coreA.defaultProjectId, first.project.id);
+		assert.equal(coreA.createdCalls.length, 1);
+		assert.equal(existsSync(join(rootA, DEFAULT_PROJECT_MARKER)), true);
+		assert.equal(readDefaultProjectMarker(rootA)?.projectId, first.project.id);
 
-		const second = await ensureDefaultProject(core);
+		// A second fresh installation gets a distinct project ID so transferred workspaces never collide.
+		const coreB = createFakeCore(rootB);
+		const other = await ensureDefaultProject(coreB);
+		assert.equal(other.created, true);
+		assert.ok(other.project.id.startsWith(DEFAULT_PROJECT_ID_PREFIX));
+		assert.notEqual(other.project.id, first.project.id);
+
+		const second = await ensureDefaultProject(coreA);
 		assert.equal(second.created, false);
 		assert.equal(second.reason, "projects-exist");
 
 		// Simulate user deleting the default project: marker prevents recreating it on restart.
-		core.deleteAll();
-		const afterDelete = await ensureDefaultProject(core);
+		coreA.deleteAll();
+		const afterDelete = await ensureDefaultProject(coreA);
 		assert.equal(afterDelete.created, false);
 		assert.equal(afterDelete.reason, "already-seeded");
-		assert.equal(core.listProjects().length, 0);
+		assert.equal(coreA.listProjects().length, 0);
 	} finally {
-		await rm(root, { recursive: true, force: true });
+		await rm(rootA, { recursive: true, force: true });
+		await rm(rootB, { recursive: true, force: true });
 	}
 });
 

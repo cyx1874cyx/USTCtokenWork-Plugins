@@ -206,7 +206,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
    .then(value => {
     if (!alive || currentProject.current) return;
     const rows = Array.isArray(value?.projects) ? value.projects : [];
-    const target = rows.find(row => row.id === 'project-default-workspace') || rows[0];
+    const target = rows.find(row => row.id?.startsWith('project-default-') || row.name === '默认项目空间') || rows[0];
     if (target) controller.open(target);
    })
    .catch(() => {});

@@ -31897,7 +31897,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
     call("projects_list").then((value) => {
       if (!alive || currentProject.current) return;
       const rows = Array.isArray(value?.projects) ? value.projects : [];
-      const target = rows.find((row2) => row2.id === "project-default-workspace") || rows[0];
+      const target = rows.find((row2) => row2.id?.startsWith("project-default-") || row2.name === "默认项目空间") || rows[0];
       if (target) controller.open(target);
     }).catch(() => {
     });

@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { paperSourceBundleSchema, readingReportSchema } from "dsh-lab-agent/task-models";
@@ -11,15 +12,34 @@ import {
 } from "./review/contracts.js";
 import { atomicWrite } from "./tasks/shared.js";
 
-export const DEFAULT_PROJECT_ID = "project-default-workspace";
+export const DEFAULT_PROJECT_MARKER = ".default-project-seeded";
 export const LITERATURE_SAMPLES_MARKER = ".literature-samples-seeded";
 
-export const SAMPLE_IDS = Object.freeze({
-	bundleId: "bundle-sample-guide",
-	reportId: "report-sample-guide",
-	searchTaskId: "search-sample-guide",
-	reviewId: "rev-sample-guide",
-});
+function resolveDefaultProjectId(core) {
+	if (typeof core?.defaultProjectId === "string" && core.defaultProjectId) {
+		return core.defaultProjectId;
+	}
+	if (core?.projectsRoot) {
+		const markerPath = join(core.projectsRoot, DEFAULT_PROJECT_MARKER);
+		if (existsSync(markerPath)) {
+			try {
+				const parsed = JSON.parse(readFileSync(markerPath, "utf8"));
+				if (typeof parsed?.projectId === "string" && parsed.projectId) return parsed.projectId;
+			} catch { /* ignore malformed marker */ }
+		}
+	}
+	return null;
+}
+
+function createSampleIds() {
+	const suffix = randomUUID().slice(0, 12);
+	return Object.freeze({
+		bundleId: `bundle-sample-${suffix}`,
+		reportId: `report-sample-${suffix}`,
+		searchTaskId: `search-sample-${suffix}`,
+		reviewId: `rev-sample-${suffix}`,
+	});
+}
 
 const SAMPLE_READING_SUMMARY_ZH = [
 	"本条目为「精读文献」工作流程范例（可随时右键删除）。",
@@ -32,9 +52,9 @@ const SAMPLE_READING_SUMMARY_ZH = [
 const SAMPLE_READING_ABSTRACT_EN =
 	"Sample walkthrough entry for the Deep Reading workspace (safe to right-click and delete). Upload local PDF/DOCX files, paste DOIs or publisher links, or import RIS batches; organize entries into folders; capture missing PDFs/SI via the browser extension; run full-text translation and open the dual-pane reader; and generate structured reading reports (.docx/.md) or presentation decks (.pptx) from your selected templates.";
 
-function buildSampleSearchTask(now) {
+function buildSampleSearchTask(now, searchTaskId) {
 	return {
-		id: SAMPLE_IDS.searchTaskId,
+		id: searchTaskId,
 		title: "【范例】多轮 AI 文献检索工作流程",
 		requirement: [
 			"研究对象：示例主题（可新建任务替换为你的真实研究问题）",
@@ -172,25 +192,27 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 	if (!core || typeof core.getProject !== "function") {
 		return { seeded: false, reason: "missing-core" };
 	}
-	const project = core.getProject(DEFAULT_PROJECT_ID);
+	const defaultProjectId = resolveDefaultProjectId(core);
+	const project = defaultProjectId ? core.getProject(defaultProjectId) : null;
 	if (!project) {
 		return { seeded: false, reason: "no-default-project" };
 	}
 
-	const workspace = await core.ensureProjectWorkspace(DEFAULT_PROJECT_ID);
+	const workspace = await core.ensureProjectWorkspace(defaultProjectId);
 	const markerPath = join(workspace.path, LITERATURE_SAMPLES_MARKER);
 	if (existsSync(markerPath)) {
 		return { seeded: false, reason: "already-seeded" };
 	}
 
 	const now = new Date().toISOString();
+	const sampleIds = createSampleIds();
 	const seeded = { reading: false, search: false, review: false };
 
 	// 1. 精读文献范例
-	if (tasks.listReadingReports(DEFAULT_PROJECT_ID).length === 0) {
+	if (tasks.listReadingReports(defaultProjectId).length === 0) {
 		const bundle = paperSourceBundleSchema.parse({
-			id: SAMPLE_IDS.bundleId,
-			projectId: DEFAULT_PROJECT_ID,
+			id: sampleIds.bundleId,
+			projectId: defaultProjectId,
 			title: "Sample Guide: Deep Reading Workflow in iBM Lab",
 			sourceType: "document",
 			acquisitionStatus: "ready",
@@ -206,8 +228,8 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 			updatedAt: now,
 		});
 		const report = readingReportSchema.parse({
-			id: SAMPLE_IDS.reportId,
-			projectId: DEFAULT_PROJECT_ID,
+			id: sampleIds.reportId,
+			projectId: defaultProjectId,
 			bundleId: bundle.id,
 			titleZh: "【范例】精读文献工作流程指南（点击查看右侧详情）",
 			shortCitation: "iBM Lab Guide 1, 1–6 (2026).",
@@ -225,9 +247,9 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 	}
 
 	// 2. 检索记录范例
-	await mutateSearchTaskStore(core, DEFAULT_PROJECT_ID, (store) => {
+	await mutateSearchTaskStore(core, defaultProjectId, (store) => {
 		if (store.tasks.length > 0) return;
-		const sampleTask = buildSampleSearchTask(now);
+		const sampleTask = buildSampleSearchTask(now, sampleIds.searchTaskId);
 		store.tasks.push(sampleTask);
 		store.activeTaskId = sampleTask.id;
 		seeded.search = true;
@@ -235,11 +257,11 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 
 	// 3. 文献综述范例
 	const reviewStore = tasks.reviewStore();
-	const articleDir = await tasks.reviewArticleDir(DEFAULT_PROJECT_ID);
-	await reviewStore.mutate(DEFAULT_PROJECT_ID, async (store) => {
+	const articleDir = await tasks.reviewArticleDir(defaultProjectId);
+	await reviewStore.mutate(defaultProjectId, async (store) => {
 		if (Object.keys(store.reviews ?? {}).length > 0) return;
 
-		const review = createReviewTask(DEFAULT_PROJECT_ID, {
+		const review = createReviewTask(defaultProjectId, {
 			title: "【范例】文献综述协同写作工作流程",
 			rawRequest: "演示文献综述从需求澄清、大纲规划、多方向检索入池到分章写作与导出的完整工作流。",
 			stage: "fulltext",
@@ -249,14 +271,14 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 				notes: "本条目为范例，右键综述卡片可随时删除。",
 			},
 		});
-		review.id = SAMPLE_IDS.reviewId;
+		review.id = sampleIds.reviewId;
 		review.phase = "writing";
 		review.runStatus = "completed";
 		review.createdAt = now;
 		review.updatedAt = now;
 		store.reviews[review.id] = review;
 
-		const paper = createReviewPaper(DEFAULT_PROJECT_ID, {
+		const paper = createReviewPaper(defaultProjectId, {
 			reviewId: review.id,
 			title: "Sample Reference: Evidence-Grounded Review Synthesis Workflow",
 			titleZh: "【范例参考文献】基于文献池与证据链的综述协同撰写流程",
@@ -274,7 +296,7 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 
 		store.paperLinks["plink-sample-guide"] = {
 			id: "plink-sample-guide",
-			projectId: DEFAULT_PROJECT_ID,
+			projectId: defaultProjectId,
 			reviewId: review.id,
 			paperId: paper.id,
 			candidateRefs: [],
@@ -294,7 +316,7 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 
 		await mkdir(articleDir, { recursive: true });
 		for (const item of SAMPLE_REVIEW_SECTIONS) {
-			const section = createReviewSection(review.id, DEFAULT_PROJECT_ID, {
+			const section = createReviewSection(review.id, defaultProjectId, {
 				order: item.order,
 				title: item.title,
 				goal: item.goal,
@@ -307,7 +329,7 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 
 			store.sectionPaperLinks[`splink-${item.id}`] = {
 				id: `splink-${item.id}`,
-				projectId: DEFAULT_PROJECT_ID,
+				projectId: defaultProjectId,
 				reviewId: review.id,
 				sectionId: section.id,
 				paperId: paper.id,
@@ -320,7 +342,7 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 				revision: 1,
 			};
 
-			const revision = createReviewRevision(DEFAULT_PROJECT_ID, {
+			const revision = createReviewRevision(defaultProjectId, {
 				reviewId: review.id,
 				sectionId: section.id,
 				message: `预置范例章节：${item.title}`,
@@ -343,8 +365,8 @@ export async function ensureDefaultProjectLiteratureSamples(tasks) {
 
 	await writeFile(
 		markerPath,
-		JSON.stringify({ projectId: DEFAULT_PROJECT_ID, seeded, seededAt: now }, null, 2),
+		JSON.stringify({ projectId: defaultProjectId, sampleIds, seeded, seededAt: now }, null, 2),
 		"utf8",
 	);
-	return { seeded: true, details: seeded };
+	return { seeded: true, details: seeded, sampleIds };
 }
