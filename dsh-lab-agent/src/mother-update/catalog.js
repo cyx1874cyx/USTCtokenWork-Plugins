@@ -14,8 +14,34 @@ import semver from "semver";
 
 export const MOTHER_PACKAGE = "dsh-lab-agent";
 export const MOTHER_CATALOG_SCHEMA = 1;
+export const MOTHER_CHANNELS = Object.freeze(["rc", "preview"]);
 
 const DEFAULT_CHANNEL = "rc";
+
+export function normalizeMotherChannel(channel, fallback = DEFAULT_CHANNEL) {
+	if (channel === "preview") return "preview";
+	if (channel === "rc") return "rc";
+	return fallback === "preview" ? "preview" : DEFAULT_CHANNEL;
+}
+
+export function inferMotherChannel(version, fallback = DEFAULT_CHANNEL) {
+	const valid = semver.valid(version);
+	if (!valid) return normalizeMotherChannel(fallback);
+	const pre = semver.prerelease(valid) ?? [];
+	for (const part of pre) {
+		if (String(part).toLowerCase().startsWith("preview")) return "preview";
+	}
+	return "rc";
+}
+
+function compareCoreVersion(left, right) {
+	const ma = semver.major(left) - semver.major(right);
+	if (ma !== 0) return ma;
+	const mi = semver.minor(left) - semver.minor(right);
+	if (mi !== 0) return mi;
+	return semver.patch(left) - semver.patch(right);
+}
+
 const RELEASE_CATALOGS = channel => [
 	"https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/" + channel + ".json",
 	"https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/" + channel + ".json"
@@ -51,19 +77,24 @@ export function verifyCatalogSignature(catalog, publicKey) {
 	return { signed: true, algorithm };
 }
 
-export function catalogLocations({ home, channel = DEFAULT_CHANNEL } = {}) {
+export function catalogLocations({ home, channel = DEFAULT_CHANNEL, explicitChannel = false } = {}) {
 	const configured = process.env.IBM_LAB_MOTHER_CATALOG;
-	if (configured) return [configured];
+	if (configured && !explicitChannel) return [configured];
+	const resolvedChannel = !explicitChannel && process.env.IBM_LAB_MOTHER_CATALOG_CHANNEL
+		? normalizeMotherChannel(process.env.IBM_LAB_MOTHER_CATALOG_CHANNEL)
+		: normalizeMotherChannel(channel);
 	const locations = [];
-	if (home) locations.push(resolve(home, "lab-agent", "mother.catalog.json"));
-	if (process.env.IBM_LAB_MOTHER_CATALOG_CHANNEL) channel = process.env.IBM_LAB_MOTHER_CATALOG_CHANNEL;
-	locations.push(...RELEASE_CATALOGS(channel || DEFAULT_CHANNEL));
+	if (home) {
+		locations.push(resolve(home, "lab-agent", `mother.${resolvedChannel}.catalog.json`));
+		if (!explicitChannel) locations.push(resolve(home, "lab-agent", "mother.catalog.json"));
+	}
+	locations.push(...RELEASE_CATALOGS(resolvedChannel));
 	return locations;
 }
 
-export async function readMotherCatalog({ home, channel = DEFAULT_CHANNEL, publicKey, catalog, fetchImpl = fetch } = {}) {
+export async function readMotherCatalog({ home, channel = DEFAULT_CHANNEL, explicitChannel = false, publicKey, catalog, fetchImpl = fetch } = {}) {
 	const failures = [];
-	const locations = catalog ? [catalog] : catalogLocations({ home, channel });
+	const locations = catalog ? [catalog] : catalogLocations({ home, channel, explicitChannel });
 	for (const location of locations) {
 		try {
 			return await loadMotherCatalog(location, fetchImpl, publicKey);
@@ -113,6 +144,7 @@ export function normalizeCatalog(catalog, location, remote = /^https:\/\//i.test
 	}
 	if (!catalog.modes?.profile?.artifacts?.length && !catalog.modes?.desktop?.artifacts?.length && !catalog.extension?.artifacts?.length) throw new Error("母插件目录没有可下载的产物");
 	if (catalog.rollbackTo !== undefined && !semver.valid(catalog.rollbackTo)) throw new Error("无效的回滚版本");
+	if (catalog.baseRc !== undefined && !semver.valid(catalog.baseRc)) throw new Error("无效的基准 RC 版本");
 	return catalog;
 }
 
@@ -136,15 +168,40 @@ export function selectArtifact(catalog, mode) {
 }
 
 /** Decide whether the catalog offers a newer, compatible artifact for this installation mode. */
-export function evaluateUpdate({ catalog, currentVersion, hostVersion, mode = "profile" }) {
+export function evaluateUpdate({ catalog, currentVersion, hostVersion, mode = "profile", baseRcVersion = null }) {
 	const current = semver.valid(currentVersion);
 	const available = semver.valid(catalog?.version);
-	const hasNewer = Boolean(current && available && semver.gt(catalog.version, currentVersion));
+	const catalogChannel = normalizeMotherChannel(catalog?.channel, inferMotherChannel(available));
+	const currentChannel = inferMotherChannel(current, catalogChannel);
+	let hasNewer = false;
+	if (current && available && available !== current) {
+		if (currentChannel === catalogChannel) {
+			hasNewer = semver.gt(available, current);
+		} else {
+			const coreCmp = compareCoreVersion(available, current);
+			if (coreCmp > 0) {
+				hasNewer = true;
+			} else if (coreCmp === 0) {
+				const availablePre = semver.prerelease(available) ?? [];
+				const currentPre = semver.prerelease(current) ?? [];
+				if (availablePre.length === 0 && currentPre.length > 0) {
+					hasNewer = true;
+				} else if (currentChannel === "rc" && catalogChannel === "preview") {
+					const baseRc = semver.valid(catalog?.baseRc);
+					hasNewer = Boolean(baseRc && semver.gte(baseRc, current));
+				} else if (currentChannel === "preview" && catalogChannel === "rc") {
+					const baseRc = semver.valid(baseRcVersion);
+					hasNewer = Boolean(baseRc && semver.gt(available, baseRc));
+				}
+			}
+		}
+	}
 	const hostCompatible = hostVersion && catalog?.host
 		? (!catalog.host.min || semver.gte(hostVersion, catalog.host.min)) && (!catalog.host.max || semver.lte(hostVersion, catalog.host.max))
 		: null;
 	const artifact = selectArtifact(catalog, mode);
 	const updateAvailable = Boolean(hasNewer && hostCompatible !== false && artifact);
+	const switchable = Boolean(current && available && available !== current && currentChannel !== catalogChannel && hostCompatible !== false && artifact);
 	const reason = !hasNewer ? "latest" : hostCompatible === false ? "host-incompatible" : !artifact ? "artifact-missing" : "available";
 	return {
 		currentVersion: currentVersion ?? null,
@@ -153,9 +210,11 @@ export function evaluateUpdate({ catalog, currentVersion, hostVersion, mode = "p
 		hostCompatible,
 		artifact,
 		updateAvailable,
+		switchable,
 		reason,
 		mandatory: catalog?.mandatory === true,
-		channel: catalog?.channel ?? DEFAULT_CHANNEL,
+		channel: catalogChannel,
+		baseRc: semver.valid(catalog?.baseRc) ?? null,
 		notes: typeof catalog?.notes === "string" ? catalog.notes : null,
 		publishedAt: typeof catalog?.publishedAt === "string" ? catalog.publishedAt : null
 	};

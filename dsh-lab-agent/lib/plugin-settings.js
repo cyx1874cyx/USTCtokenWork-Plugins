@@ -1,4 +1,4 @@
-import { readCatalog, hasUpdate } from "./subplugin-catalog.js";
+import { readCatalog, hasUpdate, isSubpluginCompatible } from "./subplugin-catalog.js";
 /**
  * 可选功能（子插件）启停与排序（宿主后端，供 `lab.plugins_*` 使用）。
  *
@@ -81,7 +81,13 @@ export class PluginSettingsBackend {
 
 	async list() {
 		const profile = this.#profile();
-		const catalog = await readCatalog();
+		let catalog = { plugins: {} };
+		let catalogError = null;
+		try {
+			catalog = await readCatalog();
+		} catch (error) {
+			catalogError = error?.message ?? String(error);
+		}
 		const stored = await this.#readOrder();
 		const enabled = new Set(profile ? PLUGINS.filter(plugin => profile.bundles.includes(plugin.package)).map(plugin => plugin.id) : []);
 		// 排序：已添加的按保存顺序在前，未添加的保持声明顺序在后。
@@ -101,18 +107,21 @@ export class PluginSettingsBackend {
 			plugins: ordered.map(id => {
 				const plugin = PLUGINS.find(item => item.id === id);
 				const available = catalog.plugins?.[id];
+				const compatible = available ? isSubpluginCompatible(available) : true;
 				return {
 					...plugin,
 					enabled: enabled.has(id),
 					installed: installed.has(id),
 					currentVersion: installed.get(id) ?? null,
-					updateAvailable: hasUpdate(installed.get(id), available?.version),
-					installable: available !== undefined,
+					updateAvailable: Boolean(compatible && hasUpdate(installed.get(id), available?.version)),
+					installable: Boolean(available !== undefined && compatible),
+					motherCompatible: compatible,
 					availableVersion: available?.version ?? null
 				};
 			}),
 			order: ordered.filter(id => enabled.has(id)),
 			profileDir: profile?.dir ?? null,
+			catalogError,
 			restartRequired: false
 		};
 	}

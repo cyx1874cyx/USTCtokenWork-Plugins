@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { h } from "./h.js";
 import { CHECKS, diagnosticStatus, runDiagnostics } from "./components-diagnostics.js";
+import { describeChannelSlot } from "./update-channel-state.js";
 
 const FINAL_STAGES = new Set(["done", "partial", "failed", "rolled-back"]);
 const FINAL_STATUSES = new Set(["success", "partial", "failed", "rolled-back"]);
@@ -408,18 +409,21 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 	const startApply = async () => {
 		const next = confirm;
 		if (!next || busy) return;
+		const reqActions = Array.isArray(next) ? next : next.actions;
+		const reqChannel = !Array.isArray(next) && next.channel ? next.channel : undefined;
 		setConfirm(null);
 		setBusy(true);
 		setError("");
 		setMessage("");
 		try {
-			const value = await call("mother_update_apply", { actions: next });
+			const payload = reqChannel ? { actions: reqActions, channel: reqChannel } : { actions: reqActions };
+			const value = await call("mother_update_apply", payload);
 			applyGeneration.current += 1;
 			appliedNonce.current = value?.nonce ?? null;
 			progressUrl.current = value?.progressUrl ?? null;
-			if (value?.nonce && value?.progressUrl) rememberChannel({ nonce: value.nonce, url: value.progressUrl, actions: next });
+			if (value?.nonce && value?.progressUrl) rememberChannel({ nonce: value.nonce, url: value.progressUrl, actions: reqActions });
 			else forgetChannel();
-			setActions(next);
+			setActions(reqActions);
 			setMessage(value?.message ?? "更新器已启动。");
 			setWatching(true);
 		} catch (reason) {
@@ -450,7 +454,13 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 	const isRollback = progress?.stage === "rollback";
 	const percent = Number.isFinite(progress?.percent) ? progress.percent : null;
 	const showProgress = Boolean((watching || hostDown) && (actions || progress));
-	const motherBadge = motherBadgeOf(update, motherUpdate);
+	const rcSlot = describeChannelSlot(update, "rc", updateBusy);
+	const previewSlot = describeChannelSlot(update, "preview", updateBusy);
+	const overallMotherBadge = rcSlot.badge === "可更新" || previewSlot.badge === "可更新"
+		? "可更新"
+		: motherBadgeOf(update, motherUpdate);
+	const confirmActions = confirm ? (Array.isArray(confirm) ? confirm : confirm.actions) : null;
+	const confirmChannelLabel = confirm && !Array.isArray(confirm) && confirm.channel === "preview" ? "Preview 预览版" : "RC 版本";
 	const extensionBadge = extensionBadgeOf(extension);
 	const stepState = index => {
 		if (finalProgress) return "done";
@@ -516,18 +526,29 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 							h("div", { className: "ib-du-plugin" },
 								h("div", { className: "ib-du-plugin-head" },
 									h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "cube", size: 20 })),
-									h("div", { className: "ib-du-plugin-title" }, h("b", null, "母插件"), h("small", null, "dsh-lab-agent")),
-									h("span", { className: "ib-du-badge", "data-tone": updateTone(motherBadge) }, h("i"), motherBadge)),
+									h("div", { className: "ib-du-plugin-title" }, h("b", null, "母插件"), h("small", null, "dsh-lab-agent · RC 与 Preview 并行更新")),
+									h("span", { className: "ib-du-badge", "data-tone": updateTone(overallMotherBadge) }, h("i"), overallMotherBadge)),
 								h("div", { className: "ib-du-meta" },
 									h("div", null, h("span", null, "当前版本"), h("b", null, update?.currentVersion ?? "未知")),
-									h("div", null, h("span", null, "目录版本"), h("b", null, update?.catalogVersion ?? "未知")),
+									h("div", null, h("span", null, "当前通道"), h("b", null, update ? ((update.installedChannel ?? update.channel) === "preview" ? "Preview" : "RC") : "未知")),
 									h("div", null, h("span", null, "宿主版本"), h("b", null, update?.hostVersion ?? "未知")),
 									h("div", null, h("span", null, "安装形态"), h("b", null, update?.mode === "desktop" ? "桌面安装版" : "DSH profile"))),
-								motherUpdate?.notes ? h("details", { className: "ib-du-notes" }, h("summary", null, "更新说明"), h("pre", null, motherUpdate.notes)) : null,
-								h("div", { className: "ib-du-actions" },
-									motherUpdate?.updateAvailable && update?.canUpdateMother
-										? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching, onClick: () => setConfirm(["mother"]) }, busy ? "处理中…" : "更新到 " + motherUpdate.availableVersion)
-										: h("span", { className: "ib-du-hint" }, motherHintOf(update, motherUpdate, updateBusy)))),
+								h("div", { className: "ib-du-channels" }, [rcSlot, previewSlot].map(slot => h("div", { className: "ib-du-channel-card", key: slot.channel, "data-channel": slot.channel },
+									h("div", { className: "ib-du-channel-top" },
+										h("div", { className: "ib-du-channel-copy" },
+											h("b", null, slot.label + " · " + slot.versionText),
+											h("small", null, slot.caption)),
+										h("span", { className: "ib-du-badge", "data-tone": slot.tone }, h("i"), slot.badge)),
+									slot.notes ? h("details", { className: "ib-du-notes" }, h("summary", null, "更新说明"), h("pre", null, slot.notes)) : null,
+									h("div", { className: "ib-du-actions" },
+										slot.action
+											? h("button", {
+												type: "button",
+												className: slot.action.isSwitch ? "ib-du-ghost" : "ib-du-primary",
+												disabled: busy || watching,
+												onClick: () => setConfirm({ actions: ["mother"], channel: slot.channel, version: slot.action.version })
+											}, busy ? "处理中…" : slot.action.buttonLabel)
+											: h("span", { className: "ib-du-hint" }, slot.hint)))))),
 							h("div", { className: "ib-du-plugin" },
 								h("div", { className: "ib-du-plugin-head" },
 									h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "puzzle", size: 20 })),
@@ -565,12 +586,12 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 					onClick: () => { void refreshDiagnostics(); void loadUpdate(); }
 				}, h(Svg, { name: "refresh", size: 16 }), diagBusy || updateBusy ? "检查中…" : "重新检查")),
 			confirm ? h("div", { className: "ib-du-confirm" },
-				h("div", { className: "ib-du-confirm-card", role: "alertdialog", "aria-modal": "true", "aria-label": confirm.includes("mother") ? "更新母插件并重启" : "更新浏览器扩展" },
-					h("h3", null, confirm.includes("mother") ? "更新母插件并重启 iBM Lab" : "更新浏览器扩展"),
-					h("p", null, confirm.includes("mother")
+				h("div", { className: "ib-du-confirm-card", role: "alertdialog", "aria-modal": "true", "aria-label": confirmActions?.includes("mother") ? "更新母插件并重启" : "更新浏览器扩展" },
+					h("h3", null, confirmActions?.includes("mother") ? `安装母插件（${confirmChannelLabel}${confirm.version ? " " + confirm.version : ""}）并重启` : "更新浏览器扩展"),
+					h("p", null, confirmActions?.includes("mother")
 						? "更新器会先下载并校验安装包，然后停止 iBM Lab、安装新版本并自动重启。请先保存正在编辑的内容；重启期间页面会短暂断开，通常一两分钟后恢复。"
 						: "更新器会下载并校验扩展，然后写入本机扩展目录。完成后需要重启浏览器，或在扩展管理页重新加载。"),
 					h("div", { className: "ib-du-confirm-actions" },
 						h("button", { type: "button", className: "ib-du-ghost", onClick: () => setConfirm(null) }, "取消"),
-						h("button", { type: "button", className: "ib-du-primary", onClick: () => void startApply() }, confirm.includes("mother") ? "保存好了，开始更新" : "开始更新")))) : null));
+						h("button", { type: "button", className: "ib-du-primary", onClick: () => void startApply() }, confirmActions?.includes("mother") ? "保存好了，开始更新" : "开始更新")))) : null));
 }

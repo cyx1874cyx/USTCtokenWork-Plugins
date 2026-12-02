@@ -15,7 +15,7 @@ import { readPackageManifest } from "../src/mother-update/catalog.js";
 import { activateBundle, installMotherPackage, quoteCmd, runCommand, verifyInstalledVersion } from "../src/mother-update/dsh-cli.js";
 import { downloadArtifact } from "../src/mother-update/download.js";
 import { assertExtensionTarget, describeExtension } from "../src/mother-update/extension.js";
-import { acquireLock, lockActive, readJson, readLock, releaseLock, updateLockOwner, writeJsonAtomic } from "../src/mother-update/host.js";
+import { acquireLock, lockActive, readJson, readLock, readUpdaterConfig, releaseLock, updateLockOwner, writeJsonAtomic } from "../src/mother-update/host.js";
 import { startProgressServer } from "../src/mother-update/progress-server.js";
 import { restoreProfile, snapshotProfile } from "../src/mother-update/profile.js";
 import { writeTaskResult } from "../src/mother-update/result.js";
@@ -212,6 +212,14 @@ async function run(plan) {
 		startedHost = await startHost(plan.restart);
 		const active = await waitForActive({ version: plan.toVersion, nonce: plan.nonce, since: startSince, notPid: plan.host.pid, timeoutMs: 120000 });
 		await clearActiveNonce(active);
+		if (plan.channel === "rc" || plan.channel === "preview") {
+			const updaterConfigPath = join(plan.home, "lab-agent", "updater.json");
+			const existingConfig = readUpdaterConfig(plan.home);
+			const nextConfig = { ...existingConfig, channel: plan.channel };
+			if (plan.channel === "preview" && plan.baseRcVersion) nextConfig.baseRcVersion = plan.baseRcVersion;
+			else delete nextConfig.baseRcVersion;
+			await writeJsonAtomic(updaterConfigPath, nextConfig).catch(err => log("写入更新通道配置失败：" + err.message));
+		}
 		await log("新版本已启动：" + plan.toVersion);
 	} catch (error) {
 		await setProgress("rollback", {}, { force: true });

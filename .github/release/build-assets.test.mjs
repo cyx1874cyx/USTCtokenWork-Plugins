@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildAssets, extractReleaseSection, releaseSummary, sha256File } from './build-assets.mjs';
+import { buildAssets, extractReleaseSection, inferMotherChannel, releaseSummary, sha256File } from './build-assets.mjs';
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'release-assets-'));
@@ -83,6 +83,7 @@ test('生成双端目录、校验文件与发布正文', () => {
   const catalog = JSON.parse(assets['catalogs/0.8.0-rc.28.json']);
   assert.equal(catalog.plugins.literature.version, '0.2.8');
   assert.deepEqual(catalog.plugins.literature.sources.map((item) => item.id), ['ustc', 'github']);
+  assert.equal(assets['catalogs/latest.json'], assets['catalogs/0.8.0-rc.28.json']);
 
   const subplugins = JSON.parse(assets['subplugins.catalog.json']);
   assert.deepEqual(subplugins.plugins.literature.sources, [{ id: 'release', url: './ibm-lab-literature-0.2.8.tgz' }]);
@@ -101,4 +102,101 @@ test('生成双端目录、校验文件与发布正文', () => {
 
 test('产物文件名与版本不符时报错', () => {
   assert.throws(() => buildAssets(options({ motherFile: options().literatureFile })), /dsh-lab-agent-0\.8\.0-rc\.28\.tgz/);
+});
+
+test('支持 preview 母插件独立发布（无需重建子插件、自动生成 preview 默认说明）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-preview-'));
+  const motherFile = join(dir, 'dsh-lab-agent-0.8.0-preview.3.tgz');
+  const extensionFile = join(dir, 'ibm-literature-capture-edge-0.11.0.zip');
+  writeFileSync(motherFile, 'mother-preview-package');
+  writeFileSync(extensionFile, 'extension-package');
+
+  assert.equal(inferMotherChannel('0.8.0-preview.3'), 'preview');
+  assert.equal(inferMotherChannel('0.8.0-rc.30'), 'rc');
+
+  const existingCatalog = {
+    schema: 1,
+    plugins: {
+      literature: {
+        package: '@ibm-lab/literature',
+        version: '0.2.10',
+        sources: [{ id: 'github', url: 'https://example.com/ibm-lab-literature-0.2.10.tgz' }],
+      },
+    },
+  };
+
+  const assets = buildAssets({
+    mother: '0.8.0-preview.3',
+    baseRc: '0.8.0-rc.30',
+    extension: '0.11.0',
+    tag: 'v0.8.0-preview.3-tokenworks',
+    previous: '0.8.0-preview.2',
+    hostMin: '0.2.0-rc.1',
+    publishedAt: '2026-12-02T08:00:00.000Z',
+    motherFile,
+    extensionFile,
+    notesMarkdown: '# 发布说明\n',
+    existingCatalog,
+  });
+
+  assert.equal(assets['mother/rc.json'], undefined);
+  const preview = JSON.parse(assets['mother/preview.json']);
+  assert.equal(preview.channel, 'preview');
+  assert.equal(preview.version, '0.8.0-preview.3');
+  assert.equal(preview.baseRc, '0.8.0-rc.30');
+  assert.equal(preview.rollbackTo, '0.8.0-preview.2');
+  assert.match(preview.notes, /Preview/);
+  assert.equal(assets['catalogs/latest.json'], undefined);
+  assert.equal(JSON.parse(assets['catalogs/0.8.0-preview.3.json']).plugins.literature.version, '0.2.10');
+});
+
+test('支持子插件完全独立发布并更新 catalogs/latest.json', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-subplugin-'));
+  const literatureFile = join(dir, 'ibm-lab-literature-0.2.11.tgz');
+  writeFileSync(literatureFile, 'literature-only-package');
+
+  const assets = buildAssets({
+    literature: '0.2.11',
+    literatureFile,
+    tag: 'literature-v0.2.11-tokenworks',
+    publishedAt: '2026-12-02T08:00:00.000Z',
+    notesMarkdown: '# 发布说明\n',
+    existingCatalog: {
+      schema: 1,
+      plugins: {
+        knowledge: {
+          package: '@ibm-lab/knowledge',
+          version: '0.1.0',
+          sources: [{ id: 'github', url: 'https://example.com/knowledge.tgz' }],
+        },
+      },
+    },
+  });
+
+  assert.equal(assets['mother/rc.json'], undefined);
+  assert.equal(assets['mother/preview.json'], undefined);
+  const latest = JSON.parse(assets['catalogs/latest.json']);
+  assert.equal(latest.plugins.literature.version, '0.2.11');
+  assert.equal(latest.plugins.knowledge.version, '0.1.0');
+  assert.match(latest.plugins.literature.sources[0].url, /packages\/generic\/ibm-lab-tokenworks-plugins\/literature-0\.2\.11\/ibm-lab-literature-0\.2\.11\.tgz$/);
+  assert.match(latest.plugins.literature.sources[1].url, /releases\/download\/literature-v0\.2\.11-tokenworks\/ibm-lab-literature-0\.2\.11\.tgz$/);
+});
+
+test('合并发布时 catalogs/latest.json 不得回退已独立发布的更新版本子插件', () => {
+  const assets = buildAssets(options({
+    existingCatalog: {
+      schema: 1,
+      plugins: {
+        literature: {
+          package: '@ibm-lab/literature',
+          version: '0.2.15',
+          sources: [{ id: 'github', url: 'https://example.com/ibm-lab-literature-0.2.15.tgz' }],
+        },
+      },
+    },
+  }));
+  const latest = JSON.parse(assets['catalogs/latest.json']);
+  const perMother = JSON.parse(assets['catalogs/0.8.0-rc.28.json']);
+  assert.equal(latest.plugins.literature.version, '0.2.15');
+  assert.equal(perMother.plugins.literature.version, '0.2.8');
 });

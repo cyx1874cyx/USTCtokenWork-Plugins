@@ -41,7 +41,7 @@ if (flag("--help") || flag("-h")) {
 		"  --extension-sha256 <hex> 本地扩展包的 SHA-256",
 		"  --extension-dir <dir>   扩展安装目录（默认 DSH_HOME/lab-agent/extension）",
 		"  --no-extension          不安装浏览器扩展",
-		"  --subplugin-catalog <path|url> 子插件目录（默认在线按母插件版本读取）",
+		"  --subplugin-catalog <path|url> 子插件目录（默认在线读取独立目录 catalogs/latest.json）",
 		"  --plugins <ids>         初次安装的子插件，逗号分隔（如 literature）",
 		"  --all-plugins           安装子插件目录里的全部插件",
 		"  --stop-pid <pid>        安装前停止指定宿主进程",
@@ -111,13 +111,16 @@ async function main() {
 
 	const configFile = join(home, "lab-agent", "updater.json");
 	const existing = readUpdaterConfig(home);
-	await writeJsonAtomic(configFile, {
+	const nextConfig = {
 		...existing,
 		channel,
 		...(catalogLocation ? { catalog: catalogLocation } : {}),
 		...(publicKeyFile ? { publicKeyFile } : {}),
 		extensionDir
-	});
+	};
+	if (channel === "preview" && catalog.baseRc) nextConfig.baseRcVersion = catalog.baseRc;
+	else delete nextConfig.baseRcVersion;
+	await writeJsonAtomic(configFile, nextConfig);
 	log("已写入更新配置：" + configFile);
 	log("下一步：启动 DSH，确认母插件已启用；浏览器扩展请在 edge://extensions 或 chrome://extensions 中“加载已解压的扩展程序”选择 " + extensionDir + "，然后重启浏览器。");
 }
@@ -227,8 +230,12 @@ async function readSubpluginCatalog(motherVersion) {
 	const configured = arg("--subplugin-catalog") ?? process.env.IBM_LAB_SUBPLUGIN_CATALOG;
 	const locations = configured ? [configured] : [
 		join(home, "lab-agent", "subplugins.catalog.json"),
-		"https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/" + motherVersion + ".json",
-		"https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/" + motherVersion + ".json"
+		"https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/latest.json",
+		"https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/latest.json",
+		...(motherVersion ? [
+			"https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/" + motherVersion + ".json",
+			"https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/" + motherVersion + ".json"
+		] : [])
 	];
 	const failures = [];
 	for (const location of locations) {
@@ -256,6 +263,12 @@ async function loadSubpluginCatalog(location) {
 	if (catalog.schema !== 1 || !catalog.plugins || Array.isArray(catalog.plugins) || typeof catalog.plugins !== "object") throw new Error("无效的子插件目录");
 	for (const entry of Object.values(catalog.plugins)) {
 		if (!semver.valid(entry.version) || typeof entry.package !== "string" || !Array.isArray(entry.sources) || !entry.sources.length) throw new Error("无效的子插件版本或下载源");
+		if (entry.mother !== undefined) {
+			if (!entry.mother || typeof entry.mother !== "object") throw new Error("无效的子插件母包兼容范围");
+			for (const key of ["min", "max"]) {
+				if (entry.mother[key] !== undefined && !semver.valid(entry.mother[key])) throw new Error("无效的子插件母包兼容版本：" + key);
+			}
+		}
 		entry.sources = entry.sources.map(source => {
 			const url = typeof source === "string" ? source : source.url;
 			if (typeof url !== "string" || !url.trim()) throw new Error("子插件下载地址为空");
@@ -266,6 +279,16 @@ async function loadSubpluginCatalog(location) {
 		});
 	}
 	return catalog;
+}
+
+function isSubpluginCompatible(entry, motherVersion) {
+	const range = entry?.mother;
+	if (!range || typeof range !== "object") return true;
+	const current = semver.valid(motherVersion);
+	if (!current) return true;
+	if (range.min && semver.valid(range.min) && semver.lt(current, range.min)) return false;
+	if (range.max && semver.valid(range.max) && semver.gt(current, range.max)) return false;
+	return true;
 }
 
 async function installSelectedPlugins(cli, motherVersion, cacheDir) {
@@ -284,6 +307,12 @@ async function installSelectedPlugins(cli, motherVersion, cacheDir) {
 		const plugin = catalog.plugins[id];
 		if (!plugin) {
 			failures.push(id + "：目录中没有该插件");
+			continue;
+		}
+		if (!isSubpluginCompatible(plugin, motherVersion)) {
+			const msg = "与当前母插件版本 " + motherVersion + " 不兼容";
+			log("跳过子插件 " + id + "：" + msg);
+			if (selection !== "all") failures.push(id + "：" + msg);
 			continue;
 		}
 		try {

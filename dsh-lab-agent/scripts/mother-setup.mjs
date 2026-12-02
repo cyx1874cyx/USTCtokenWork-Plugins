@@ -12000,7 +12000,13 @@ import { readFile, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 var MOTHER_PACKAGE = "dsh-lab-agent";
 var MOTHER_CATALOG_SCHEMA = 1;
+var MOTHER_CHANNELS = Object.freeze(["rc", "preview"]);
 var DEFAULT_CHANNEL = "rc";
+function normalizeMotherChannel(channel2, fallback = DEFAULT_CHANNEL) {
+  if (channel2 === "preview") return "preview";
+  if (channel2 === "rc") return "rc";
+  return fallback === "preview" ? "preview" : DEFAULT_CHANNEL;
+}
 var RELEASE_CATALOGS = (channel2) => [
   "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/" + channel2 + ".json",
   "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/" + channel2 + ".json"
@@ -12027,18 +12033,21 @@ function verifyCatalogSignature(catalog, publicKey2) {
   if (!ok) throw new Error("\u66F4\u65B0\u76EE\u5F55\u7B7E\u540D\u6821\u9A8C\u5931\u8D25");
   return { signed: true, algorithm };
 }
-function catalogLocations({ home: home2, channel: channel2 = DEFAULT_CHANNEL } = {}) {
+function catalogLocations({ home: home2, channel: channel2 = DEFAULT_CHANNEL, explicitChannel = false } = {}) {
   const configured = process.env.IBM_LAB_MOTHER_CATALOG;
-  if (configured) return [configured];
+  if (configured && !explicitChannel) return [configured];
+  const resolvedChannel = !explicitChannel && process.env.IBM_LAB_MOTHER_CATALOG_CHANNEL ? normalizeMotherChannel(process.env.IBM_LAB_MOTHER_CATALOG_CHANNEL) : normalizeMotherChannel(channel2);
   const locations = [];
-  if (home2) locations.push(resolve(home2, "lab-agent", "mother.catalog.json"));
-  if (process.env.IBM_LAB_MOTHER_CATALOG_CHANNEL) channel2 = process.env.IBM_LAB_MOTHER_CATALOG_CHANNEL;
-  locations.push(...RELEASE_CATALOGS(channel2 || DEFAULT_CHANNEL));
+  if (home2) {
+    locations.push(resolve(home2, "lab-agent", `mother.${resolvedChannel}.catalog.json`));
+    if (!explicitChannel) locations.push(resolve(home2, "lab-agent", "mother.catalog.json"));
+  }
+  locations.push(...RELEASE_CATALOGS(resolvedChannel));
   return locations;
 }
-async function readMotherCatalog({ home: home2, channel: channel2 = DEFAULT_CHANNEL, publicKey: publicKey2, catalog, fetchImpl = fetch } = {}) {
+async function readMotherCatalog({ home: home2, channel: channel2 = DEFAULT_CHANNEL, explicitChannel = false, publicKey: publicKey2, catalog, fetchImpl = fetch } = {}) {
   const failures = [];
-  const locations = catalog ? [catalog] : catalogLocations({ home: home2, channel: channel2 });
+  const locations = catalog ? [catalog] : catalogLocations({ home: home2, channel: channel2, explicitChannel });
   for (const location of locations) {
     try {
       return await loadMotherCatalog(location, fetchImpl, publicKey2);
@@ -12085,6 +12094,7 @@ function normalizeCatalog(catalog, location, remote = /^https:\/\//i.test(locati
   }
   if (!catalog.modes?.profile?.artifacts?.length && !catalog.modes?.desktop?.artifacts?.length && !catalog.extension?.artifacts?.length) throw new Error("\u6BCD\u63D2\u4EF6\u76EE\u5F55\u6CA1\u6709\u53EF\u4E0B\u8F7D\u7684\u4EA7\u7269");
   if (catalog.rollbackTo !== void 0 && !import_semver.default.valid(catalog.rollbackTo)) throw new Error("\u65E0\u6548\u7684\u56DE\u6EDA\u7248\u672C");
+  if (catalog.baseRc !== void 0 && !import_semver.default.valid(catalog.baseRc)) throw new Error("\u65E0\u6548\u7684\u57FA\u51C6 RC \u7248\u672C");
   return catalog;
 }
 function normalizeArtifacts(artifacts, location, remote, label) {
@@ -15517,7 +15527,7 @@ if (flag("--help") || flag("-h")) {
     "  --extension-sha256 <hex> \u672C\u5730\u6269\u5C55\u5305\u7684 SHA-256",
     "  --extension-dir <dir>   \u6269\u5C55\u5B89\u88C5\u76EE\u5F55\uFF08\u9ED8\u8BA4 DSH_HOME/lab-agent/extension\uFF09",
     "  --no-extension          \u4E0D\u5B89\u88C5\u6D4F\u89C8\u5668\u6269\u5C55",
-    "  --subplugin-catalog <path|url> \u5B50\u63D2\u4EF6\u76EE\u5F55\uFF08\u9ED8\u8BA4\u5728\u7EBF\u6309\u6BCD\u63D2\u4EF6\u7248\u672C\u8BFB\u53D6\uFF09",
+    "  --subplugin-catalog <path|url> \u5B50\u63D2\u4EF6\u76EE\u5F55\uFF08\u9ED8\u8BA4\u5728\u7EBF\u8BFB\u53D6\u72EC\u7ACB\u76EE\u5F55 catalogs/latest.json\uFF09",
     "  --plugins <ids>         \u521D\u6B21\u5B89\u88C5\u7684\u5B50\u63D2\u4EF6\uFF0C\u9017\u53F7\u5206\u9694\uFF08\u5982 literature\uFF09",
     "  --all-plugins           \u5B89\u88C5\u5B50\u63D2\u4EF6\u76EE\u5F55\u91CC\u7684\u5168\u90E8\u63D2\u4EF6",
     "  --stop-pid <pid>        \u5B89\u88C5\u524D\u505C\u6B62\u6307\u5B9A\u5BBF\u4E3B\u8FDB\u7A0B",
@@ -15576,13 +15586,16 @@ async function main() {
   if (extensionArtifact) await installExtension(extensionArtifact, catalog.extension?.version ?? null, cacheDir);
   const configFile = join6(home, "lab-agent", "updater.json");
   const existing = readUpdaterConfig(home);
-  await writeJsonAtomic(configFile, {
+  const nextConfig = {
     ...existing,
     channel,
     ...catalogLocation ? { catalog: catalogLocation } : {},
     ...publicKeyFile ? { publicKeyFile } : {},
     extensionDir
-  });
+  };
+  if (channel === "preview" && catalog.baseRc) nextConfig.baseRcVersion = catalog.baseRc;
+  else delete nextConfig.baseRcVersion;
+  await writeJsonAtomic(configFile, nextConfig);
   log("\u5DF2\u5199\u5165\u66F4\u65B0\u914D\u7F6E\uFF1A" + configFile);
   log("\u4E0B\u4E00\u6B65\uFF1A\u542F\u52A8 DSH\uFF0C\u786E\u8BA4\u6BCD\u63D2\u4EF6\u5DF2\u542F\u7528\uFF1B\u6D4F\u89C8\u5668\u6269\u5C55\u8BF7\u5728 edge://extensions \u6216 chrome://extensions \u4E2D\u201C\u52A0\u8F7D\u5DF2\u89E3\u538B\u7684\u6269\u5C55\u7A0B\u5E8F\u201D\u9009\u62E9 " + extensionDir + "\uFF0C\u7136\u540E\u91CD\u542F\u6D4F\u89C8\u5668\u3002");
 }
@@ -15694,8 +15707,12 @@ async function readSubpluginCatalog(motherVersion) {
   const configured = arg("--subplugin-catalog") ?? process.env.IBM_LAB_SUBPLUGIN_CATALOG;
   const locations = configured ? [configured] : [
     join6(home, "lab-agent", "subplugins.catalog.json"),
-    "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/" + motherVersion + ".json",
-    "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/" + motherVersion + ".json"
+    "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/latest.json",
+    "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/latest.json",
+    ...motherVersion ? [
+      "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/" + motherVersion + ".json",
+      "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/" + motherVersion + ".json"
+    ] : []
   ];
   const failures = [];
   for (const location of locations) {
@@ -15722,6 +15739,12 @@ async function loadSubpluginCatalog(location) {
   if (catalog.schema !== 1 || !catalog.plugins || Array.isArray(catalog.plugins) || typeof catalog.plugins !== "object") throw new Error("\u65E0\u6548\u7684\u5B50\u63D2\u4EF6\u76EE\u5F55");
   for (const entry of Object.values(catalog.plugins)) {
     if (!import_semver3.default.valid(entry.version) || typeof entry.package !== "string" || !Array.isArray(entry.sources) || !entry.sources.length) throw new Error("\u65E0\u6548\u7684\u5B50\u63D2\u4EF6\u7248\u672C\u6216\u4E0B\u8F7D\u6E90");
+    if (entry.mother !== void 0) {
+      if (!entry.mother || typeof entry.mother !== "object") throw new Error("\u65E0\u6548\u7684\u5B50\u63D2\u4EF6\u6BCD\u5305\u517C\u5BB9\u8303\u56F4");
+      for (const key of ["min", "max"]) {
+        if (entry.mother[key] !== void 0 && !import_semver3.default.valid(entry.mother[key])) throw new Error("\u65E0\u6548\u7684\u5B50\u63D2\u4EF6\u6BCD\u5305\u517C\u5BB9\u7248\u672C\uFF1A" + key);
+      }
+    }
     entry.sources = entry.sources.map((source) => {
       const url = typeof source === "string" ? source : source.url;
       if (typeof url !== "string" || !url.trim()) throw new Error("\u5B50\u63D2\u4EF6\u4E0B\u8F7D\u5730\u5740\u4E3A\u7A7A");
@@ -15732,6 +15755,15 @@ async function loadSubpluginCatalog(location) {
     });
   }
   return catalog;
+}
+function isSubpluginCompatible(entry, motherVersion) {
+  const range = entry?.mother;
+  if (!range || typeof range !== "object") return true;
+  const current = import_semver3.default.valid(motherVersion);
+  if (!current) return true;
+  if (range.min && import_semver3.default.valid(range.min) && import_semver3.default.lt(current, range.min)) return false;
+  if (range.max && import_semver3.default.valid(range.max) && import_semver3.default.gt(current, range.max)) return false;
+  return true;
 }
 async function installSelectedPlugins(cli, motherVersion, cacheDir) {
   const selection = selectedPluginIds();
@@ -15749,6 +15781,12 @@ async function installSelectedPlugins(cli, motherVersion, cacheDir) {
     const plugin = catalog.plugins[id];
     if (!plugin) {
       failures.push(id + "\uFF1A\u76EE\u5F55\u4E2D\u6CA1\u6709\u8BE5\u63D2\u4EF6");
+      continue;
+    }
+    if (!isSubpluginCompatible(plugin, motherVersion)) {
+      const msg = "\u4E0E\u5F53\u524D\u6BCD\u63D2\u4EF6\u7248\u672C " + motherVersion + " \u4E0D\u517C\u5BB9";
+      log("\u8DF3\u8FC7\u5B50\u63D2\u4EF6 " + id + "\uFF1A" + msg);
+      if (selection !== "all") failures.push(id + "\uFF1A" + msg);
       continue;
     }
     try {

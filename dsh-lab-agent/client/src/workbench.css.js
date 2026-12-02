@@ -344,6 +344,15 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-modal-card input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;box-sizing:border-box}
 .ib-overview-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 /* 诊断与更新：课题概览右上入口与合并弹窗 */
+.ib-overview-diag[data-rc-update="true"]{border-color:#7dd3c0;color:#0f766e}
+.ib-overview-diag[data-rc-blink="true"]{border-color:#0f9d76;color:#0f766e;animation:ib-overview-diag-blink .6s ease-in-out 5}
+@keyframes ib-overview-diag-blink{0%,100%{background:#fff;border-color:#cbd5e1;box-shadow:0 0 0 0 rgba(15,157,118,0)}50%{background:#e7f8f1;border-color:#0f9d76;color:#0f766e;box-shadow:0 0 0 5px rgba(15,157,118,.24)}}
+.ib-du-channels{display:grid;gap:10px;padding-top:4px;border-top:1px solid #eef2f5}
+.ib-du-channel-card{border:1px solid #e8eeec;border-radius:10px;background:#f8fbfa;padding:10px 12px;display:grid;gap:8px}
+.ib-du-channel-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.ib-du-channel-copy{min-width:0}
+.ib-du-channel-copy b{display:block;font-size:13.5px;color:#0f172a}
+.ib-du-channel-copy small{display:block;margin-top:2px;font-size:12px;color:#64748b}
 .ib-du-modal{position:fixed;inset:0;z-index:9200;display:grid;place-items:center;background:rgba(15,23,42,.38);padding:24px}
 .ib-du-card{position:relative;width:min(920px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
 .ib-du-head{flex:none;display:flex;align-items:center;gap:12px;padding:18px 20px 12px}

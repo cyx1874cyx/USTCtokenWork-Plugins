@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +9,50 @@ export const GITHUB_ARTIFACT_BASE = 'https://github.com/cyx1874cyx/ibm-lab-token
 
 export function sha256File(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+export function inferMotherChannel(version) {
+  return /(?:^|[-.])preview(?:[-.]|$)/i.test(String(version ?? '')) ? 'preview' : 'rc';
+}
+
+export function compareSemver(left, right) {
+  const parse = (raw) => {
+    const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(String(raw ?? '').trim());
+    if (!match) return null;
+    return {
+      core: [Number(match[1]), Number(match[2]), Number(match[3])],
+      pre: match[4] ? match[4].split('.').map((p) => (/^\d+$/.test(p) ? Number(p) : p)) : [],
+    };
+  };
+  const a = parse(left);
+  const b = parse(right);
+  if (!a || !b) return String(left ?? '').localeCompare(String(right ?? ''));
+  for (let i = 0; i < 3; i += 1) {
+    if (a.core[i] !== b.core[i]) return a.core[i] - b.core[i];
+  }
+  if (a.pre.length === 0 && b.pre.length === 0) return 0;
+  if (a.pre.length === 0) return 1;
+  if (b.pre.length === 0) return -1;
+  const len = Math.max(a.pre.length, b.pre.length);
+  for (let i = 0; i < len; i += 1) {
+    if (a.pre[i] === undefined) return -1;
+    if (b.pre[i] === undefined) return 1;
+    if (a.pre[i] === b.pre[i]) continue;
+    const aNum = typeof a.pre[i] === 'number';
+    const bNum = typeof b.pre[i] === 'number';
+    if (aNum && bNum) return a.pre[i] - b.pre[i];
+    if (aNum) return -1;
+    if (bNum) return 1;
+    return String(a.pre[i]).localeCompare(String(b.pre[i]));
+  }
+  return 0;
+}
+
+function mergeLatestPluginEntry(existingEntry, nextEntry) {
+  if (existingEntry?.version && compareSemver(existingEntry.version, nextEntry.version) > 0) {
+    return existingEntry;
+  }
+  return nextEntry;
 }
 
 export function extractReleaseSection(markdown, version) {
@@ -31,48 +75,130 @@ export function releaseSummary(section) {
   return paragraphs[0].replace(/\s+/g, ' ');
 }
 
-function artifactUrls(mother, tag, file) {
+function resolveNotes(notesMarkdown, version, { allowDefault = false, defaultHeading, defaultSummary } = {}) {
+  try {
+    const section = extractReleaseSection(notesMarkdown ?? '', version);
+    return { section, summary: releaseSummary(section) };
+  } catch (error) {
+    if (!allowDefault) throw error;
+    const summary = defaultSummary || `版本 ${version} 自动构建发布。`;
+    const section = `## ${defaultHeading || version}\n\n${summary}`;
+    return { section, summary };
+  }
+}
+
+function artifactUrls(packageVersionKey, tag, file) {
   return [
-    { id: 'ustc', url: `${GITLAB_ARTIFACT_BASE}/${mother}/${file}` },
+    { id: 'ustc', url: `${GITLAB_ARTIFACT_BASE}/${packageVersionKey}/${file}` },
     { id: 'github', url: `${GITHUB_ARTIFACT_BASE}/${tag}/${file}` },
   ];
 }
 
-function artifactEntry(mother, tag, file, meta) {
-  return artifactUrls(mother, tag, file).map((source) => ({ ...source, size: meta.size, sha256: meta.sha256 }));
+function artifactEntry(packageVersionKey, tag, file, meta) {
+  return artifactUrls(packageVersionKey, tag, file).map((source) => ({ ...source, size: meta.size, sha256: meta.sha256 }));
 }
 
 export function buildAssets(options) {
-  const { mother, literature, extension, tag, previous, hostMin, publishedAt, motherFile, literatureFile, extensionFile, notesMarkdown } = options;
+  const {
+    mother,
+    literature,
+    extension,
+    tag,
+    previous,
+    baseRc,
+    channel: explicitChannel,
+    hostMin,
+    publishedAt,
+    motherFile,
+    literatureFile,
+    extensionFile,
+    notesMarkdown,
+    existingCatalog,
+  } = options;
 
   const expect = (file, name) => {
     if (basename(file) !== name) throw new Error(`产物 ${file} 应为 ${name}`);
   };
-  expect(motherFile, `dsh-lab-agent-${mother}.tgz`);
-  expect(literatureFile, `ibm-lab-literature-${literature}.tgz`);
-  expect(extensionFile, `ibm-literature-capture-edge-${extension}.zip`);
-
-  const section = extractReleaseSection(notesMarkdown, mother);
-  const summary = releaseSummary(section);
-
   const meta = (file) => ({ size: readFileSync(file).length, sha256: sha256File(file) });
-  const motherMeta = meta(motherFile);
-  const literatureMeta = meta(literatureFile);
-  const extensionMeta = meta(extensionFile);
+
+  // 模式 A：仅子插件独立发布（与母插件版本解耦）
+  if (!mother) {
+    if (!literature || !literatureFile) throw new Error('子插件独立发布需要提供 literature 与 literatureFile');
+    const literatureName = `ibm-lab-literature-${literature}.tgz`;
+    expect(literatureFile, literatureName);
+    const literatureMeta = meta(literatureFile);
+    const packageKey = `literature-${literature}`;
+    const releaseTag = tag || `literature-v${literature}-tokenworks`;
+    const { section } = resolveNotes(notesMarkdown, `literature-${literature}`, {
+      allowDefault: true,
+      defaultHeading: `@ibm-lab/literature ${literature}`,
+      defaultSummary: `文献阅读子插件 @ibm-lab/literature 独立更新至 ${literature}。`,
+    });
+
+    const nextLiteratureEntry = {
+      package: '@ibm-lab/literature',
+      version: literature,
+      sources: artifactUrls(packageKey, releaseTag, literatureName),
+    };
+    const latestCatalog = {
+      schema: 1,
+      plugins: {
+        ...(existingCatalog?.plugins ?? {}),
+        literature: mergeLatestPluginEntry(existingCatalog?.plugins?.literature, nextLiteratureEntry),
+      },
+    };
+    const subpluginsCatalog = {
+      schema: 1,
+      plugins: {
+        literature: {
+          package: '@ibm-lab/literature',
+          version: literature,
+          sources: [{ id: 'release', url: `./${literatureName}` }],
+        },
+      },
+    };
+    const subpluginsContent = `${JSON.stringify(subpluginsCatalog, null, 2)}\n`;
+    const checksums = [
+      [literatureName, literatureMeta.sha256],
+      ['subplugins.catalog.json', createHash('sha256').update(subpluginsContent).digest('hex')],
+    ].sort(([a], [b]) => a.localeCompare(b)).map(([name, hash]) => `${hash}  ${name}`).join('\n');
+
+    return {
+      'catalogs/latest.json': `${JSON.stringify(latestCatalog, null, 2)}\n`,
+      'subplugins.catalog.json': subpluginsContent,
+      'SHA256SUMS.txt': `${checksums}\n`,
+      'release-body.md': `# ${releaseTag}\n\n${section}\n`,
+    };
+  }
+
+  // 模式 B / C：母插件发布（rc 或 preview 通道），子插件可选随发或完全解耦跳过
+  const channel = explicitChannel ?? inferMotherChannel(mother);
+  if (channel !== 'rc' && channel !== 'preview') throw new Error(`不支持的母插件发布通道: ${channel}`);
 
   const motherName = `dsh-lab-agent-${mother}.tgz`;
-  const literatureName = `ibm-lab-literature-${literature}.tgz`;
   const extensionName = `ibm-literature-capture-edge-${extension}.zip`;
+  expect(motherFile, motherName);
+  expect(extensionFile, extensionName);
 
-  const rc = {
+  const { section, summary } = resolveNotes(notesMarkdown, mother, {
+    allowDefault: channel === 'preview',
+    defaultHeading: `${mother} Preview 预览更新`,
+    defaultSummary: `母插件 Preview 预览通道更新至 ${mother}。`,
+  });
+
+  const motherMeta = meta(motherFile);
+  const extensionMeta = meta(extensionFile);
+
+  const motherCatalog = {
     schema: 1,
-    channel: 'rc',
+    channel,
     package: 'dsh-lab-agent',
     version: mother,
     publishedAt,
     host: { min: hostMin },
     mandatory: false,
     rollbackTo: previous,
+    ...(channel === 'preview' && baseRc ? { baseRc } : {}),
     notes: summary,
     modes: {
       profile: {
@@ -86,43 +212,64 @@ export function buildAssets(options) {
     },
   };
 
-  const catalog = {
-    schema: 1,
-    plugins: {
-      literature: {
-        package: '@ibm-lab/literature',
-        version: literature,
-        sources: artifactUrls(mother, tag, literatureName),
-      },
-    },
-  };
-
-  const subpluginsCatalog = {
-    schema: 1,
-    plugins: {
-      literature: {
-        package: '@ibm-lab/literature',
-        version: literature,
-        sources: [{ id: 'release', url: `./${literatureName}` }],
-      },
-    },
-  };
-
-  const subpluginsContent = `${JSON.stringify(subpluginsCatalog, null, 2)}\n`;
-  const checksums = [
+  const checksumPairs = [
     [motherName, motherMeta.sha256],
-    [literatureName, literatureMeta.sha256],
     [extensionName, extensionMeta.sha256],
-    ['subplugins.catalog.json', createHash('sha256').update(subpluginsContent).digest('hex')],
-  ].sort(([a], [b]) => a.localeCompare(b)).map(([name, hash]) => `${hash}  ${name}`).join('\n');
-
-  return {
-    'mother/rc.json': `${JSON.stringify(rc, null, 2)}\n`,
-    [`catalogs/${mother}.json`]: `${JSON.stringify(catalog, null, 2)}\n`,
-    'subplugins.catalog.json': subpluginsContent,
-    'SHA256SUMS.txt': `${checksums}\n`,
+  ];
+  const outputs = {
+    [`mother/${channel}.json`]: `${JSON.stringify(motherCatalog, null, 2)}\n`,
     'release-body.md': `# ${tag}\n\n${section}\n`,
   };
+
+  if (literature && literatureFile) {
+    const literatureName = `ibm-lab-literature-${literature}.tgz`;
+    expect(literatureFile, literatureName);
+    const literatureMeta = meta(literatureFile);
+
+    const nextLiteratureEntry = {
+      package: '@ibm-lab/literature',
+      version: literature,
+      sources: artifactUrls(mother, tag, literatureName),
+    };
+    const catalog = {
+      schema: 1,
+      plugins: {
+        ...(existingCatalog?.plugins ?? {}),
+        literature: nextLiteratureEntry,
+      },
+    };
+    const latestCatalog = {
+      schema: 1,
+      plugins: {
+        ...(existingCatalog?.plugins ?? {}),
+        literature: mergeLatestPluginEntry(existingCatalog?.plugins?.literature, nextLiteratureEntry),
+      },
+    };
+    const subpluginsCatalog = {
+      schema: 1,
+      plugins: {
+        literature: {
+          package: '@ibm-lab/literature',
+          version: literature,
+          sources: [{ id: 'release', url: `./${literatureName}` }],
+        },
+      },
+    };
+    const subpluginsContent = `${JSON.stringify(subpluginsCatalog, null, 2)}\n`;
+    checksumPairs.push(
+      [literatureName, literatureMeta.sha256],
+      ['subplugins.catalog.json', createHash('sha256').update(subpluginsContent).digest('hex')],
+    );
+    outputs['catalogs/latest.json'] = `${JSON.stringify(latestCatalog, null, 2)}\n`;
+    outputs[`catalogs/${mother}.json`] = `${JSON.stringify(catalog, null, 2)}\n`;
+    outputs['subplugins.catalog.json'] = subpluginsContent;
+  } else if (existingCatalog?.plugins && Object.keys(existingCatalog.plugins).length > 0) {
+    outputs[`catalogs/${mother}.json`] = `${JSON.stringify({ schema: 1, plugins: existingCatalog.plugins }, null, 2)}\n`;
+  }
+
+  const checksums = checksumPairs.sort(([a], [b]) => a.localeCompare(b)).map(([name, hash]) => `${hash}  ${name}`).join('\n');
+  outputs['SHA256SUMS.txt'] = `${checksums}\n`;
+  return outputs;
 }
 
 export function writeAssets(outDir, assets) {
@@ -145,23 +292,46 @@ function parseArgs(argv) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = parseArgs(process.argv.slice(2));
-  const required = ['mother', 'literature', 'extension', 'tag', 'previous', 'host-min', 'mother-file', 'literature-file', 'extension-file'];
-  for (const name of required) {
-    if (!args[name]) throw new Error(`缺少参数 --${name}`);
+  const mode = args.mode || (args.mother ? 'mother' : 'subplugins');
+  const existingCatalog = args['existing-catalog'] && existsSync(args['existing-catalog'])
+    ? JSON.parse(readFileSync(args['existing-catalog'], 'utf8'))
+    : undefined;
+
+  if (mode === 'subplugins') {
+    for (const name of ['literature', 'literature-file', 'tag', 'out']) {
+      if (!args[name]) throw new Error(`缺少参数 --${name}`);
+    }
+    const assets = buildAssets({
+      literature: args.literature,
+      literatureFile: args['literature-file'],
+      tag: args.tag,
+      publishedAt: new Date(args['published-at'] ?? Date.now()).toISOString(),
+      notesMarkdown: args.notes && existsSync(args.notes) ? readFileSync(args.notes, 'utf8') : '',
+      existingCatalog,
+    });
+    writeAssets(args.out, assets);
+    console.log(`已生成: ${Object.keys(assets).join(', ')}`);
+  } else {
+    for (const name of ['mother', 'extension', 'tag', 'previous', 'host-min', 'mother-file', 'extension-file', 'out']) {
+      if (!args[name]) throw new Error(`缺少参数 --${name}`);
+    }
+    const assets = buildAssets({
+      mother: args.mother,
+      channel: args.channel,
+      baseRc: args['base-rc'],
+      literature: args.literature || undefined,
+      literatureFile: args['literature-file'] || undefined,
+      extension: args.extension,
+      tag: args.tag,
+      previous: args.previous,
+      hostMin: args['host-min'],
+      publishedAt: new Date(args['published-at'] ?? Date.now()).toISOString(),
+      motherFile: args['mother-file'],
+      extensionFile: args['extension-file'],
+      notesMarkdown: args.notes && existsSync(args.notes) ? readFileSync(args.notes, 'utf8') : '',
+      existingCatalog,
+    });
+    writeAssets(args.out, assets);
+    console.log(`已生成: ${Object.keys(assets).join(', ')}`);
   }
-  const assets = buildAssets({
-    mother: args.mother,
-    literature: args.literature,
-    extension: args.extension,
-    tag: args.tag,
-    previous: args.previous,
-    hostMin: args['host-min'],
-    publishedAt: new Date(args['published-at'] ?? Date.now()).toISOString(),
-    motherFile: args['mother-file'],
-    literatureFile: args['literature-file'],
-    extensionFile: args['extension-file'],
-    notesMarkdown: readFileSync(args.notes, 'utf8'),
-  });
-  writeAssets(args.out, assets);
-  console.log(`已生成: ${Object.keys(assets).join(', ')}`);
 }
