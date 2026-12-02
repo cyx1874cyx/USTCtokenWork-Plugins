@@ -185,7 +185,10 @@ export class MotherUpdater {
 			}
 		}
 
-		const baseRcVersion = config.baseRcVersion ?? catalogsByChannel.preview?.baseRc ?? null;
+		const matchingPreviewBaseRc = catalogsByChannel.preview?.version === this.packageVersion
+			? catalogsByChannel.preview.baseRc ?? null
+			: null;
+		const baseRcVersion = config.baseRcVersion ?? matchingPreviewBaseRc;
 		const buildChannelEntry = ch => {
 			const cat = catalogsByChannel[ch];
 			if (!cat) {
@@ -372,12 +375,15 @@ export class MotherUpdater {
 		const extensionCatalog = !actions.includes("extension") || singleOverride || targetChannel === "rc"
 			? catalog
 			: (await this.catalog("rc").catch(() => null)) ?? catalog;
+		const matchingPreviewBaseRc = catalog.channel === "preview" && catalog.version === this.packageVersion
+			? catalog.baseRc ?? null
+			: null;
 		const update = evaluateUpdate({
 			catalog,
 			currentVersion: this.packageVersion,
 			hostVersion: readHostVersion({ home: this.home }).version,
 			mode,
-			baseRcVersion: config.baseRcVersion ?? catalog.baseRc ?? null
+			baseRcVersion: config.baseRcVersion ?? matchingPreviewBaseRc
 		});
 		const extension = this.extensionStatus(extensionCatalog, config);
 		const isChannelSwitch = Boolean(requestedChannel && requestedChannel !== installedChannel && update.channel !== installedChannel);

@@ -111,13 +111,16 @@ async function main() {
 
 	const configFile = join(home, "lab-agent", "updater.json");
 	const existing = readUpdaterConfig(home);
-	await writeJsonAtomic(configFile, {
+	const nextConfig = {
 		...existing,
 		channel,
 		...(catalogLocation ? { catalog: catalogLocation } : {}),
 		...(publicKeyFile ? { publicKeyFile } : {}),
 		extensionDir
-	});
+	};
+	if (channel === "preview" && catalog.baseRc) nextConfig.baseRcVersion = catalog.baseRc;
+	else delete nextConfig.baseRcVersion;
+	await writeJsonAtomic(configFile, nextConfig);
 	log("已写入更新配置：" + configFile);
 	log("下一步：启动 DSH，确认母插件已启用；浏览器扩展请在 edge://extensions 或 chrome://extensions 中“加载已解压的扩展程序”选择 " + extensionDir + "，然后重启浏览器。");
 }

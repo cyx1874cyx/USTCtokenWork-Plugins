@@ -15586,13 +15586,16 @@ async function main() {
   if (extensionArtifact) await installExtension(extensionArtifact, catalog.extension?.version ?? null, cacheDir);
   const configFile = join6(home, "lab-agent", "updater.json");
   const existing = readUpdaterConfig(home);
-  await writeJsonAtomic(configFile, {
+  const nextConfig = {
     ...existing,
     channel,
     ...catalogLocation ? { catalog: catalogLocation } : {},
     ...publicKeyFile ? { publicKeyFile } : {},
     extensionDir
-  });
+  };
+  if (channel === "preview" && catalog.baseRc) nextConfig.baseRcVersion = catalog.baseRc;
+  else delete nextConfig.baseRcVersion;
+  await writeJsonAtomic(configFile, nextConfig);
   log("\u5DF2\u5199\u5165\u66F4\u65B0\u914D\u7F6E\uFF1A" + configFile);
   log("\u4E0B\u4E00\u6B65\uFF1A\u542F\u52A8 DSH\uFF0C\u786E\u8BA4\u6BCD\u63D2\u4EF6\u5DF2\u542F\u7528\uFF1B\u6D4F\u89C8\u5668\u6269\u5C55\u8BF7\u5728 edge://extensions \u6216 chrome://extensions \u4E2D\u201C\u52A0\u8F7D\u5DF2\u89E3\u538B\u7684\u6269\u5C55\u7A0B\u5E8F\u201D\u9009\u62E9 " + extensionDir + "\uFF0C\u7136\u540E\u91CD\u542F\u6D4F\u89C8\u5668\u3002");
 }
