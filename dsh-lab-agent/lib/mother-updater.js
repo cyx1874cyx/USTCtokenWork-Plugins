@@ -371,36 +371,50 @@ export class MotherUpdater {
 		const targetChannel = requestedChannel ?? activeChannel;
 		const genericLocalCatalog = join(this.home, "lab-agent", "mother.catalog.json");
 		const singleOverride = Boolean((config.catalog || process.env.IBM_LAB_MOTHER_CATALOG || existsSync(genericLocalCatalog)) && !config.catalogs);
-		const catalog = singleOverride ? await this.catalog() : await this.catalog(targetChannel);
-		const extensionCatalog = !actions.includes("extension") || singleOverride || targetChannel === "rc"
-			? catalog
-			: (await this.catalog("rc").catch(() => null)) ?? catalog;
-		const matchingPreviewBaseRc = catalog.channel === "preview" && catalog.version === this.packageVersion
-			? catalog.baseRc ?? null
-			: null;
-		const update = evaluateUpdate({
-			catalog,
-			currentVersion: this.packageVersion,
-			hostVersion: readHostVersion({ home: this.home }).version,
-			mode,
-			baseRcVersion: config.baseRcVersion ?? matchingPreviewBaseRc
-		});
-		const extension = this.extensionStatus(extensionCatalog, config);
-		const isChannelSwitch = Boolean(requestedChannel && requestedChannel !== installedChannel && update.channel !== installedChannel);
-		const allowMotherInstall = update.updateAvailable || Boolean(isChannelSwitch && update.switchable);
-		if (actions.includes("mother") && !allowMotherInstall) {
-			if (update.hostCompatible === false) throw new MotherUpdateError("host-incompatible", "当前宿主版本不在该母插件版本的兼容范围内");
-			throw new MotherUpdateError("latest", "母插件已是最新版本");
+		const wantsMother = actions.includes("mother");
+		const wantsExtension = actions.includes("extension");
+		let catalog = null;
+		let update = null;
+		if (wantsMother) {
+			catalog = singleOverride ? await this.catalog() : await this.catalog(targetChannel);
+			const matchingPreviewBaseRc = catalog.channel === "preview" && catalog.version === this.packageVersion
+				? catalog.baseRc ?? null
+				: null;
+			update = evaluateUpdate({
+				catalog,
+				currentVersion: this.packageVersion,
+				hostVersion: readHostVersion({ home: this.home }).version,
+				mode,
+				baseRcVersion: config.baseRcVersion ?? matchingPreviewBaseRc
+			});
+			const isChannelSwitch = Boolean(requestedChannel && requestedChannel !== installedChannel && update.channel !== installedChannel);
+			const allowMotherInstall = update.updateAvailable || Boolean(isChannelSwitch && update.switchable);
+			if (!allowMotherInstall) {
+				if (update.hostCompatible === false) throw new MotherUpdateError("host-incompatible", "当前宿主版本不在该母插件版本的兼容范围内");
+				throw new MotherUpdateError("latest", "母插件已是最新版本");
+			}
 		}
-		if (actions.includes("extension") && !extension.updateAvailable) throw new MotherUpdateError("extension-latest", "浏览器扩展已是最新版本");
+		let extensionCatalog = null;
+		let extension = null;
+		if (wantsExtension) {
+			if (singleOverride) {
+				extensionCatalog = catalog ?? await this.catalog();
+			} else if (catalog && targetChannel === "rc") {
+				extensionCatalog = catalog;
+			} else {
+				extensionCatalog = (await this.catalog("rc").catch(() => null)) ?? catalog ?? await this.catalog(targetChannel);
+			}
+			extension = this.extensionStatus(extensionCatalog, config);
+			if (!extension.updateAvailable) throw new MotherUpdateError("extension-latest", "浏览器扩展已是最新版本");
+		}
 
-		const cli = actions.includes("mother") ? resolveDshCli({ env: process.env }) : null;
-		if (actions.includes("mother") && !cli) throw new MotherUpdateError("cli-missing", "找不到 DSH 命令行入口，无法安全安装母插件");
+		const cli = wantsMother ? resolveDshCli({ env: process.env }) : null;
+		if (wantsMother && !cli) throw new MotherUpdateError("cli-missing", "找不到 DSH 命令行入口，无法安全安装母插件");
 		if (cli) cli.electronRunAsNode = Boolean(process.versions.electron);
 		const restart = resolveRestart({ env: process.env, config });
 		const nonce = randomUUID();
 		const progressPort = await findFreeLoopbackPort().catch(() => null);
-		const nextBaseRc = targetChannel === "preview"
+		const nextBaseRc = wantsMother && targetChannel === "preview"
 			? (catalog.baseRc ?? (installedChannel === "rc" ? this.packageVersion : config.baseRcVersion ?? null))
 			: null;
 		const plan = {
@@ -411,13 +425,13 @@ export class MotherUpdater {
 			profile: profileNameOf(profileDir),
 			profileDir,
 			package: MOTHER_PACKAGE,
-			channel: targetChannel,
+			channel: wantsMother ? targetChannel : undefined,
 			baseRcVersion: nextBaseRc,
 			fromVersion: this.packageVersion,
-			toVersion: actions.includes("mother") ? update.availableVersion : this.packageVersion,
+			toVersion: wantsMother ? update.availableVersion : this.packageVersion,
 			actions,
-			mother: actions.includes("mother") ? { version: update.availableVersion, ...artifactPlan(update.artifact) } : null,
-			extension: actions.includes("extension") ? { version: extensionCatalog.extension.version, targetDir: resolve(config.extensionDir || this.extensionDir), ...artifactPlan(extension.artifact) } : null,
+			mother: wantsMother ? { version: update.availableVersion, ...artifactPlan(update.artifact) } : null,
+			extension: wantsExtension ? { version: extensionCatalog.extension.version, targetDir: resolve(config.extensionDir || this.extensionDir), ...artifactPlan(extension.artifact) } : null,
 			host: { pid: process.pid, execPath: process.execPath, argv: process.argv.slice(0, 2), cwd: process.cwd() },
 			cli,
 			restart,

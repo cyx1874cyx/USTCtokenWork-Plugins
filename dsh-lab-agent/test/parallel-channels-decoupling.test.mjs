@@ -300,3 +300,45 @@ test("MotherUpdater.apply rejects same-channel downgrade even when channel is ex
 		(err) => err?.code === "latest"
 	);
 });
+
+test("MotherUpdater.apply allows extension-only update when active preview catalog is unavailable", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "lab-ext-only-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const home = join(root, "home");
+	const profileDir = join(home, "profiles", "ibm-lab");
+	const extensionDir = join(home, "lab-agent", "extension");
+	await mkdir(profileDir, { recursive: true });
+	await mkdir(extensionDir, { recursive: true });
+	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab", dependencies: { "dsh-lab-agent": "0.8.0-preview.2" } }));
+	await writeFile(join(extensionDir, "extension.json"), JSON.stringify({ schema: 1, version: "0.11.0" }));
+
+	const rcFile = join(root, "rc.json");
+	await writeFile(rcFile, JSON.stringify({
+		schema: 1,
+		channel: "rc",
+		package: "dsh-lab-agent",
+		version: "0.8.0-rc.30",
+		modes: { profile: { artifacts: [sampleArtifact()] } },
+		extension: { version: "0.12.1", artifacts: [{ id: "github", url: "https://example.org/ext-0.12.1.zip", size: 24, sha256: "d".repeat(64) }] },
+	}));
+
+	let capturedPlan = null;
+	const updater = new MotherUpdater(null, {
+		home,
+		profileDir,
+		extensionDir,
+		channel: "preview",
+		catalogs: { rc: rcFile, preview: join(root, "missing-preview.json") },
+	});
+	updater.launch = async (planPath) => {
+		capturedPlan = JSON.parse(await readFile(planPath, "utf8"));
+	};
+
+	const checked = await updater.check();
+	assert.equal(checked.channels.preview.available, false);
+	assert.equal(checked.extension.availableVersion, "0.12.1");
+
+	await updater.apply({ actions: ["extension"] });
+	assert.equal(capturedPlan?.extension?.version, "0.12.1");
+	assert.equal(capturedPlan?.mother, null);
+});
