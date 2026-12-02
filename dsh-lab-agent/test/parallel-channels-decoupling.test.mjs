@@ -281,22 +281,24 @@ test("MotherUpdater.apply rejects same-channel downgrade even when channel is ex
 	await mkdir(profileDir, { recursive: true });
 	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab", dependencies: { "dsh-lab-agent": "0.8.0-rc.30" } }));
 
-	const staleRcFile = join(root, "stale-rc.json");
-	await writeFile(staleRcFile, JSON.stringify({
+	const pkgVersion = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
+	const sameChannel = inferMotherChannel(pkgVersion);
+	const staleFile = join(root, "stale.json");
+	await writeFile(staleFile, JSON.stringify({
 		schema: 1,
-		channel: "rc",
+		channel: sameChannel,
 		package: "dsh-lab-agent",
-		version: "0.0.1-rc.1",
+		version: sameChannel === "preview" ? "0.0.1-preview.1" : "0.0.1-rc.1",
 		modes: { profile: { artifacts: [sampleArtifact()] } },
 	}));
 
 	const updater = new MotherUpdater(null, {
 		home,
 		profileDir,
-		catalogs: { rc: staleRcFile },
+		catalogs: { [sameChannel]: staleFile },
 	});
 	await assert.rejects(
-		() => updater.apply({ actions: ["mother"], channel: "rc" }),
+		() => updater.apply({ actions: ["mother"], channel: sameChannel }),
 		(err) => err?.code === "latest"
 	);
 });

@@ -1,6 +1,6 @@
 {
   "name": "@ibm-lab/literature",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "iBM Lab 文献子插件：文献检索、精读、阅读器与综述任务。",
   "private": true,
   "type": "module",
