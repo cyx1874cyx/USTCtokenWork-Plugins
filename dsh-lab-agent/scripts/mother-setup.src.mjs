@@ -260,6 +260,12 @@ async function loadSubpluginCatalog(location) {
 	if (catalog.schema !== 1 || !catalog.plugins || Array.isArray(catalog.plugins) || typeof catalog.plugins !== "object") throw new Error("无效的子插件目录");
 	for (const entry of Object.values(catalog.plugins)) {
 		if (!semver.valid(entry.version) || typeof entry.package !== "string" || !Array.isArray(entry.sources) || !entry.sources.length) throw new Error("无效的子插件版本或下载源");
+		if (entry.mother !== undefined) {
+			if (!entry.mother || typeof entry.mother !== "object") throw new Error("无效的子插件母包兼容范围");
+			for (const key of ["min", "max"]) {
+				if (entry.mother[key] !== undefined && !semver.valid(entry.mother[key])) throw new Error("无效的子插件母包兼容版本：" + key);
+			}
+		}
 		entry.sources = entry.sources.map(source => {
 			const url = typeof source === "string" ? source : source.url;
 			if (typeof url !== "string" || !url.trim()) throw new Error("子插件下载地址为空");
@@ -270,6 +276,16 @@ async function loadSubpluginCatalog(location) {
 		});
 	}
 	return catalog;
+}
+
+function isSubpluginCompatible(entry, motherVersion) {
+	const range = entry?.mother;
+	if (!range || typeof range !== "object") return true;
+	const current = semver.valid(motherVersion);
+	if (!current) return true;
+	if (range.min && semver.valid(range.min) && semver.lt(current, range.min)) return false;
+	if (range.max && semver.valid(range.max) && semver.gt(current, range.max)) return false;
+	return true;
 }
 
 async function installSelectedPlugins(cli, motherVersion, cacheDir) {
@@ -288,6 +304,12 @@ async function installSelectedPlugins(cli, motherVersion, cacheDir) {
 		const plugin = catalog.plugins[id];
 		if (!plugin) {
 			failures.push(id + "：目录中没有该插件");
+			continue;
+		}
+		if (!isSubpluginCompatible(plugin, motherVersion)) {
+			const msg = "与当前母插件版本 " + motherVersion + " 不兼容";
+			log("跳过子插件 " + id + "：" + msg);
+			if (selection !== "all") failures.push(id + "：" + msg);
 			continue;
 		}
 		try {

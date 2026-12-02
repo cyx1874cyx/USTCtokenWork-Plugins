@@ -15736,6 +15736,12 @@ async function loadSubpluginCatalog(location) {
   if (catalog.schema !== 1 || !catalog.plugins || Array.isArray(catalog.plugins) || typeof catalog.plugins !== "object") throw new Error("\u65E0\u6548\u7684\u5B50\u63D2\u4EF6\u76EE\u5F55");
   for (const entry of Object.values(catalog.plugins)) {
     if (!import_semver3.default.valid(entry.version) || typeof entry.package !== "string" || !Array.isArray(entry.sources) || !entry.sources.length) throw new Error("\u65E0\u6548\u7684\u5B50\u63D2\u4EF6\u7248\u672C\u6216\u4E0B\u8F7D\u6E90");
+    if (entry.mother !== void 0) {
+      if (!entry.mother || typeof entry.mother !== "object") throw new Error("\u65E0\u6548\u7684\u5B50\u63D2\u4EF6\u6BCD\u5305\u517C\u5BB9\u8303\u56F4");
+      for (const key of ["min", "max"]) {
+        if (entry.mother[key] !== void 0 && !import_semver3.default.valid(entry.mother[key])) throw new Error("\u65E0\u6548\u7684\u5B50\u63D2\u4EF6\u6BCD\u5305\u517C\u5BB9\u7248\u672C\uFF1A" + key);
+      }
+    }
     entry.sources = entry.sources.map((source) => {
       const url = typeof source === "string" ? source : source.url;
       if (typeof url !== "string" || !url.trim()) throw new Error("\u5B50\u63D2\u4EF6\u4E0B\u8F7D\u5730\u5740\u4E3A\u7A7A");
@@ -15746,6 +15752,15 @@ async function loadSubpluginCatalog(location) {
     });
   }
   return catalog;
+}
+function isSubpluginCompatible(entry, motherVersion) {
+  const range = entry?.mother;
+  if (!range || typeof range !== "object") return true;
+  const current = import_semver3.default.valid(motherVersion);
+  if (!current) return true;
+  if (range.min && import_semver3.default.valid(range.min) && import_semver3.default.lt(current, range.min)) return false;
+  if (range.max && import_semver3.default.valid(range.max) && import_semver3.default.gt(current, range.max)) return false;
+  return true;
 }
 async function installSelectedPlugins(cli, motherVersion, cacheDir) {
   const selection = selectedPluginIds();
@@ -15763,6 +15778,12 @@ async function installSelectedPlugins(cli, motherVersion, cacheDir) {
     const plugin = catalog.plugins[id];
     if (!plugin) {
       failures.push(id + "\uFF1A\u76EE\u5F55\u4E2D\u6CA1\u6709\u8BE5\u63D2\u4EF6");
+      continue;
+    }
+    if (!isSubpluginCompatible(plugin, motherVersion)) {
+      const msg = "\u4E0E\u5F53\u524D\u6BCD\u63D2\u4EF6\u7248\u672C " + motherVersion + " \u4E0D\u517C\u5BB9";
+      log("\u8DF3\u8FC7\u5B50\u63D2\u4EF6 " + id + "\uFF1A" + msg);
+      if (selection !== "all") failures.push(id + "\uFF1A" + msg);
       continue;
     }
     try {
