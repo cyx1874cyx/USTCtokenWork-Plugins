@@ -185,13 +185,13 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 		return () => { disposed = true; };
 	}, [api, activeId, chapterIds, snapshot]);
 
-	if (!activeId) return h('div', { className: 'ib-review-root', 'aria-label': '文献综述' },
-		h('div', { className: 'ib-review-list-head' }, h('h2', null, '文献综述'),
+	if (!activeId) return h('div', { className: 'ib-review-root', 'data-lit-guide': 'review-root', 'aria-label': '文献综述' },
+		h('div', { className: 'ib-review-list-head', 'data-lit-guide': 'review-head' }, h('h2', null, '文献综述'),
 			h('span', { className: 'ib-review-chip' }, `${tasks.length} 个任务`),
 			h('button', { type: 'button', className: 'ib-review-btn', disabled: listLoading, onClick: () => void reloadList() }, '刷新'),
-			h('button', { type: 'button', className: 'ib-review-btn', 'data-primary': true, disabled: createBusy, onClick: () => void createTask() }, createBusy ? '正在打开科研助手…' : '＋ 新建综述')),
+			h('button', { type: 'button', className: 'ib-review-btn', 'data-primary': true, 'data-lit-guide': 'review-create', disabled: createBusy, onClick: () => void createTask() }, createBusy ? '正在打开科研助手…' : '＋ 新建综述')),
 		listError ? h('div', { className: 'ib-review-error', role: 'alert' }, listError) : null,
-		h('div', { className: 'ib-review-list-body' },
+		h('div', { className: 'ib-review-list-body', 'data-lit-guide': 'review-list' },
 			listLoading ? h('div', { className: 'ib-review-empty' }, '正在读取综述任务…') : !tasks.length
 				? h('div', { className: 'ib-review-empty' }, '新建综述后，在科研助手中讨论研究主题。大纲、正文和待获取文献会在这里逐步呈现。')
 				: h('div', { className: 'ib-review-cards' }, tasks.map(task => h('article', {

@@ -14,6 +14,7 @@ import { ProjectFileStore } from './project-files.js';
 import { ProjectConversations } from './project-conversations.js';
 import { ProjectUpdates } from './project-updates.js';
 import { installLabTasksStorage } from './lab-tasks-storage.js';
+import { ensureDefaultProject } from './default-project.js';
 
 /** The sole owner of lab_tasks. No scientific service is a startup dependency. */
 export class IbmCoreService extends Service {
@@ -43,6 +44,8 @@ export class IbmCoreService extends Service {
   await this.projectFiles.captureDormant(this.ctx.storageDomain);
   await this.projectFiles.initialize();
   await this.migrateLegacySessionBindings();
+  try { await ensureDefaultProject(this); }
+  catch (error) { this.ctx.logger?.warn?.(`default project bootstrap failed: ${error?.message ?? error}`); }
   this.conversations = new ProjectConversations(this, this.ctx);
   this.ctx.effect(() => () => this.conversations.close(), 'ibm-core.projectConversations');
   for (const project of this.listProjects()) for (const sessionId of this.getProjectSession(project.id)?.sessionIds ?? []) this.conversations.schedule(project.id, sessionId);

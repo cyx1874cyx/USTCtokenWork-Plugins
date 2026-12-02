@@ -408,12 +408,12 @@ export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, o
 	};
 
 	return h("div", { className: "ib-st" },
-		h("aside", { className: "ib-st-tasks" },
-			h("header", { className: "ib-st-tasks-head" }, h("b", null, "检索任务"), h("button", { type: "button", className: "ib-st-add", title: "新建任务", onClick: () => setNewTask({ title: "", requirement: "" }) }, "+")),
+		h("aside", { className: "ib-st-tasks", "data-lit-guide": "search-tasks" },
+			h("header", { className: "ib-st-tasks-head" }, h("b", null, "检索任务"), h("button", { type: "button", className: "ib-st-add", "data-lit-guide": "search-new", title: "新建任务", onClick: () => setNewTask({ title: "", requirement: "" }) }, "+")),
 			h("label", { className: "ib-st-search" }, h("span", { "aria-hidden": "true" }, "⌕"), h("input", { value: taskQuery, placeholder: "搜索任务", onChange: (event) => setTaskQuery(event.target.value) })),
 			h("div", { className: "ib-st-task-list" }, loading ? h("div", { className: "ib-st-empty" }, "加载中…") : filteredTasks.length === 0 ? h("div", { className: "ib-st-empty" }, "暂无检索任务") : groupedTaskNodes())
 		),
-		h("main", { className: "ib-st-main" },
+		h("main", { className: "ib-st-main", "data-lit-guide": "search-main" },
 			active ? h(React.Fragment, null,
 				h("header", { className: "ib-st-head" },
 					h("h2", null, active.title || "未命名检索任务"),
@@ -428,8 +428,8 @@ export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, o
 					h("span", { className: "ib-st-spacer" }),
 					h("button", { type: "button", className: "ib-st-chip", "data-active": !showOriginalTitle ? "true" : undefined, onClick: () => setShowOriginalTitle((value) => !value) }, showOriginalTitle ? "显示译文" : "翻译标题"),
 					h("label", { className: "ib-st-sort" }, h("svg", { className: "ib-st-sort-icon", width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, h("path", { d: "M22 3H2l8 9.46V19l4 2v-8.54L22 3z" })), h("select", { value: sortBy, onChange: (event) => setSortBy(event.target.value), title: "排序方式" }, h("option", { value: "relevance" }, "相关性排序"), h("option", { value: "year" }, "年份排序"), h("option", { value: "if" }, "IF 排序")))),
-				h("div", { className: "ib-st-candidates", role: "listbox", "aria-label": "检索候选文献", "aria-multiselectable": true }, visible.length === 0 ? h("div", { className: "ib-st-empty big" }, active.requirement ? "尚无候选文献，点击右侧「继续检索」。" : "先补充研究需求，再开始检索。") : visible.map(paperNode)),
-				h("footer", { className: "ib-st-batch" }, h("span", null, `已选 ${selected.size} 篇`), h("button", { type: "button", className: "ib-st-link", onClick: () => void clearSelection(), disabled: selected.size === 0 }, "清空"), h("span", { className: "ib-st-spacer" }), h("button", { type: "button", className: "ib-st-secondary", onClick: () => void exportRis() }, "导出 RIS"), h("label", { className: "ib-st-roundselect" }, h("span", null, "精读文件夹"), h("select", { value: readingFolderId, onChange: (event) => setReadingFolderId(event.target.value), title: "加入精读的目标文件夹" }, h("option", { value: "" }, "未分类"), readingFolders.map((folder) => h("option", { key: folder.id, value: folder.id }, folder.name)))), h("button", { type: "button", className: "ib-st-primary", onClick: () => void addToReading(), disabled: selected.size === 0 || busy === "reading" }, busy === "reading" ? "加入中…" : `加入精读 (${selected.size})`))
+				h("div", { className: "ib-st-candidates", "data-lit-guide": "search-candidates", role: "listbox", "aria-label": "检索候选文献", "aria-multiselectable": true }, visible.length === 0 ? h("div", { className: "ib-st-empty big" }, active.requirement ? "尚无候选文献，点击右侧「继续检索」。" : "先补充研究需求，再开始检索。") : visible.map(paperNode)),
+				h("footer", { className: "ib-st-batch", "data-lit-guide": "search-batch" }, h("span", null, `已选 ${selected.size} 篇`), h("button", { type: "button", className: "ib-st-link", onClick: () => void clearSelection(), disabled: selected.size === 0 }, "清空"), h("span", { className: "ib-st-spacer" }), h("button", { type: "button", className: "ib-st-secondary", onClick: () => void exportRis() }, "导出 RIS"), h("label", { className: "ib-st-roundselect" }, h("span", null, "精读文件夹"), h("select", { value: readingFolderId, onChange: (event) => setReadingFolderId(event.target.value), title: "加入精读的目标文件夹" }, h("option", { value: "" }, "未分类"), readingFolders.map((folder) => h("option", { key: folder.id, value: folder.id }, folder.name)))), h("button", { type: "button", className: "ib-st-primary", onClick: () => void addToReading(), disabled: selected.size === 0 || busy === "reading" }, busy === "reading" ? "加入中…" : `加入精读 (${selected.size})`))
 			) : h("div", { className: "ib-st-empty big" }, "选择或新建检索任务"),
 			message ? h("div", { className: "ib-st-error" }, message) : null
 		),

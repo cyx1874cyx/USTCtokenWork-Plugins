@@ -45403,14 +45403,14 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
     { className: "ib-st" },
     h(
       "aside",
-      { className: "ib-st-tasks" },
-      h("header", { className: "ib-st-tasks-head" }, h("b", null, "检索任务"), h("button", { type: "button", className: "ib-st-add", title: "新建任务", onClick: () => setNewTask({ title: "", requirement: "" }) }, "+")),
+      { className: "ib-st-tasks", "data-lit-guide": "search-tasks" },
+      h("header", { className: "ib-st-tasks-head" }, h("b", null, "检索任务"), h("button", { type: "button", className: "ib-st-add", "data-lit-guide": "search-new", title: "新建任务", onClick: () => setNewTask({ title: "", requirement: "" }) }, "+")),
       h("label", { className: "ib-st-search" }, h("span", { "aria-hidden": "true" }, "⌕"), h("input", { value: taskQuery, placeholder: "搜索任务", onChange: (event) => setTaskQuery(event.target.value) })),
       h("div", { className: "ib-st-task-list" }, loading2 ? h("div", { className: "ib-st-empty" }, "加载中…") : filteredTasks.length === 0 ? h("div", { className: "ib-st-empty" }, "暂无检索任务") : groupedTaskNodes())
     ),
     h(
       "main",
-      { className: "ib-st-main" },
+      { className: "ib-st-main", "data-lit-guide": "search-main" },
       active ? h(
         import_react14.default.Fragment,
         null,
@@ -45436,8 +45436,8 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
           h("button", { type: "button", className: "ib-st-chip", "data-active": !showOriginalTitle ? "true" : void 0, onClick: () => setShowOriginalTitle((value) => !value) }, showOriginalTitle ? "显示译文" : "翻译标题"),
           h("label", { className: "ib-st-sort" }, h("svg", { className: "ib-st-sort-icon", width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, h("path", { d: "M22 3H2l8 9.46V19l4 2v-8.54L22 3z" })), h("select", { value: sortBy, onChange: (event) => setSortBy(event.target.value), title: "排序方式" }, h("option", { value: "relevance" }, "相关性排序"), h("option", { value: "year" }, "年份排序"), h("option", { value: "if" }, "IF 排序")))
         ),
-        h("div", { className: "ib-st-candidates", role: "listbox", "aria-label": "检索候选文献", "aria-multiselectable": true }, visible.length === 0 ? h("div", { className: "ib-st-empty big" }, active.requirement ? "尚无候选文献，点击右侧「继续检索」。" : "先补充研究需求，再开始检索。") : visible.map(paperNode)),
-        h("footer", { className: "ib-st-batch" }, h("span", null, `已选 ${selected.size} 篇`), h("button", { type: "button", className: "ib-st-link", onClick: () => void clearSelection(), disabled: selected.size === 0 }, "清空"), h("span", { className: "ib-st-spacer" }), h("button", { type: "button", className: "ib-st-secondary", onClick: () => void exportRis() }, "导出 RIS"), h("label", { className: "ib-st-roundselect" }, h("span", null, "精读文件夹"), h("select", { value: readingFolderId, onChange: (event) => setReadingFolderId(event.target.value), title: "加入精读的目标文件夹" }, h("option", { value: "" }, "未分类"), readingFolders.map((folder) => h("option", { key: folder.id, value: folder.id }, folder.name)))), h("button", { type: "button", className: "ib-st-primary", onClick: () => void addToReading(), disabled: selected.size === 0 || busy === "reading" }, busy === "reading" ? "加入中…" : `加入精读 (${selected.size})`))
+        h("div", { className: "ib-st-candidates", "data-lit-guide": "search-candidates", role: "listbox", "aria-label": "检索候选文献", "aria-multiselectable": true }, visible.length === 0 ? h("div", { className: "ib-st-empty big" }, active.requirement ? "尚无候选文献，点击右侧「继续检索」。" : "先补充研究需求，再开始检索。") : visible.map(paperNode)),
+        h("footer", { className: "ib-st-batch", "data-lit-guide": "search-batch" }, h("span", null, `已选 ${selected.size} 篇`), h("button", { type: "button", className: "ib-st-link", onClick: () => void clearSelection(), disabled: selected.size === 0 }, "清空"), h("span", { className: "ib-st-spacer" }), h("button", { type: "button", className: "ib-st-secondary", onClick: () => void exportRis() }, "导出 RIS"), h("label", { className: "ib-st-roundselect" }, h("span", null, "精读文件夹"), h("select", { value: readingFolderId, onChange: (event) => setReadingFolderId(event.target.value), title: "加入精读的目标文件夹" }, h("option", { value: "" }, "未分类"), readingFolders.map((folder) => h("option", { key: folder.id, value: folder.id }, folder.name)))), h("button", { type: "button", className: "ib-st-primary", onClick: () => void addToReading(), disabled: selected.size === 0 || busy === "reading" }, busy === "reading" ? "加入中…" : `加入精读 (${selected.size})`))
       ) : h("div", { className: "ib-st-empty big" }, "选择或新建检索任务"),
       message ? h("div", { className: "ib-st-error" }, message) : null
     ),
@@ -49149,19 +49149,19 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
   }, [api, activeId, chapterIds, snapshot]);
   if (!activeId) return h(
     "div",
-    { className: "ib-review-root", "aria-label": "文献综述" },
+    { className: "ib-review-root", "data-lit-guide": "review-root", "aria-label": "文献综述" },
     h(
       "div",
-      { className: "ib-review-list-head" },
+      { className: "ib-review-list-head", "data-lit-guide": "review-head" },
       h("h2", null, "文献综述"),
       h("span", { className: "ib-review-chip" }, `${tasks.length} 个任务`),
       h("button", { type: "button", className: "ib-review-btn", disabled: listLoading, onClick: () => void reloadList() }, "刷新"),
-      h("button", { type: "button", className: "ib-review-btn", "data-primary": true, disabled: createBusy, onClick: () => void createTask() }, createBusy ? "正在打开科研助手…" : "＋ 新建综述")
+      h("button", { type: "button", className: "ib-review-btn", "data-primary": true, "data-lit-guide": "review-create", disabled: createBusy, onClick: () => void createTask() }, createBusy ? "正在打开科研助手…" : "＋ 新建综述")
     ),
     listError ? h("div", { className: "ib-review-error", role: "alert" }, listError) : null,
     h(
       "div",
-      { className: "ib-review-list-body" },
+      { className: "ib-review-list-body", "data-lit-guide": "review-list" },
       listLoading ? h("div", { className: "ib-review-empty" }, "正在读取综述任务…") : !tasks.length ? h("div", { className: "ib-review-empty" }, "新建综述后，在科研助手中讨论研究主题。大纲、正文和待获取文献会在这里逐步呈现。") : h("div", { className: "ib-review-cards" }, tasks.map((task) => h(
         "article",
         {
@@ -49248,42 +49248,13 @@ var DIRTY_STORAGES_KEY = Symbol.for("ibm.lab.literature:onboarding-dirty-storage
 var LIT_ONBOARDING_STAGES = Object.freeze({
   catalog: Object.freeze({
     id: "catalog",
-    badge: "文献阅读指引 · 文献管理",
+    badge: "文献阅读指引 · 精读文献",
     steps: Object.freeze([
       Object.freeze({
         id: "lit-upload",
         target: '[data-lit-guide="upload"]',
-        title: "多种方式导入文献",
+        title: "多种方式导入精读文献",
         body: "点击「+ 上传文献」可从本地导入 PDF/DOCX 或粘贴 DOI、出版商/公众号链接；也可直接把 PDF/DOCX 拖入下方列表，或点击「上传 RIS」批量导入题录。",
-        placement: "bottom"
-      }),
-      Object.freeze({
-        id: "lit-tabs",
-        target: '[data-lit-guide="tabs"]',
-        title: "精读、检索与综述三大工作区",
-        body: "在「精读文献」阅读与归档单篇文献；切换到「检索记录」发起多轮 AI 文献检索与筛选；切换到「文献综述」基于已归档文献规划并撰写综述。",
-        placement: "bottom"
-      }),
-      Object.freeze({
-        id: "lit-search-flow",
-        target: '[data-lit-guide="tab-search"]',
-        fallbackTarget: '[data-lit-guide="tabs"]',
-        title: "检索任务创建与执行流程",
-        body: "进入「检索记录」新建任务并填写标题与研究需求后，系统会自动打开科研助手对话：先帮你细化研究对象、材料方法、时间范围与排除条件，再转成英文检索式执行多源检索并回写中文摘要、匹配理由与推荐级别；勾选或拖拽候选条目即可批量加入「精读文献」。",
-        placement: "bottom"
-      }),
-      Object.freeze({
-        id: "lit-database",
-        target: '[data-lit-guide="database"]',
-        title: "数据库管理与检索降级链路",
-        body: "在「数据库管理」中可配置 API Key 并测试连通性。执行检索时系统按「Web of Science → Scopus → 开放库（OpenAlex / Semantic Scholar / CORE / PubMed / Crossref / arXiv）→ 网页搜索」顺序自动降级；未配商业库密钥也能免费用开放库，配置后可获更全权威题录覆盖。",
-        placement: "bottom"
-      }),
-      Object.freeze({
-        id: "lit-templates",
-        target: '[data-lit-guide="templates"]',
-        title: "模板管理与对应生成文件格式",
-        body: "在「模板管理」中可自定义格式并设为默认：① 精读模板 → 单篇精读报告（.docx / .md）；② 综述申请书模板 → 综述立项/申请书文稿（.docx / .md）；③ 综述骨架参考 → 综述章节大纲结构；④ 综述最终格式模板（规划中）；⑤ PPT 模板 → 文献汇报幻灯片（.pptx）。",
         placement: "bottom"
       }),
       Object.freeze({
@@ -49294,12 +49265,85 @@ var LIT_ONBOARDING_STAGES = Object.freeze({
         placement: "bottom"
       }),
       Object.freeze({
+        id: "lit-templates",
+        target: '[data-lit-guide="templates"]',
+        title: "精读与汇报模板管理",
+        body: "在「模板管理」中可自定义精读笔记模板（生成 .docx / .md 精读报告）与 PPT 模板（生成 .pptx 汇报幻灯片），并设为默认模板。",
+        placement: "bottom"
+      }),
+      Object.freeze({
         id: "lit-detail",
         target: '[data-lit-guide="detail"]',
         fallbackTarget: '[data-lit-guide="catalog-list"]',
         title: "选中条目查看详情与一键产出",
-        body: "点击任意文献即可在右侧管理原文/SI 文件、启动全文翻译、打开阅读器，并按已选模板一键生成精读报告（.docx）与汇报 PPT（.pptx）。",
+        body: "点击任意文献（可先查看预置范例条目）即可在右侧管理原文/SI 文件、启动全文翻译、打开阅读器，并按模板一键生成精读报告（.docx）与汇报 PPT（.pptx）。",
         placement: "left"
+      })
+    ])
+  }),
+  search: Object.freeze({
+    id: "search",
+    badge: "文献阅读指引 · 检索记录",
+    steps: Object.freeze([
+      Object.freeze({
+        id: "search-create",
+        target: '[data-lit-guide="search-new"]',
+        fallbackTarget: '[data-lit-guide="search-tasks"]',
+        title: "新建检索任务并由助手细化需求",
+        body: "点击「+」新建检索任务并填写标题与研究需求，系统会自动打开科研助手对话：先帮你细化研究对象、材料方法、时间范围与排除条件，再转成英文检索式执行多轮多源检索。",
+        placement: "right"
+      }),
+      Object.freeze({
+        id: "search-database",
+        target: '[data-lit-guide="database"]',
+        title: "数据库管理与检索降级链路",
+        body: "在「数据库管理」中可配置 API Key 并测试连通性。执行检索时系统按「Web of Science → Scopus → 开放库（OpenAlex / Semantic Scholar / CORE / PubMed / Crossref / arXiv）→ 网页搜索」顺序自动降级；未配商业库密钥也能免费使用开放库。",
+        placement: "bottom"
+      }),
+      Object.freeze({
+        id: "search-candidates",
+        target: '[data-lit-guide="search-candidates"]',
+        fallbackTarget: '[data-lit-guide="search-main"]',
+        title: "多轮筛选候选文献与核对策略",
+        body: "中间列表展示去重后的候选文献、中文标题、匹配理由、推荐级别与期刊指标，支持按轮次、优先阅读及相关性/年份/IF 排序；点击条目在右侧查看中英文摘要，点击「检索策略」可核对各轮检索式。",
+        placement: "top"
+      }),
+      Object.freeze({
+        id: "search-to-reading",
+        target: '[data-lit-guide="search-batch"]',
+        fallbackTarget: '[data-lit-guide="search-main"]',
+        title: "批量加入精读与导出 RIS",
+        body: "勾选候选文献后，可选择目标精读文件夹一键「加入精读」或「导出 RIS」；也可直接把选中的候选文献拖向左上方「精读文献」标签快速归档。",
+        placement: "top"
+      })
+    ])
+  }),
+  review: Object.freeze({
+    id: "review",
+    badge: "文献阅读指引 · 文献综述",
+    steps: Object.freeze([
+      Object.freeze({
+        id: "review-create",
+        target: '[data-lit-guide="review-create"]',
+        fallbackTarget: '[data-lit-guide="review-head"]',
+        title: "新建综述并启动科研助手澄清需求",
+        body: "点击「＋ 新建综述」创建综述任务并自动打开科研助手对话：先与你明确研究主题、目标读者、时间范围与写作边界，再进入立项申请书或全文综述流程。",
+        placement: "bottom"
+      }),
+      Object.freeze({
+        id: "review-templates",
+        target: '[data-lit-guide="templates"]',
+        title: "配置综述申请书与骨架模板",
+        body: "在「模板管理」中可配置「综述申请书模板」（生成 .docx / .md 综述立项/申请书）与「综述骨架参考」（约定综述章节大纲结构），让成稿贴合课题组或期刊规范。",
+        placement: "bottom"
+      }),
+      Object.freeze({
+        id: "review-workflow",
+        target: '[data-lit-guide="review-list"]',
+        fallbackTarget: '[data-lit-guide="review-root"]',
+        title: "从大纲、文献池到分章撰写与导出",
+        body: "点击综述卡片（可先打开预置范例条目体验）进入工作台：按「需求澄清 → 多方向检索与入池 → 章节大纲规划 → 证据提炼与分章撰写 → 整合导出」协同推进，随时预览各章节正文与待获取文献。",
+        placement: "top"
       })
     ])
   }),
@@ -49340,12 +49384,14 @@ var LIT_ONBOARDING_STAGES = Object.freeze({
   })
 });
 function defaultState() {
-  return { catalog: false, reader: false };
+  return { catalog: false, search: false, review: false, reader: false };
 }
 function normalizeState(raw) {
   if (!raw || typeof raw !== "object") return defaultState();
   return {
     catalog: raw.catalog === true,
+    search: raw.search === true,
+    review: raw.review === true,
     reader: raw.reader === true
   };
 }
@@ -49826,7 +49872,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   }
   const [busy, setBusy] = (0, import_react21.useState)({});
   const [overview, setOverview] = (0, import_react21.useState)({});
-  const [litGuideOpen, setLitGuideOpen] = (0, import_react21.useState)(false);
+  const [litGuideStage, setLitGuideStage] = (0, import_react21.useState)(null);
   const [expandedSearch, setExpandedSearch] = useProjectViewValue(projectId, "expanded-search", "");
   const [folders, setFolders] = (0, import_react21.useState)([]), [selectedFolder, setSelectedFolder] = useProjectViewValue(projectId, "reading-folder", "all"), [importingRis, setImportingRis] = (0, import_react21.useState)(false);
   const [foldersLoaded, setFoldersLoaded] = (0, import_react21.useState)(false);
@@ -50941,29 +50987,34 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       h("button", { type: "button", className: "ib-lit-secondary", "data-done": selectedPptDone ? "true" : "false", disabled: !selectedPdfUrl, onClick: startPpt }, h(PresentationSvg2, null), selectedPptDone ? "查看 PPT" : "生成 PPT")
     )
   ) : null;
+  const tabGuideStage = litTab === "search" ? "search" : litTab === "review" ? "review" : "catalog";
   const litGuideBlocked = !active || templatesOpen || databaseOpen || linkOpen || uploadMenuOpen;
   (0, import_react21.useEffect)(() => {
-    if (litGuideBlocked || litGuideOpen || !shouldAutoStartLitStage("catalog")) return void 0;
+    if (litGuideStage && litGuideStage !== tabGuideStage) {
+      setLitGuideStage(null);
+      return void 0;
+    }
+    if (litGuideBlocked || litGuideStage || !shouldAutoStartLitStage(tabGuideStage)) return void 0;
     let timer = 0;
     const attempt = () => {
-      if (!shouldAutoStartLitStage("catalog")) return;
+      if (!shouldAutoStartLitStage(tabGuideStage)) return;
       if (typeof document !== "undefined" && document.querySelector(".ib-guide-layer")) {
         timer = setTimeout(attempt, 600);
         return;
       }
-      setLitGuideOpen(true);
+      setLitGuideStage(tabGuideStage);
     };
     timer = setTimeout(attempt, 260);
     return () => clearTimeout(timer);
-  }, [litGuideBlocked, litGuideOpen]);
-  const finishLitGuide = (0, import_react21.useCallback)(() => {
-    markLitOnboardingStageDone("catalog");
-    setLitGuideOpen(false);
-  }, []);
+  }, [litGuideBlocked, litGuideStage, tabGuideStage]);
+  const finishLitGuide = (0, import_react21.useCallback)((stage) => {
+    markLitOnboardingStageDone(stage || tabGuideStage);
+    setLitGuideStage(null);
+  }, [tabGuideStage]);
   const toolbarNode = h(
     "div",
     { className: "ib-lit-toolbar" },
-    h("button", { type: "button", className: "ib-act", "data-lit-guide-trigger": "catalog", title: "重新查看文献阅读新手指引", onClick: () => setLitGuideOpen(true) }, "? 新手指引"),
+    h("button", { type: "button", className: "ib-act", "data-lit-guide-trigger": tabGuideStage, title: "重新查看当前页面新手指引", onClick: () => setLitGuideStage(tabGuideStage) }, "? 新手指引"),
     h("button", { className: "ib-act", "data-lit-guide": "templates", onClick: () => setTemplatesOpen(true) }, "▤ 模板管理"),
     h("button", { className: "ib-act", disabled: importingRis, onClick: () => risPicker.current?.click() }, "↑ 上传 RIS"),
     h(
@@ -51230,7 +51281,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       if (event.target === event.currentTarget) setTemplatesOpen(false);
     }, style: { position: "fixed", inset: 0, zIndex: 9e3, display: "grid", placeItems: "center", background: "rgba(15,23,42,0.35)", padding: "24px" } }, h("section", { role: "dialog", "aria-modal": "true", style: { width: "min(1020px,68vw)", height: "65vh", background: "var(--ib-bg)", border: "1px solid var(--ib-line)", borderRadius: "14px", overflow: "hidden" } }, h("div", { style: { display: "flex", padding: "12px 20px", borderBottom: "1px solid var(--ib-hair)" } }, h("b", null, "模板管理"), h("button", { className: "ib-btn", style: { marginLeft: "auto" }, onClick: () => setTemplatesOpen(false) }, "关闭")), h("div", { style: { padding: "16px 20px", overflow: "auto", height: "calc(100% - 56px)" } }, h(Templates, { call, projectId, sections: ["notes", "proposal", "skeleton", "final", "ppt"], onStartAgentChat: onRequestArtifact ? (prompt) => onRequestArtifact(prompt, true) : null, onCloseModal: () => setTemplatesOpen(false) })))) : null,
     previewNode,
-    typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(h(LitOnboardingGuide, { stage: "catalog", active: litGuideOpen && !litGuideBlocked, onFinish: finishLitGuide, onSkip: finishLitGuide }), document.body) : null
+    typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(h(LitOnboardingGuide, { stage: litGuideStage, active: Boolean(litGuideStage) && !litGuideBlocked, onFinish: finishLitGuide, onSkip: finishLitGuide }), document.body) : null
   );
   return h(import_react21.default.Fragment, null, h(
     "div",

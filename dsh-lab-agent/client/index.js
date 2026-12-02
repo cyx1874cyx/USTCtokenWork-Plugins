@@ -31883,12 +31883,28 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
     let alive = true;
     call("projects_get", { request: { id: project.id } }).then((value) => {
       if (alive && value?.project) controller.open(value.project);
-    }).catch(() => {
+      else if (alive && value && !value.project) controller.open(null);
+    }).catch((reason) => {
+      if (alive && /not found/i.test(String(reason?.message ?? reason))) controller.open(null);
     });
     return () => {
       alive = false;
     };
   }, [controller, call, project?.id, project?.workspacePath]);
+  (0, import_react32.useEffect)(() => {
+    if (project?.id) return;
+    let alive = true;
+    call("projects_list").then((value) => {
+      if (!alive || currentProject.current) return;
+      const rows = Array.isArray(value?.projects) ? value.projects : [];
+      const target = rows.find((row2) => row2.id?.startsWith("project-default-") || row2.name === "默认项目空间") || rows[0];
+      if (target) controller.open(target);
+    }).catch(() => {
+    });
+    return () => {
+      alive = false;
+    };
+  }, [controller, call, project?.id]);
   const [pluginModules, setPluginModules] = (0, import_react32.useState)(() => listWorkbenchModules());
   const [pluginOrder, setPluginOrder] = (0, import_react32.useState)([]);
   (0, import_react32.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);

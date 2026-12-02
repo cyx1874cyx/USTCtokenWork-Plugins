@@ -31,26 +31,37 @@ test("literature onboarding stages persist independently and reset cleanly", () 
 	resetLitOnboardingState(storage);
 
 	assert.equal(shouldAutoStartLitStage("catalog", storage), true);
+	assert.equal(shouldAutoStartLitStage("search", storage), true);
+	assert.equal(shouldAutoStartLitStage("review", storage), true);
 	assert.equal(shouldAutoStartLitStage("reader", storage), true);
 	assert.equal(shouldAutoStartLitStage("unknown", storage), false);
 
 	markLitOnboardingStageDone("catalog", storage);
-	assert.deepEqual(readLitOnboardingState(storage), { catalog: true, reader: false });
+	assert.deepEqual(readLitOnboardingState(storage), { catalog: true, search: false, review: false, reader: false });
 	assert.equal(shouldAutoStartLitStage("catalog", storage), false);
+	assert.equal(shouldAutoStartLitStage("search", storage), true);
+	assert.equal(shouldAutoStartLitStage("review", storage), true);
 	assert.equal(shouldAutoStartLitStage("reader", storage), true);
 
+	markLitOnboardingStageDone("search", storage);
+	assert.deepEqual(readLitOnboardingState(storage), { catalog: true, search: true, review: false, reader: false });
+	assert.equal(shouldAutoStartLitStage("search", storage), false);
+	assert.equal(shouldAutoStartLitStage("review", storage), true);
+
+	markLitOnboardingStageDone("review", storage);
 	markLitOnboardingStageDone("reader", storage);
-	assert.deepEqual(readLitOnboardingState(storage), { catalog: true, reader: true });
+	assert.deepEqual(readLitOnboardingState(storage), { catalog: true, search: true, review: true, reader: true });
+	assert.equal(shouldAutoStartLitStage("review", storage), false);
 	assert.equal(shouldAutoStartLitStage("reader", storage), false);
 
 	resetLitOnboardingState(storage);
 	assert.equal(storage.getItem(LIT_ONBOARDING_STORAGE_KEY), null);
-	assert.deepEqual(readLitOnboardingState(storage), { catalog: false, reader: false });
+	assert.deepEqual(readLitOnboardingState(storage), { catalog: false, search: false, review: false, reader: false });
 });
 
 test("literature onboarding preserves in-memory completion when setItem fails over stale storage", () => {
 	const backing = createMemoryStorage({
-		[LIT_ONBOARDING_STORAGE_KEY]: JSON.stringify({ catalog: true, reader: false }),
+		[LIT_ONBOARDING_STORAGE_KEY]: JSON.stringify({ catalog: true, search: false, review: false, reader: false }),
 	});
 	let failWrites = true;
 	const quotaStorage = {
@@ -67,7 +78,7 @@ test("literature onboarding preserves in-memory completion when setItem fails ov
 
 	assert.equal(shouldAutoStartLitStage("reader", quotaStorage), true);
 	markLitOnboardingStageDone("reader", quotaStorage);
-	assert.deepEqual(readLitOnboardingState(quotaStorage), { catalog: true, reader: true });
+	assert.deepEqual(readLitOnboardingState(quotaStorage), { catalog: true, search: false, review: false, reader: true });
 	assert.equal(shouldAutoStartLitStage("reader", quotaStorage), false);
 
 	failWrites = false;
@@ -84,10 +95,10 @@ test("literature onboarding handles broken storage and invalid JSON safely", () 
 	};
 	resetLitOnboardingState(brokenStorage);
 	markLitOnboardingStageDone("catalog", brokenStorage);
-	assert.deepEqual(readLitOnboardingState(brokenStorage), { catalog: true, reader: false });
+	assert.deepEqual(readLitOnboardingState(brokenStorage), { catalog: true, search: false, review: false, reader: false });
 
 	const corrupted = createMemoryStorage({ [LIT_ONBOARDING_STORAGE_KEY]: "{bad-json" });
-	assert.deepEqual(readLitOnboardingState(corrupted), { catalog: true, reader: false });
+	assert.deepEqual(readLitOnboardingState(corrupted), { catalog: true, search: false, review: false, reader: false });
 
 	resetLitOnboardingState(brokenStorage);
 });
@@ -125,13 +136,27 @@ test("computeLitPopoverLayout keeps card inside viewport and flips on overflow",
 	assert.ok(flipped.top >= 16 && flipped.top + 200 <= 784);
 });
 
-test("catalog onboarding covers search task flow, database fallback, and template formats", () => {
-	const byId = new Map(LIT_ONBOARDING_STAGES.catalog.steps.map(step => [step.id, step]));
-	assert.ok(byId.has("lit-search-flow"));
-	assert.ok(byId.has("lit-database"));
-	assert.ok(byId.has("lit-templates"));
-	assert.match(byId.get("lit-search-flow").body, /新建任务/);
-	assert.match(byId.get("lit-database").body, /Web of Science.*Scopus.*开放库/);
-	assert.match(byId.get("lit-templates").body, /\.docx/);
-	assert.match(byId.get("lit-templates").body, /\.pptx/);
+test("onboarding splits deep reading, search tasks, and review workflows into dedicated stages", () => {
+	const catalogIds = new Set(LIT_ONBOARDING_STAGES.catalog.steps.map(step => step.id));
+	assert.ok(catalogIds.has("lit-upload"));
+	assert.ok(catalogIds.has("lit-folders"));
+	assert.ok(catalogIds.has("lit-templates"));
+	assert.ok(catalogIds.has("lit-detail"));
+	assert.equal(catalogIds.has("lit-search-flow"), false);
+	assert.equal(catalogIds.has("lit-database"), false);
+
+	const searchById = new Map(LIT_ONBOARDING_STAGES.search.steps.map(step => [step.id, step]));
+	assert.ok(searchById.has("search-create"));
+	assert.ok(searchById.has("search-database"));
+	assert.ok(searchById.has("search-candidates"));
+	assert.ok(searchById.has("search-to-reading"));
+	assert.match(searchById.get("search-create").body, /新建检索任务/);
+	assert.match(searchById.get("search-database").body, /Web of Science.*Scopus.*开放库/);
+
+	const reviewById = new Map(LIT_ONBOARDING_STAGES.review.steps.map(step => [step.id, step]));
+	assert.ok(reviewById.has("review-create"));
+	assert.ok(reviewById.has("review-templates"));
+	assert.ok(reviewById.has("review-workflow"));
+	assert.match(reviewById.get("review-create").body, /新建综述/);
+	assert.match(reviewById.get("review-templates").body, /\.docx/);
 });

@@ -35,6 +35,7 @@ import {readerMethods} from './tasks/reader.js';
 import {pdfIntakeMethods} from './tasks/pdf-intake.js';
 import {readingDedupMethods} from './tasks/reading-dedup.js';
 import {annotationMethods} from './tasks/annotations.js';
+import {ensureDefaultProjectLiteratureSamples} from './sample-entries.js';
 
 
 export { labTasksDomainSpec } from "dsh-lab-agent/core-domain";
@@ -86,6 +87,8 @@ export class LabLiteratureTasksService extends Service {
 		await this.migrateLegacyReviewGates();
 		for(const id of this.ctx.ibmCore.table('projects').keys())await this.reconcileDuplicateReadingEntries(id);
 		await this.reconcileReadingEntries();
+		try { await ensureDefaultProjectLiteratureSamples(this); }
+		catch (error) { this.ctx.logger?.warn?.(`default literature sample bootstrap failed: ${error?.message ?? error}`); }
 		await this.resumePendingMachineReviews();
 		await this.readerResume();
 		await this.pdfIntakeResume();
