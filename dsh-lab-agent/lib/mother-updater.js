@@ -12,7 +12,15 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
-import { MOTHER_PACKAGE, evaluateUpdate, readMotherCatalog, selectArtifact } from "../src/mother-update/catalog.js";
+import {
+	MOTHER_CHANNELS,
+	MOTHER_PACKAGE,
+	evaluateUpdate,
+	inferMotherChannel,
+	normalizeMotherChannel,
+	readMotherCatalog,
+	selectArtifact
+} from "../src/mother-update/catalog.js";
 import { findFreeLoopbackPort } from "../src/mother-update/progress-server.js";
 import { readLatestResult, readTaskResult, writeTaskResult } from "../src/mother-update/result.js";
 import {
@@ -97,13 +105,25 @@ export class MotherUpdater {
 		return readPublicKey(config ?? (await this.updateConfig()));
 	}
 
-	async catalog() {
+	async catalog(channelOverride) {
 		const config = await this.updateConfig();
+		const publicKey = await this.publicKey(config);
+		if (channelOverride) {
+			const channel = normalizeMotherChannel(channelOverride);
+			const explicitCatalog = config.catalogs?.[channel];
+			return readMotherCatalog({
+				home: this.home,
+				channel,
+				explicitChannel: true,
+				catalog: explicitCatalog,
+				publicKey
+			});
+		}
 		return readMotherCatalog({
 			home: this.home,
 			channel: config.channel,
 			catalog: config.catalog,
-			publicKey: await this.publicKey(config)
+			publicKey
 		});
 	}
 
@@ -139,12 +159,82 @@ export class MotherUpdater {
 	async check() {
 		await this.markActive();
 		const config = await this.updateConfig();
-		const catalog = await this.catalog();
+		const installedChannel = inferMotherChannel(this.packageVersion);
+		const activeChannel = normalizeMotherChannel(config.channel, installedChannel);
 		const profileDir = this.profileDir;
 		const host = readHostVersion({ home: this.home });
 		const mode = isDesktopManaged({ home: this.home, profileDir }) ? "desktop" : "profile";
-		const update = evaluateUpdate({ catalog, currentVersion: this.packageVersion, hostVersion: host.version, mode });
-		const extension = this.extensionStatus(catalog, config);
+
+		const catalogsByChannel = { rc: null, preview: null };
+		const errorsByChannel = { rc: null, preview: null };
+		const singleOverride = Boolean((config.catalog || process.env.IBM_LAB_MOTHER_CATALOG) && !config.catalogs);
+		if (singleOverride) {
+			const loaded = await this.catalog();
+			const ch = normalizeMotherChannel(loaded.channel, activeChannel);
+			catalogsByChannel[ch] = loaded;
+		} else {
+			const settled = await Promise.allSettled(MOTHER_CHANNELS.map(ch => this.catalog(ch)));
+			MOTHER_CHANNELS.forEach((ch, idx) => {
+				const item = settled[idx];
+				if (item.status === "fulfilled") catalogsByChannel[ch] = item.value;
+				else errorsByChannel[ch] = item.reason?.message ?? String(item.reason);
+			});
+			if (!catalogsByChannel.rc && !catalogsByChannel.preview) {
+				throw new Error(errorsByChannel[activeChannel] || errorsByChannel.rc || errorsByChannel.preview || "无法读取母插件更新目录");
+			}
+		}
+
+		const baseRcVersion = config.baseRcVersion ?? catalogsByChannel.preview?.baseRc ?? null;
+		const buildChannelEntry = ch => {
+			const cat = catalogsByChannel[ch];
+			if (!cat) {
+				return {
+					channel: ch,
+					available: false,
+					catalogVersion: null,
+					update: null,
+					canUpdate: false,
+					canSwitch: false,
+					blockedReason: null,
+					error: errorsByChannel[ch] ?? null
+				};
+			}
+			const evaluated = evaluateUpdate({
+				catalog: cat,
+				currentVersion: this.packageVersion,
+				hostVersion: host.version,
+				mode,
+				baseRcVersion
+			});
+			const canUpdate = evaluated.updateAvailable && mode !== "desktop";
+			const canSwitch = evaluated.switchable && mode !== "desktop";
+			const blockedReason = mode === "desktop"
+				? "当前为桌面安装版，母插件由安装包管理；请使用完整安装包更新。"
+				: evaluated.hostCompatible === false
+					? "当前宿主版本不在该母插件版本的兼容范围内。"
+					: null;
+			return {
+				channel: ch,
+				available: true,
+				catalogVersion: cat.version,
+				update: { ...evaluated, artifact: evaluated.artifact ? publicArtifact(evaluated.artifact) : null },
+				canUpdate,
+				canSwitch,
+				blockedReason,
+				error: null
+			};
+		};
+
+		const channels = {
+			rc: buildChannelEntry("rc"),
+			preview: buildChannelEntry("preview")
+		};
+		const primaryKey = catalogsByChannel[activeChannel] ? activeChannel : (catalogsByChannel.rc ? "rc" : "preview");
+		const primaryCatalog = catalogsByChannel[primaryKey];
+		const primaryEntry = channels[primaryKey];
+		const extensionCatalog = catalogsByChannel.rc ?? primaryCatalog;
+		const extension = this.extensionStatus(extensionCatalog, config);
+
 		let result = await readLatestResult(this.stateDir, this.resultPath);
 		let pending = await readJson(this.pendingPath, null);
 		const lock = await readLock(this.lockPath);
@@ -154,17 +244,21 @@ export class MotherUpdater {
 			if (cleanup?.timedOut) result = await readLatestResult(this.stateDir, this.resultPath);
 			pending = await readJson(this.pendingPath, null);
 		}
-		const canUpdateMother = update.updateAvailable && mode !== "desktop";
+		// 仅 RC 通道检测到可安装新版本时允许在课题概览触发 3 秒闪烁提醒；Preview 更新静默不闪烁。
+		const rcBlinkEligible = Boolean(channels.rc.available && channels.rc.update?.updateAvailable && channels.rc.canUpdate);
 		return {
 			currentVersion: this.packageVersion,
+			installedChannel,
 			hostVersion: host.version,
 			hostVersionSource: host.source,
 			mode,
-			channel: catalog.channel ?? config.channel ?? "rc",
-			catalogVersion: catalog.version,
-			update: { ...update, artifact: update.artifact ? publicArtifact(update.artifact) : null },
-			canUpdateMother,
-			motherBlockedReason: mode === "desktop" ? "当前为桌面安装版，母插件由安装包管理；请使用完整安装包更新。" : update.reason === "host-incompatible" ? "当前宿主版本不在该母插件版本的兼容范围内。" : null,
+			channel: primaryKey,
+			catalogVersion: primaryEntry.catalogVersion,
+			update: primaryEntry.update,
+			canUpdateMother: primaryEntry.canUpdate,
+			motherBlockedReason: primaryEntry.blockedReason,
+			channels,
+			rcBlinkEligible,
 			extension,
 			canUpdateExtension: extension.updateAvailable,
 			pending,
@@ -267,10 +361,25 @@ export class MotherUpdater {
 		if (existing) await releaseLock(this.lockPath, existing.nonce);
 
 		const config = await this.updateConfig();
-		const catalog = await this.catalog();
-		const update = evaluateUpdate({ catalog, currentVersion: this.packageVersion, hostVersion: readHostVersion({ home: this.home }).version, mode });
+		const installedChannel = inferMotherChannel(this.packageVersion);
+		const activeChannel = normalizeMotherChannel(config.channel, installedChannel);
+		const requestedChannel = request.channel ? normalizeMotherChannel(request.channel) : null;
+		const targetChannel = requestedChannel ?? activeChannel;
+		const singleOverride = Boolean((config.catalog || process.env.IBM_LAB_MOTHER_CATALOG) && !config.catalogs);
+		const catalog = singleOverride ? await this.catalog() : await this.catalog(targetChannel);
+		const update = evaluateUpdate({
+			catalog,
+			currentVersion: this.packageVersion,
+			hostVersion: readHostVersion({ home: this.home }).version,
+			mode,
+			baseRcVersion: config.baseRcVersion ?? catalog.baseRc ?? null
+		});
 		const extension = this.extensionStatus(catalog, config);
-		if (actions.includes("mother") && !update.updateAvailable) throw new MotherUpdateError("latest", "母插件已是最新版本");
+		const allowMotherInstall = update.updateAvailable || Boolean(requestedChannel && update.switchable);
+		if (actions.includes("mother") && !allowMotherInstall) {
+			if (update.hostCompatible === false) throw new MotherUpdateError("host-incompatible", "当前宿主版本不在该母插件版本的兼容范围内");
+			throw new MotherUpdateError("latest", "母插件已是最新版本");
+		}
 		if (actions.includes("extension") && !extension.updateAvailable) throw new MotherUpdateError("extension-latest", "浏览器扩展已是最新版本");
 
 		const cli = actions.includes("mother") ? resolveDshCli({ env: process.env }) : null;
@@ -279,6 +388,9 @@ export class MotherUpdater {
 		const restart = resolveRestart({ env: process.env, config });
 		const nonce = randomUUID();
 		const progressPort = await findFreeLoopbackPort().catch(() => null);
+		const nextBaseRc = targetChannel === "preview"
+			? (catalog.baseRc ?? (installedChannel === "rc" ? this.packageVersion : config.baseRcVersion ?? null))
+			: null;
 		const plan = {
 			schema: 1,
 			nonce,
@@ -287,6 +399,8 @@ export class MotherUpdater {
 			profile: profileNameOf(profileDir),
 			profileDir,
 			package: MOTHER_PACKAGE,
+			channel: targetChannel,
+			baseRcVersion: nextBaseRc,
 			fromVersion: this.packageVersion,
 			toVersion: actions.includes("mother") ? update.availableVersion : this.packageVersion,
 			actions,

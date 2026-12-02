@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { h } from './h.js';
 import { OVERVIEW_BANNER } from './overview-banner.js';
 import { DiagnosticsUpdatesModal } from './components-diagnostics-updates.js';
+import { OVERVIEW_RC_BLINK_MS, shouldBlinkDiagnosticsButton } from './update-channel-state.js';
 
 const ICONS = {
 	book: 'M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-2H4V4Zm9 3a3 3 0 0 1 3-3h5v15h-4a4 4 0 0 0-4 2',
@@ -45,6 +46,30 @@ function TreeRow({ level = 0, icon, children, badge, strong }) {
 
 export function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, onStartGuide, call }) {
 	const [duOpen, setDuOpen] = useState(false);
+	const [rcBlink, setRcBlink] = useState(false);
+	const [hasRcUpdate, setHasRcUpdate] = useState(false);
+	useEffect(() => {
+		if (!call) return undefined;
+		let alive = true;
+		let timer = 0;
+		Promise.resolve(call('mother_update_check'))
+			.then(value => {
+				if (!alive) return;
+				const blink = shouldBlinkDiagnosticsButton(value);
+				setHasRcUpdate(blink);
+				if (blink) {
+					setRcBlink(true);
+					timer = setTimeout(() => { if (alive) setRcBlink(false); }, OVERVIEW_RC_BLINK_MS);
+				} else {
+					setRcBlink(false);
+				}
+			})
+			.catch(() => {});
+		return () => {
+			alive = false;
+			if (timer) clearTimeout(timer);
+		};
+	}, [call]);
 	const enabledCount = rows.filter(row => row.enabled).length;
 	const toolRow = tool => rows.find(row => row.id === tool.plugin);
 	return h('div', { className: 'ib-overview' },
@@ -55,7 +80,15 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 				h('p', null, '从一个课题开始，连接你的科研工作。')),
 			h('div', { className: 'ib-overview-actions' },
 				onStartGuide ? h('button', { type: 'button', className: 'ib-btn', 'data-onboarding-trigger': 'overview', onClick: onStartGuide }, h(Svg, { name: 'compass', size: 16 }), '新手指引') : null,
-				h('button', { type: 'button', className: 'ib-btn ib-overview-diag', 'data-onboarding-target': 'overview-diag', disabled: !call, onClick: () => setDuOpen(true) }, h(Svg, { name: 'pulse', size: 16 }), '诊断与更新'),
+				h('button', {
+					type: 'button',
+					className: 'ib-btn ib-overview-diag',
+					'data-onboarding-target': 'overview-diag',
+					'data-rc-blink': rcBlink ? 'true' : undefined,
+					'data-rc-update': hasRcUpdate ? 'true' : undefined,
+					disabled: !call,
+					onClick: () => { setRcBlink(false); setDuOpen(true); }
+				}, h(Svg, { name: 'pulse', size: 16 }), '诊断与更新'),
 				h('span', { className: 'ib-overview-project-actions', 'data-onboarding-target': 'overview-project-actions' },
 					h('button', { type: 'button', className: 'ib-btn', 'data-primary': true, onClick: onCreate }, h(Svg, { name: 'plus', size: 16 }), '新建课题'),
 					h('button', { type: 'button', className: 'ib-btn', onClick: onChoose }, h(Svg, { name: 'folder', size: 16 }), '选择课题')))),

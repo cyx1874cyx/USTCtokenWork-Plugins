@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { h } from "./h.js";
+import { describeChannelSlot } from "./update-channel-state.js";
 
 export function MotherUpdates({ call }) {
  const [state, setState] = useState(null);
@@ -13,10 +14,10 @@ export function MotherUpdates({ call }) {
   finally { setBusy(false); }
  };
  useEffect(() => { void load(); }, [call]);
- const apply = async actions => {
+ const apply = async (actions, channel) => {
   setBusy(true); setError(''); setMessage('');
   try {
-   const value = await call('mother_update_apply', { actions });
+   const value = await call('mother_update_apply', channel ? { actions, channel } : { actions });
    setMessage(value?.message ?? '更新器已启动。');
    if (!actions.includes('mother')) {
     setTimeout(() => { void load(); }, 3000);
@@ -25,26 +26,29 @@ export function MotherUpdates({ call }) {
   } catch (reason) { setError(reason.message); }
   finally { setBusy(false); }
  };
- const update = state?.update;
+ const rcSlot = describeChannelSlot(state, 'rc', busy);
+ const previewSlot = describeChannelSlot(state, 'preview', busy);
  const extension = state?.extension;
  const result = state?.result;
  const versionText = value => value ?? '未知';
  return h('div', { 'data-ibm-mother-updates': true },
-  h('p', null, '母插件更新由独立更新器完成：下载并校验后停止宿主、安装新版本、重启并检查；失败会自动回滚。浏览器扩展更新后需要重启浏览器或重新加载扩展。'),
+  h('p', null, '母插件支持 RC（稳定候选）与 Preview（高频预览）双通道并行更新，由独立更新器完成下载校验、停止宿主、安装重启与失败回滚。'),
   error ? h('p', { role: 'alert', className: 'ib-error' }, error) : null,
   message ? h('p', { role: 'status' }, message) : null,
   h('div', { className: 'ib-card' },
    h('h3', null, '母插件 dsh-lab-agent'),
    state ? h('div', null,
     h('div', { className: 'ib-row' }, h('b', null, '当前版本'), h('span', null, versionText(state.currentVersion))),
-    h('div', { className: 'ib-row' }, h('b', null, '目录版本'), h('span', null, versionText(state.catalogVersion))),
+    h('div', { className: 'ib-row' }, h('b', null, '当前通道'), h('span', null, (state.installedChannel ?? state.channel) === 'preview' ? 'Preview' : 'RC')),
     h('div', { className: 'ib-row' }, h('b', null, '宿主版本'), h('span', null, versionText(state.hostVersion) + (state.hostVersionSource ? '（' + state.hostVersionSource + '）' : ''))),
     h('div', { className: 'ib-row' }, h('b', null, '安装形态'), h('span', null, state.mode === 'desktop' ? '桌面安装版' : 'DSH profile')),
-    update?.updateAvailable
-     ? h('div', { className: 'ib-actions' }, h('button', { className: 'ib-btn', 'data-primary': true, disabled: busy || !state.canUpdateMother, onClick: () => void apply(['mother']) }, busy ? '处理中…' : '更新到 ' + update.availableVersion))
-     : h('p', null, state.mode === 'desktop' ? (state.motherBlockedReason ?? '桌面安装版请使用完整安装包更新。') : update?.reason === 'host-incompatible' ? '当前宿主版本不在该版本的兼容范围内。' : update?.reason === 'artifact-missing' ? '目录没有当前形态可用的安装包。' : '已是最新版本。'),
-    state.mode === 'desktop' ? h('p', null, '提示：浏览器扩展仍可在此更新。') : null,
-    update?.notes ? h('details', null, h('summary', null, '更新说明'), h('pre', null, update.notes)) : null
+    [rcSlot, previewSlot].map(slot => h('div', { key: slot.channel, style: { marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--ib-line)' } },
+     h('div', { className: 'ib-row' }, h('b', null, slot.label), h('span', null, `${slot.versionText}（${slot.badge}）`)),
+     slot.action
+      ? h('div', { className: 'ib-actions' }, h('button', { className: 'ib-btn', 'data-primary': !slot.action.isSwitch || undefined, disabled: busy, onClick: () => void apply(['mother'], slot.channel) }, busy ? '处理中…' : slot.action.buttonLabel))
+      : h('p', null, slot.hint),
+     slot.notes ? h('details', null, h('summary', null, '更新说明'), h('pre', null, slot.notes)) : null)),
+    state.mode === 'desktop' ? h('p', null, '提示：浏览器扩展仍可在此更新。') : null
    ) : h('p', null, busy ? '检查中…' : '尚未读取更新信息。'),
    h('div', { className: 'ib-actions' }, h('button', { className: 'ib-btn', disabled: busy, onClick: () => void load() }, busy ? '检查中…' : '重新检查'))
   ),

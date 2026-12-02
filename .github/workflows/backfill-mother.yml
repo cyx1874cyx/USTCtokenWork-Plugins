@@ -39,15 +39,20 @@ jobs:
           set -euo pipefail
           VERSION="${{ inputs.version }}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/rc.json" -o rc.json \
-            || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/rc.json" -o rc.json
-          CATALOG_VERSION="$(jq -r .version rc.json)"
+          if [[ "$VERSION" == *-preview* || "$VERSION" == *.preview* ]]; then
+            CHANNEL="preview"
+          else
+            CHANNEL="rc"
+          fi
+          curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/$CHANNEL.json" -o mother-cat.json \
+            || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/$CHANNEL.json" -o mother-cat.json
+          CATALOG_VERSION="$(jq -r .version mother-cat.json)"
           if [ "$CATALOG_VERSION" != "$VERSION" ]; then
-            echo "::error::目录版本 $CATALOG_VERSION 与输入 $VERSION 不一致"
+            echo "::error::通道 $CHANNEL 目录版本 $CATALOG_VERSION 与输入 $VERSION 不一致"
             exit 1
           fi
-          SIZE="$(jq -r '.modes.profile.artifacts[0].size' rc.json)"
-          SHA="$(jq -r '.modes.profile.artifacts[0].sha256' rc.json)"
+          SIZE="$(jq -r '.modes.profile.artifacts[0].size' mother-cat.json)"
+          SHA="$(jq -r '.modes.profile.artifacts[0].sha256' mother-cat.json)"
           echo "SIZE=$SIZE" >> "$GITHUB_ENV"
           echo "SHA=$SHA" >> "$GITHUB_ENV"
 

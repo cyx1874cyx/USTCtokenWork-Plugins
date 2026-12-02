@@ -2,13 +2,24 @@ name: Release
 
 on:
   push:
-    tags: ['v*-tokenworks']
+    tags:
+      - 'v*-tokenworks'
+      - 'literature-v*-tokenworks'
   workflow_dispatch:
     inputs:
       publish:
         description: 构建后立即发布到科大 GitLab 与 GitHub
         type: boolean
         default: false
+      target:
+        description: 构建与发布范围（auto 自动按变更解耦判断）
+        type: choice
+        options:
+          - auto
+          - mother
+          - literature
+          - all
+        default: auto
 
 permissions:
   contents: read
@@ -26,14 +37,106 @@ env:
   SKIP_GITLAB_MOTHER_UPLOAD: ${{ vars.SKIP_GITLAB_MOTHER_UPLOAD }}
 
 jobs:
+  plan:
+    name: Plan release scope
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.scope.outputs.mode }}
+      channel: ${{ steps.scope.outputs.channel }}
+      packages: ${{ steps.scope.outputs.packages }}
+      tag: ${{ steps.scope.outputs.tag }}
+      mother: ${{ steps.scope.outputs.mother }}
+      literature: ${{ steps.scope.outputs.literature }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Resolve scope and channel
+        id: scope
+        run: |
+          set -euo pipefail
+          MOTHER="$(jq -r .version dsh-lab-agent/package.json)"
+          LITERATURE="$(jq -r .version ibm-lab-literature/package.json)"
+          TARGET="${{ inputs.target || 'auto' }}"
+
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "$GITHUB_REF_NAME" == literature-v*-tokenworks ]]; then
+            TAG="$GITHUB_REF_NAME"
+            EXPECTED="${TAG#literature-v}"
+            EXPECTED="${EXPECTED%-tokenworks}"
+            if [ "$LITERATURE" != "$EXPECTED" ]; then
+              echo "::error::标签 $TAG 与文献子包版本 $LITERATURE 不一致"
+              exit 1
+            fi
+            MODE="subplugins"
+            CHANNEL="subplugins"
+            PACKAGES='["ibm-lab-literature"]'
+          elif [ "$TARGET" = "literature" ] && [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+            TAG="literature-v${LITERATURE}-tokenworks"
+            MODE="subplugins"
+            CHANNEL="subplugins"
+            PACKAGES='["ibm-lab-literature"]'
+          else
+            if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+              TAG="$GITHUB_REF_NAME"
+              EXPECTED="${TAG#v}"
+              EXPECTED="${EXPECTED%-tokenworks}"
+              if [ "$MOTHER" != "$EXPECTED" ]; then
+                echo "::error::标签 $TAG 与母插件版本 $MOTHER 不一致"
+                exit 1
+              fi
+            else
+              TAG="v${MOTHER}-tokenworks"
+            fi
+
+            if [[ "$MOTHER" == *-preview* || "$MOTHER" == *.preview* ]]; then
+              CHANNEL="preview"
+            else
+              CHANNEL="rc"
+            fi
+
+            if [ "$TARGET" = "mother" ]; then
+              MODE="mother"
+              PACKAGES='["dsh-lab-agent"]'
+            elif [ "$TARGET" = "all" ]; then
+              MODE="combined"
+              PACKAGES='["dsh-lab-agent","ibm-lab-literature"]'
+            else
+              REMOTE_LIT=""
+              if curl -fsSL --max-time 20 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/latest.json" -o latest-subplugins.json 2>/dev/null \
+                || curl -fsSL --max-time 20 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/latest.json" -o latest-subplugins.json 2>/dev/null; then
+                REMOTE_LIT="$(jq -r '.plugins.literature.version // empty' latest-subplugins.json)"
+              fi
+              if [ -n "$REMOTE_LIT" ] && [ "$REMOTE_LIT" = "$LITERATURE" ]; then
+                echo "子插件 @ibm-lab/literature $LITERATURE 已在线发布，本次母插件 ($CHANNEL) 独立构建"
+                MODE="mother"
+                PACKAGES='["dsh-lab-agent"]'
+              else
+                MODE="combined"
+                PACKAGES='["dsh-lab-agent","ibm-lab-literature"]'
+              fi
+            fi
+          fi
+
+          {
+            echo "mode=$MODE"
+            echo "channel=$CHANNEL"
+            echo "packages=$PACKAGES"
+            echo "tag=$TAG"
+            echo "mother=$MOTHER"
+            echo "literature=$LITERATURE"
+          } >> "$GITHUB_OUTPUT"
+          echo "模式=$MODE 通道=$CHANNEL 构建列表=$PACKAGES 标签=$TAG"
+
   build:
     name: ${{ matrix.package }} / package
+    needs: plan
     runs-on: windows-2025
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        package: [dsh-lab-agent, ibm-lab-literature]
+        package: ${{ fromJson(needs.plan.outputs.packages) }}
     defaults:
       run:
         shell: pwsh
@@ -88,12 +191,22 @@ jobs:
         if: matrix.package == 'dsh-lab-agent'
         working-directory: ${{ github.workspace }}
         shell: pwsh
+        env:
+          MOTHER_CHANNEL: ${{ needs.plan.outputs.channel }}
         run: |
           $catalog = $null
-          foreach ($url in @(
+          $urls = @()
+          if ($env:MOTHER_CHANNEL -eq 'preview') {
+            $urls += @(
+              'https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/preview.json',
+              'https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/preview.json'
+            )
+          }
+          $urls += @(
             'https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/rc.json',
             'https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/rc.json'
-          )) {
+          )
+          foreach ($url in $urls) {
             try { $catalog = Invoke-RestMethod -Uri $url -TimeoutSec 30; break } catch { }
           }
           if (-not $catalog) { throw '无法读取上一版本更新目录' }
@@ -203,7 +316,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: build
+    needs: [plan, build]
     if: github.ref_type == 'tag' || inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -211,6 +324,11 @@ jobs:
       GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
       RELEASE_GITHUB_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN }}
       GH_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN }}
+      MODE: ${{ needs.plan.outputs.mode }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      MOTHER: ${{ needs.plan.outputs.mother }}
+      LITERATURE: ${{ needs.plan.outputs.literature }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -226,71 +344,104 @@ jobs:
           path: staging
           merge-multiple: true
 
-      - name: Resolve versions
+      - name: Load previous catalogs
         run: |
           set -euo pipefail
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            TAG="$GITHUB_REF_NAME"
-            MOTHER="${TAG#v}"
-            MOTHER="${MOTHER%-tokenworks}"
-          else
-            MOTHER="$(jq -r .version dsh-lab-agent/package.json)"
-            TAG="v${MOTHER}-tokenworks"
-          fi
-          LITERATURE="$(jq -r .version ibm-lab-literature/package.json)"
-          PACKAGE_VERSION="$(jq -r .version dsh-lab-agent/package.json)"
-          if [ "$PACKAGE_VERSION" != "$MOTHER" ]; then
-            echo "::error::标签 $TAG 与母插件版本 $PACKAGE_VERSION 不一致"
-            exit 1
-          fi
-          {
-            echo "TAG=$TAG"
-            echo "MOTHER=$MOTHER"
-            echo "LITERATURE=$LITERATURE"
-          } >> "$GITHUB_ENV"
-          echo "母插件 $MOTHER，文献子包 $LITERATURE，标识 $TAG"
+          curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/latest.json" -o existing-subplugins.json 2>/dev/null \
+            || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/latest.json" -o existing-subplugins.json 2>/dev/null \
+            || true
 
-      - name: Load previous catalog
-        run: |
-          set -euo pipefail
-          curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/rc.json" -o previous-rc.json \
-            || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/rc.json" -o previous-rc.json
-          PREV="$(jq -r .version previous-rc.json)"
-          HOST_MIN="$(jq -r '.host.min' previous-rc.json)"
-          if [ "$PREV" = "$MOTHER" ]; then
-            echo "::error::版本 $MOTHER 已发布，更新目录已指向该版本"
-            exit 1
+          if [ "$MODE" != "subplugins" ]; then
+            curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/rc.json" -o current-rc.json \
+              || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/rc.json" -o current-rc.json
+            BASE_RC="$(jq -r .version current-rc.json)"
+            if [ ! -f existing-subplugins.json ]; then
+              curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/$BASE_RC.json" -o existing-subplugins.json 2>/dev/null \
+                || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/$BASE_RC.json" -o existing-subplugins.json 2>/dev/null \
+                || true
+            fi
+
+            if [ "$CHANNEL" = "preview" ]; then
+              curl -fsSL --max-time 30 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/mother/preview.json" -o previous-channel.json 2>/dev/null \
+                || curl -fsSL --max-time 30 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/mother/preview.json" -o previous-channel.json 2>/dev/null \
+                || cp current-rc.json previous-channel.json
+            else
+              cp current-rc.json previous-channel.json
+            fi
+
+            PREV="$(jq -r .version previous-channel.json)"
+            HOST_MIN="$(jq -r '.host.min' previous-channel.json)"
+            if [ "$PREV" = "$MOTHER" ]; then
+              echo "::error::通道 $CHANNEL 版本 $MOTHER 已发布，更新目录已指向该版本"
+              exit 1
+            fi
+            {
+              echo "PREV=$PREV"
+              echo "BASE_RC=$BASE_RC"
+              echo "HOST_MIN=$HOST_MIN"
+            } >> "$GITHUB_ENV"
+            echo "通道=$CHANNEL 上一版本=$PREV 基准RC=$BASE_RC 宿主最低版本=$HOST_MIN"
           fi
-          {
-            echo "PREV=$PREV"
-            echo "HOST_MIN=$HOST_MIN"
-          } >> "$GITHUB_ENV"
-          echo "上一版本 $PREV，宿主最低版本 $HOST_MIN"
 
       - name: Generate release assets
         run: |
           set -euo pipefail
-          node .github/release/build-assets.mjs \
-            --mother "$MOTHER" \
-            --literature "$LITERATURE" \
-            --extension "$EXTENSION_VERSION" \
-            --tag "$TAG" \
-            --previous "$PREV" \
-            --host-min "$HOST_MIN" \
-            --mother-file "staging/dsh-lab-agent-$MOTHER.tgz" \
-            --literature-file "staging/ibm-lab-literature-$LITERATURE.tgz" \
-            --extension-file "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
-            --notes "release/发布说明.md" \
-            --out dist
-          cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          EXISTING_ARGS=()
+          if [ -f existing-subplugins.json ]; then
+            EXISTING_ARGS=(--existing-catalog existing-subplugins.json)
+          fi
 
-      - name: Stage release artifacts
-        run: |
-          set -euo pipefail
-          cp "staging/dsh-lab-agent-$MOTHER.tgz" \
-             "staging/ibm-lab-literature-$LITERATURE.tgz" \
-             "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
-             dist/
+          if [ "$MODE" = "subplugins" ]; then
+            node .github/release/build-assets.mjs \
+              --mode subplugins \
+              --literature "$LITERATURE" \
+              --literature-file "staging/ibm-lab-literature-$LITERATURE.tgz" \
+              --tag "$TAG" \
+              --notes "release/发布说明.md" \
+              "${EXISTING_ARGS[@]}" \
+              --out dist
+            cp "staging/ibm-lab-literature-$LITERATURE.tgz" dist/
+          elif [ "$MODE" = "mother" ]; then
+            node .github/release/build-assets.mjs \
+              --mode mother \
+              --channel "$CHANNEL" \
+              --base-rc "$BASE_RC" \
+              --mother "$MOTHER" \
+              --extension "$EXTENSION_VERSION" \
+              --tag "$TAG" \
+              --previous "$PREV" \
+              --host-min "$HOST_MIN" \
+              --mother-file "staging/dsh-lab-agent-$MOTHER.tgz" \
+              --extension-file "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+              --notes "release/发布说明.md" \
+              "${EXISTING_ARGS[@]}" \
+              --out dist
+            cp "staging/dsh-lab-agent-$MOTHER.tgz" \
+               "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+               dist/
+          else
+            node .github/release/build-assets.mjs \
+              --mode combined \
+              --channel "$CHANNEL" \
+              --base-rc "$BASE_RC" \
+              --mother "$MOTHER" \
+              --literature "$LITERATURE" \
+              --extension "$EXTENSION_VERSION" \
+              --tag "$TAG" \
+              --previous "$PREV" \
+              --host-min "$HOST_MIN" \
+              --mother-file "staging/dsh-lab-agent-$MOTHER.tgz" \
+              --literature-file "staging/ibm-lab-literature-$LITERATURE.tgz" \
+              --extension-file "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+              --notes "release/发布说明.md" \
+              "${EXISTING_ARGS[@]}" \
+              --out dist
+            cp "staging/dsh-lab-agent-$MOTHER.tgz" \
+               "staging/ibm-lab-literature-$LITERATURE.tgz" \
+               "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
+               dist/
+          fi
+          cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Decide publish mode
         run: |
@@ -314,21 +465,26 @@ jobs:
         if: env.PUBLISH == 'true'
         run: |
           set -euo pipefail
-          for file in \
-            "dist/dsh-lab-agent-$MOTHER.tgz" \
-            "dist/ibm-lab-literature-$LITERATURE.tgz" \
-            "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
-            "dist/SHA256SUMS.txt" \
-            "dist/subplugins.catalog.json"; do
+          if [ "$MODE" = "subplugins" ]; then
+            PKG_KEY="literature-$LITERATURE"
+            FILES=("dist/ibm-lab-literature-$LITERATURE.tgz" "dist/SHA256SUMS.txt" "dist/subplugins.catalog.json")
+          elif [ "$MODE" = "mother" ]; then
+            PKG_KEY="$MOTHER"
+            FILES=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" "dist/SHA256SUMS.txt")
+          else
+            PKG_KEY="$MOTHER"
+            FILES=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-lab-literature-$LITERATURE.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" "dist/SHA256SUMS.txt" "dist/subplugins.catalog.json")
+          fi
+          for file in "${FILES[@]}"; do
             name="$(basename "$file")"
             if [ "$name" = "dsh-lab-agent-$MOTHER.tgz" ] && [ "${SKIP_GITLAB_MOTHER_UPLOAD:-false}" = "true" ]; then
               echo "::warning::跳过母包 GitLab 上传；目录仍保留 ustc 源，补传后生效"
               continue
             fi
-            echo "上传 $name"
+            echo "上传 $name -> $PKG_KEY/$name"
             curl -fsS --retry 3 --max-time 1800 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
               --upload-file "$file" \
-              "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$MOTHER/$name"
+              "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$PKG_KEY/$name"
           done
 
       - name: Create GitLab release
@@ -336,21 +492,43 @@ jobs:
         run: |
           set -euo pipefail
           base="https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID"
-          jq -n --arg tag "$TAG" --arg name "iBM Lab · TokenWorks v$MOTHER" --rawfile body dist/release-body.md \
+          if [ "$MODE" = "subplugins" ]; then
+            PKG_KEY="literature-$LITERATURE"
+            REL_TITLE="iBM Lab · Literature v$LITERATURE"
+            ENTRIES=(
+              "文献子包 ibm-lab-literature $LITERATURE:ibm-lab-literature-$LITERATURE.tgz"
+              "校验文件 SHA256SUMS.txt:SHA256SUMS.txt"
+              "更新目录 subplugins.catalog.json:subplugins.catalog.json"
+            )
+          elif [ "$MODE" = "mother" ]; then
+            PKG_KEY="$MOTHER"
+            REL_TITLE="iBM Lab · TokenWorks v$MOTHER"
+            ENTRIES=(
+              "母插件 dsh-lab-agent $MOTHER:dsh-lab-agent-$MOTHER.tgz"
+              "浏览器扩展 ibm-literature-capture-edge $EXTENSION_VERSION:ibm-literature-capture-edge-$EXTENSION_VERSION.zip"
+              "校验文件 SHA256SUMS.txt:SHA256SUMS.txt"
+            )
+          else
+            PKG_KEY="$MOTHER"
+            REL_TITLE="iBM Lab · TokenWorks v$MOTHER"
+            ENTRIES=(
+              "母插件 dsh-lab-agent $MOTHER:dsh-lab-agent-$MOTHER.tgz"
+              "文献子包 ibm-lab-literature $LITERATURE:ibm-lab-literature-$LITERATURE.tgz"
+              "浏览器扩展 ibm-literature-capture-edge $EXTENSION_VERSION:ibm-literature-capture-edge-$EXTENSION_VERSION.zip"
+              "校验文件 SHA256SUMS.txt:SHA256SUMS.txt"
+              "更新目录 subplugins.catalog.json:subplugins.catalog.json"
+            )
+          fi
+          jq -n --arg tag "$TAG" --arg name "$REL_TITLE" --rawfile body dist/release-body.md \
             '{name:$name, tag_name:$tag, ref:"main", description:$body}' > gitlab-release.json
           curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
             --header "Content-Type: application/json" --data @gitlab-release.json "$base/releases" > /dev/null
-          for entry in \
-            "母插件 dsh-lab-agent $MOTHER:dsh-lab-agent-$MOTHER.tgz" \
-            "文献子包 ibm-lab-literature $LITERATURE:ibm-lab-literature-$LITERATURE.tgz" \
-            "浏览器扩展 ibm-literature-capture-edge $EXTENSION_VERSION:ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
-            "校验文件 SHA256SUMS.txt:SHA256SUMS.txt" \
-            "更新目录 subplugins.catalog.json:subplugins.catalog.json"; do
+          for entry in "${ENTRIES[@]}"; do
             title="${entry%%:*}"
             file="${entry#*:}"
             jq -n --arg name "$title" \
               --arg filepath "/$file" \
-              --arg url "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$MOTHER/$file" \
+              --arg url "https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID/packages/generic/$GITLAB_PACKAGE/$PKG_KEY/$file" \
               '{name:$name, url:$url, link_type:"package", filepath:$filepath}' > gitlab-link.json
             curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
               --header "Content-Type: application/json" --data @gitlab-link.json \
@@ -361,16 +539,27 @@ jobs:
         if: env.PUBLISH == 'true'
         run: |
           set -euo pipefail
+          PRERELEASE_FLAG=()
+          if [ "$CHANNEL" = "preview" ]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
+          if [ "$MODE" = "subplugins" ]; then
+            REL_TITLE="iBM Lab · Literature v$LITERATURE"
+            GH_FILES=("dist/ibm-lab-literature-$LITERATURE.tgz" "dist/SHA256SUMS.txt" "dist/subplugins.catalog.json")
+          elif [ "$MODE" = "mother" ]; then
+            REL_TITLE="iBM Lab · TokenWorks v$MOTHER"
+            GH_FILES=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" "dist/SHA256SUMS.txt")
+          else
+            REL_TITLE="iBM Lab · TokenWorks v$MOTHER"
+            GH_FILES=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-lab-literature-$LITERATURE.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" "dist/SHA256SUMS.txt" "dist/subplugins.catalog.json")
+          fi
           gh release create "$TAG" \
             --repo "$RELEASE_REPO" \
             --target main \
-            --title "iBM Lab · TokenWorks v$MOTHER" \
+            --title "$REL_TITLE" \
+            "${PRERELEASE_FLAG[@]}" \
             --notes-file dist/release-body.md \
-            "dist/dsh-lab-agent-$MOTHER.tgz" \
-            "dist/ibm-lab-literature-$LITERATURE.tgz" \
-            "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
-            "dist/SHA256SUMS.txt" \
-            "dist/subplugins.catalog.json"
+            "${GH_FILES[@]}"
 
       - name: Update GitHub release repository
         if: env.PUBLISH == 'true'
@@ -387,8 +576,15 @@ jobs:
                 -f message="chore: publish $TAG" -f content="$(base64 -w0 "$file")" > /dev/null
             fi
           }
-          put_content "mother/rc.json" "dist/mother/rc.json"
-          put_content "catalogs/$MOTHER.json" "dist/catalogs/$MOTHER.json"
+          if [ -f "dist/mother/$CHANNEL.json" ]; then
+            put_content "mother/$CHANNEL.json" "dist/mother/$CHANNEL.json"
+          fi
+          if [ -f "dist/catalogs/latest.json" ]; then
+            put_content "catalogs/latest.json" "dist/catalogs/latest.json"
+          fi
+          if [ "$MODE" != "subplugins" ] && [ -f "dist/catalogs/$MOTHER.json" ]; then
+            put_content "catalogs/$MOTHER.json" "dist/catalogs/$MOTHER.json"
+          fi
           gh api "repos/$RELEASE_REPO/contents/RELEASE_NOTES.md" --jq .content | tr -d '\n' | base64 -d > old-github-notes.md
           { cat dist/release-body.md; printf '\n'; cat old-github-notes.md; } > dist/RELEASE_NOTES.md
           put_content "RELEASE_NOTES.md" "dist/RELEASE_NOTES.md"
@@ -400,24 +596,38 @@ jobs:
           base="https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID"
           old_notes="$(curl -fsSL --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/RELEASE_NOTES.md/raw?ref=main")"
           { cat dist/release-body.md; printf '\n'; printf '%s\n' "$old_notes"; } > dist/RELEASE_NOTES.md
-          if curl -fsS -o /dev/null --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/catalogs%2F$MOTHER.json?ref=main"; then
-            CATALOG_ACTION=update
-          else
-            CATALOG_ACTION=create
+
+          file_action() {
+            local encoded="${1//\//%2F}"
+            if curl -fsS -o /dev/null --max-time 30 --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$base/repository/files/$encoded?ref=main"; then
+              echo "update"
+            else
+              echo "create"
+            fi
+          }
+
+          echo '[]' > actions.json
+          append_action() {
+            local remote_path="$1" local_file="$2" act
+            act="$(file_action "$remote_path")"
+            jq --arg act "$act" --arg path "$remote_path" --rawfile content "$local_file" \
+              '. + [{action:$act, file_path:$path, content:$content}]' actions.json > actions.next.json
+            mv actions.next.json actions.json
+          }
+
+          if [ -f "dist/mother/$CHANNEL.json" ]; then
+            append_action "mother/$CHANNEL.json" "dist/mother/$CHANNEL.json"
           fi
-          jq -n \
-            --arg msg "chore: publish $TAG" \
-            --arg action "$CATALOG_ACTION" \
-            --arg catalog_path "catalogs/$MOTHER.json" \
-            --rawfile rc dist/mother/rc.json \
-            --rawfile catalog "dist/catalogs/$MOTHER.json" \
-            --rawfile notes dist/RELEASE_NOTES.md \
-            '{branch:"main", commit_message:$msg, actions:[
-              {action:"update", file_path:"mother/rc.json", content:$rc},
-              {action:$action, file_path:$catalog_path, content:$catalog},
-              {action:"update", file_path:"RELEASE_NOTES.md", content:$notes}
-            ]}' > gitlab-commit.json
+          if [ -f "dist/catalogs/latest.json" ]; then
+            append_action "catalogs/latest.json" "dist/catalogs/latest.json"
+          fi
+          if [ "$MODE" != "subplugins" ] && [ -f "dist/catalogs/$MOTHER.json" ]; then
+            append_action "catalogs/$MOTHER.json" "dist/catalogs/$MOTHER.json"
+          fi
+          append_action "RELEASE_NOTES.md" "dist/RELEASE_NOTES.md"
+
+          jq -n --arg msg "chore: publish $TAG" --slurpfile actions actions.json \
+            '{branch:"main", commit_message:$msg, actions:$actions[0]}' > gitlab-commit.json
           curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
             --header "Content-Type: application/json" --data @gitlab-commit.json \
             "$base/repository/commits" > /dev/null
-

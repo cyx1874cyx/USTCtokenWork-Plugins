@@ -41,7 +41,7 @@ if (flag("--help") || flag("-h")) {
 		"  --extension-sha256 <hex> 本地扩展包的 SHA-256",
 		"  --extension-dir <dir>   扩展安装目录（默认 DSH_HOME/lab-agent/extension）",
 		"  --no-extension          不安装浏览器扩展",
-		"  --subplugin-catalog <path|url> 子插件目录（默认在线按母插件版本读取）",
+		"  --subplugin-catalog <path|url> 子插件目录（默认在线读取独立目录 catalogs/latest.json）",
 		"  --plugins <ids>         初次安装的子插件，逗号分隔（如 literature）",
 		"  --all-plugins           安装子插件目录里的全部插件",
 		"  --stop-pid <pid>        安装前停止指定宿主进程",
@@ -227,8 +227,12 @@ async function readSubpluginCatalog(motherVersion) {
 	const configured = arg("--subplugin-catalog") ?? process.env.IBM_LAB_SUBPLUGIN_CATALOG;
 	const locations = configured ? [configured] : [
 		join(home, "lab-agent", "subplugins.catalog.json"),
-		"https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/" + motherVersion + ".json",
-		"https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/" + motherVersion + ".json"
+		"https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/latest.json",
+		"https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/latest.json",
+		...(motherVersion ? [
+			"https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/" + motherVersion + ".json",
+			"https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/" + motherVersion + ".json"
+		] : [])
 	];
 	const failures = [];
 	for (const location of locations) {

@@ -5,7 +5,7 @@
  * 安装动作在后台执行，前端凭 requestId 轮询结果，避免长调用超时。
  */
 import { randomUUID } from "node:crypto";
-import { readCatalog, hasUpdate } from "./subplugin-catalog.js";
+import { readCatalog, hasUpdate, isSubpluginCompatible } from "./subplugin-catalog.js";
 import { PLUGINS } from "./plugin-settings.js";
 
 function sourceUrl(source) {
@@ -76,6 +76,7 @@ export class SubpluginInstaller {
 		}
 
 		if (!entry) throw new Error("子插件尚未配置安装目录：" + id);
+		if (!isSubpluginCompatible(entry)) throw new Error("当前母插件版本不满足该子插件版本的兼容要求，请先更新母插件");
 		const sources = entry.sources.filter(source => sourceUrl(source));
 		if (!sources.length) throw new Error("子插件缺少下载源：" + id);
 		const requestId = randomUUID();

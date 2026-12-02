@@ -3080,6 +3080,15 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-modal-card input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;box-sizing:border-box}
 .ib-overview-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
 /* 诊断与更新：课题概览右上入口与合并弹窗 */
+.ib-overview-diag[data-rc-update="true"]{border-color:#7dd3c0;color:#0f766e}
+.ib-overview-diag[data-rc-blink="true"]{border-color:#0f9d76;color:#0f766e;animation:ib-overview-diag-blink .6s ease-in-out 5}
+@keyframes ib-overview-diag-blink{0%,100%{background:#fff;border-color:#cbd5e1;box-shadow:0 0 0 0 rgba(15,157,118,0)}50%{background:#e7f8f1;border-color:#0f9d76;color:#0f766e;box-shadow:0 0 0 5px rgba(15,157,118,.24)}}
+.ib-du-channels{display:grid;gap:10px;padding-top:4px;border-top:1px solid #eef2f5}
+.ib-du-channel-card{border:1px solid #e8eeec;border-radius:10px;background:#f8fbfa;padding:10px 12px;display:grid;gap:8px}
+.ib-du-channel-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.ib-du-channel-copy{min-width:0}
+.ib-du-channel-copy b{display:block;font-size:13.5px;color:#0f172a}
+.ib-du-channel-copy small{display:block;margin-top:2px;font-size:12px;color:#64748b}
 .ib-du-modal{position:fixed;inset:0;z-index:9200;display:grid;place-items:center;background:rgba(15,23,42,.38);padding:24px}
 .ib-du-card{position:relative;width:min(920px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
 .ib-du-head{flex:none;display:flex;align-items:center;gap:12px;padding:18px 20px 12px}
@@ -3485,6 +3494,151 @@ function Diagnostics({ call }) {
 
 // client/src/components-updates.js
 var import_react3 = require("react");
+
+// client/src/update-channel-state.js
+var OVERVIEW_RC_BLINK_MS = 3e3;
+function shouldBlinkDiagnosticsButton(checkResult) {
+  if (!checkResult || typeof checkResult !== "object") return false;
+  if (typeof checkResult.rcBlinkEligible === "boolean") return checkResult.rcBlinkEligible;
+  const rc = checkResult.channels?.rc;
+  if (rc && typeof rc === "object") {
+    return Boolean(rc.available && rc.update?.updateAvailable && rc.canUpdate);
+  }
+  return Boolean(
+    checkResult.channel === "rc" && checkResult.update?.updateAvailable === true && checkResult.canUpdateMother === true
+  );
+}
+function describeChannelSlot(updateState, channelKey, updateBusy = false) {
+  const isPreview = channelKey === "preview";
+  const label2 = isPreview ? "Preview 通道" : "RC 通道";
+  const caption = isPreview ? "高频预览版 · 静默更新不闪烁" : "稳定候选版 · 有更新时闪烁提醒";
+  if (!updateState) {
+    return {
+      channel: channelKey,
+      label: label2,
+      caption,
+      badge: "检查中",
+      tone: "idle",
+      versionText: "检查中…",
+      notes: null,
+      action: null,
+      hint: updateBusy ? "正在检查更新…" : "尚未读取更新信息。"
+    };
+  }
+  const slot = updateState.channels?.[channelKey] ?? (updateState.channel === channelKey ? {
+    channel: channelKey,
+    available: Boolean(updateState.catalogVersion),
+    catalogVersion: updateState.catalogVersion ?? null,
+    update: updateState.update ?? null,
+    canUpdate: Boolean(updateState.canUpdateMother),
+    canSwitch: Boolean(updateState.update?.switchable && updateState.mode !== "desktop"),
+    blockedReason: updateState.motherBlockedReason ?? null
+  } : null);
+  if (!slot || !slot.available) {
+    return {
+      channel: channelKey,
+      label: label2,
+      caption,
+      badge: "暂未发布",
+      tone: "idle",
+      versionText: "未发布",
+      notes: null,
+      action: null,
+      hint: isPreview ? "当前尚未发布 Preview 预览版本。" : "暂未读取到 RC 通道目录。"
+    };
+  }
+  const evaluated = slot.update;
+  const installedOnThisChannel = updateState.installedChannel ? updateState.installedChannel === channelKey : updateState.channel === channelKey;
+  if (evaluated?.updateAvailable) {
+    if (slot.canUpdate) {
+      return {
+        channel: channelKey,
+        label: label2,
+        caption,
+        badge: "可更新",
+        tone: "warn",
+        versionText: slot.catalogVersion ?? evaluated.availableVersion ?? "未知",
+        notes: evaluated.notes ?? null,
+        action: {
+          channel: channelKey,
+          version: evaluated.availableVersion,
+          buttonLabel: "更新到 " + evaluated.availableVersion,
+          isSwitch: !installedOnThisChannel
+        },
+        hint: null
+      };
+    }
+    return {
+      channel: channelKey,
+      label: label2,
+      caption,
+      badge: "需安装包",
+      tone: "warn",
+      versionText: slot.catalogVersion ?? evaluated.availableVersion ?? "未知",
+      notes: evaluated.notes ?? null,
+      action: null,
+      hint: slot.blockedReason ?? "请使用完整安装包更新。"
+    };
+  }
+  if (evaluated?.reason === "host-incompatible" || evaluated?.hostCompatible === false) {
+    return {
+      channel: channelKey,
+      label: label2,
+      caption,
+      badge: "宿主不兼容",
+      tone: "warn",
+      versionText: slot.catalogVersion ?? "未知",
+      notes: evaluated?.notes ?? null,
+      action: null,
+      hint: "当前宿主版本不在该版本兼容范围内。"
+    };
+  }
+  if (evaluated?.reason === "artifact-missing") {
+    return {
+      channel: channelKey,
+      label: label2,
+      caption,
+      badge: "缺少安装包",
+      tone: "warn",
+      versionText: slot.catalogVersion ?? "未知",
+      notes: evaluated?.notes ?? null,
+      action: null,
+      hint: "目录没有当前形态可用的安装包。"
+    };
+  }
+  if (slot.canSwitch && !installedOnThisChannel && evaluated?.availableVersion && evaluated.availableVersion !== updateState.currentVersion) {
+    return {
+      channel: channelKey,
+      label: label2,
+      caption,
+      badge: "可切换",
+      tone: "idle",
+      versionText: slot.catalogVersion ?? evaluated.availableVersion,
+      notes: evaluated.notes ?? null,
+      action: {
+        channel: channelKey,
+        version: evaluated.availableVersion,
+        buttonLabel: "切换到 " + evaluated.availableVersion,
+        isSwitch: true
+      },
+      hint: null
+    };
+  }
+  const isCurrentExact = Boolean(updateState.currentVersion && slot.catalogVersion === updateState.currentVersion);
+  return {
+    channel: channelKey,
+    label: label2,
+    caption,
+    badge: isCurrentExact ? "当前版本" : "已是最新",
+    tone: "ok",
+    versionText: slot.catalogVersion ?? "未知",
+    notes: evaluated?.notes ?? null,
+    action: null,
+    hint: isCurrentExact ? "当前正在运行此版本。" : "已是该通道最新版本。"
+  };
+}
+
+// client/src/components-updates.js
 function MotherUpdates({ call }) {
   const [state5, setState] = (0, import_react3.useState)(null);
   const [busy, setBusy] = (0, import_react3.useState)(false);
@@ -3504,12 +3658,12 @@ function MotherUpdates({ call }) {
   (0, import_react3.useEffect)(() => {
     void load2();
   }, [call]);
-  const apply2 = async (actions) => {
+  const apply2 = async (actions, channel) => {
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      const value = await call("mother_update_apply", { actions });
+      const value = await call("mother_update_apply", channel ? { actions, channel } : { actions });
       setMessage(value?.message ?? "更新器已启动。");
       if (!actions.includes("mother")) {
         setTimeout(() => {
@@ -3525,14 +3679,15 @@ function MotherUpdates({ call }) {
       setBusy(false);
     }
   };
-  const update = state5?.update;
+  const rcSlot = describeChannelSlot(state5, "rc", busy);
+  const previewSlot = describeChannelSlot(state5, "preview", busy);
   const extension = state5?.extension;
   const result = state5?.result;
   const versionText = (value) => value ?? "未知";
   return h(
     "div",
     { "data-ibm-mother-updates": true },
-    h("p", null, "母插件更新由独立更新器完成：下载并校验后停止宿主、安装新版本、重启并检查；失败会自动回滚。浏览器扩展更新后需要重启浏览器或重新加载扩展。"),
+    h("p", null, "母插件支持 RC（稳定候选）与 Preview（高频预览）双通道并行更新，由独立更新器完成下载校验、停止宿主、安装重启与失败回滚。"),
     error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null,
     message ? h("p", { role: "status" }, message) : null,
     h(
@@ -3543,12 +3698,17 @@ function MotherUpdates({ call }) {
         "div",
         null,
         h("div", { className: "ib-row" }, h("b", null, "当前版本"), h("span", null, versionText(state5.currentVersion))),
-        h("div", { className: "ib-row" }, h("b", null, "目录版本"), h("span", null, versionText(state5.catalogVersion))),
+        h("div", { className: "ib-row" }, h("b", null, "当前通道"), h("span", null, (state5.installedChannel ?? state5.channel) === "preview" ? "Preview" : "RC")),
         h("div", { className: "ib-row" }, h("b", null, "宿主版本"), h("span", null, versionText(state5.hostVersion) + (state5.hostVersionSource ? "（" + state5.hostVersionSource + "）" : ""))),
         h("div", { className: "ib-row" }, h("b", null, "安装形态"), h("span", null, state5.mode === "desktop" ? "桌面安装版" : "DSH profile")),
-        update?.updateAvailable ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": true, disabled: busy || !state5.canUpdateMother, onClick: () => void apply2(["mother"]) }, busy ? "处理中…" : "更新到 " + update.availableVersion)) : h("p", null, state5.mode === "desktop" ? state5.motherBlockedReason ?? "桌面安装版请使用完整安装包更新。" : update?.reason === "host-incompatible" ? "当前宿主版本不在该版本的兼容范围内。" : update?.reason === "artifact-missing" ? "目录没有当前形态可用的安装包。" : "已是最新版本。"),
-        state5.mode === "desktop" ? h("p", null, "提示：浏览器扩展仍可在此更新。") : null,
-        update?.notes ? h("details", null, h("summary", null, "更新说明"), h("pre", null, update.notes)) : null
+        [rcSlot, previewSlot].map((slot) => h(
+          "div",
+          { key: slot.channel, style: { marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--ib-line)" } },
+          h("div", { className: "ib-row" }, h("b", null, slot.label), h("span", null, `${slot.versionText}（${slot.badge}）`)),
+          slot.action ? h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", "data-primary": !slot.action.isSwitch || void 0, disabled: busy, onClick: () => void apply2(["mother"], slot.channel) }, busy ? "处理中…" : slot.action.buttonLabel)) : h("p", null, slot.hint),
+          slot.notes ? h("details", null, h("summary", null, "更新说明"), h("pre", null, slot.notes)) : null
+        )),
+        state5.mode === "desktop" ? h("p", null, "提示：浏览器扩展仍可在此更新。") : null
       ) : h("p", null, busy ? "检查中…" : "尚未读取更新信息。"),
       h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", disabled: busy, onClick: () => void load2() }, busy ? "检查中…" : "重新检查"))
     ),
@@ -29745,13 +29905,6 @@ function motherBadgeOf(update, motherUpdate) {
   if (motherUpdate?.reason === "artifact-missing") return "缺少安装包";
   return "已是最新";
 }
-function motherHintOf(update, motherUpdate, updateBusy) {
-  if (!update) return updateBusy ? "正在检查更新…" : "尚未读取更新信息。";
-  if (motherUpdate?.updateAvailable) return update.canUpdateMother ? null : update.motherBlockedReason ?? "请使用完整安装包更新。";
-  if (motherUpdate?.reason === "host-incompatible") return "当前宿主版本不在该版本的兼容范围内。";
-  if (motherUpdate?.reason === "artifact-missing") return "目录没有当前形态可用的安装包。";
-  return "已是最新版本。";
-}
 function extensionBadgeOf(extension) {
   if (!extension) return "检查中";
   if (extension.updateAvailable) return extension.installed ? "可更新" : "可安装";
@@ -30020,18 +30173,21 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
   const startApply = async () => {
     const next = confirm;
     if (!next || busy) return;
+    const reqActions = Array.isArray(next) ? next : next.actions;
+    const reqChannel = !Array.isArray(next) && next.channel ? next.channel : void 0;
     setConfirm(null);
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      const value = await call("mother_update_apply", { actions: next });
+      const payload = reqChannel ? { actions: reqActions, channel: reqChannel } : { actions: reqActions };
+      const value = await call("mother_update_apply", payload);
       applyGeneration.current += 1;
       appliedNonce.current = value?.nonce ?? null;
       progressUrl.current = value?.progressUrl ?? null;
-      if (value?.nonce && value?.progressUrl) rememberChannel({ nonce: value.nonce, url: value.progressUrl, actions: next });
+      if (value?.nonce && value?.progressUrl) rememberChannel({ nonce: value.nonce, url: value.progressUrl, actions: reqActions });
       else forgetChannel();
-      setActions(next);
+      setActions(reqActions);
       setMessage(value?.message ?? "更新器已启动。");
       setWatching(true);
     } catch (reason) {
@@ -30060,7 +30216,11 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
   const isRollback = progress?.stage === "rollback";
   const percent = Number.isFinite(progress?.percent) ? progress.percent : null;
   const showProgress = Boolean((watching || hostDown) && (actions || progress));
-  const motherBadge = motherBadgeOf(update, motherUpdate);
+  const rcSlot = describeChannelSlot(update, "rc", updateBusy);
+  const previewSlot = describeChannelSlot(update, "preview", updateBusy);
+  const overallMotherBadge = rcSlot.badge === "可更新" || previewSlot.badge === "可更新" ? "可更新" : motherBadgeOf(update, motherUpdate);
+  const confirmActions = confirm ? Array.isArray(confirm) ? confirm : confirm.actions : null;
+  const confirmChannelLabel = confirm && !Array.isArray(confirm) && confirm.channel === "preview" ? "Preview 预览版" : "RC 版本";
   const extensionBadge = extensionBadgeOf(extension);
   const stepState = (index2) => {
     if (finalProgress) return "done";
@@ -30168,23 +30328,43 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
                   "div",
                   { className: "ib-du-plugin-head" },
                   h("span", { className: "ib-du-plugin-icon" }, h(Svg, { name: "cube", size: 20 })),
-                  h("div", { className: "ib-du-plugin-title" }, h("b", null, "母插件"), h("small", null, "dsh-lab-agent")),
-                  h("span", { className: "ib-du-badge", "data-tone": updateTone(motherBadge) }, h("i"), motherBadge)
+                  h("div", { className: "ib-du-plugin-title" }, h("b", null, "母插件"), h("small", null, "dsh-lab-agent · RC 与 Preview 并行更新")),
+                  h("span", { className: "ib-du-badge", "data-tone": updateTone(overallMotherBadge) }, h("i"), overallMotherBadge)
                 ),
                 h(
                   "div",
                   { className: "ib-du-meta" },
                   h("div", null, h("span", null, "当前版本"), h("b", null, update?.currentVersion ?? "未知")),
-                  h("div", null, h("span", null, "目录版本"), h("b", null, update?.catalogVersion ?? "未知")),
+                  h("div", null, h("span", null, "当前通道"), h("b", null, update ? (update.installedChannel ?? update.channel) === "preview" ? "Preview" : "RC" : "未知")),
                   h("div", null, h("span", null, "宿主版本"), h("b", null, update?.hostVersion ?? "未知")),
                   h("div", null, h("span", null, "安装形态"), h("b", null, update?.mode === "desktop" ? "桌面安装版" : "DSH profile"))
                 ),
-                motherUpdate?.notes ? h("details", { className: "ib-du-notes" }, h("summary", null, "更新说明"), h("pre", null, motherUpdate.notes)) : null,
-                h(
+                h("div", { className: "ib-du-channels" }, [rcSlot, previewSlot].map((slot) => h(
                   "div",
-                  { className: "ib-du-actions" },
-                  motherUpdate?.updateAvailable && update?.canUpdateMother ? h("button", { type: "button", className: "ib-du-primary", disabled: busy || watching, onClick: () => setConfirm(["mother"]) }, busy ? "处理中…" : "更新到 " + motherUpdate.availableVersion) : h("span", { className: "ib-du-hint" }, motherHintOf(update, motherUpdate, updateBusy))
-                )
+                  { className: "ib-du-channel-card", key: slot.channel, "data-channel": slot.channel },
+                  h(
+                    "div",
+                    { className: "ib-du-channel-top" },
+                    h(
+                      "div",
+                      { className: "ib-du-channel-copy" },
+                      h("b", null, slot.label + " · " + slot.versionText),
+                      h("small", null, slot.caption)
+                    ),
+                    h("span", { className: "ib-du-badge", "data-tone": slot.tone }, h("i"), slot.badge)
+                  ),
+                  slot.notes ? h("details", { className: "ib-du-notes" }, h("summary", null, "更新说明"), h("pre", null, slot.notes)) : null,
+                  h(
+                    "div",
+                    { className: "ib-du-actions" },
+                    slot.action ? h("button", {
+                      type: "button",
+                      className: slot.action.isSwitch ? "ib-du-ghost" : "ib-du-primary",
+                      disabled: busy || watching,
+                      onClick: () => setConfirm({ actions: ["mother"], channel: slot.channel, version: slot.action.version })
+                    }, busy ? "处理中…" : slot.action.buttonLabel) : h("span", { className: "ib-du-hint" }, slot.hint)
+                  )
+                )))
               ),
               h(
                 "div",
@@ -30263,14 +30443,14 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
         { className: "ib-du-confirm" },
         h(
           "div",
-          { className: "ib-du-confirm-card", role: "alertdialog", "aria-modal": "true", "aria-label": confirm.includes("mother") ? "更新母插件并重启" : "更新浏览器扩展" },
-          h("h3", null, confirm.includes("mother") ? "更新母插件并重启 iBM Lab" : "更新浏览器扩展"),
-          h("p", null, confirm.includes("mother") ? "更新器会先下载并校验安装包，然后停止 iBM Lab、安装新版本并自动重启。请先保存正在编辑的内容；重启期间页面会短暂断开，通常一两分钟后恢复。" : "更新器会下载并校验扩展，然后写入本机扩展目录。完成后需要重启浏览器，或在扩展管理页重新加载。"),
+          { className: "ib-du-confirm-card", role: "alertdialog", "aria-modal": "true", "aria-label": confirmActions?.includes("mother") ? "更新母插件并重启" : "更新浏览器扩展" },
+          h("h3", null, confirmActions?.includes("mother") ? `安装母插件（${confirmChannelLabel}${confirm.version ? " " + confirm.version : ""}）并重启` : "更新浏览器扩展"),
+          h("p", null, confirmActions?.includes("mother") ? "更新器会先下载并校验安装包，然后停止 iBM Lab、安装新版本并自动重启。请先保存正在编辑的内容；重启期间页面会短暂断开，通常一两分钟后恢复。" : "更新器会下载并校验扩展，然后写入本机扩展目录。完成后需要重启浏览器，或在扩展管理页重新加载。"),
           h(
             "div",
             { className: "ib-du-confirm-actions" },
             h("button", { type: "button", className: "ib-du-ghost", onClick: () => setConfirm(null) }, "取消"),
-            h("button", { type: "button", className: "ib-du-primary", onClick: () => void startApply() }, confirm.includes("mother") ? "保存好了，开始更新" : "开始更新")
+            h("button", { type: "button", className: "ib-du-primary", onClick: () => void startApply() }, confirmActions?.includes("mother") ? "保存好了，开始更新" : "开始更新")
           )
         )
       ) : null
@@ -30319,6 +30499,31 @@ function TreeRow({ level = 0, icon: icon2, children, badge, strong }) {
 }
 function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, onStartGuide, call }) {
   const [duOpen, setDuOpen] = (0, import_react27.useState)(false);
+  const [rcBlink, setRcBlink] = (0, import_react27.useState)(false);
+  const [hasRcUpdate, setHasRcUpdate] = (0, import_react27.useState)(false);
+  (0, import_react27.useEffect)(() => {
+    if (!call) return void 0;
+    let alive = true;
+    let timer = 0;
+    Promise.resolve(call("mother_update_check")).then((value) => {
+      if (!alive) return;
+      const blink = shouldBlinkDiagnosticsButton(value);
+      setHasRcUpdate(blink);
+      if (blink) {
+        setRcBlink(true);
+        timer = setTimeout(() => {
+          if (alive) setRcBlink(false);
+        }, OVERVIEW_RC_BLINK_MS);
+      } else {
+        setRcBlink(false);
+      }
+    }).catch(() => {
+    });
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [call]);
   const enabledCount = rows.filter((row2) => row2.enabled).length;
   const toolRow = (tool) => rows.find((row2) => row2.id === tool.plugin);
   return h(
@@ -30338,7 +30543,18 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
         "div",
         { className: "ib-overview-actions" },
         onStartGuide ? h("button", { type: "button", className: "ib-btn", "data-onboarding-trigger": "overview", onClick: onStartGuide }, h(Svg2, { name: "compass", size: 16 }), "新手指引") : null,
-        h("button", { type: "button", className: "ib-btn ib-overview-diag", "data-onboarding-target": "overview-diag", disabled: !call, onClick: () => setDuOpen(true) }, h(Svg2, { name: "pulse", size: 16 }), "诊断与更新"),
+        h("button", {
+          type: "button",
+          className: "ib-btn ib-overview-diag",
+          "data-onboarding-target": "overview-diag",
+          "data-rc-blink": rcBlink ? "true" : void 0,
+          "data-rc-update": hasRcUpdate ? "true" : void 0,
+          disabled: !call,
+          onClick: () => {
+            setRcBlink(false);
+            setDuOpen(true);
+          }
+        }, h(Svg2, { name: "pulse", size: 16 }), "诊断与更新"),
         h(
           "span",
           { className: "ib-overview-project-actions", "data-onboarding-target": "overview-project-actions" },
