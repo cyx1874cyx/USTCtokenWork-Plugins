@@ -16,6 +16,8 @@ import { SearchTasksPanel } from './search-tasks-panel.js';
 import { JournalCover } from './journal-cover.js';
 import { SEARCH_DRAG_TYPE } from './reading-interactions.js';
 import { ReviewPanel, ReviewTabCount } from './review/review-panel.js';
+import { LitOnboardingGuide } from './lit-onboarding-guide.js';
+import { markLitOnboardingStageDone, shouldAutoStartLitStage } from './lit-onboarding-state.js';
 import {
 	h, useProjectViewValue, useProjectViewScroll, fileToBase64, SpinSvg, BookSvg, SiSvg, TemplateLibrary,
 	saveRis, downloadVerifiedBinary, downloadOfficeArtifact, openOfficeArtifact, openPdfPreview,
@@ -126,6 +128,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 			}
 			const [busy, setBusy] = useState({});
 			const [overview, setOverview] = useState({});
+			const [litGuideOpen, setLitGuideOpen] = useState(false);
 			const [expandedSearch, setExpandedSearch] = useProjectViewValue(projectId, 'expanded-search', '');
 			const [folders,setFolders]=useState([]),[selectedFolder,setSelectedFolder]=useProjectViewValue(projectId,'reading-folder','all'),[importingRis,setImportingRis]=useState(false);
 			const [foldersLoaded,setFoldersLoaded]=useState(false);
@@ -870,7 +873,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 					void onChanged?.({ background: true });
 				}
 			};
-			const detailNode = showDetail ? h('aside', { className: 'ib-lit-detail', 'aria-label': '文献详情' },
+			const detailNode = showDetail ? h('aside', { className: 'ib-lit-detail', 'aria-label': '文献详情', 'data-lit-guide': 'detail' },
 				h('div', { className: 'ib-lit-detail-head' }, h('h2', null, '文献详情')),
 				h('div', { className: 'ib-lit-detail-lead' },
 					coverOf(selectedBundle, selectedReport, true),
@@ -908,17 +911,37 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 					h('button', { type: 'button', className: 'ib-lit-primary', disabled: !selectedPdfUrl, title: selectedPdfUrl ? '开始阅读' : '未获取正文，暂时无法阅读', onClick: openSelectedPdf }, h(BookSvg, null), selectedPdfUrl ? '开始阅读' : '在线浏览'),
 					h('button', { type: 'button', className: 'ib-lit-secondary', 'data-done': selectedReadingDone ? 'true' : 'false', disabled: !selectedPdfUrl, onClick: startReadingNote }, h(ReadingNoteSvg, null), selectedReadingDone ? '查看阅读笔记' : '阅读笔记'),
 					h('button', { type: 'button', className: 'ib-lit-secondary', 'data-done': selectedPptDone ? 'true' : 'false', disabled: !selectedPdfUrl, onClick: startPpt }, h(PresentationSvg, null), selectedPptDone ? '查看 PPT' : '生成 PPT'))) : null;
+			const litGuideBlocked = !active || templatesOpen || databaseOpen || linkOpen || uploadMenuOpen;
+			useEffect(() => {
+				if (litGuideBlocked || litGuideOpen || !shouldAutoStartLitStage('catalog')) return undefined;
+				let timer = 0;
+				const attempt = () => {
+					if (!shouldAutoStartLitStage('catalog')) return;
+					if (typeof document !== 'undefined' && document.querySelector('.ib-guide-layer')) {
+						timer = setTimeout(attempt, 600);
+						return;
+					}
+					setLitGuideOpen(true);
+				};
+				timer = setTimeout(attempt, 260);
+				return () => clearTimeout(timer);
+			}, [litGuideBlocked, litGuideOpen]);
+			const finishLitGuide = useCallback(() => {
+				markLitOnboardingStageDone('catalog');
+				setLitGuideOpen(false);
+			}, []);
 			const toolbarNode = h('div', { className: 'ib-lit-toolbar' },
-						h('button', { className: 'ib-act', onClick: () => setTemplatesOpen(true) }, '▤ 模板管理'),
+						h('button', { type: 'button', className: 'ib-act', 'data-lit-guide-trigger': 'catalog', title: '重新查看文献阅读新手指引', onClick: () => setLitGuideOpen(true) }, '? 新手指引'),
+						h('button', { className: 'ib-act', 'data-lit-guide': 'templates', onClick: () => setTemplatesOpen(true) }, '▤ 模板管理'),
 						h('button', { className: 'ib-act', disabled: importingRis, onClick: () => risPicker.current?.click() }, '↑ 上传 RIS'),
-						h('div', { className: 'ib-lit-upload-wrap' },
+						h('div', { className: 'ib-lit-upload-wrap', 'data-lit-guide': 'upload' },
 							h('button', { className: 'ib-act ib-act-primary', 'aria-expanded': uploadMenuOpen, onClick: () => setUploadMenuOpen((value) => !value) }, '+ 上传文献'),
 							uploadMenuOpen ? h('div', { className: 'ib-lit-upload-menu', onMouseDown: (event) => event.stopPropagation() },
 								h('button', { type: 'button', onClick: () => { setUploadMenuOpen(false); setLinkOpen(true); } }, '从链接导入'),
 								h('button', { type: 'button', onClick: () => { setUploadMenuOpen(false); pdfPicker.current?.click(); } }, '从本地文件导入')) : null),
 						h('input', { type: 'file', accept: '.ris', multiple: true, hidden: true, ref: risPicker, onChange: (event) => void importRisFiles(event.target.files) }),
 						h('input', { ref: pdfPicker, type: 'file', accept: '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document', multiple: true, hidden: true, onChange: (event) => void uploadPdfs(event.target.files) }),
-						h('input', { ref: attachPicker, type: 'file', accept: '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document', hidden: true, onChange: (event) => void attachLocalFile(event.target.files?.[0]) }), h('button', { type: 'button', className: 'ib-act', onClick: () => { setDatabaseOpen(true); setDatabaseMessage(''); setDatabaseStatus({}); void call('search_tasks_database_keys', { request: { projectId } }).then((value) => setDatabaseKeys(value?.keys || {})).catch(() => {}); void call('search_tasks_test_databases', { request: { projectId } }).then((value) => setDatabaseStatus(Object.fromEntries((value?.results || []).map((row) => [row.id, row])))).catch(() => {}); setPublicSources([{id:'openalex',ok:true,message:'公开库 · 无需 Key'},{id:'crossref',ok:true,message:'公开库 · 无需 Key'},{id:'pubmed',ok:true,message:'公开库 · 无需 Key'},{id:'arxiv',ok:true,message:'公开库 · 无需 Key'}]); void call('search_tasks_public_sources_test').then((result) => setPublicSources(result?.publicSources || [])).catch(() => {}); } }, '⚙ 数据库管理'))
+						h('input', { ref: attachPicker, type: 'file', accept: '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document', hidden: true, onChange: (event) => void attachLocalFile(event.target.files?.[0]) }), h('button', { type: 'button', className: 'ib-act', 'data-lit-guide': 'database', onClick: () => { setDatabaseOpen(true); setDatabaseMessage(''); setDatabaseStatus({}); void call('search_tasks_database_keys', { request: { projectId } }).then((value) => setDatabaseKeys(value?.keys || {})).catch(() => {}); void call('search_tasks_test_databases', { request: { projectId } }).then((value) => setDatabaseStatus(Object.fromEntries((value?.results || []).map((row) => [row.id, row])))).catch(() => {}); setPublicSources([{id:'openalex',ok:true,message:'公开库 · 无需 Key'},{id:'crossref',ok:true,message:'公开库 · 无需 Key'},{id:'pubmed',ok:true,message:'公开库 · 无需 Key'},{id:'arxiv',ok:true,message:'公开库 · 无需 Key'}]); void call('search_tasks_public_sources_test').then((result) => setPublicSources(result?.publicSources || [])).catch(() => {}); } }, '⚙ 数据库管理'))
 
 			// 点击条目即切换科研助手对话；助手窗口开合状态不影响会话绑定。
 			const openEntryConversation=(sessionId,entryIdentity)=>{Promise.resolve(onOpenConversation?.(sessionId,entryIdentity,{reveal:false})).catch(reason=>notify?.('无法切换科研助手对话：'+(reason?.message??reason)));};
@@ -928,18 +951,18 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				pdfDragging ? h('div', { className: 'ib-lit-drop-overlay', role: 'status' }, '松开以导入文献（PDF、DOCX）') : null,
 				searchDropActive ? h('div', { className: 'ib-lit-drop-overlay', role: 'status' }, '松开以加入精读') : null,
 					headerTarget ? null : toolbarNode,
-					h('div', { className: 'ib-lit-tabs', 'data-drop-search': litTab === 'search' && searchDropActive ? 'true' : undefined },
+					h('div', { className: 'ib-lit-tabs', 'data-lit-guide': 'tabs', 'data-drop-search': litTab === 'search' && searchDropActive ? 'true' : undefined },
 						h('button', { type: 'button', className: 'ib-lit-tab', 'data-active': litTab === 'reading' ? 'true' : undefined, 'data-drop-search': searchDropActive ? 'true' : undefined, title: '可将检索条目拖到此处加入精读', onClick: () => setActiveLitTab('reading'), onDragOver: (event) => { if (!isSearchDrag(event)) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; setSearchDropActive(true); }, onDragLeave: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchDropActive(false); }, onDrop: dropSearchCandidates }, '精读文献 ', h('span', null, readingReports.length)),
 						h('button', { type: 'button', className: 'ib-lit-tab', 'data-active': litTab === 'search' ? 'true' : undefined, onClick: () => { onHideChat?.(); setActiveLitTab('search'); } }, '检索记录 ', h('span', null, searchTaskCount)), h('button', { type: 'button', className: 'ib-lit-tab', 'data-active': litTab === 'review' ? 'true' : undefined, onClick: () => setActiveLitTab('review') }, '文献综述 ', h(ReviewTabCount, { projectId, call }))),
 				h('div', { hidden: litTab !== 'search' }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onShowChat, onStartSearchChat, onOpenEntryConversation: task => openEntryConversation(null, { kind: 'search', taskId: task.id }), onOpenReviewEntry: reviewId => openEntryConversation(null, { kind: 'review', reviewId }) })),
 					litTab === 'review' ? h(ReviewPanel, { projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation: reviewId => openEntryConversation(null, { kind: 'review', reviewId }), onOpenReadingFolder: (folderId) => { readingInteraction.clear(); setSelectedFolder(folderId); setActiveLitTab('reading'); } }) : litTab === 'reading' ? h(React.Fragment, null,
-						h('div', { className: 'ib-lit-folders' }, folderStripNodes(), folderEditor ? h('input', { className: 'ib-lit-folder-input', autoFocus: true, value: folderEditor.name, maxLength: 80, placeholder: '分组名称', onChange: (event) => setFolderEditor({ ...folderEditor, name: event.target.value }), onKeyDown: (event) => { if (event.key === 'Escape') { event.preventDefault(); setFolderEditor(null); } else if (event.key === 'Enter') { event.preventDefault(); void saveFolderEditor(); } } }) : h('button', { type: 'button', className: 'ib-lit-folder ib-lit-folder-add', title: '新建分组', onClick: createFolder }, '+')),
+						h('div', { className: 'ib-lit-folders', 'data-lit-guide': 'folders' }, folderStripNodes(), folderEditor ? h('input', { className: 'ib-lit-folder-input', autoFocus: true, value: folderEditor.name, maxLength: 80, placeholder: '分组名称', onChange: (event) => setFolderEditor({ ...folderEditor, name: event.target.value }), onKeyDown: (event) => { if (event.key === 'Escape') { event.preventDefault(); setFolderEditor(null); } else if (event.key === 'Enter') { event.preventDefault(); void saveFolderEditor(); } } }) : h('button', { type: 'button', className: 'ib-lit-folder ib-lit-folder-add', title: '新建分组', onClick: createFolder }, '+')),
 						batchHint ? h('div', { className: 'ib-capture-hint', 'data-tone': batchHint.completed >= batchHint.total ? 'complete' : 'waiting', role: 'status' },
 							h('div', { className: 'ib-capture-head' },
 								h('div', { className: 'ib-capture-label' }, `批量获取正文：已完成 ${batchHint.completed}/${batchHint.total}（点击扩展图标可查看队列并跳过无法获取的文献）`),
 								h('button', { className: 'ib-capture-stop', onClick: () => setBatchHint(null) }, '关闭提示'))) : null,
 						(uploadingRows.length || pendingIntakeReports.length) ? h('div', { className: 'ib-lit-list ib-lit-cards' }, [...uploadingRows.map((row) => h('div', { key: 'upload-' + row.id, className: 'ib-lit-card ib-lit-card-loading', role: 'status', 'aria-busy': 'true' }, h('span', { className: 'ib-lit-loading-spinner' }, h(SpinSvg, null)), h('div', { className: 'ib-lit-card-copy' }, h('b', { className: 'ib-lit-title' }, row.name), h('div', { className: 'ib-lit-meta' }, '正在上传…')))), ...pendingIntakeReports.map((report) => { const bundle = bundleById[report.bundleId] || {}; return h('div', { key: 'intake-' + report.id, className: 'ib-lit-card ib-lit-card-loading', role: 'status', 'aria-busy': 'true' }, h('span', { className: 'ib-lit-loading-spinner' }, h(SpinSvg, null)), h('div', { className: 'ib-lit-card-copy' }, h('b', { className: 'ib-lit-title' }, bundle.pdfIntake?.originalFileName || report.titleZh || bundle.title || report.id), h('div', { className: 'ib-lit-meta' }, (bundle.pdfIntake?.stage || '正在识别文献') + '…'))); })]) : null,
-													h('div', { className: 'ib-lit-list ib-lit-cards', role: 'listbox', 'aria-label': '精读文献条目' }, (readyFilteredReports.length || uploadingRows.length || pendingIntakeReports.length) ? readyFilteredReports.map((report) => {
+													h('div', { className: 'ib-lit-list ib-lit-cards', role: 'listbox', 'aria-label': '精读文献条目', 'data-lit-guide': 'catalog-list' }, (readyFilteredReports.length || uploadingRows.length || pendingIntakeReports.length) ? readyFilteredReports.map((report) => {
 							const bundle = bundleById[report.bundleId] || {};
 							const selected = selectedReport?.id === report.id;
 							const metrics = metricsByJournal[metricsKeyOf(report, bundle)];
@@ -977,7 +1000,8 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				)) : null,				linkOpen ? h('div', { className: 'ib-lit-link-modal', onClick: (event) => { if (event.target === event.currentTarget) setLinkOpen(false); } }, h('section', { className: 'ib-lit-link-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': '从链接导入文献', onClick: (event) => event.stopPropagation() }, h('header', { className: 'ib-lit-link-head' }, h('span', { className: 'ib-lit-link-icon' }, h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }, h('path', { d: 'M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1' }), h('path', { d: 'M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1' }))), h('div', { className: 'ib-lit-link-head-copy' }, h('h2', null, '从链接导入'), h('p', null, '支持 DOI、出版商链接或微信公众号文章链接')), h('button', { type: 'button', className: 'ib-lit-link-close', 'aria-label': '关闭', onClick: () => setLinkOpen(false) }, '×')), h('form', { className: 'ib-lit-link-form', onSubmit: submitLink }, h('label', { className: 'ib-lit-link-label', htmlFor: 'ib-lit-link-url' }, '文献链接'), h('div', { className: 'ib-lit-link-field' }, h('input', { id: 'ib-lit-link-url', type: 'text', required: true, autoFocus: true, value: linkUrl, placeholder: '粘贴 DOI 或文章链接', onChange: (event) => setLinkUrl(event.target.value) }), h('span', { className: 'ib-lit-link-divider', 'aria-hidden': 'true' }), h('button', { type: 'button', className: 'ib-lit-link-paste', onClick: async () => { try { const text = await navigator.clipboard.readText(); if (text) setLinkUrl(text.trim()); } catch { notify('无法读取剪贴板，请手动粘贴链接'); } } }, '▤ 粘贴')), h('div', { className: 'ib-lit-link-hint' }, '例如：10.xxxx/xxxxx 或 https://…'), linkError ? h('div', { className: 'ib-lit-link-error', role: 'alert' }, linkError) : null, h('footer', { className: 'ib-lit-link-actions' }, h('button', { type: 'button', className: 'ib-lit-link-cancel', onClick: () => setLinkOpen(false) }, '取消'), h('button', { type: 'submit', className: 'ib-lit-link-submit', disabled: linkBusy || !linkUrl.trim() }, linkBusy ? '正在解析…' : '开始解析 →'))))) : null,
 				entryMenu ? h(ReadingContextMenu, { menu: entryMenu, onClose: closeEntryMenu, onDelete: deleteReports,
 					extraItems: [{ label: entryMenu.reportIds.length > 1 ? `批量从浏览器获取正文（${entryMenu.reportIds.length} 篇）` : '从浏览器获取正文', onSelect: () => void batchCaptureReports(entryMenu.reportIds) }] }) : null,
-				templatesOpen ? h('div', { role: 'presentation', onClick: (event) => { if (event.target === event.currentTarget) setTemplatesOpen(false); }, style: { position: 'fixed', inset: 0, zIndex: 9000, display: 'grid', placeItems: 'center', background: 'rgba(15,23,42,0.35)', padding: '24px' } }, h('section', { role: 'dialog', 'aria-modal': 'true', style: { width: 'min(1020px,68vw)', height: '65vh', background: 'var(--ib-bg)', border: '1px solid var(--ib-line)', borderRadius: '14px', overflow: 'hidden' } }, h('div', { style: { display: 'flex', padding: '12px 20px', borderBottom: '1px solid var(--ib-hair)' } }, h('b', null, '模板管理'), h('button', { className: 'ib-btn', style: { marginLeft: 'auto' }, onClick: () => setTemplatesOpen(false) }, '关闭')), h('div', { style: { padding: '16px 20px', overflow: 'auto', height: 'calc(100% - 56px)' } }, h(TemplateLibrary, { call, projectId, sections: ['notes', 'proposal', 'skeleton', 'final', 'ppt'], onStartAgentChat: onRequestArtifact ? (prompt) => onRequestArtifact(prompt, true) : null, onCloseModal: () => setTemplatesOpen(false) })))) : null, previewNode);
+				templatesOpen ? h('div', { role: 'presentation', onClick: (event) => { if (event.target === event.currentTarget) setTemplatesOpen(false); }, style: { position: 'fixed', inset: 0, zIndex: 9000, display: 'grid', placeItems: 'center', background: 'rgba(15,23,42,0.35)', padding: '24px' } }, h('section', { role: 'dialog', 'aria-modal': 'true', style: { width: 'min(1020px,68vw)', height: '65vh', background: 'var(--ib-bg)', border: '1px solid var(--ib-line)', borderRadius: '14px', overflow: 'hidden' } }, h('div', { style: { display: 'flex', padding: '12px 20px', borderBottom: '1px solid var(--ib-hair)' } }, h('b', null, '模板管理'), h('button', { className: 'ib-btn', style: { marginLeft: 'auto' }, onClick: () => setTemplatesOpen(false) }, '关闭')), h('div', { style: { padding: '16px 20px', overflow: 'auto', height: 'calc(100% - 56px)' } }, h(TemplateLibrary, { call, projectId, sections: ['notes', 'proposal', 'skeleton', 'final', 'ppt'], onStartAgentChat: onRequestArtifact ? (prompt) => onRequestArtifact(prompt, true) : null, onCloseModal: () => setTemplatesOpen(false) })))) : null, previewNode,
+				typeof document !== 'undefined' && document.body ? createPortal(h(LitOnboardingGuide, { stage: 'catalog', active: litGuideOpen && !litGuideBlocked, onFinish: finishLitGuide, onSkip: finishLitGuide }), document.body) : null);
 			return h(React.Fragment, null, h("div", { className: "ib-lit", ref: literatureRoot },
 				// ── 分组一：检索记录 ────────────────────────────────────────────────
 				// 视觉改版：不再套「文献资料」外层大框与重复标题、不再写布局
