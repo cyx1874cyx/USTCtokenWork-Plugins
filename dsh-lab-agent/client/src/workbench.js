@@ -15,6 +15,8 @@ import {listWorkbenchModules, subscribeWorkbenchModules} from './module-registry
 import {subscribePluginSwitches, isPluginEnabled, hydratePluginSwitches, setPluginEnabled} from './plugin-switches.js';
 import {enterNormalMode} from './mode.js';
 import {WorkbenchAccount} from './workbench-account.js';
+import {OnboardingGuide} from './onboarding-guide.js';
+import {markOnboardingStageDone, shouldAutoStartStage} from './onboarding-state.js';
 
 export const WORKBENCH_MODULES = [
  { id: 'literature', label: '文献阅读', icon: 'book', caption: '检索、阅读与整理研究文献' },
@@ -43,7 +45,7 @@ function Icon({ name }) {
 function NormalModeSwitch() {
  const [hover, setHover] = useState(false);
  return h('button', {
-  type: 'button', className: 'ib-wb-mode-switch', title: '普通模式', 'aria-label': '普通模式', 'data-shell-mode': 'normal',
+  type: 'button', className: 'ib-wb-mode-switch', title: '普通模式', 'aria-label': '普通模式', 'data-shell-mode': 'normal', 'data-onboarding-target': 'mode-switch',
   onClick: enterNormalMode,
   onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false),
   style: { display: 'flex', alignItems: 'center', gap: 10, width: 'calc(100% - 16px)', margin: '2px 8px 4px', boxSizing: 'border-box', padding: '6px 8px',
@@ -242,6 +244,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
  const [chatWidth, setChatWidth] = useProjectViewValue('_layout', 'chat-width', 380);
  const [templates, setTemplates] = useState(false);
  const [optionalOpen, setOptionalOpen] = useState(false);
+ const [activeGuide, setActiveGuide] = useState(null);
  const [openingProject, setOpeningProject] = useState(false);
  const [chatDragging, setChatDragging] = useState(false);
  const [resourceWidth, setResourceWidth] = useState(800);
@@ -475,6 +478,21 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
  };
  const [projectTab, setProjectTab] = useProjectViewValue(project?.id || '_home', 'workbench-project-tab', 'literature');
  useEffect(() => { if (['literature', 'characterization', 'plotting'].includes(module.id)) setProjectTab(module.id); }, [module.id, setProjectTab]);
+ const guideBlocked = createOpen || optionalOpen || templates || installRestart || openingProject || Boolean(activePanel);
+ const targetGuideStage = overviewActive ? 'overview' : project ? 'workspace' : null;
+ useEffect(() => {
+  if (guideBlocked || !targetGuideStage) return;
+  if (activeGuide && activeGuide !== targetGuideStage) setActiveGuide(null);
+  if (!shouldAutoStartStage(targetGuideStage)) return;
+  const timer = setTimeout(() => {
+   if (shouldAutoStartStage(targetGuideStage)) setActiveGuide(targetGuideStage);
+  }, 180);
+  return () => clearTimeout(timer);
+ }, [guideBlocked, targetGuideStage, activeGuide]);
+ const finishGuide = useCallback(stage => {
+  if (stage) markOnboardingStageDone(stage);
+  setActiveGuide(null);
+ }, []);
  // The host listens on document for drops. Claim chat files during capture and
  // stop unclaimed workbench files during bubble, after module drop handlers ran.
  const chatDrag = event => {
@@ -508,19 +526,25 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
  },
   h('div', { className:'ib-wb-titlebar','aria-hidden':true }),
   h('header', { className: 'ib-wb-top' },
-   h('button', { className: 'ib-wb-brand', onClick: () => { setOverview(true); layout.selectPanel(null); closeResources(); setTemplates(false); setError(''); setNotice(''); requestAnimationFrame(() => { const content = centerRef.current?.querySelector('.ib-wb-content:not([hidden])'); if (content) content.scrollTop = 0; }); } }, h('span', { className: 'ib-wb-brand-mark' }, h('img', { src: BRAND_ICON, alt: '', 'aria-hidden': true })), 'iBM Lab'),
+   h('button', { className: 'ib-wb-brand', 'data-onboarding-target': 'workspace-brand', onClick: () => { setOverview(true); layout.selectPanel(null); closeResources(); setTemplates(false); setError(''); setNotice(''); requestAnimationFrame(() => { const content = centerRef.current?.querySelector('.ib-wb-content:not([hidden])'); if (content) content.scrollTop = 0; }); } }, h('span', { className: 'ib-wb-brand-mark' }, h('img', { src: BRAND_ICON, alt: '', 'aria-hidden': true })), 'iBM Lab'),
    project ? h('span', { className: 'ib-wb-top-divider' }) : null,
    project ? h('div', { className: 'ib-wb-current-project', title: project.name, 'aria-label': '当前课题' }, h('span', null, '当前课题'), h('strong', null, project.name)) : null,
    h('span', { className: 'ib-wb-top-spacer' }),
+   project && !overviewActive ? h('button', {
+    type: 'button', className: 'ib-wb-guide-btn', 'data-onboarding-trigger': 'workspace',
+    title: '重新查看工作台新手指引',
+    onClick: () => setActiveGuide('workspace'),
+   }, '新手指引') : null,
    // 顶栏入口：对话收起时打开，对话展开时关闭（课题概览页由页面自己提供新建/选择入口）。
    schoolHost && project && !overviewActive ? h('button', {
     type: 'button', className: 'ib-btn ib-wb-open-chat', 'data-ibm-open-chat': true,
+    'data-onboarding-target': 'workspace-chat-toggle',
     'data-chat-open': chatVisible ? 'true' : undefined,
     title: chatVisible ? '关闭当前课题的科研助手对话' : '打开当前课题的科研助手对话',
     onClick: chatVisible ? () => setChatHidden(true) : openAssistantChat,
     style: { marginRight: 10, whiteSpace: 'nowrap' },
    }, chatVisible ? '关闭科研助手对话' : '打开科研助手对话') : null),
-  h('aside', { className: 'ib-wb-nav', 'aria-label': '科研功能' },
+  h('aside', { className: 'ib-wb-nav', 'aria-label': '科研功能', 'data-onboarding-target': 'workspace-nav' },
    h('div', { className: 'ib-wb-nav-label' }, '研究工具'),
    pluginRows.length && !installedPlugins.size ? h('div', { className: 'ib-wb-nav-hint' }, '尚未安装子插件') : null,
    h('nav', { hidden: !project }, navModules.map(item => h('button', { key: item.id, className: 'ib-wb-nav-item', 'data-module': item.id, 'aria-current': !overviewActive && module.id === item.id && !templates ? 'page' : undefined, title: item.label, onClick: () => navigate(item.id) }, h(Icon, { name: item.icon }), h('span', null, item.label))),
@@ -539,7 +563,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
     schoolHost ? h('button', { type: 'button', className: 'ib-btn', 'data-ibm-normal-escape': true, onClick: enterNormalMode, style: { marginLeft: 12, whiteSpace: 'nowrap' } }, '回到普通模式') : null) : null,
    notice ? h('div', { className: 'ib-wb-alert', role: 'status' }, notice) : null,
    openingProject ? h('div', { className: 'ib-wb-alert', role: 'status' }, '正在打开课题工作区与对话…') : null,
-   overviewActive ? h('div', { className: 'ib-wb-content ib-overlay ib-wb-overview' }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, call })) : null,
+   overviewActive ? h('div', { className: 'ib-wb-content ib-overlay ib-wb-overview' }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, onStartGuide: () => setActiveGuide('overview'), call })) : null,
    h('div', { className: 'ib-wb-content ib-overlay ib-wb-business', hidden: overviewActive || Boolean(activePanel) },
     project ? h('div', { className: 'ib-wb-project-holder' },
      h('div', { className: 'ib-wb-project-seat', hidden: !['literature', 'characterization', 'plotting'].includes(module.id) }, h(Project, { key: project.id, project, call, activeTab: projectTab, workbench: true, plottingHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
@@ -550,7 +574,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
    project && activePanel ? h('div', { className: 'ib-wb-global' }, h('button', { className: 'ib-wb-back ib-btn', onClick: () => layout.selectPanel(null) }, '← 返回工作区'), renderSlot('main', {}, { entryKey: activePanel })) : null,
    h('div', { className: 'ib-wb-resources', 'data-rightbar-col': true, hidden: !project || overviewActive }, renderSlot('rightbar', { width: resourceWidth, viewportWidth: Math.max(800, window.innerWidth), canShow: Boolean(project) }))),
   h('div', { className: 'ib-wb-resize', hidden: !project || overviewActive, role: 'separator', 'aria-label': '调整对话宽度', 'aria-orientation': 'vertical', tabIndex: 0, onPointerDown: resize, onPointerUp: event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }, onKeyDown: event => { if (['ArrowLeft', 'ArrowRight'].includes(event.key)) { event.preventDefault(); setChatWidth(width => Math.max(320, Math.min(620, width + (event.key === 'ArrowLeft' ? 24 : -24)))); } } }),
-  h('aside', { className: 'ib-wb-chat', 'aria-label': 'LLM 对话', 'data-dragging':chatDragging?'true':undefined, hidden: !project || overviewActive || chatHidden || knowledgeActive },
+  h('aside', { className: 'ib-wb-chat', 'aria-label': 'LLM 对话', 'data-onboarding-target': 'workspace-chat', 'data-dragging':chatDragging?'true':undefined, hidden: !project || overviewActive || chatHidden || knowledgeActive },
    h('div', { className: 'ib-wb-chat-empty', hidden: Boolean(project) }, '打开或新建项目后，在这里与科研助手协作。'),
    h('div', { className: 'ib-wb-conversation', hidden: !project },knowledgeActive?null:renderSlot('main', {}, { entryKey: 'conversation' }))),
   createOpen ? h(CreateProjectModal, { onClose: () => setCreateOpen(false), onCreate: createProject }) : null,
@@ -561,6 +585,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
     h('div', { style: { display: 'flex', gap: '10px', justifyContent: 'flex-end' } },
      h('button', { className: 'ib-btn', disabled: installRestarting, onClick: () => setInstallRestart(false) }, '稍后'),
      h('button', { className: 'ib-btn', 'data-primary': true, disabled: installRestarting, onClick: () => void restartApp() }, installRestarting ? '正在重启…' : '立即重启')))) : null,
+  h(OnboardingGuide, { stage: activeGuide, active: Boolean(activeGuide) && !guideBlocked, onFinish: finishGuide, onSkip: finishGuide }),
   h('div', { className: 'ib-wb-overlays', 'data-shell-overlay': true }, renderSlot('shell.overlay', {})),
   h('div', { className: 'ib-wb-leading' }, renderSlot('shell.leading', {})));
 }

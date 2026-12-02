@@ -14,7 +14,8 @@ const ICONS = {
 	file: 'M14 3H5v18h14V8l-5-5Zm0 0v6h5',
 	plus: 'M12 5v14M5 12h14',
 	check: 'm5 12 4 4 10-10',
-	pulse: 'M3 12h4l2-5 4 10 2-5h6'
+	pulse: 'M3 12h4l2-5 4 10 2-5h6',
+	compass: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm4.2-14.2-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z'
 };
 
 function Svg({ name, size = 18 }) {
@@ -42,7 +43,7 @@ function TreeRow({ level = 0, icon, children, badge, strong }) {
 		badge ? h('span', { className: 'ib-overview-entry-badge' }, badge) : null);
 }
 
-export function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, call }) {
+export function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, onStartGuide, call }) {
 	const [duOpen, setDuOpen] = useState(false);
 	const enabledCount = rows.filter(row => row.enabled).length;
 	const toolRow = tool => rows.find(row => row.id === tool.plugin);
@@ -53,13 +54,15 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 				h('h1', null, '课题概览'),
 				h('p', null, '从一个课题开始，连接你的科研工作。')),
 			h('div', { className: 'ib-overview-actions' },
-				h('button', { type: 'button', className: 'ib-btn ib-overview-diag', disabled: !call, onClick: () => setDuOpen(true) }, h(Svg, { name: 'pulse', size: 16 }), '诊断与更新'),
-				h('button', { type: 'button', className: 'ib-btn', 'data-primary': true, onClick: onCreate }, h(Svg, { name: 'plus', size: 16 }), '新建课题'),
-				h('button', { type: 'button', className: 'ib-btn', onClick: onChoose }, h(Svg, { name: 'folder', size: 16 }), '选择课题'))),
+				onStartGuide ? h('button', { type: 'button', className: 'ib-btn', 'data-onboarding-trigger': 'overview', onClick: onStartGuide }, h(Svg, { name: 'compass', size: 16 }), '新手指引') : null,
+				h('button', { type: 'button', className: 'ib-btn ib-overview-diag', 'data-onboarding-target': 'overview-diag', disabled: !call, onClick: () => setDuOpen(true) }, h(Svg, { name: 'pulse', size: 16 }), '诊断与更新'),
+				h('span', { className: 'ib-overview-project-actions', 'data-onboarding-target': 'overview-project-actions' },
+					h('button', { type: 'button', className: 'ib-btn', 'data-primary': true, onClick: onCreate }, h(Svg, { name: 'plus', size: 16 }), '新建课题'),
+					h('button', { type: 'button', className: 'ib-btn', onClick: onChoose }, h(Svg, { name: 'folder', size: 16 }), '选择课题')))),
 		h('div', { className: 'ib-overview-grid' },
 			h('div', { className: 'ib-overview-main' },
 				h('img', { className: 'ib-overview-banner', src: OVERVIEW_BANNER, alt: '欢迎使用 iBM Lab：让科研工作，有条不紊', draggable: false }),
-				h('section', { className: 'ib-overview-card' },
+				h('section', { className: 'ib-overview-card', 'data-onboarding-target': 'overview-tools' },
 					h('div', { className: 'ib-overview-tools-head' },
 						h('div', null,
 							h('h2', null, '按需扩展你的科研工具'),
@@ -84,7 +87,7 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 										? h('button', { type: 'button', className: 'ib-overview-add', disabled: true }, '已添加')
 										: h('button', { type: 'button', className: 'ib-overview-add', 'data-add': tool.plugin, disabled: installing, onClick: () => onAdd(row ?? { id: tool.plugin, name: tool.title, installed: false }) }, h(Svg, { name: 'plus', size: 14 }), installing ? '处理中…' : row?.updateAvailable ? '更新到 ' + row.availableVersion : '添加')));
 					})))),
-			h('aside', { className: 'ib-overview-card ib-overview-org' },
+			h('aside', { className: 'ib-overview-card ib-overview-org', 'data-onboarding-target': 'overview-org' },
 				h('h2', null, '课题如何组织？'),
 				h('p', null, '一个课题文件，关联一个资料文件夹。'),
 				h('div', { className: 'ib-overview-tree' },
