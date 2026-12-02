@@ -3286,6 +3286,38 @@ var plottingCss = `
 .ib-plot-main-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
 `;
 
+// client/src/onboarding.css.js
+var onboardingCss = `
+.ib-guide-layer{position:fixed;inset:0;z-index:9500;pointer-events:auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif}
+.ib-guide-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.56);transition:opacity .2s ease}
+.ib-guide-spotlight{position:fixed;border-radius:12px;border:2px solid var(--ib-accent,#0f9d76);box-shadow:0 0 0 9999px rgba(15,23,42,.56),0 0 0 4px color-mix(in srgb,var(--ib-accent,#0f9d76) 28%,transparent);pointer-events:none;transition:top .22s ease,left .22s ease,width .22s ease,height .22s ease}
+.ib-guide-card{position:fixed;width:min(368px,calc(100vw - 32px));border:1px solid var(--ib-line,#d8e4e0);border-radius:14px;background:var(--ib-bg,#ffffff);color:var(--ib-text,#0f172a);padding:16px 18px 15px;box-sizing:border-box;box-shadow:0 22px 56px rgba(15,23,42,.28);transition:top .22s ease,left .22s ease}
+.ib-guide-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.ib-guide-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--ib-accent-soft,#e7f8f1);color:var(--ib-accent-ink,#0f766e);font-size:12px;font-weight:650;line-height:1.3}
+.ib-guide-head-right{display:flex;align-items:center;gap:8px;flex:none}
+.ib-guide-count{font-size:12px;color:var(--ib-soft,#64748b);font-variant-numeric:tabular-nums}
+.ib-guide-close{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--ib-hair,var(--ib-line,#e2e8f0));border-radius:8px;background:transparent;color:var(--ib-soft,#64748b);cursor:pointer;font-size:15px;line-height:1;padding:0}
+.ib-guide-close:hover{background:var(--ib-hover,rgba(15,23,42,.05));color:var(--ib-text,#0f172a)}
+.ib-guide-title{margin:0 0 7px;font-size:17px;font-weight:700;line-height:1.35;color:var(--ib-text,#0f172a)}
+.ib-guide-body{margin:0;font-size:13.5px;line-height:1.68;color:var(--ib-soft,#475569)}
+.ib-guide-dots{display:flex;align-items:center;gap:6px;margin:14px 0 12px}
+.ib-guide-dot{width:7px;height:7px;border-radius:999px;background:var(--ib-line,#cbd5e1);transition:width .18s ease,background .18s ease}
+.ib-guide-dot[data-active=true]{width:20px;background:var(--ib-accent,#0f9d76)}
+.ib-guide-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ib-guide-skip{border:0;background:none;color:var(--ib-soft,#64748b);font:inherit;font-size:13px;cursor:pointer;padding:6px 4px}
+.ib-guide-skip:hover{color:var(--ib-text,#0f172a)}
+.ib-guide-actions{display:flex;align-items:center;gap:8px}
+.ib-guide-btn{border:1px solid var(--ib-line,#cbd5e1);border-radius:9px;background:var(--ib-panel,#f8fafc);color:var(--ib-text,#0f172a);font:inherit;font-size:13px;font-weight:550;padding:7px 13px;cursor:pointer;white-space:nowrap}
+.ib-guide-btn:hover:not(:disabled){border-color:var(--ib-accent,#0f9d76);color:var(--ib-accent-ink,#0f766e)}
+.ib-guide-btn:disabled{opacity:.45;cursor:not-allowed}
+.ib-guide-btn[data-primary=true]{border-color:var(--ib-accent,#0f9d76);background:var(--ib-accent,#0f9d76);color:#ffffff;font-weight:650}
+.ib-guide-btn[data-primary=true]:hover:not(:disabled){filter:brightness(.94);color:#ffffff}
+.ib-overview-project-actions{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ib-wb-guide-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ib-hair,var(--ib-line));background:var(--ib-bg);color:var(--ib-soft);border-radius:8px;padding:6px 11px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;margin-right:8px}
+.ib-wb-guide-btn:hover{border-color:var(--ib-accent);color:var(--ib-accent-ink);background:var(--ib-accent-soft)}
+@media (prefers-reduced-motion:reduce){.ib-guide-backdrop,.ib-guide-spotlight,.ib-guide-card,.ib-guide-dot{transition:none}}
+`;
+
 // client/src/styles.js
 function injectStyles() {
   let css = [
@@ -3359,6 +3391,7 @@ function injectStyles() {
   css += plottingCss;
   css += reagentsCss;
   css += knowledgeCss;
+  css += onboardingCss;
   if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=dsh-lab-agent]") === null) {
     const style = document.createElement("style");
     style.dataset.pluginCss = "dsh-lab-agent";
@@ -29466,7 +29499,7 @@ function translationPrompt(request, translationId) {
 }
 
 // client/src/workbench.js
-var import_react31 = require("react");
+var import_react32 = require("react");
 
 // client/src/project-file-home.js
 var import_react25 = require("react");
@@ -30255,7 +30288,8 @@ var ICONS2 = {
   file: "M14 3H5v18h14V8l-5-5Zm0 0v6h5",
   plus: "M12 5v14M5 12h14",
   check: "m5 12 4 4 10-10",
-  pulse: "M3 12h4l2-5 4 10 2-5h6"
+  pulse: "M3 12h4l2-5 4 10 2-5h6",
+  compass: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm4.2-14.2-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z"
 };
 function Svg2({ name, size = 18 }) {
   return h("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: ICONS2[name] }));
@@ -30281,7 +30315,7 @@ function TreeRow({ level = 0, icon: icon2, children, badge, strong }) {
     badge ? h("span", { className: "ib-overview-entry-badge" }, badge) : null
   );
 }
-function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, call }) {
+function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, onStartGuide, call }) {
   const [duOpen, setDuOpen] = (0, import_react27.useState)(false);
   const enabledCount = rows.filter((row2) => row2.enabled).length;
   const toolRow = (tool) => rows.find((row2) => row2.id === tool.plugin);
@@ -30301,9 +30335,14 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
       h(
         "div",
         { className: "ib-overview-actions" },
-        h("button", { type: "button", className: "ib-btn ib-overview-diag", disabled: !call, onClick: () => setDuOpen(true) }, h(Svg2, { name: "pulse", size: 16 }), "诊断与更新"),
-        h("button", { type: "button", className: "ib-btn", "data-primary": true, onClick: onCreate }, h(Svg2, { name: "plus", size: 16 }), "新建课题"),
-        h("button", { type: "button", className: "ib-btn", onClick: onChoose }, h(Svg2, { name: "folder", size: 16 }), "选择课题")
+        onStartGuide ? h("button", { type: "button", className: "ib-btn", "data-onboarding-trigger": "overview", onClick: onStartGuide }, h(Svg2, { name: "compass", size: 16 }), "新手指引") : null,
+        h("button", { type: "button", className: "ib-btn ib-overview-diag", "data-onboarding-target": "overview-diag", disabled: !call, onClick: () => setDuOpen(true) }, h(Svg2, { name: "pulse", size: 16 }), "诊断与更新"),
+        h(
+          "span",
+          { className: "ib-overview-project-actions", "data-onboarding-target": "overview-project-actions" },
+          h("button", { type: "button", className: "ib-btn", "data-primary": true, onClick: onCreate }, h(Svg2, { name: "plus", size: 16 }), "新建课题"),
+          h("button", { type: "button", className: "ib-btn", onClick: onChoose }, h(Svg2, { name: "folder", size: 16 }), "选择课题")
+        )
       )
     ),
     h(
@@ -30315,7 +30354,7 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
         h("img", { className: "ib-overview-banner", src: OVERVIEW_BANNER, alt: "欢迎使用 iBM Lab：让科研工作，有条不紊", draggable: false }),
         h(
           "section",
-          { className: "ib-overview-card" },
+          { className: "ib-overview-card", "data-onboarding-target": "overview-tools" },
           h(
             "div",
             { className: "ib-overview-tools-head" },
@@ -30358,7 +30397,7 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
       ),
       h(
         "aside",
-        { className: "ib-overview-card ib-overview-org" },
+        { className: "ib-overview-card ib-overview-org", "data-onboarding-target": "overview-org" },
         h("h2", null, "课题如何组织？"),
         h("p", null, "一个课题文件，关联一个资料文件夹。"),
         h(
@@ -31149,6 +31188,413 @@ function WorkbenchAccount({ ctx }) {
   );
 }
 
+// client/src/onboarding-guide.js
+var import_react31 = require("react");
+
+// client/src/onboarding-state.js
+var ONBOARDING_STORAGE_KEY = "ib-onboarding:v1";
+var MEMORY_STATE_KEY = Symbol.for("ibm.lab:onboarding-state");
+var ONBOARDING_STAGES = Object.freeze({
+  overview: Object.freeze({
+    id: "overview",
+    badge: "新手指引 · 课题概览",
+    steps: Object.freeze([
+      Object.freeze({
+        id: "overview-project-actions",
+        target: '[data-onboarding-target="overview-project-actions"]',
+        title: "第一步：新建或打开课题",
+        body: "点击「新建课题」创建独立课题目录，或点击「选择课题」打开已有的 .ibmproject 文件。每个课题都会自动绑定专属工作区与核心记忆。",
+        placement: "bottom"
+      }),
+      Object.freeze({
+        id: "overview-tools",
+        target: '[data-onboarding-target="overview-tools"]',
+        title: "按需扩展科研工具",
+        body: "文献阅读、RAG 知识库、试剂管理、核磁解析与科研绘图均可按需安装或更新，只保留当前研究真正需要的模块。",
+        placement: "top"
+      }),
+      Object.freeze({
+        id: "overview-org",
+        target: '[data-onboarding-target="overview-org"]',
+        title: "一课题一文件夹，资料不散乱",
+        body: "通过 .ibmproject 入口文件统一组织文献、实验数据、分析结果与跨会话共享的「项目记忆.md」，随时可一键打开本地目录。",
+        placement: "left"
+      }),
+      Object.freeze({
+        id: "overview-diag",
+        target: '[data-onboarding-target="overview-diag"]',
+        title: "环境自检与版本更新",
+        body: "遇到环境依赖异常或有新版本发布时，点击「诊断与更新」即可一键检查 Python/组件状态并更新母插件与子插件。",
+        placement: "bottom"
+      }),
+      Object.freeze({
+        id: "overview-mode-switch",
+        target: '[data-onboarding-target="mode-switch"]',
+        title: "随时切回普通模式",
+        body: "点击左下角「普通模式」可随时返回词元工坊默认界面，当前课题与对话进度都会完整保留。",
+        placement: "right"
+      })
+    ])
+  }),
+  workspace: Object.freeze({
+    id: "workspace",
+    badge: "新手指引 · 课题工作台",
+    steps: Object.freeze([
+      Object.freeze({
+        id: "workspace-nav",
+        target: '[data-onboarding-target="workspace-nav"]',
+        title: "切换与管理研究工具",
+        body: "在左侧导航栏切换已安装的科研工具；点击底部「+ 添加可选功能」可随时启用、停用或拖拽调整工具顺序。",
+        placement: "right"
+      }),
+      Object.freeze({
+        id: "workspace-chat",
+        target: '[data-onboarding-target="workspace-chat"]',
+        fallbackTarget: '[data-onboarding-target="workspace-chat-toggle"]',
+        title: "科研助手与课题深度联动",
+        body: "对话栏已自动关联当前课题工作区与「项目记忆.md」，支持直接拖入文件提问；也可通过顶栏按钮或分隔条展开、收起与调宽。",
+        placement: "left"
+      }),
+      Object.freeze({
+        id: "workspace-brand",
+        target: '[data-onboarding-target="workspace-brand"]',
+        title: "随时返回课题概览",
+        body: "需要切换课题、查看目录结构或安装新工具时，点击左上角「iBM Lab」即可回到课题概览页。",
+        placement: "bottom"
+      })
+    ])
+  })
+});
+function defaultState() {
+  return { overview: false, workspace: false };
+}
+function normalizeState(raw) {
+  if (!raw || typeof raw !== "object") return defaultState();
+  return {
+    overview: raw.overview === true,
+    workspace: raw.workspace === true
+  };
+}
+function resolveStorage(storage) {
+  if (storage !== void 0) return storage;
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+function readMemoryState() {
+  return normalizeState(globalThis[MEMORY_STATE_KEY]);
+}
+function writeMemoryState(state5) {
+  globalThis[MEMORY_STATE_KEY] = normalizeState(state5);
+}
+function readOnboardingState(storage) {
+  const store3 = resolveStorage(storage);
+  if (store3) {
+    try {
+      const raw = store3.getItem(ONBOARDING_STORAGE_KEY);
+      if (raw) {
+        const parsed = normalizeState(JSON.parse(raw));
+        writeMemoryState(parsed);
+        return parsed;
+      }
+    } catch {
+    }
+  }
+  return readMemoryState();
+}
+function writeOnboardingState(nextState, storage) {
+  const normalized = normalizeState(nextState);
+  writeMemoryState(normalized);
+  const store3 = resolveStorage(storage);
+  if (store3) {
+    try {
+      store3.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+    }
+  }
+  return normalized;
+}
+function markOnboardingStageDone(stage, storage) {
+  if (!(stage in ONBOARDING_STAGES)) return readOnboardingState(storage);
+  const current = readOnboardingState(storage);
+  return writeOnboardingState({ ...current, [stage]: true }, storage);
+}
+function shouldAutoStartStage(stage, storage) {
+  if (!(stage in ONBOARDING_STAGES)) return false;
+  const state5 = readOnboardingState(storage);
+  return state5[stage] !== true;
+}
+function resolveVisibleSteps(stage, isTargetVisible) {
+  const config2 = ONBOARDING_STAGES[stage];
+  if (!config2) return [];
+  if (typeof isTargetVisible !== "function") return [...config2.steps];
+  const visible = config2.steps.filter(
+    (step) => isTargetVisible(step.target) || (step.fallbackTarget ? isTargetVisible(step.fallbackTarget) : false)
+  );
+  return visible.length > 0 ? visible : [...config2.steps];
+}
+function computePopoverLayout(targetRect, viewport, popover, preferred = "bottom") {
+  const vw = Math.max(320, Number(viewport?.width) || 1280);
+  const vh = Math.max(240, Number(viewport?.height) || 800);
+  const pw = Math.min(vw - 24, Math.max(220, Number(popover?.width) || 340));
+  const ph = Math.min(vh - 24, Math.max(140, Number(popover?.height) || 220));
+  const margin = 16;
+  const gap = 14;
+  if (!targetRect || targetRect.width <= 0 || targetRect.height <= 0) {
+    return {
+      top: Math.round(Math.max(margin, (vh - ph) / 2)),
+      left: Math.round(Math.max(margin, (vw - pw) / 2)),
+      placement: "center"
+    };
+  }
+  const clamp2 = (value, min, max) => Math.max(min, Math.min(max, value));
+  const rectRight = targetRect.left + targetRect.width;
+  const rectBottom = targetRect.top + targetRect.height;
+  const candidates = {
+    bottom: {
+      fits: rectBottom + gap + ph + margin <= vh,
+      top: rectBottom + gap,
+      left: targetRect.left + (targetRect.width - pw) / 2
+    },
+    top: {
+      fits: targetRect.top - gap - ph - margin >= 0,
+      top: targetRect.top - gap - ph,
+      left: targetRect.left + (targetRect.width - pw) / 2
+    },
+    right: {
+      fits: rectRight + gap + pw + margin <= vw,
+      top: targetRect.top + (targetRect.height - ph) / 2,
+      left: rectRight + gap
+    },
+    left: {
+      fits: targetRect.left - gap - pw - margin >= 0,
+      top: targetRect.top + (targetRect.height - ph) / 2,
+      left: targetRect.left - gap - pw
+    }
+  };
+  const order = [preferred, "bottom", "top", "right", "left"].filter(
+    (item, index2, list) => item in candidates && list.indexOf(item) === index2
+  );
+  const chosen = order.find((key3) => candidates[key3].fits) ?? order[0];
+  const pos = candidates[chosen];
+  return {
+    top: Math.round(clamp2(pos.top, margin, Math.max(margin, vh - ph - margin))),
+    left: Math.round(clamp2(pos.left, margin, Math.max(margin, vw - pw - margin))),
+    placement: chosen
+  };
+}
+
+// client/src/onboarding-guide.js
+function findVisibleElement(selector) {
+  if (!selector || typeof document?.querySelector !== "function") return null;
+  const element = document.querySelector(selector);
+  if (!element || typeof element.getBoundingClientRect !== "function") return null;
+  const style = typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+  if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return null;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return element;
+}
+function measureStepRect(step) {
+  if (!step) return null;
+  const element = findVisibleElement(step.target) || (step.fallbackTarget ? findVisibleElement(step.fallbackTarget) : null);
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  const pad = 6;
+  return {
+    element,
+    rect: {
+      top: Math.max(4, rect.top - pad),
+      left: Math.max(4, rect.left - pad),
+      width: rect.width + pad * 2,
+      height: rect.height + pad * 2
+    }
+  };
+}
+function OnboardingGuide({ stage, active, onFinish, onSkip }) {
+  const stageConfig = stage ? ONBOARDING_STAGES[stage] : null;
+  const [index2, setIndex] = (0, import_react31.useState)(0);
+  const [targetRect, setTargetRect] = (0, import_react31.useState)(null);
+  const [popoverSize, setPopoverSize] = (0, import_react31.useState)({ width: 368, height: 220 });
+  const [viewport, setViewport] = (0, import_react31.useState)(() => ({
+    width: typeof window !== "undefined" ? window.innerWidth : 1280,
+    height: typeof window !== "undefined" ? window.innerHeight : 800
+  }));
+  const cardRef = (0, import_react31.useRef)(null);
+  const steps = (0, import_react31.useMemo)(() => {
+    if (!active || !stageConfig) return [];
+    return resolveVisibleSteps(stage, (selector) => Boolean(findVisibleElement(selector)));
+  }, [active, stage, stageConfig]);
+  (0, import_react31.useEffect)(() => {
+    if (active) setIndex(0);
+  }, [active, stage]);
+  const safeIndex = Math.min(index2, Math.max(0, steps.length - 1));
+  const step = steps[safeIndex] ?? null;
+  const syncPosition = (0, import_react31.useCallback)((shouldScroll = false) => {
+    if (!active || !step) return;
+    const measured = measureStepRect(step);
+    if (shouldScroll && measured?.element && typeof measured.element.scrollIntoView === "function") {
+      try {
+        measured.element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      } catch {
+        measured.element.scrollIntoView();
+      }
+    }
+    const after = shouldScroll ? measureStepRect(step) : measured;
+    setTargetRect(after ? after.rect : null);
+    if (typeof window !== "undefined") {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    }
+    if (cardRef.current) {
+      const box = cardRef.current.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) {
+        setPopoverSize({ width: box.width, height: box.height });
+      }
+    }
+  }, [active, step]);
+  (0, import_react31.useEffect)(() => {
+    if (!active || !step) return;
+    syncPosition(true);
+    let raf = 0;
+    const schedule = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => syncPosition(false));
+    };
+    const settle2 = setTimeout(() => syncPosition(false), 260);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(settle2);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+    };
+  }, [active, step, syncPosition]);
+  const handleNext = (0, import_react31.useCallback)(() => {
+    if (safeIndex + 1 >= steps.length) {
+      onFinish?.(stage);
+      return;
+    }
+    setIndex((prev) => Math.min(steps.length - 1, prev + 1));
+  }, [safeIndex, steps.length, onFinish, stage]);
+  const handlePrev = (0, import_react31.useCallback)(() => {
+    setIndex((prev) => Math.max(0, prev - 1));
+  }, []);
+  const handleSkip = (0, import_react31.useCallback)(() => {
+    onSkip?.(stage);
+  }, [onSkip, stage]);
+  (0, import_react31.useEffect)(() => {
+    if (!active || !step) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        handleSkip();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        handleNext();
+      } else if (event.key === "ArrowLeft" && safeIndex > 0) {
+        event.preventDefault();
+        handlePrev();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [active, step, safeIndex, handleNext, handlePrev, handleSkip]);
+  if (!active || !stageConfig || !step) return null;
+  const layout = computePopoverLayout(targetRect, viewport, popoverSize, step.placement);
+  const isLast = safeIndex + 1 >= steps.length;
+  return h(
+    "div",
+    {
+      className: "ib-guide-layer",
+      "data-onboarding-stage": stage,
+      "data-onboarding-step": step.id,
+      onClick: (event) => {
+        if (event.target === event.currentTarget) handleSkip();
+      }
+    },
+    targetRect ? h("div", {
+      className: "ib-guide-spotlight",
+      "aria-hidden": true,
+      style: {
+        top: `${targetRect.top}px`,
+        left: `${targetRect.left}px`,
+        width: `${targetRect.width}px`,
+        height: `${targetRect.height}px`
+      }
+    }) : h("div", { className: "ib-guide-backdrop", "aria-hidden": true }),
+    h(
+      "section",
+      {
+        ref: cardRef,
+        className: "ib-guide-card",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": `${stageConfig.badge}：${step.title}`,
+        "data-placement": layout.placement,
+        style: { top: `${layout.top}px`, left: `${layout.left}px` }
+      },
+      h(
+        "div",
+        { className: "ib-guide-head" },
+        h("span", { className: "ib-guide-badge" }, stageConfig.badge),
+        h(
+          "div",
+          { className: "ib-guide-head-right" },
+          h("span", { className: "ib-guide-count" }, `${safeIndex + 1} / ${steps.length}`),
+          h("button", {
+            type: "button",
+            className: "ib-guide-close",
+            title: "关闭指引",
+            "aria-label": "关闭指引",
+            onClick: handleSkip
+          }, "×")
+        )
+      ),
+      h("h3", { className: "ib-guide-title" }, step.title),
+      h("p", { className: "ib-guide-body" }, step.body),
+      h(
+        "div",
+        { className: "ib-guide-dots", "aria-hidden": true },
+        steps.map((item, idx) => h("span", {
+          key: item.id,
+          className: "ib-guide-dot",
+          "data-active": idx === safeIndex ? "true" : void 0
+        }))
+      ),
+      h(
+        "div",
+        { className: "ib-guide-foot" },
+        h("button", {
+          type: "button",
+          className: "ib-guide-skip",
+          "data-onboarding-skip": true,
+          onClick: handleSkip
+        }, "跳过指引"),
+        h(
+          "div",
+          { className: "ib-guide-actions" },
+          safeIndex > 0 ? h("button", {
+            type: "button",
+            className: "ib-guide-btn",
+            "data-onboarding-prev": true,
+            onClick: handlePrev
+          }, "上一步") : null,
+          h("button", {
+            type: "button",
+            className: "ib-guide-btn",
+            "data-primary": "true",
+            "data-onboarding-next": true,
+            onClick: handleNext
+          }, isLast ? "完成" : "下一步")
+        )
+      )
+    )
+  );
+}
+
 // client/src/workbench.js
 var WORKBENCH_MODULES = [
   { id: "literature", label: "文献阅读", icon: "book", caption: "检索、阅读与整理研究文献" },
@@ -31173,7 +31619,7 @@ function Icon({ name }) {
   return h("svg", { viewBox: "0 0 24 24", width: 19, height: 19, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: paths[name] || paths.file }));
 }
 function NormalModeSwitch() {
-  const [hover, setHover] = (0, import_react31.useState)(false);
+  const [hover, setHover] = (0, import_react32.useState)(false);
   return h(
     "button",
     {
@@ -31182,6 +31628,7 @@ function NormalModeSwitch() {
       title: "普通模式",
       "aria-label": "普通模式",
       "data-shell-mode": "normal",
+      "data-onboarding-target": "mode-switch",
       onClick: enterNormalMode,
       onMouseEnter: () => setHover(true),
       onMouseLeave: () => setHover(false),
@@ -31254,7 +31701,7 @@ function PolishingPlaceholder() {
   );
 }
 function SettingsModal({ title: title2, onClose, children }) {
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const onKey = (event) => {
       if (event.key === "Escape") onClose();
     };
@@ -31275,14 +31722,14 @@ function SettingsModal({ title: title2, onClose, children }) {
   );
 }
 function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
-  const [data, setData] = (0, import_react31.useState)(null);
-  const [error62, setError] = (0, import_react31.useState)("");
-  const [busy, setBusy] = (0, import_react31.useState)(false);
-  const [dirty, setDirty] = (0, import_react31.useState)(false);
-  const [askRestart, setAskRestart] = (0, import_react31.useState)(false);
-  const [restarting, setRestarting] = (0, import_react31.useState)(false);
-  const [dragId, setDragId] = (0, import_react31.useState)(null);
-  (0, import_react31.useEffect)(() => {
+  const [data, setData] = (0, import_react32.useState)(null);
+  const [error62, setError] = (0, import_react32.useState)("");
+  const [busy, setBusy] = (0, import_react32.useState)(false);
+  const [dirty, setDirty] = (0, import_react32.useState)(false);
+  const [askRestart, setAskRestart] = (0, import_react32.useState)(false);
+  const [restarting, setRestarting] = (0, import_react32.useState)(false);
+  const [dragId, setDragId] = (0, import_react32.useState)(null);
+  (0, import_react32.useEffect)(() => {
     let alive = true;
     Promise.resolve(call("plugins_list")).then((value) => {
       if (alive) setData(value);
@@ -31418,9 +31865,9 @@ function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
 }
 function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback = false }) {
   const { controller, call, ctx, layout, sidebarRight, launchProject, deleteProject } = runtime2;
-  const [project, setProject] = (0, import_react31.useState)(controller.get);
+  const [project, setProject] = (0, import_react32.useState)(controller.get);
   const [moduleId, setModuleId] = useProjectViewValue(project?.id || "_home", "workbench-module", "literature");
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (!project?.id || project.workspacePath) return;
     let alive = true;
     call("projects_get", { request: { id: project.id } }).then((value) => {
@@ -31431,11 +31878,11 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       alive = false;
     };
   }, [controller, call, project?.id, project?.workspacePath]);
-  const [pluginModules, setPluginModules] = (0, import_react31.useState)(() => listWorkbenchModules());
-  const [pluginOrder, setPluginOrder] = (0, import_react31.useState)([]);
-  (0, import_react31.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);
-  (0, import_react31.useEffect)(() => subscribePluginSwitches(() => setPluginModules(listWorkbenchModules())), []);
-  (0, import_react31.useEffect)(() => {
+  const [pluginModules, setPluginModules] = (0, import_react32.useState)(() => listWorkbenchModules());
+  const [pluginOrder, setPluginOrder] = (0, import_react32.useState)([]);
+  (0, import_react32.useEffect)(() => subscribeWorkbenchModules(() => setPluginModules(listWorkbenchModules())), []);
+  (0, import_react32.useEffect)(() => subscribePluginSwitches(() => setPluginModules(listWorkbenchModules())), []);
+  (0, import_react32.useEffect)(() => {
     let alive = true;
     Promise.resolve(call("plugins_list")).then((value) => {
       if (!alive || !value) return;
@@ -31465,13 +31912,13 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const pluginPanel = pluginModules.find((item) => item.id === module2.id && typeof item.render === "function" && (item.override === true || !WORKBENCH_MODULES.some((builtin) => builtin.id === item.id)));
   const pageTitle = project ? module2.label : "科研项目";
   const [chatHidden, setChatHidden] = useProjectViewValue("_layout", "chat-hidden", false);
-  const [overview, setOverview] = (0, import_react31.useState)(true);
-  const [pluginRows, setPluginRows] = (0, import_react31.useState)([]);
-  const [createOpen, setCreateOpen] = (0, import_react31.useState)(false);
-  const [notice, setNotice] = (0, import_react31.useState)("");
-  const [installingId, setInstallingId] = (0, import_react31.useState)("");
-  const [installRestart, setInstallRestart] = (0, import_react31.useState)(false);
-  const [installRestarting, setInstallRestarting] = (0, import_react31.useState)(false);
+  const [overview, setOverview] = (0, import_react32.useState)(true);
+  const [pluginRows, setPluginRows] = (0, import_react32.useState)([]);
+  const [createOpen, setCreateOpen] = (0, import_react32.useState)(false);
+  const [notice, setNotice] = (0, import_react32.useState)("");
+  const [installingId, setInstallingId] = (0, import_react32.useState)("");
+  const [installRestart, setInstallRestart] = (0, import_react32.useState)(false);
+  const [installRestarting, setInstallRestarting] = (0, import_react32.useState)(false);
   const overviewActive = overview || !project;
   const installedPlugins = new Set(pluginRows.filter((row2) => row2.installed).map((row2) => row2.id));
   const navModules = pluginRows.length ? allModules.filter((item) => {
@@ -31479,18 +31926,19 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
     return !key3 || installedPlugins.has(key3);
   }) : allModules;
   const [chatWidth, setChatWidth] = useProjectViewValue("_layout", "chat-width", 380);
-  const [templates, setTemplates] = (0, import_react31.useState)(false);
-  const [optionalOpen, setOptionalOpen] = (0, import_react31.useState)(false);
-  const [openingProject, setOpeningProject] = (0, import_react31.useState)(false);
-  const [chatDragging, setChatDragging] = (0, import_react31.useState)(false);
-  const [resourceWidth, setResourceWidth] = (0, import_react31.useState)(800);
-  const [error62, setError] = (0, import_react31.useState)("");
-  const [selection, setSelection] = (0, import_react31.useState)("");
-  const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react31.useState)(null);
-  const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react31.useState)(null);
-  const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react31.useState)(null);
-  const centerRef = (0, import_react31.useRef)(null);
-  (0, import_react31.useEffect)(() => {
+  const [templates, setTemplates] = (0, import_react32.useState)(false);
+  const [optionalOpen, setOptionalOpen] = (0, import_react32.useState)(false);
+  const [activeGuide, setActiveGuide] = (0, import_react32.useState)(null);
+  const [openingProject, setOpeningProject] = (0, import_react32.useState)(false);
+  const [chatDragging, setChatDragging] = (0, import_react32.useState)(false);
+  const [resourceWidth, setResourceWidth] = (0, import_react32.useState)(800);
+  const [error62, setError] = (0, import_react32.useState)("");
+  const [selection, setSelection] = (0, import_react32.useState)("");
+  const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react32.useState)(null);
+  const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react32.useState)(null);
+  const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react32.useState)(null);
+  const centerRef = (0, import_react32.useRef)(null);
+  (0, import_react32.useEffect)(() => {
     const frame = requestAnimationFrame(() => {
       const content = centerRef.current?.querySelector(".ib-wb-content:not([hidden])");
       if (content) content.scrollTop = 0;
@@ -31500,18 +31948,18 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const activePanel = usePanelInfo((info) => info.activePanelId);
   const knowledgeActive = Boolean(project && module2.id === "knowledge" && !templates && !activePanel);
   const chatVisible = Boolean(project) && !overviewActive && !chatHidden && !knowledgeActive;
-  const [activeSessionId, setActiveSessionId] = (0, import_react31.useState)(() => currentDesktopSessionId(ctx.sessions));
-  (0, import_react31.useEffect)(() => ctx.sessions.list.subscribe(() => setActiveSessionId(currentDesktopSessionId(ctx.sessions))), [ctx]);
-  const currentProject = (0, import_react31.useRef)(project);
+  const [activeSessionId, setActiveSessionId] = (0, import_react32.useState)(() => currentDesktopSessionId(ctx.sessions));
+  (0, import_react32.useEffect)(() => ctx.sessions.list.subscribe(() => setActiveSessionId(currentDesktopSessionId(ctx.sessions))), [ctx]);
+  const currentProject = (0, import_react32.useRef)(project);
   currentProject.current = project;
-  (0, import_react31.useEffect)(() => controller.subscribe(setProject), [controller]);
-  (0, import_react31.useEffect)(() => controller.onShowChat(() => setChatHidden(false)), [controller, setChatHidden]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => controller.subscribe(setProject), [controller]);
+  (0, import_react32.useEffect)(() => controller.onShowChat(() => setChatHidden(false)), [controller, setChatHidden]);
+  (0, import_react32.useEffect)(() => {
     const hide2 = () => setChatHidden(true);
     window.addEventListener("ibm-lab:hide-chat", hide2);
     return () => window.removeEventListener("ibm-lab:hide-chat", hide2);
   }, [setChatHidden]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const originalTitle = document.title;
     document.title = "iBM Lab";
     let revision = 0;
@@ -31542,13 +31990,13 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       if (document.title === "iBM Lab") document.title = originalTitle;
     };
   }, [controller, ctx, call]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const element = centerRef.current;
     const observer = new ResizeObserver((entries) => setResourceWidth(Math.round(entries[0].contentRect.width)));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const root = centerRef.current;
     if (!root) return;
     const isOpen = () => root.querySelector('[data-sidebar-right-panel][data-sidebar-right-open="true"]') !== null;
@@ -31580,10 +32028,10 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       observer.disconnect();
     };
   }, []);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     setSelection("");
   }, [project?.id, module2.id]);
-  const closeResources = (0, import_react31.useCallback)(() => {
+  const closeResources = (0, import_react32.useCallback)(() => {
     if (sidebarRight.isExpanded()) sidebarRight.toggleExpanded();
   }, [sidebarRight]);
   const navigate = (id) => {
@@ -31749,7 +32197,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
       }
     }
   };
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const reopen = (event) => {
       const target = currentProject.current;
       if (!target) return;
@@ -31778,9 +32226,24 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
 ${selection}` }).catch((reason) => setError(reason.message));
   };
   const [projectTab, setProjectTab] = useProjectViewValue(project?.id || "_home", "workbench-project-tab", "literature");
-  (0, import_react31.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (["literature", "characterization", "plotting"].includes(module2.id)) setProjectTab(module2.id);
   }, [module2.id, setProjectTab]);
+  const guideBlocked = createOpen || optionalOpen || templates || installRestart || openingProject || Boolean(activePanel);
+  const targetGuideStage = overviewActive ? "overview" : project ? "workspace" : null;
+  (0, import_react32.useEffect)(() => {
+    if (guideBlocked || !targetGuideStage) return;
+    if (activeGuide && activeGuide !== targetGuideStage) setActiveGuide(null);
+    if (!shouldAutoStartStage(targetGuideStage)) return;
+    const timer = setTimeout(() => {
+      if (shouldAutoStartStage(targetGuideStage)) setActiveGuide(targetGuideStage);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [guideBlocked, targetGuideStage, activeGuide]);
+  const finishGuide = (0, import_react32.useCallback)((stage) => {
+    if (stage) markOnboardingStageDone(stage);
+    setActiveGuide(null);
+  }, []);
   const chatDrag = (event) => {
     if (!isFileDrag(event)) return;
     const inChat = Boolean(event.target.closest?.(".ib-wb-chat"));
@@ -31842,7 +32305,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
     h(
       "header",
       { className: "ib-wb-top" },
-      h("button", { className: "ib-wb-brand", onClick: () => {
+      h("button", { className: "ib-wb-brand", "data-onboarding-target": "workspace-brand", onClick: () => {
         setOverview(true);
         layout.selectPanel(null);
         closeResources();
@@ -31857,11 +32320,19 @@ ${selection}` }).catch((reason) => setError(reason.message));
       project ? h("span", { className: "ib-wb-top-divider" }) : null,
       project ? h("div", { className: "ib-wb-current-project", title: project.name, "aria-label": "当前课题" }, h("span", null, "当前课题"), h("strong", null, project.name)) : null,
       h("span", { className: "ib-wb-top-spacer" }),
+      project && !overviewActive ? h("button", {
+        type: "button",
+        className: "ib-wb-guide-btn",
+        "data-onboarding-trigger": "workspace",
+        title: "重新查看工作台新手指引",
+        onClick: () => setActiveGuide("workspace")
+      }, "新手指引") : null,
       // 顶栏入口：对话收起时打开，对话展开时关闭（课题概览页由页面自己提供新建/选择入口）。
       schoolHost && project && !overviewActive ? h("button", {
         type: "button",
         className: "ib-btn ib-wb-open-chat",
         "data-ibm-open-chat": true,
+        "data-onboarding-target": "workspace-chat-toggle",
         "data-chat-open": chatVisible ? "true" : void 0,
         title: chatVisible ? "关闭当前课题的科研助手对话" : "打开当前课题的科研助手对话",
         onClick: chatVisible ? () => setChatHidden(true) : openAssistantChat,
@@ -31870,7 +32341,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
     ),
     h(
       "aside",
-      { className: "ib-wb-nav", "aria-label": "科研功能" },
+      { className: "ib-wb-nav", "aria-label": "科研功能", "data-onboarding-target": "workspace-nav" },
       h("div", { className: "ib-wb-nav-label" }, "研究工具"),
       pluginRows.length && !installedPlugins.size ? h("div", { className: "ib-wb-nav-hint" }, "尚未安装子插件") : null,
       h(
@@ -31905,7 +32376,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
       ) : null,
       notice ? h("div", { className: "ib-wb-alert", role: "status" }, notice) : null,
       openingProject ? h("div", { className: "ib-wb-alert", role: "status" }, "正在打开课题工作区与对话…") : null,
-      overviewActive ? h("div", { className: "ib-wb-content ib-overlay ib-wb-overview" }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, call })) : null,
+      overviewActive ? h("div", { className: "ib-wb-content ib-overlay ib-wb-overview" }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, onStartGuide: () => setActiveGuide("overview"), call })) : null,
       h(
         "div",
         { className: "ib-wb-content ib-overlay ib-wb-business", hidden: overviewActive || Boolean(activePanel) },
@@ -31937,7 +32408,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
     } }),
     h(
       "aside",
-      { className: "ib-wb-chat", "aria-label": "LLM 对话", "data-dragging": chatDragging ? "true" : void 0, hidden: !project || overviewActive || chatHidden || knowledgeActive },
+      { className: "ib-wb-chat", "aria-label": "LLM 对话", "data-onboarding-target": "workspace-chat", "data-dragging": chatDragging ? "true" : void 0, hidden: !project || overviewActive || chatHidden || knowledgeActive },
       h("div", { className: "ib-wb-chat-empty", hidden: Boolean(project) }, "打开或新建项目后，在这里与科研助手协作。"),
       h("div", { className: "ib-wb-conversation", hidden: !project }, knowledgeActive ? null : renderSlot("main", {}, { entryKey: "conversation" }))
     ),
@@ -31958,11 +32429,12 @@ ${selection}` }).catch((reason) => setError(reason.message));
         )
       )
     ) : null,
+    h(OnboardingGuide, { stage: activeGuide, active: Boolean(activeGuide) && !guideBlocked, onFinish: finishGuide, onSkip: finishGuide }),
     h("div", { className: "ib-wb-overlays", "data-shell-overlay": true }, renderSlot("shell.overlay", {})),
     h("div", { className: "ib-wb-leading" }, renderSlot("shell.leading", {}))
   );
 }
-var WorkbenchFrameBoundary = class extends import_react31.Component {
+var WorkbenchFrameBoundary = class extends import_react32.Component {
   constructor(props) {
     super(props);
     this.state = { error: null };
@@ -32011,8 +32483,8 @@ function registerRootWorkbench(ctx, runtime2) {
 }
 
 // client/src/tokenworks-launcher.js
-var import_react32 = __toESM(require("react"), 1);
-var h2 = import_react32.default.createElement;
+var import_react33 = __toESM(require("react"), 1);
+var h2 = import_react33.default.createElement;
 function FlaskIcon({ size = 19 }) {
   return h2("svg", {
     viewBox: "0 0 24 24",
@@ -32043,7 +32515,7 @@ function reportMissingWorkbench() {
   setTimeout(check4, 800);
 }
 function ResearchLauncher({ wide = true, t }) {
-  const [hover, setHover] = (0, import_react32.useState)(false);
+  const [hover, setHover] = (0, import_react33.useState)(false);
   const title2 = t("researchMode"), hint = t("researchModeHint");
   const enter = () => {
     setMode("research");
