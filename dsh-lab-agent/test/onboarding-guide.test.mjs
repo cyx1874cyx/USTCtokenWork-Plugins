@@ -143,4 +143,5 @@ test("workbench CSS keeps literature header toolbar beside title when right guid
 		/\[data-ib-guide=open\][^\n]*\.ib-lit-head-slot\{[^}]*flex-basis:100%/
 	);
 	assert.match(workbenchCss, /\.ib-lit-head-slot\{[^}]*position:absolute;left:250px;right:20px;top:44px/);
+	assert.doesNotMatch(workbenchCss, /\.ib-lit-head-slot\{[^}]*overflow/);
 });
