@@ -201,7 +201,7 @@ export function evaluateUpdate({ catalog, currentVersion, hostVersion, mode = "p
 		: null;
 	const artifact = selectArtifact(catalog, mode);
 	const updateAvailable = Boolean(hasNewer && hostCompatible !== false && artifact);
-	const switchable = Boolean(current && available && available !== current && hostCompatible !== false && artifact);
+	const switchable = Boolean(current && available && available !== current && currentChannel !== catalogChannel && hostCompatible !== false && artifact);
 	const reason = !hasNewer ? "latest" : hostCompatible === false ? "host-incompatible" : !artifact ? "artifact-missing" : "available";
 	return {
 		currentVersion: currentVersion ?? null,

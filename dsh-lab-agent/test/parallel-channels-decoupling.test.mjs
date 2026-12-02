@@ -272,3 +272,31 @@ test("MotherUpdater.check preserves legacy DSH_HOME/lab-agent/mother.catalog.jso
 	assert.equal(checked.channels.preview.available, false);
 	assert.equal(checked.rcBlinkEligible, true);
 });
+
+test("MotherUpdater.apply rejects same-channel downgrade even when channel is explicitly passed", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "lab-no-downgrade-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const home = join(root, "home");
+	const profileDir = join(home, "profiles", "ibm-lab");
+	await mkdir(profileDir, { recursive: true });
+	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab", dependencies: { "dsh-lab-agent": "0.8.0-rc.30" } }));
+
+	const staleRcFile = join(root, "stale-rc.json");
+	await writeFile(staleRcFile, JSON.stringify({
+		schema: 1,
+		channel: "rc",
+		package: "dsh-lab-agent",
+		version: "0.0.1-rc.1",
+		modes: { profile: { artifacts: [sampleArtifact()] } },
+	}));
+
+	const updater = new MotherUpdater(null, {
+		home,
+		profileDir,
+		catalogs: { rc: staleRcFile },
+	});
+	await assert.rejects(
+		() => updater.apply({ actions: ["mother"], channel: "rc" }),
+		(err) => err?.code === "latest"
+	);
+});

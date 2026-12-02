@@ -380,7 +380,8 @@ export class MotherUpdater {
 			baseRcVersion: config.baseRcVersion ?? catalog.baseRc ?? null
 		});
 		const extension = this.extensionStatus(extensionCatalog, config);
-		const allowMotherInstall = update.updateAvailable || Boolean(requestedChannel && update.switchable);
+		const isChannelSwitch = Boolean(requestedChannel && requestedChannel !== installedChannel && update.channel !== installedChannel);
+		const allowMotherInstall = update.updateAvailable || Boolean(isChannelSwitch && update.switchable);
 		if (actions.includes("mother") && !allowMotherInstall) {
 			if (update.hostCompatible === false) throw new MotherUpdateError("host-incompatible", "当前宿主版本不在该母插件版本的兼容范围内");
 			throw new MotherUpdateError("latest", "母插件已是最新版本");
