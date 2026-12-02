@@ -247,3 +247,28 @@ test("MotherUpdater.apply uses the same RC extension catalog that check() advert
 	assert.equal(capturedPlan?.extension?.version, "0.12.0");
 	assert.equal(capturedPlan?.extension?.url, "https://example.org/ext-0.12.0.zip");
 });
+
+test("MotherUpdater.check preserves legacy DSH_HOME/lab-agent/mother.catalog.json override", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "lab-legacy-local-catalog-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const home = join(root, "home");
+	const profileDir = join(home, "profiles", "ibm-lab");
+	await mkdir(join(home, "lab-agent"), { recursive: true });
+	await mkdir(profileDir, { recursive: true });
+	await writeFile(join(profileDir, "package.json"), JSON.stringify({ name: "dsh-profile-ibm-lab", dependencies: { "dsh-lab-agent": "0.8.0-rc.30" } }));
+	await writeFile(join(home, "lab-agent", "mother.catalog.json"), JSON.stringify({
+		schema: 1,
+		channel: "rc",
+		package: "dsh-lab-agent",
+		version: "99.1.0-rc.1",
+		modes: { profile: { artifacts: [sampleArtifact()] } },
+	}));
+
+	const updater = new MotherUpdater(null, { home, profileDir });
+	const checked = await updater.check();
+	assert.equal(checked.catalogVersion, "99.1.0-rc.1");
+	assert.equal(checked.channels.rc.available, true);
+	assert.equal(checked.channels.rc.catalogVersion, "99.1.0-rc.1");
+	assert.equal(checked.channels.preview.available, false);
+	assert.equal(checked.rcBlinkEligible, true);
+});

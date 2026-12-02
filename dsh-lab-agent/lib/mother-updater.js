@@ -167,7 +167,8 @@ export class MotherUpdater {
 
 		const catalogsByChannel = { rc: null, preview: null };
 		const errorsByChannel = { rc: null, preview: null };
-		const singleOverride = Boolean((config.catalog || process.env.IBM_LAB_MOTHER_CATALOG) && !config.catalogs);
+		const genericLocalCatalog = join(this.home, "lab-agent", "mother.catalog.json");
+		const singleOverride = Boolean((config.catalog || process.env.IBM_LAB_MOTHER_CATALOG || existsSync(genericLocalCatalog)) && !config.catalogs);
 		if (singleOverride) {
 			const loaded = await this.catalog();
 			const ch = normalizeMotherChannel(loaded.channel, activeChannel);
@@ -365,7 +366,8 @@ export class MotherUpdater {
 		const activeChannel = normalizeMotherChannel(config.channel, installedChannel);
 		const requestedChannel = request.channel ? normalizeMotherChannel(request.channel) : null;
 		const targetChannel = requestedChannel ?? activeChannel;
-		const singleOverride = Boolean((config.catalog || process.env.IBM_LAB_MOTHER_CATALOG) && !config.catalogs);
+		const genericLocalCatalog = join(this.home, "lab-agent", "mother.catalog.json");
+		const singleOverride = Boolean((config.catalog || process.env.IBM_LAB_MOTHER_CATALOG || existsSync(genericLocalCatalog)) && !config.catalogs);
 		const catalog = singleOverride ? await this.catalog() : await this.catalog(targetChannel);
 		const extensionCatalog = !actions.includes("extension") || singleOverride || targetChannel === "rc"
 			? catalog
