@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { h, useProjectViewValue } from "dsh-lab-agent/client-sdk";
+import { fileToBase64, h, useProjectViewValue } from "dsh-lab-agent/client-sdk";
 import {
 	REAGENT_KIND_LABELS,
 	reagentFavoriteKey,
@@ -10,6 +10,26 @@ import {
 	formatReagentClipboardText,
 	formatSourceTime
 } from "./reagents-helpers.js";
+
+function pickWorkbookFile() {
+	return new Promise(resolve => {
+		const input = document.createElement("input");
+		input.type = "file";
+		input.accept = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+		input.style.display = "none";
+		let settled = false;
+		const finish = file => {
+			if (settled) return;
+			settled = true;
+			input.remove();
+			resolve(file ?? null);
+		};
+		input.addEventListener("change", () => finish(input.files?.[0]));
+		input.addEventListener("cancel", () => finish(null));
+		document.body.appendChild(input);
+		input.click();
+	});
+}
 
 async function writeClipboard(text) {
 	if (navigator?.clipboard?.writeText) {
@@ -99,11 +119,35 @@ export function ReagentPanel({ call, project }) {
 		setRevision(old => old + 1);
 	};
 
+	const chooseSourceViaPicker = async id => {
+		const file = await pickWorkbookFile();
+		if (!file) return { cancelled: true };
+		const hostPath = globalThis.__DSH_HOST_PATHS__?.pathFor?.(file) ?? null;
+		if (hostPath) {
+			return call("reagents_choose_source", { request: { id, path: hostPath } });
+		}
+		const contentBase64 = await fileToBase64(file);
+		return call("reagents_choose_source", { request: { id, fileName: file.name, contentBase64 } });
+	};
+
 	const sourceAction = async (method, id) => {
 		setBusy(true);
 		setError("");
 		try {
-			const result = await call(method, { request: { id } });
+			let result;
+			if (method === "reagents_choose_source") {
+				if (typeof globalThis.__DSH_HOST_PATHS__?.pathFor === "function") {
+					result = await chooseSourceViaPicker(id);
+				} else {
+					try {
+						result = await call(method, { request: { id } });
+					} catch {
+						result = await chooseSourceViaPicker(id);
+					}
+				}
+			} else {
+				result = await call(method, { request: { id } });
+			}
 			if (method === "reagents_choose_source" && !result?.cancelled) {
 				setOffset(0);
 				refresh();

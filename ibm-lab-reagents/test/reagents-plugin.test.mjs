@@ -195,6 +195,48 @@ test("LabReagentsService 支持清单关联、检索、打开与参数校验", a
 	}
 });
 
+test("无 ibmScientificDesktop 时支持直接路径关联、base64 上传关联与系统默认打开", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-tokenworks-"));
+	try {
+		const xlsxBuffer = await createSampleWorkbookBuffer();
+		const xlsxPath = join(dir, "chem.xlsx");
+		writeFileSync(xlsxPath, xlsxBuffer);
+
+		const openedPaths = [];
+		const service = new ReagentsBackend(createFakeContext(null), {
+			reagentsRoot: join(dir, "store"),
+			openWithOs: async filePath => {
+				openedPaths.push(filePath);
+				return { opened: true, path: filePath };
+			}
+		});
+
+		const byPath = await service.chooseSource({ id: "chemical", path: xlsxPath });
+		assert.deepEqual(byPath, { configured: true });
+
+		const opened = await service.openSource({ id: "chemical" });
+		assert.deepEqual(opened, { opened: true, path: xlsxPath });
+		assert.deepEqual(openedPaths, [xlsxPath]);
+
+		const byUpload = await service.chooseSource({
+			id: "biological",
+			fileName: "bio.xlsx",
+			contentBase64: xlsxBuffer.toString("base64")
+		});
+		assert.deepEqual(byUpload, { configured: true });
+
+		const found = await service.search({ kind: "biological" });
+		assert.equal(found.total, 2);
+
+		await assert.rejects(
+			() => service.chooseSource({ id: "cells", fileName: "bad.xlsx", contentBase64: Buffer.from("not-a-zip").toString("base64") }),
+			/.+/
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("未配置清单时工具返回清晰引导文案", () => {
 	const summary = formatReagentSearchSummary({
 		total: 0,

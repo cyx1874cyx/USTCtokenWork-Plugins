@@ -157,6 +157,21 @@ var HOST_KEY = Symbol.for("ibm.lab.reader-host");
 // ../dsh-lab-agent/client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
 
+// ../dsh-lab-agent/client/src/file-encoding.js
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`无法读取文件：${file?.name ?? "未命名"}`));
+    reader.onload = () => {
+      const value = String(reader.result ?? "");
+      const comma = value.indexOf(",");
+      if (comma < 0) reject(new Error(`无法编码文件：${file?.name ?? "未命名"}`));
+      else resolve(value.slice(comma + 1));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 // ../dsh-lab-agent/client/src/sdk.js
 function injectStyle(id, css) {
   if (typeof document === "undefined" || document.head === void 0) return () => {
@@ -239,6 +254,25 @@ function formatSourceTime(value) {
 }
 
 // client/src/reagents-panel.js
+function pickWorkbookFile() {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    input.style.display = "none";
+    let settled = false;
+    const finish = (file) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      resolve(file ?? null);
+    };
+    input.addEventListener("change", () => finish(input.files?.[0]));
+    input.addEventListener("cancel", () => finish(null));
+    document.body.appendChild(input);
+    input.click();
+  });
+}
 async function writeClipboard(text) {
   if (navigator?.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
@@ -321,11 +355,34 @@ function ReagentPanel({ call, project }) {
     force.current = true;
     setRevision((old) => old + 1);
   };
+  const chooseSourceViaPicker = async (id) => {
+    const file = await pickWorkbookFile();
+    if (!file) return { cancelled: true };
+    const hostPath = globalThis.__DSH_HOST_PATHS__?.pathFor?.(file) ?? null;
+    if (hostPath) {
+      return call("reagents_choose_source", { request: { id, path: hostPath } });
+    }
+    const contentBase64 = await fileToBase64(file);
+    return call("reagents_choose_source", { request: { id, fileName: file.name, contentBase64 } });
+  };
   const sourceAction = async (method, id) => {
     setBusy(true);
     setError("");
     try {
-      const result = await call(method, { request: { id } });
+      let result;
+      if (method === "reagents_choose_source") {
+        if (typeof globalThis.__DSH_HOST_PATHS__?.pathFor === "function") {
+          result = await chooseSourceViaPicker(id);
+        } else {
+          try {
+            result = await call(method, { request: { id } });
+          } catch {
+            result = await chooseSourceViaPicker(id);
+          }
+        }
+      } else {
+        result = await call(method, { request: { id } });
+      }
       if (method === "reagents_choose_source" && !result?.cancelled) {
         setOffset(0);
         refresh();
