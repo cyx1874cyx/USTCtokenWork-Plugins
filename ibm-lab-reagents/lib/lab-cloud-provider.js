@@ -1,0 +1,233 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const DEFAULT_TIMEOUT_MS = 8000;
+const MATCH_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * 实验室内部云端库存标准 HTTP 协议说明（供后端服务器实现对照）：
+ *
+ * 1. POST <endpoint>/auth/match
+ *    Request:  { provider: "ustc", userName: string, userId?: string, email?: string }
+ *    Response: { matched: boolean, labName?: string, role?: string, accessToken?: string, message?: string }
+ *
+ * 2. POST <endpoint>/search
+ *    Headers:  Authorization: Bearer <accessToken>（若 match 返回了 accessToken）
+ *              X-Lab-User-Name: <encodeURIComponent(userName)>
+ *    Request:  { userName: string, query?: string, filters?: Record<string,string>, offset?: number, limit?: number }
+ *    Response: { total: number, offset?: number, limit?: number, labName?: string, availableFilters?: Array<{column,options}>, records: Array<{ id, title, subtitle?, badges?, location?, statusText?, fields?, values? }> }
+ */
+export const LAB_CLOUD_PROTOCOL_SPEC = Object.freeze({
+	matchEndpoint: "POST <endpoint>/auth/match",
+	searchEndpoint: "POST <endpoint>/search",
+	matchRequest: { provider: "ustc", userName: "张三", userId: "(可选)", email: "(可选)" },
+	matchResponse: { matched: true, labName: "实验室库存", role: "member", accessToken: "(可选)" },
+	searchRequest: { userName: "张三", query: "", filters: {}, offset: 0, limit: 50 },
+	searchResponse: {
+		total: 1,
+		offset: 0,
+		limit: 50,
+		records: [{ id: "cloud-1", title: "无水乙醇", badges: [{ label: "CAS", value: "64-17-5" }], location: "防爆柜-1层", statusText: "3 瓶", fields: [] }]
+	}
+});
+
+export function validateCloudEndpoint(rawUrl) {
+	const value = String(rawUrl ?? "").trim().replace(/\/+$/, "");
+	if (!value) return "";
+	let parsed;
+	try {
+		parsed = new URL(value);
+	} catch {
+		throw new Error("云端库存服务器地址格式无效");
+	}
+	const isLocal = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+	if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
+		throw new Error("云端库存服务器地址必须使用 HTTPS（本机测试允许 http://127.0.0.1）");
+	}
+	return value;
+}
+
+function normalizeCloudRecord(row, index) {
+	const values = row?.values && typeof row.values === "object" ? row.values : {};
+	const fields = Array.isArray(row?.fields)
+		? row.fields.map(field => ({ label: String(field?.label ?? ""), value: String(field?.value ?? ""), ...(field?.note ? { note: String(field.note) } : {}) }))
+		: Object.entries(values).map(([label, value]) => ({ label, value: String(value ?? "") }));
+	const badges = Array.isArray(row?.badges)
+		? row.badges.map(b => (typeof b === "string" ? { label: "", value: b } : { label: String(b?.label ?? ""), value: String(b?.value ?? "") })).filter(b => b.value)
+		: [];
+	const id = String(row?.id ?? `cloud-${index + 1}`);
+	return {
+		id,
+		stableKey: String(row?.stableKey || `cloud:${id}`),
+		sourceId: "lab-cloud",
+		sourceLabel: String(row?.sourceLabel || "实验室云端库存"),
+		fileName: String(row?.fileName || "实验室服务器"),
+		sheet: String(row?.sheet || "云端库存"),
+		row: Number.isFinite(Number(row?.row)) ? Number(row.row) : index + 1,
+		title: String(row?.title || row?.name || fields[0]?.value || "未命名条目"),
+		subtitle: String(row?.subtitle || ""),
+		badges,
+		location: String(row?.location || ""),
+		statusText: String(row?.statusText || row?.status || row?.quantity || ""),
+		fields,
+		values
+	};
+}
+
+export class LabCloudProvider {
+	constructor(root, { fetchImpl = fetch } = {}) {
+		this.root = root;
+		this.configPath = join(root, "cloud-config.json");
+		this.fetchImpl = fetchImpl;
+		this.matchCache = new Map();
+	}
+
+	async getConfig() {
+		const envUrl = process.env.IBM_LAB_REAGENTS_CLOUD_URL;
+		const envToken = process.env.IBM_LAB_REAGENTS_CLOUD_TOKEN;
+		let fileConfig = {};
+		try {
+			fileConfig = JSON.parse(await readFile(this.configPath, "utf8")) || {};
+		} catch (error) {
+			if (error.code !== "ENOENT") throw error;
+		}
+		const endpoint = validateCloudEndpoint(envUrl || fileConfig.endpoint || "");
+		const timeoutMs = Math.max(1500, Math.min(30000, Number(fileConfig.timeoutMs) || DEFAULT_TIMEOUT_MS));
+		return {
+			configured: Boolean(endpoint),
+			endpoint,
+			timeoutMs,
+			labName: String(fileConfig.labName || "实验室云端库存"),
+			hasStaticToken: Boolean(envToken || fileConfig.staticToken),
+			staticToken: String(envToken || fileConfig.staticToken || "")
+		};
+	}
+
+	async setConfig({ endpoint, labName, timeoutMs } = {}) {
+		const normalizedUrl = validateCloudEndpoint(endpoint);
+		const current = await this.getConfig().catch(() => ({}));
+		const next = {
+			version: 1,
+			endpoint: normalizedUrl,
+			labName: String(labName || current.labName || "实验室云端库存").trim() || "实验室云端库存",
+			timeoutMs: Math.max(1500, Math.min(30000, Number(timeoutMs) || current.timeoutMs || DEFAULT_TIMEOUT_MS))
+		};
+		await mkdir(this.root, { recursive: true });
+		const tmp = join(this.root, `cloud-config-${randomUUID()}.tmp`);
+		await writeFile(tmp, JSON.stringify(next, null, 2) + "\n", "utf8");
+		await rename(tmp, this.configPath);
+		this.matchCache.clear();
+		return { configured: Boolean(next.endpoint), endpoint: next.endpoint, labName: next.labName, timeoutMs: next.timeoutMs };
+	}
+
+	async matchUser({ userName, userId, email, provider = "ustc", force = false } = {}) {
+		const config = await this.getConfig();
+		const cleanName = String(userName ?? "").trim();
+		if (!config.configured) {
+			return {
+				configured: false,
+				matched: false,
+				endpoint: "",
+				userName: cleanName,
+				labName: config.labName,
+				protocol: LAB_CLOUD_PROTOCOL_SPEC
+			};
+		}
+		if (!cleanName) {
+			return {
+				configured: true,
+				matched: false,
+				endpoint: config.endpoint,
+				userName: "",
+				labName: config.labName,
+				reason: "尚未获取到词元工坊登录用户信息"
+			};
+		}
+
+		const cacheKey = `${config.endpoint}|${cleanName}`;
+		const cached = this.matchCache.get(cacheKey);
+		if (!force && cached && Date.now() - cached.at < MATCH_CACHE_TTL_MS) {
+			return cached.value;
+		}
+
+		try {
+			const headers = { "Content-Type": "application/json" };
+			if (config.staticToken) headers.Authorization = `Bearer ${config.staticToken}`;
+			const response = await this.fetchImpl(`${config.endpoint}/auth/match`, {
+				method: "POST",
+				headers,
+				body: JSON.stringify({ provider, userName: cleanName, userId: userId || undefined, email: email || undefined }),
+				signal: AbortSignal.timeout(config.timeoutMs)
+			});
+			if (!response.ok) {
+				throw new Error(`HTTP ${response.status}`);
+			}
+			const payload = await response.json();
+			const value = {
+				configured: true,
+				matched: payload?.matched === true,
+				endpoint: config.endpoint,
+				userName: cleanName,
+				labName: String(payload?.labName || config.labName),
+				role: payload?.role ? String(payload.role) : undefined,
+				accessToken: typeof payload?.accessToken === "string" ? payload.accessToken : "",
+				message: payload?.message ? String(payload.message) : ""
+			};
+			this.matchCache.set(cacheKey, { at: Date.now(), value });
+			return value;
+		} catch (error) {
+			return {
+				configured: true,
+				matched: false,
+				endpoint: config.endpoint,
+				userName: cleanName,
+				labName: config.labName,
+				error: `连接实验室库存服务器失败：${error?.message || String(error)}`
+			};
+		}
+	}
+
+	async search({ userName, userId, email, query = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
+		const auth = await this.matchUser({ userName, userId, email });
+		if (!auth.configured) throw new Error("尚未配置实验室云端库存服务器地址");
+		if (!auth.matched) throw new Error(auth.error || auth.message || "当前登录账号未匹配到实验室库存访问权限");
+
+		const config = await this.getConfig();
+		const headers = {
+			"Content-Type": "application/json",
+			"X-Lab-User-Name": encodeURIComponent(auth.userName)
+		};
+		const token = auth.accessToken || config.staticToken;
+		if (token) headers.Authorization = `Bearer ${token}`;
+
+		const response = await this.fetchImpl(`${config.endpoint}/search`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				userName: auth.userName,
+				query: String(query || "").slice(0, 300),
+				filters: filters && typeof filters === "object" ? filters : {},
+				ids: Array.isArray(ids) ? ids : undefined,
+				offset: Math.max(0, Math.floor(Number(offset) || 0)),
+				limit: Math.max(1, Math.min(100, Number(limit) || 50))
+			}),
+			signal: AbortSignal.timeout(config.timeoutMs)
+		});
+		if (!response.ok) {
+			throw new Error(`实验室云端库存检索失败：HTTP ${response.status}`);
+		}
+		const payload = await response.json();
+		const records = Array.isArray(payload?.records) ? payload.records.map(normalizeCloudRecord) : [];
+		return {
+			mode: "cloud",
+			labName: String(payload?.labName || auth.labName),
+			total: Number.isFinite(Number(payload?.total)) ? Number(payload.total) : records.length,
+			offset: Number.isFinite(Number(payload?.offset)) ? Number(payload.offset) : Math.max(0, Math.floor(Number(offset) || 0)),
+			limit: Number.isFinite(Number(payload?.limit)) ? Number(payload.limit) : Math.max(1, Math.min(100, Number(limit) || 50)),
+			records,
+			availableFilters: Array.isArray(payload?.availableFilters) ? payload.availableFilters : [],
+			checkedAt: new Date().toISOString()
+		};
+	}
+}

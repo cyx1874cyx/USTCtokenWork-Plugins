@@ -2,11 +2,10 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
-import { ReagentCatalog, REAGENT_KINDS } from "dsh-lab-agent/reagents/catalog";
 import { cleanJson } from "dsh-lab-agent/json-boundary";
 import { labAgentRoot } from "dsh-lab-agent/paths";
-
-export { ReagentCatalog, REAGENT_KINDS };
+import { GenericReagentCatalog } from "./generic-catalog.js";
+import { LabCloudProvider } from "./lab-cloud-provider.js";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -49,13 +48,28 @@ export class ReagentsBackend {
 		this.ctx = ctx;
 		this.config = config ?? {};
 		this._catalog = null;
+		this._cloud = null;
 		this._openWithOs = typeof config?.openWithOs === "function" ? config.openWithOs : openFileWithOs;
+		this._explorer = typeof config?.explorer === "function" ? config.explorer : undefined;
+		this._fetchImpl = typeof config?.fetchImpl === "function" ? config.fetchImpl : undefined;
+	}
+
+	rootDir() {
+		return this.config.reagentsRoot || join(labAgentRoot(), "reagents");
 	}
 
 	catalog() {
-		const root = this.config.reagentsRoot || join(labAgentRoot(), "reagents");
-		if (!this._catalog) this._catalog = new ReagentCatalog(root);
+		if (!this._catalog) {
+			this._catalog = new GenericReagentCatalog(this.rootDir(), { explorer: this._explorer });
+		}
 		return this._catalog;
+	}
+
+	cloud() {
+		if (!this._cloud) {
+			this._cloud = new LabCloudProvider(this.rootDir(), { fetchImpl: this._fetchImpl });
+		}
+		return this._cloud;
 	}
 
 	#getBroker() {
@@ -69,21 +83,38 @@ export class ReagentsBackend {
 	}
 
 	async search(request = {}) {
+		const op = request?.op;
+		if (op === "cloud_status") {
+			const status = await this.cloud().matchUser(request);
+			const { accessToken: _hidden, ...publicStatus } = status;
+			return cleanJson(publicStatus);
+		}
+		if (op === "cloud_search") {
+			return cleanJson(await this.cloud().search(request));
+		}
+		if (op === "cloud_config") {
+			return cleanJson(await this.cloud().setConfig(request));
+		}
+		if (op === "explore_schema") {
+			return cleanJson(await this.catalog().exploreSchema(this.ctx, request.sourceId || request.id));
+		}
+		if (op === "remove_source") {
+			return cleanJson(await this.catalog().removeSource(request.sourceId || request.id));
+		}
 		return cleanJson(await this.catalog().search(request));
 	}
 
 	async chooseSource(request = {}) {
-		if (!Object.hasOwn(REAGENT_KINDS, request?.id)) {
-			throw new Error("未知清单类型");
-		}
+		const id = typeof request?.id === "string" && request.id.trim() ? request.id.trim() : undefined;
+		const label = typeof request?.label === "string" ? request.label.trim() : undefined;
 		if (typeof request?.path === "string" && request.path.trim()) {
-			return cleanJson(await this.catalog().setSource(request.id, request.path.trim()));
+			return cleanJson(await this.catalog().addOrUpdateSource({ id, label, path: request.path.trim() }));
 		}
 		if (typeof request?.contentBase64 === "string" && request.contentBase64.length > 0) {
 			if (request.contentBase64.length > Math.ceil(MAX_UPLOAD_BYTES * 4 / 3) + 1024) {
 				throw new Error("清单为空或超过 25 MB");
 			}
-			const fileName = sanitizeFileName(request.fileName, request.id);
+			const fileName = sanitizeFileName(request.fileName, id || "reagents");
 			if (extname(fileName).toLowerCase() !== ".xlsx") {
 				throw new Error("请选择本机 .xlsx 清单文件");
 			}
@@ -91,12 +122,16 @@ export class ReagentsBackend {
 			if (!buffer.length || buffer.length > MAX_UPLOAD_BYTES) {
 				throw new Error("清单为空或超过 25 MB");
 			}
-			const uploadsDir = join(this.catalog().root, "uploads");
+			const uploadsDir = join(this.rootDir(), "uploads");
 			await mkdir(uploadsDir, { recursive: true });
-			const savedPath = join(uploadsDir, `${request.id}-${randomUUID().slice(0, 8)}-${fileName}`);
+			const savedPath = join(uploadsDir, `${randomUUID().slice(0, 8)}-${fileName}`);
 			await writeFile(savedPath, buffer);
 			try {
-				return cleanJson(await this.catalog().setSource(request.id, savedPath));
+				return cleanJson(await this.catalog().addOrUpdateSource({
+					id,
+					label: label || basename(fileName, ".xlsx"),
+					path: savedPath
+				}));
 			} catch (error) {
 				await unlink(savedPath).catch(() => {});
 				throw error;
@@ -104,11 +139,11 @@ export class ReagentsBackend {
 		}
 		const broker = this.#getBroker();
 		if (!broker) {
-			throw new Error("当前运行环境未提供原生文件对话框，请在界面中通过文件选择器上传 .xlsx 清单");
+			throw new Error("当前运行环境未提供原生文件对话框，请在界面中通过文件选择器或拖拽导入 .xlsx 清单");
 		}
 		const selected = await broker.call("chooseReagentSource", {}, 300000);
 		if (selected?.cancelled) return { cancelled: true };
-		return cleanJson(await this.catalog().setSource(request.id, selected.path));
+		return cleanJson(await this.catalog().addOrUpdateSource({ id, label, path: selected.path }));
 	}
 
 	async openSource(request = {}) {

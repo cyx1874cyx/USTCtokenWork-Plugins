@@ -192,11 +192,6 @@ var import_react9 = require("react");
 var import_react_dom2 = require("react-dom");
 
 // client/src/reagents-helpers.js
-var REAGENT_KIND_LABELS = Object.freeze({
-  chemical: "化学试剂",
-  biological: "生物试剂",
-  cells: "细胞"
-});
 var FAVORITES_PREFIX = "ibm-lab:reagents-favorites:";
 function normalizedPart(value) {
   return String(value ?? "").normalize("NFKC").toLowerCase().replace(/[‐‑‒–—−]/g, "-").replace(/\s+/g, " ").trim();
@@ -204,7 +199,9 @@ function normalizedPart(value) {
 function reagentFavoriteKey(row) {
   if (!row || typeof row !== "object") return "";
   if (typeof row.stableKey === "string" && row.stableKey.length > 0) return row.stableKey;
-  return [row.kind, row.name, row.cas, row.catalogNumber, row.spec, row.brand, row.location].map(normalizedPart).join("");
+  const entries = Object.entries(row.values || {}).sort(([a], [b]) => a.localeCompare(b, "zh-CN")).map(([k, v]) => `${normalizedPart(k)}=${normalizedPart(v)}`).join("");
+  if (entries) return `${normalizedPart(row.fileName)}|${entries}`;
+  return [row.sourceId, row.title || row.name, row.location, row.statusText].map(normalizedPart).join("");
 }
 function favoritesStorageKey(projectId) {
   return `${FAVORITES_PREFIX}${projectId || "_global"}`;
@@ -234,18 +231,16 @@ function toggleFavoriteId(current, id) {
 }
 function formatReagentClipboardText(row) {
   if (!row || typeof row !== "object") return "";
-  const quantity = row.quantity ? `${row.quantity}${row.unit && !String(row.quantity).includes(row.unit) ? ` ${row.unit}` : ""}` : "";
+  const badges = (row.badges || []).map((b) => b.label ? `${b.label}：${b.value}` : b.value);
   const parts = [
-    row.name ? `名称：${row.name}` : "",
-    row.cas ? `CAS：${row.cas}${row.casAsDate ? "（原表为日期格式）" : ""}` : "",
-    row.catalogNumber ? `货号：${row.catalogNumber}` : "",
-    row.spec ? `规格：${row.spec}` : "",
-    row.brand ? `品牌：${row.brand}` : "",
+    row.title || row.name ? `名称：${row.title || row.name}` : "",
+    row.subtitle ? `说明：${row.subtitle}` : "",
+    ...badges,
     row.location ? `存放位置：${row.location}` : "",
-    quantity ? `数量：${quantity}` : "",
-    row.used ? "状态：已标记用完" : ""
+    row.statusText ? `库存/状态：${row.statusText}` : ""
   ].filter(Boolean);
-  return parts.join(" | ");
+  if (parts.length > 0) return parts.join(" | ");
+  return (row.fields || []).map((f) => `${f.label}：${f.value}`).join(" | ");
 }
 function formatSourceTime(value) {
   if (!value) return "";
@@ -288,22 +283,70 @@ async function writeClipboard(text) {
   document.execCommand("copy");
   textarea.remove();
 }
-function ReagentPanel({ call, project }) {
+function useTokenWorksIdentity(ctx) {
+  const [identity, setIdentity] = (0, import_react9.useState)({ userName: "", userId: "", email: "", loaded: false });
+  (0, import_react9.useEffect)(() => {
+    let alive = true;
+    let timer = 0;
+    const read = async () => {
+      let accounts = null;
+      try {
+        accounts = ctx?.get?.("remote.oidcAccounts") ?? null;
+      } catch {
+      }
+      if (!accounts || typeof accounts.status !== "function") {
+        if (alive) setIdentity((old) => ({ ...old, loaded: true }));
+        return;
+      }
+      try {
+        const result = await accounts.status("ustc");
+        const status = result?.ok === true ? result.value : null;
+        const userName = String(status?.userName ?? status?.name ?? "").trim();
+        const userId = String(status?.userId ?? status?.sub ?? "").trim();
+        const email = String(status?.email ?? "").trim();
+        if (alive) {
+          setIdentity({ userName, userId, email, loaded: true });
+          timer = setTimeout(read, userName ? 6e4 : 5e3);
+        }
+      } catch {
+        if (alive) setIdentity((old) => ({ ...old, loaded: true }));
+      }
+    };
+    void read();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [ctx]);
+  return identity;
+}
+function ReagentPanel({ call, project, ctx }) {
   const projectId = project?.id || "_lab";
+  const identity = useTokenWorksIdentity(ctx);
+  const [tab, setTab] = (0, import_react9.useState)("local");
   const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
-  const [kind, setKind] = useProjectViewValue("_lab", "reagents-kind", "all");
-  const [location2, setLocation] = (0, import_react9.useState)("");
-  const [status, setStatus] = (0, import_react9.useState)("all");
+  const [sourceId, setSourceId] = useProjectViewValue("_lab", "reagents-source", "all");
+  const [filters, setFilters] = (0, import_react9.useState)({});
   const [onlyFavorites, setOnlyFavorites] = (0, import_react9.useState)(false);
   const [favorites, setFavorites] = (0, import_react9.useState)(() => loadFavoriteReagentIds(projectId));
   const [offset, setOffset] = (0, import_react9.useState)(0);
   const [data, setData] = (0, import_react9.useState)(null);
   const [loading, setLoading] = (0, import_react9.useState)(true);
   const [error, setError] = (0, import_react9.useState)("");
-  const [busy, setBusy] = (0, import_react9.useState)(false);
   const [revision, setRevision] = (0, import_react9.useState)(0);
   const [selected, setSelected] = (0, import_react9.useState)(null);
   const [copiedId, setCopiedId] = (0, import_react9.useState)("");
+  const [dragging, setDragging] = (0, import_react9.useState)(false);
+  const [exploringOverlay, setExploringOverlay] = (0, import_react9.useState)(null);
+  const [agentExploringId, setAgentExploringId] = (0, import_react9.useState)("");
+  const [agentNotice, setAgentNotice] = (0, import_react9.useState)("");
+  const [cloudStatus, setCloudStatus] = (0, import_react9.useState)(null);
+  const [cloudData, setCloudData] = (0, import_react9.useState)(null);
+  const [cloudLoading, setCloudLoading] = (0, import_react9.useState)(false);
+  const [cloudModalOpen, setCloudModalOpen] = (0, import_react9.useState)(false);
+  const [cloudEndpointInput, setCloudEndpointInput] = (0, import_react9.useState)("");
+  const [cloudLabNameInput, setCloudLabNameInput] = (0, import_react9.useState)("实验室云端库存");
+  const [cloudSaving, setCloudSaving] = (0, import_react9.useState)(false);
   const force = (0, import_react9.useRef)(false);
   const copyTimer = (0, import_react9.useRef)(0);
   (0, import_react9.useEffect)(() => {
@@ -312,17 +355,40 @@ function ReagentPanel({ call, project }) {
   (0, import_react9.useEffect)(() => () => {
     if (copyTimer.current) clearTimeout(copyTimer.current);
   }, []);
-  const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
+  const refreshCloudStatus = (0, import_react9.useCallback)(async (forceCheck = false) => {
+    try {
+      const result = await call("reagents_search", {
+        request: {
+          op: "cloud_status",
+          userName: identity.userName,
+          userId: identity.userId,
+          email: identity.email,
+          force: forceCheck
+        }
+      });
+      setCloudStatus(result);
+      if (result?.endpoint) setCloudEndpointInput(result.endpoint);
+      if (result?.labName) setCloudLabNameInput(result.labName);
+    } catch {
+    }
+  }, [call, identity.userName, identity.userId, identity.email]);
   (0, import_react9.useEffect)(() => {
+    if (!identity.loaded) return;
+    void refreshCloudStatus(false);
+  }, [identity.loaded, identity.userName, refreshCloudStatus]);
+  const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
+  const filtersKey = JSON.stringify(filters);
+  (0, import_react9.useEffect)(() => {
+    if (tab !== "local") return void 0;
     let active = true;
     let sequence = 0;
     const load2 = async () => {
       const id = ++sequence;
       setLoading(true);
-      const refresh2 = force.current;
+      const refresh = force.current;
       force.current = false;
       try {
-        const request = { query, kind, location: location2, status, offset, limit: 50, refresh: refresh2 };
+        const request = { query, sourceId, filters, offset, limit: 50, refresh };
         if (onlyFavorites) request.ids = [...favorites];
         const result = await call("reagents_search", { request });
         if (active && id === sequence) {
@@ -335,67 +401,158 @@ function ReagentPanel({ call, project }) {
         if (active && id === sequence) setLoading(false);
       }
     };
-    const initial = setTimeout(load2, 180);
-    const timer = setInterval(load2, 2e4);
+    const initial = setTimeout(load2, 120);
+    const timer = setInterval(load2, 25e3);
     return () => {
       active = false;
       clearTimeout(initial);
       clearInterval(timer);
     };
-  }, [call, query, kind, location2, status, offset, onlyFavorites, favoriteIdsKey, revision]);
+  }, [call, tab, query, sourceId, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
   (0, import_react9.useEffect)(() => {
-    if (!selected) return void 0;
+    if (tab !== "cloud") return void 0;
+    let active = true;
+    let sequence = 0;
+    const loadCloud = async () => {
+      const id = ++sequence;
+      setCloudLoading(true);
+      try {
+        const request = {
+          op: "cloud_search",
+          userName: identity.userName,
+          userId: identity.userId,
+          email: identity.email,
+          query,
+          filters,
+          offset,
+          limit: 50
+        };
+        if (onlyFavorites) request.ids = [...favorites];
+        const result = await call("reagents_search", { request });
+        if (active && id === sequence) {
+          setCloudData(result);
+          setError("");
+        }
+      } catch (reason) {
+        if (active && id === sequence) setError(reason?.message || String(reason));
+      } finally {
+        if (active && id === sequence) setCloudLoading(false);
+      }
+    };
+    const initial = setTimeout(loadCloud, 120);
+    return () => {
+      active = false;
+      clearTimeout(initial);
+    };
+  }, [call, tab, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+  (0, import_react9.useEffect)(() => {
+    if (!selected && !cloudModalOpen) return void 0;
     const onEscape = (event) => {
-      if (event.key === "Escape") setSelected(null);
+      if (event.key === "Escape") {
+        setSelected(null);
+        setCloudModalOpen(false);
+      }
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  }, [selected]);
-  const refresh = () => {
+  }, [selected, cloudModalOpen]);
+  const triggerRefresh = () => {
     force.current = true;
     setRevision((old) => old + 1);
   };
-  const chooseSourceViaPicker = async (id) => {
-    const file = await pickWorkbookFile();
-    if (!file) return { cancelled: true };
-    const hostPath = globalThis.__DSH_HOST_PATHS__?.pathFor?.(file) ?? null;
-    if (hostPath) {
-      return call("reagents_choose_source", { request: { id, path: hostPath } });
-    }
-    const contentBase64 = await fileToBase64(file);
-    return call("reagents_choose_source", { request: { id, fileName: file.name, contentBase64 } });
-  };
-  const sourceAction = async (method, id) => {
-    setBusy(true);
-    setError("");
+  const runAgentExplore = async (targetSourceId, displayName) => {
+    setAgentExploringId(targetSourceId);
+    setAgentNotice(`Agent 正在深度理解「${displayName}」的字段结构…`);
     try {
-      let result;
-      if (method === "reagents_choose_source") {
-        if (typeof globalThis.__DSH_HOST_PATHS__?.pathFor === "function") {
-          result = await chooseSourceViaPicker(id);
-        } else {
-          try {
-            result = await call(method, { request: { id } });
-          } catch {
-            result = await chooseSourceViaPicker(id);
-          }
-        }
+      const res = await call("reagents_search", { request: { op: "explore_schema", sourceId: targetSourceId } });
+      if (res?.upgraded) {
+        setAgentNotice(`Agent 已完成「${displayName}」列映射优化`);
+        setRevision((old) => old + 1);
       } else {
-        result = await call(method, { request: { id } });
-      }
-      if (method === "reagents_choose_source" && !result?.cancelled) {
-        setOffset(0);
-        refresh();
+        setAgentNotice(res?.reason === "no-model" ? "当前未配置默认 AI 模型，已使用启发式字段映射展示" : "已使用启发式字段映射展示（可随时点击「重新识别」重试）");
       }
     } catch (reason) {
-      setError(reason?.message || String(reason));
+      setAgentNotice(`Agent 识别未完成，当前保留启发式展示：${reason?.message || String(reason)}`);
     } finally {
-      setBusy(false);
+      setAgentExploringId("");
     }
   };
-  const handleToggleFavorite = (id) => {
+  const importWorkbookFile = async (file, replaceId) => {
+    if (!file) return;
+    if (!/\.xlsx$/i.test(file.name)) {
+      setError("仅支持导入 .xlsx 格式的 Excel 清单文件");
+      return;
+    }
+    setError("");
+    setExploringOverlay({ fileName: file.name, stage: "正在解析 Excel 工作表与列结构…" });
+    try {
+      const hostPath = globalThis.__DSH_HOST_PATHS__?.pathFor?.(file) ?? null;
+      let imported;
+      if (hostPath) {
+        imported = await call("reagents_choose_source", { request: { id: replaceId, path: hostPath } });
+      } else {
+        const contentBase64 = await fileToBase64(file);
+        imported = await call("reagents_choose_source", { request: { id: replaceId, fileName: file.name, contentBase64 } });
+      }
+      if (imported?.cancelled) {
+        setExploringOverlay(null);
+        return;
+      }
+      setExploringOverlay({
+        fileName: file.name,
+        stage: `已提取 ${imported.count} 条记录，Agent 正在探索最优条目展示…`
+      });
+      setTab("local");
+      setSourceId(imported.sourceId || "all");
+      setFilters({});
+      setOffset(0);
+      force.current = true;
+      setRevision((old) => old + 1);
+      setTimeout(() => setExploringOverlay(null), 550);
+      if (imported.sourceId) {
+        void runAgentExplore(imported.sourceId, imported.label || file.name);
+      }
+    } catch (reason) {
+      setExploringOverlay(null);
+      setError(reason?.message || String(reason));
+    }
+  };
+  const handlePickAndImport = async (replaceId) => {
+    const file = await pickWorkbookFile();
+    if (file) await importWorkbookFile(file, replaceId);
+  };
+  const handleDropFiles = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDragging(false);
+    const file = Array.from(event.dataTransfer?.files || []).find((item) => /\.xlsx$/i.test(item.name));
+    if (!file) {
+      setError("请拖入 .xlsx 格式的 Excel 文件");
+      return;
+    }
+    void importWorkbookFile(file);
+  };
+  const handleRemoveSource = async (targetId) => {
+    try {
+      await call("reagents_search", { request: { op: "remove_source", sourceId: targetId } });
+      if (sourceId === targetId) setSourceId("all");
+      setFilters({});
+      setOffset(0);
+      setRevision((old) => old + 1);
+    } catch (reason) {
+      setError(reason?.message || String(reason));
+    }
+  };
+  const handleOpenSource = async (targetId) => {
+    try {
+      await call("reagents_open_source", { request: { id: targetId } });
+    } catch (reason) {
+      setError(reason?.message || String(reason));
+    }
+  };
+  const handleToggleFavorite = (key2) => {
     setFavorites((current) => {
-      const next = toggleFavoriteId(current, id);
+      const next = toggleFavoriteId(current, key2);
       saveFavoriteReagentIds(projectId, next);
       return next;
     });
@@ -412,204 +569,322 @@ function ReagentPanel({ call, project }) {
       setError("复制到剪贴板失败，请手动在详情弹窗中复制。");
     }
   };
-  const sources = data?.sources || Object.entries(REAGENT_KIND_LABELS).map(([id, label]) => ({ id, label, configured: false, count: 0 }));
-  const configuredCount = sources.filter((source) => source.configured).length;
-  const warnings = sources.filter((source) => source.error);
-  const visibleRecords = data?.records || [];
-  const visibleTotal = data?.total || 0;
+  const handleSaveCloudConfig = async (event) => {
+    event.preventDefault();
+    setCloudSaving(true);
+    setError("");
+    try {
+      await call("reagents_search", {
+        request: {
+          op: "cloud_config",
+          endpoint: cloudEndpointInput.trim(),
+          labName: cloudLabNameInput.trim() || "实验室云端库存"
+        }
+      });
+      await refreshCloudStatus(true);
+      setCloudModalOpen(false);
+    } catch (reason) {
+      setError(reason?.message || String(reason));
+    } finally {
+      setCloudSaving(false);
+    }
+  };
+  const localSources = data?.sources || [];
+  const activeSource = localSources.find((item) => item.id === sourceId) || (localSources.length === 1 ? localSources[0] : null);
+  const isLocalEmpty = tab === "local" && !loading && localSources.length === 0 && !exploringOverlay;
+  const currentData = tab === "cloud" ? cloudData : data;
+  const currentLoading = tab === "cloud" ? cloudLoading : loading;
+  const visibleRecords = currentData?.records || [];
+  const visibleTotal = currentData?.total || 0;
+  const availableFilters = currentData?.availableFilters || [];
+  const warnings = tab === "local" ? localSources.filter((s) => s.error) : [];
+  const dropHandlers = {
+    onDragOver: (event) => {
+      event.preventDefault();
+      setDragging(true);
+    },
+    onDragLeave: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+    },
+    onDrop: handleDropFiles
+  };
+  if (exploringOverlay) {
+    return h(
+      "section",
+      { className: "ib-reagents ib-reagent-fullscreen", "aria-label": "试剂管理" },
+      h(
+        "div",
+        { className: "ib-reagent-exploring-card", role: "status", "aria-live": "polite" },
+        h("div", { className: "ib-reagent-spinner", "aria-hidden": true }),
+        h("h2", null, "Agent 正在探索条目…"),
+        h("p", { className: "ib-reagent-exploring-file" }, exploringOverlay.fileName),
+        h("p", { className: "ib-reagent-exploring-stage" }, exploringOverlay.stage),
+        h(
+          "div",
+          { className: "ib-reagent-exploring-steps" },
+          h("span", null, "1. 通用解析全部工作表"),
+          h("span", null, "2. 启发式秒开条目列表"),
+          h("span", null, "3. Agent 智能优化字段卡片")
+        )
+      )
+    );
+  }
   return h(
     "section",
-    { className: "ib-reagents", "aria-label": "试剂管理" },
+    {
+      className: `ib-reagents${dragging ? " is-dragging" : ""}`,
+      "aria-label": "试剂管理",
+      ...dropHandlers
+    },
+    // 顶部双模式切换条（开放本地清单 / 实验室云端库存）
     h(
       "div",
-      { className: "ib-reagent-search" },
-      h("label", { className: "ib-reagent-search-label", htmlFor: "ib-reagent-query" }, "检索清单"),
+      { className: "ib-reagent-mode-bar" },
       h(
         "div",
-        { className: "ib-reagent-search-line" },
-        h("input", {
-          id: "ib-reagent-query",
-          type: "search",
-          value: query,
-          placeholder: "名称、CAS、货号、品牌或存放位置",
-          onChange: (event) => {
-            setQuery(event.target.value);
-            setOffset(0);
-          }
-        }),
-        h("button", { className: "ib-act", disabled: busy || loading, onClick: refresh }, loading ? "同步中…" : "刷新清单")
-      )
-    ),
-    h(
-      "div",
-      { className: "ib-reagent-filters" },
-      h(
-        "div",
-        { className: "ib-reagent-kinds", role: "group", "aria-label": "清单类型" },
-        [["all", "全部"], ...Object.entries(REAGENT_KIND_LABELS)].map(([id, label]) => h("button", {
-          key: id,
-          className: "ib-act",
-          "aria-pressed": kind === id,
-          onClick: () => {
-            setKind(id);
-            setLocation("");
-            setOffset(0);
-          }
-        }, label, h("span", null, String(data?.counts?.[id] ?? 0)))),
+        { className: "ib-reagent-mode-tabs", role: "tablist" },
         h("button", {
           type: "button",
-          className: "ib-act ib-reagent-fav-filter",
-          "aria-pressed": onlyFavorites,
+          role: "tab",
+          className: "ib-act",
+          "aria-selected": tab === "local",
           onClick: () => {
-            setOnlyFavorites((old) => !old);
+            setTab("local");
+            setFilters({});
             setOffset(0);
           }
-        }, onlyFavorites ? "★ 仅看收藏" : "☆ 课题收藏", h("span", null, String(favorites.size)))
-      ),
-      h(
-        "label",
-        null,
-        h("span", null, "存放位置"),
-        h("select", {
-          "aria-label": "存放位置",
-          value: location2,
-          onChange: (event) => {
-            setLocation(event.target.value);
+        }, "本地清单", localSources.length ? h("span", null, String(data?.totalAll ?? 0)) : null),
+        cloudStatus?.matched ? h("button", {
+          type: "button",
+          role: "tab",
+          className: "ib-act",
+          "aria-selected": tab === "cloud",
+          onClick: () => {
+            setTab("cloud");
+            setFilters({});
             setOffset(0);
           }
-        }, h("option", { value: "" }, "全部位置"), (data?.locations || []).map((value) => h("option", { value, key: value }, value)))
+        }, cloudStatus.labName || "实验室云端库存", h("span", { className: "ib-reagent-cloud-badge" }, "已认证")) : null
       ),
       h(
-        "label",
-        null,
-        h("span", null, "清单标记"),
-        h(
-          "select",
-          {
-            "aria-label": "清单标记",
-            value: status,
-            onChange: (event) => {
-              setStatus(event.target.value);
-              setOffset(0);
-            }
-          },
-          h("option", { value: "all" }, "全部标记"),
-          h("option", { value: "unmarked" }, "未标记用完"),
-          h("option", { value: "used" }, "已标记用完")
-        )
+        "div",
+        { className: "ib-reagent-mode-right" },
+        identity.userName ? h("span", { className: "ib-reagent-user-chip", title: "当前词元工坊登录账号" }, `账号：${identity.userName}`) : null,
+        h("button", {
+          type: "button",
+          className: "ib-act",
+          onClick: () => setCloudModalOpen(true)
+        }, cloudStatus?.configured ? cloudStatus.matched ? "云端已连接" : "云端设置" : "实验室云端")
       )
     ),
     error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
-    warnings.map((source) => h(
+    // 全屏状态 2：尚未导入任何本地清单时的全屏引导导入页
+    isLocalEmpty ? h(
       "div",
-      { className: "ib-reagent-source-warning", role: "status", key: source.id },
-      `${source.label}：${source.error}${source.stale ? "，当前显示上次读取的数据。" : "。"}`
-    )),
-    h(
-      "details",
-      { className: "ib-reagent-sources", open: !loading && configuredCount === 0 ? true : void 0 },
-      h("summary", null, "数据来源", h("span", null, `${configuredCount} 份清单 · 保存 Excel 后自动同步`)),
-      sources.map((source) => h(
+      { className: `ib-reagent-empty-hero${dragging ? " is-dragging" : ""}` },
+      h("div", { className: "ib-reagent-empty-icon", "aria-hidden": true }, "🧪"),
+      h("h2", null, "请导入试剂清单"),
+      h("p", null, "拖入任意结构的 Excel（.xlsx）文件到此处，或点击下方按钮选择文件。无需固定表头或试剂分类，Agent 将自动探索条目并生成检索视图。"),
+      h(
         "div",
-        { className: "ib-reagent-source", key: source.id },
+        { className: "ib-reagent-empty-actions" },
+        h("button", {
+          type: "button",
+          className: "ib-btn",
+          "data-primary": true,
+          onClick: () => void handlePickAndImport()
+        }, "导入 Excel 清单 (.xlsx)")
+      ),
+      h("small", null, "支持同时导入多份表格；修改原 Excel 保存后自动同步")
+    ) : h(
+      "div",
+      { className: "ib-reagent-workspace" },
+      // 搜索框行
+      h(
+        "div",
+        { className: "ib-reagent-search" },
         h(
           "div",
-          null,
-          h("b", null, source.label),
-          h("span", { title: source.path }, source.fileName || "尚未关联清单"),
-          h("small", null, source.configured ? `${source.count} 条${source.modifiedAt ? ` · 文件更新 ${formatSourceTime(source.modifiedAt)}` : ""}` : "选择本机 Excel（.xlsx）文件"),
-          (source.warnings || []).map((text) => h("small", { key: text }, text))
-        ),
-        h(
-          "div",
-          null,
-          h("button", { className: "ib-act", disabled: busy || !source.configured, onClick: () => void sourceAction("reagents_open_source", source.id) }, "打开清单"),
-          h("button", { className: "ib-act", disabled: busy, onClick: () => void sourceAction("reagents_choose_source", source.id) }, source.configured ? "更换清单" : "关联清单")
+          { className: "ib-reagent-search-line" },
+          h("input", {
+            id: "ib-reagent-query",
+            type: "search",
+            value: query,
+            placeholder: tab === "cloud" ? "检索实验室云端库存…" : "输入任意关键词检索条目（名称、CAS、货号、位置或任意单元格）",
+            onChange: (event) => {
+              setQuery(event.target.value);
+              setOffset(0);
+            }
+          }),
+          tab === "local" ? h("button", { type: "button", className: "ib-act", onClick: () => void handlePickAndImport() }, "+ 导入清单") : null,
+          h("button", { type: "button", className: "ib-act", disabled: currentLoading, onClick: triggerRefresh }, currentLoading ? "同步中…" : "刷新")
         )
-      ))
-    ),
-    h(
-      "div",
-      { className: "ib-reagent-results-head", role: "status" },
-      h("b", null, loading ? "正在检索…" : `找到 ${visibleTotal} 条${onlyFavorites ? "（已筛选收藏）" : ""}`),
-      h("span", null, data?.checkedAt ? `最近同步 ${formatSourceTime(data.checkedAt)} · 数量与用完标记按原表显示` : "数量与用完标记按原表显示")
-    ),
-    h(
-      "div",
-      { className: "ib-reagent-results", "aria-busy": loading },
-      visibleRecords.map((row) => {
-        const favKey = reagentFavoriteKey(row);
-        const starred = favorites.has(favKey);
-        const copied = copiedId === row.id;
-        return h(
-          "article",
-          { className: "ib-reagent-row", key: row.id, "data-reagent-id": row.id },
+      ),
+      // 本地清单胶囊 + 收藏 + 动态筛选器
+      h(
+        "div",
+        { className: "ib-reagent-filters" },
+        h(
+          "div",
+          { className: "ib-reagent-kinds", role: "group", "aria-label": "清单筛选" },
+          tab === "local" ? h("button", {
+            type: "button",
+            className: "ib-act",
+            "aria-pressed": sourceId === "all",
+            onClick: () => {
+              setSourceId("all");
+              setFilters({});
+              setOffset(0);
+            }
+          }, "全部清单", h("span", null, String(data?.totalAll ?? 0))) : null,
+          tab === "local" ? localSources.map((src) => h("button", {
+            key: src.id,
+            type: "button",
+            className: "ib-act",
+            "aria-pressed": sourceId === src.id,
+            title: src.path,
+            onClick: () => {
+              setSourceId(src.id);
+              setFilters({});
+              setOffset(0);
+            }
+          }, src.label, h("span", null, String(src.count ?? 0)))) : null,
+          h("button", {
+            type: "button",
+            className: "ib-act ib-reagent-fav-filter",
+            "aria-pressed": onlyFavorites,
+            onClick: () => {
+              setOnlyFavorites((old) => !old);
+              setOffset(0);
+            }
+          }, onlyFavorites ? "★ 仅看收藏" : "☆ 课题收藏", h("span", null, String(favorites.size)))
+        ),
+        availableFilters.map((filterDef) => h(
+          "label",
+          { key: filterDef.column },
+          h("span", null, filterDef.column),
           h(
-            "div",
-            { className: "ib-reagent-main" },
-            h(
-              "div",
-              { className: "ib-reagent-title-line" },
-              h("button", {
-                type: "button",
-                className: "ib-reagent-star",
-                "aria-pressed": starred,
-                title: starred ? "取消本课题收藏" : "收藏到本课题常用试剂",
-                onClick: () => handleToggleFavorite(favKey)
-              }, starred ? "★" : "☆"),
-              h("button", { className: "ib-reagent-name", onClick: () => setSelected(row) }, row.name)
-            ),
-            h(
-              "div",
-              { className: "ib-reagent-identifiers" },
-              row.cas ? h(
-                "span",
-                { className: row.casAsDate ? "ib-reagent-cas-warn" : void 0, title: row.casAsDate ? "Excel 将该 CAS 号按日期存储，建议在原表中设为文本格式" : void 0 },
-                (row.casAsDate ? "⚠ CAS 原表为日期：" : "CAS ") + row.cas
-              ) : null,
-              row.catalogNumber ? h("span", null, "货号 " + row.catalogNumber) : null
-            ),
-            h("small", null, `${REAGENT_KIND_LABELS[row.kind] || row.kind} · ${row.sheet} · 第 ${row.row} 行`)
-          ),
-          h(
-            "div",
-            { className: "ib-reagent-spec" },
-            h("span", null, row.spec || "规格未填写"),
-            h("small", null, row.brand || "品牌未填写")
-          ),
-          h(
-            "div",
-            { className: "ib-reagent-place" },
-            h("small", null, "存放位置"),
-            h("span", null, row.location)
-          ),
-          h(
-            "div",
-            { className: "ib-reagent-stock" },
-            h("span", null, row.quantity ? `${row.quantity}${row.unit && !String(row.quantity).includes(row.unit) ? " " + row.unit : ""}` : "数量未填写"),
-            row.used ? h("small", { "data-used": true }, "已标记用完") : null
-          ),
-          h(
-            "div",
-            { className: "ib-reagent-row-actions" },
-            h("button", { className: "ib-act", type: "button", onClick: () => void handleCopy(row) }, copied ? "已复制" : "复制"),
-            h("button", { className: "ib-act", type: "button", onClick: () => setSelected(row), "aria-label": `查看 ${row.name} 详情` }, "详情")
+            "select",
+            {
+              "aria-label": filterDef.column,
+              value: filters[filterDef.column] || "",
+              onChange: (event) => {
+                const val = event.target.value;
+                setFilters((old) => ({ ...old, [filterDef.column]: val }));
+                setOffset(0);
+              }
+            },
+            h("option", { value: "" }, `全部${filterDef.column}`),
+            filterDef.options.map((option) => h("option", { key: option, value: option }, option))
           )
-        );
-      })
+        ))
+      ),
+      // Agent 探索提示条 / 选中清单操作条
+      tab === "local" && (agentNotice || activeSource) ? h(
+        "div",
+        { className: "ib-reagent-agent-bar" },
+        h(
+          "div",
+          { className: "ib-reagent-agent-info" },
+          h(
+            "span",
+            { className: "ib-reagent-schema-pill", "data-mode": activeSource?.schema?.mode || "heuristic" },
+            agentExploringId ? "Agent 探索中…" : activeSource?.schema?.mode === "agent" ? "Agent 智能映射" : "启发式映射"
+          ),
+          h("span", null, agentNotice || activeSource?.schema?.summary || "")
+        ),
+        activeSource ? h(
+          "div",
+          { className: "ib-reagent-agent-actions" },
+          h("button", {
+            type: "button",
+            className: "ib-act",
+            disabled: Boolean(agentExploringId),
+            onClick: () => void runAgentExplore(activeSource.id, activeSource.label)
+          }, agentExploringId === activeSource.id ? "识别中…" : "重新识别"),
+          h("button", { type: "button", className: "ib-act", onClick: () => void handleOpenSource(activeSource.id) }, "打开原表"),
+          h("button", { type: "button", className: "ib-act", onClick: () => void handleRemoveSource(activeSource.id) }, "移除")
+        ) : null
+      ) : null,
+      warnings.map((source) => h(
+        "div",
+        { className: "ib-reagent-source-warning", role: "status", key: source.id },
+        `${source.label}：${source.error}${source.stale ? "，当前显示上次读取的数据。" : "。"}`
+      )),
+      h(
+        "div",
+        { className: "ib-reagent-results-head", role: "status" },
+        h("b", null, currentLoading ? "正在检索…" : `找到 ${visibleTotal} 条${onlyFavorites ? "（已筛选收藏）" : ""}`),
+        h("span", null, currentData?.checkedAt ? `最近同步 ${formatSourceTime(currentData.checkedAt)}` : "")
+      ),
+      h(
+        "div",
+        { className: "ib-reagent-results", "aria-busy": currentLoading },
+        visibleRecords.map((row) => {
+          const favKey = reagentFavoriteKey(row);
+          const starred = favorites.has(favKey);
+          const copied = copiedId === row.id;
+          return h(
+            "article",
+            { className: "ib-reagent-row", key: row.id, "data-reagent-id": row.id },
+            h(
+              "div",
+              { className: "ib-reagent-main" },
+              h(
+                "div",
+                { className: "ib-reagent-title-line" },
+                h("button", {
+                  type: "button",
+                  className: "ib-reagent-star",
+                  "aria-pressed": starred,
+                  title: starred ? "取消本课题收藏" : "收藏到本课题常用试剂",
+                  onClick: () => handleToggleFavorite(favKey)
+                }, starred ? "★" : "☆"),
+                h("button", { className: "ib-reagent-name", onClick: () => setSelected(row) }, row.title)
+              ),
+              row.subtitle ? h("div", { className: "ib-reagent-subtitle" }, row.subtitle) : null,
+              (row.badges || []).length ? h(
+                "div",
+                { className: "ib-reagent-identifiers" },
+                row.badges.map((badge, idx) => h("span", { key: idx }, badge.label ? `${badge.label}：${badge.value}` : badge.value))
+              ) : null,
+              h("small", null, `${row.sourceLabel} · ${row.sheet} · 第 ${row.row} 行`)
+            ),
+            h(
+              "div",
+              { className: "ib-reagent-place" },
+              row.location ? h("small", null, "位置") : null,
+              h("span", null, row.location || "—")
+            ),
+            h(
+              "div",
+              { className: "ib-reagent-stock" },
+              row.statusText ? h("small", null, "库存/状态") : null,
+              h("span", null, row.statusText || "—")
+            ),
+            h(
+              "div",
+              { className: "ib-reagent-row-actions" },
+              h("button", { className: "ib-act", type: "button", onClick: () => void handleCopy(row) }, copied ? "已复制" : "复制"),
+              h("button", { className: "ib-act", type: "button", onClick: () => setSelected(row), "aria-label": `查看 ${row.title} 详情` }, "详情")
+            )
+          );
+        })
+      ),
+      !currentLoading && !visibleRecords.length ? h(
+        "div",
+        { className: "ib-lit-empty" },
+        onlyFavorites ? "当前筛选条件下没有收藏的条目，可点击条目左侧 ☆ 收藏。" : "没有匹配的条目，试试其他关键词或清空筛选条件。"
+      ) : null,
+      currentData?.total > currentData?.limit ? h(
+        "div",
+        { className: "ib-reagent-pagination" },
+        h("span", null, `${currentData.offset + 1}–${Math.min(currentData.offset + currentData.limit, currentData.total)} / ${currentData.total}`),
+        h("button", { className: "ib-act", disabled: currentLoading || currentData.offset === 0, onClick: () => setOffset(Math.max(0, currentData.offset - currentData.limit)) }, "上一页"),
+        h("button", { className: "ib-act", disabled: currentLoading || currentData.offset + currentData.limit >= currentData.total, onClick: () => setOffset(currentData.offset + currentData.limit) }, "下一页")
+      ) : null
     ),
-    !loading && !visibleRecords.length ? h(
-      "div",
-      { className: "ib-lit-empty" },
-      configuredCount === 0 ? "请先在上方「数据来源」中关联本机 Excel（.xlsx）试剂清单。" : onlyFavorites ? "当前筛选条件下没有收藏的试剂条目，可点击条目左侧 ☆ 收藏常用试剂。" : "没有匹配的条目，试试其他名称、CAS 或货号。"
-    ) : null,
-    data?.total > data?.limit ? h(
-      "div",
-      { className: "ib-reagent-pagination" },
-      h("span", null, `${data.offset + 1}–${Math.min(data.offset + data.limit, data.total)} / ${data.total}`),
-      h("button", { className: "ib-act", disabled: loading || data.offset === 0, onClick: () => setOffset(Math.max(0, data.offset - data.limit)) }, "上一页"),
-      h("button", { className: "ib-act", disabled: loading || data.offset + data.limit >= data.total, onClick: () => setOffset(data.offset + data.limit) }, "下一页")
-    ) : null,
+    // 详情弹窗
     selected ? (0, import_react_dom2.createPortal)(
       h(
         "div",
@@ -622,14 +897,13 @@ function ReagentPanel({ call, project }) {
           h(
             "header",
             null,
-            h("h2", null, selected.name),
+            h("h2", null, selected.title),
             h("button", { className: "ib-act", autoFocus: true, onClick: () => setSelected(null) }, "关闭")
           ),
-          h("p", null, `${selected.fileName} / ${selected.sheet} / 第 ${selected.row} 行`),
+          h("p", null, `${selected.sourceLabel} / ${selected.fileName} / ${selected.sheet} / 第 ${selected.row} 行`),
           h(
             "dl",
             null,
-            h("div", null, h("dt", null, "存放位置"), h("dd", null, selected.location)),
             (selected.fields || []).map((field, index) => h(
               "div",
               { key: index },
@@ -640,8 +914,73 @@ function ReagentPanel({ call, project }) {
           h(
             "footer",
             null,
-            h("button", { className: "ib-act", type: "button", onClick: () => void handleCopy(selected) }, copiedId === selected.id ? "已复制摘要" : "复制试剂信息"),
-            h("button", { className: "ib-act", disabled: busy, onClick: () => void sourceAction("reagents_open_source", selected.sourceId) }, "打开原始清单")
+            h("button", { className: "ib-act", type: "button", onClick: () => void handleCopy(selected) }, copiedId === selected.id ? "已复制摘要" : "复制条目信息"),
+            selected.sourceId && selected.sourceId !== "lab-cloud" ? h("button", { className: "ib-act", type: "button", onClick: () => void handleOpenSource(selected.sourceId) }, "打开原始清单") : null
+          )
+        )
+      ),
+      document.body
+    ) : null,
+    // 实验室云端库存配置与协议弹窗
+    cloudModalOpen ? (0, import_react_dom2.createPortal)(
+      h(
+        "div",
+        { className: "ib-overlay ib-reagent-modal", onClick: (event) => {
+          if (event.target === event.currentTarget) setCloudModalOpen(false);
+        } },
+        h(
+          "section",
+          { className: "ib-reagent-detail", role: "dialog", "aria-modal": true, "aria-label": "实验室云端库存设置" },
+          h(
+            "header",
+            null,
+            h("h2", null, "实验室云端库存连接"),
+            h("button", { className: "ib-act", onClick: () => setCloudModalOpen(false) }, "关闭")
+          ),
+          h("p", null, `当前词元工坊登录姓名：${identity.userName || "未获取到（请先在词元工坊登录）"}`),
+          cloudStatus?.error ? h("div", { className: "ib-error", role: "alert" }, cloudStatus.error) : null,
+          cloudStatus?.matched ? h("div", { className: "ib-reagent-cloud-ok" }, `已匹配实验室权限：${cloudStatus.labName}${cloudStatus.role ? `（${cloudStatus.role}）` : ""}`) : null,
+          h(
+            "form",
+            { className: "ib-reagent-cloud-form", onSubmit: handleSaveCloudConfig },
+            h(
+              "label",
+              null,
+              h("span", null, "服务器基地址（HTTPS 或本机 http://127.0.0.1，留空即停用）"),
+              h("input", {
+                type: "url",
+                value: cloudEndpointInput,
+                placeholder: "https://lab-server.example.com/api/reagents",
+                onChange: (event) => setCloudEndpointInput(event.target.value)
+              })
+            ),
+            h(
+              "label",
+              null,
+              h("span", null, "显示名称"),
+              h("input", {
+                type: "text",
+                value: cloudLabNameInput,
+                placeholder: "实验室云端库存",
+                onChange: (event) => setCloudLabNameInput(event.target.value)
+              })
+            ),
+            h(
+              "div",
+              { className: "ib-reagent-protocol-box" },
+              h("b", null, "服务端对接协议（按姓名匹配）"),
+              h(
+                "pre",
+                null,
+                '1) POST <endpoint>/auth/match\n   Req: { provider: "ustc", userName: "张三", userId?, email? }\n   Res: { matched: true, labName: "课题组库存", accessToken? }\n\n2) POST <endpoint>/search\n   Req: { userName: "张三", query, filters, offset, limit }\n   Res: { total, records: [{ id, title, badges, location, statusText, fields }] }'
+              )
+            ),
+            h(
+              "footer",
+              null,
+              h("button", { type: "button", className: "ib-act", onClick: () => setCloudModalOpen(false) }, "取消"),
+              h("button", { type: "submit", className: "ib-btn", "data-primary": true, disabled: cloudSaving }, cloudSaving ? "保存并校验…" : "保存并验证")
+            )
           )
         )
       ),
@@ -652,57 +991,79 @@ function ReagentPanel({ call, project }) {
 
 // client/src/reagents.css.js
 var reagentsCss = `
-.ib-overlay .ib-reagents{container-type:inline-size;padding:0 0 28px;font-size:16px}
-.ib-overlay .ib-reagent-search-label{display:block;font-size:18px;font-weight:600;margin-bottom:12px}
-.ib-overlay .ib-reagent-search-line{display:flex;gap:12px;align-items:center}
-.ib-overlay .ib-reagent-search input{flex:1;min-width:0;height:46px;border:1px solid var(--ib-line);border-radius:8px;padding:10px 14px;background:var(--ib-bg);color:var(--ib-text);font:inherit}
+.ib-overlay .ib-reagents{container-type:inline-size;padding:0 0 28px;font-size:15px;min-height:calc(100vh - 200px);display:flex;flex-direction:column}
+.ib-overlay .ib-reagents.is-dragging{outline:2px dashed var(--ib-accent);outline-offset:6px;border-radius:12px}
+.ib-overlay .ib-reagent-mode-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--ib-hair)}
+.ib-overlay .ib-reagent-mode-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.ib-overlay .ib-reagent-mode-tabs button{display:flex;align-items:center;gap:6px}
+.ib-overlay .ib-reagent-mode-tabs button[aria-selected=true]{background:var(--ib-accent-soft);color:var(--ib-accent-ink);border-color:var(--ib-accent)}
+.ib-overlay .ib-reagent-mode-right{display:flex;align-items:center;gap:10px}
+.ib-overlay .ib-reagent-user-chip{font-size:13px;color:var(--ib-soft)}
+.ib-overlay .ib-reagent-cloud-badge{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--ib-accent);color:#fff}
+.ib-overlay .ib-reagent-fullscreen{justify-content:center;align-items:center;min-height:60vh}
+.ib-overlay .ib-reagent-empty-hero,.ib-overlay .ib-reagent-exploring-card{margin:auto;width:min(560px,100%);text-align:center;padding:48px 32px;border:2px dashed var(--ib-line);border-radius:16px;background:var(--ib-row-base);display:flex;flex-direction:column;align-items:center;gap:14px}
+.ib-overlay .ib-reagent-empty-hero.is-dragging{border-color:var(--ib-accent);background:var(--ib-accent-soft)}
+.ib-overlay .ib-reagent-empty-icon{font-size:44px;line-height:1}
+.ib-overlay .ib-reagent-empty-hero h2,.ib-overlay .ib-reagent-exploring-card h2{margin:0;font-size:22px}
+.ib-overlay .ib-reagent-empty-hero p,.ib-overlay .ib-reagent-exploring-card p{margin:0;color:var(--ib-soft);line-height:1.65;max-width:440px}
+.ib-overlay .ib-reagent-empty-hero small{color:var(--ib-soft);font-size:13px}
+.ib-overlay .ib-reagent-empty-actions{margin-top:6px}
+.ib-overlay .ib-reagent-exploring-card{border-style:solid}
+.ib-overlay .ib-reagent-exploring-file{font-weight:600;color:var(--ib-text)!important}
+.ib-overlay .ib-reagent-exploring-stage{font-size:14px;color:var(--ib-accent-ink)!important}
+.ib-overlay .ib-reagent-exploring-steps{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:8px;font-size:13px;color:var(--ib-soft)}
+.ib-overlay .ib-reagent-spinner{width:38px;height:38px;border:3px solid var(--ib-line);border-top-color:var(--ib-accent);border-radius:50%;animation:ib-reagent-spin .85s linear infinite}
+@keyframes ib-reagent-spin{to{transform:rotate(360deg)}}
+.ib-overlay .ib-reagent-search-line{display:flex;gap:10px;align-items:center}
+.ib-overlay .ib-reagent-search input{flex:1;min-width:0;height:44px;border:1px solid var(--ib-line);border-radius:8px;padding:10px 14px;background:var(--ib-bg);color:var(--ib-text);font:inherit}
 .ib-overlay .ib-reagent-search input:focus{outline:2px solid var(--ib-accent);outline-offset:1px}
-.ib-overlay .ib-reagent-filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:18px 0}
+.ib-overlay .ib-reagent-filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}
 .ib-overlay .ib-reagent-kinds{display:flex;gap:7px;flex-wrap:wrap;margin-right:auto}
-.ib-overlay .ib-reagent-kinds button{display:flex;gap:8px;align-items:center}
+.ib-overlay .ib-reagent-kinds button{display:flex;gap:7px;align-items:center}
 .ib-overlay .ib-reagent-kinds button[aria-pressed=true]{background:var(--ib-accent-soft);color:var(--ib-accent-ink);border-color:var(--ib-accent)}
-.ib-overlay .ib-reagent-kinds button span{font-size:13px;opacity:.8}
+.ib-overlay .ib-reagent-kinds button span{font-size:12px;opacity:.8}
 .ib-overlay .ib-reagent-filters label{display:flex;gap:7px;align-items:center;font-size:14px;min-width:0}
-.ib-overlay .ib-reagent-filters select{min-height:35px;max-width:230px;border:1px solid var(--ib-line);border-radius:7px;background:var(--ib-bg);color:var(--ib-text);padding:5px 7px;font:inherit}
-.ib-overlay .ib-reagent-sources{border-bottom:1px solid var(--ib-hair);padding:4px 0 16px;margin-bottom:18px;font-size:14px}
-.ib-overlay .ib-reagent-sources summary{cursor:pointer;color:var(--ib-text)}
-.ib-overlay .ib-reagent-sources summary>span{margin-left:14px;color:var(--ib-soft);font-size:13px}
-.ib-overlay .ib-reagent-source{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0 0}
-.ib-overlay .ib-reagent-source>div:first-child{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
-.ib-overlay .ib-reagent-source>div:last-child{display:flex;gap:8px;flex-shrink:0}
-.ib-overlay .ib-reagent-source small{color:var(--ib-soft);font-size:13px}
+.ib-overlay .ib-reagent-filters select{min-height:34px;max-width:220px;border:1px solid var(--ib-line);border-radius:7px;background:var(--ib-bg);color:var(--ib-text);padding:4px 8px;font:inherit}
+.ib-overlay .ib-reagent-agent-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;border-radius:9px;background:var(--ib-row-alt);border:1px solid var(--ib-hair);margin-bottom:14px;font-size:13px}
+.ib-overlay .ib-reagent-agent-info{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.ib-overlay .ib-reagent-schema-pill{padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--ib-accent-soft);color:var(--ib-accent-ink)}
+.ib-overlay .ib-reagent-agent-actions{display:flex;gap:6px;flex-shrink:0}
 .ib-overlay .ib-reagent-source-warning{padding:10px 12px;border:1px solid var(--ib-line);background:var(--ib-accent-soft);border-radius:7px;font-size:14px;margin-bottom:12px}
-.ib-overlay .ib-reagent-results-head{display:flex;gap:12px;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:15px}
+.ib-overlay .ib-reagent-results-head{display:flex;gap:12px;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:14px}
 .ib-overlay .ib-reagent-results-head span{color:var(--ib-soft);font-size:13px}
-.ib-overlay .ib-reagent-row{display:grid;grid-template-columns:minmax(200px,2fr) minmax(110px,1fr) minmax(110px,1fr) 85px auto;gap:16px;align-items:center;padding:18px 12px;border-bottom:1px solid var(--ib-hair);background:var(--ib-row-base);overflow-wrap:anywhere}
+.ib-overlay .ib-reagent-row{display:grid;grid-template-columns:minmax(220px,2.4fr) minmax(110px,1fr) minmax(90px,.8fr) auto;gap:14px;align-items:center;padding:16px 12px;border-bottom:1px solid var(--ib-hair);background:var(--ib-row-base);overflow-wrap:anywhere}
 .ib-overlay .ib-reagent-row:nth-child(even){background:var(--ib-row-alt)}
 .ib-overlay .ib-reagent-row:hover{background:var(--ib-accent-soft)}
-.ib-overlay .ib-reagent-row>div{display:grid;gap:6px;min-width:0;line-height:1.6}
+.ib-overlay .ib-reagent-row>div{display:grid;gap:5px;min-width:0;line-height:1.55}
 .ib-overlay .ib-reagent-title-line{display:flex;align-items:flex-start;gap:6px;min-width:0}
 .ib-overlay .ib-reagent-star{border:0;background:transparent;color:var(--ib-soft);font-size:17px;line-height:1.5;padding:0 2px;cursor:pointer;flex-shrink:0}
 .ib-overlay .ib-reagent-star[aria-pressed=true]{color:var(--ib-accent-ink)}
 .ib-overlay .ib-reagent-star:hover{color:var(--ib-accent)}
-.ib-overlay .ib-reagent-name{display:block;text-align:left;border:0;background:transparent;color:var(--ib-text);font:inherit;font-size:17px;font-weight:600;padding:0;cursor:pointer;overflow-wrap:anywhere;line-height:1.6}
+.ib-overlay .ib-reagent-name{display:block;text-align:left;border:0;background:transparent;color:var(--ib-text);font:inherit;font-size:16px;font-weight:600;padding:0;cursor:pointer;overflow-wrap:anywhere;line-height:1.55}
 .ib-overlay .ib-reagent-name:hover{color:var(--ib-accent-ink)}
-.ib-overlay .ib-reagent-identifiers{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:14px;color:var(--ib-soft)}
-.ib-overlay .ib-reagent-cas-warn{color:var(--ib-red);font-weight:500}
-.ib-overlay .ib-reagent-row small{font-size:13px;color:var(--ib-soft)}
-.ib-overlay .ib-reagent-row small[data-used=true]{color:var(--ib-red)}
+.ib-overlay .ib-reagent-subtitle{font-size:13px;color:var(--ib-soft)}
+.ib-overlay .ib-reagent-identifiers{display:flex;gap:5px 10px;flex-wrap:wrap;font-size:13px;color:var(--ib-soft)}
+.ib-overlay .ib-reagent-identifiers span{padding:1px 7px;border-radius:6px;background:var(--ib-bg);border:1px solid var(--ib-hair)}
+.ib-overlay .ib-reagent-row small{font-size:12px;color:var(--ib-soft)}
 .ib-overlay .ib-reagent-row-actions{display:flex!important;gap:6px;align-items:center;justify-content:flex-end}
 .ib-overlay .ib-reagent-pagination{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:18px 0;font-size:14px;color:var(--ib-soft)}
 .ib-overlay.ib-reagent-modal{position:fixed;inset:0;z-index:9000;background:#0005;display:grid;place-items:center;padding:24px;box-sizing:border-box}
-.ib-overlay .ib-reagent-detail{width:min(800px,100%);max-height:calc(100vh - 48px);overflow:auto;border:1px solid var(--ib-line);border-radius:13px;background:var(--ib-bg);padding:24px;box-sizing:border-box}
+.ib-overlay .ib-reagent-detail{width:min(760px,100%);max-height:calc(100vh - 48px);overflow:auto;border:1px solid var(--ib-line);border-radius:13px;background:var(--ib-bg);padding:24px;box-sizing:border-box}
 .ib-overlay .ib-reagent-detail header{display:flex;align-items:flex-start;gap:16px;justify-content:space-between}
-.ib-overlay .ib-reagent-detail h2{font-size:22px;line-height:1.5;margin:0;overflow-wrap:anywhere}
+.ib-overlay .ib-reagent-detail h2{font-size:20px;line-height:1.5;margin:0;overflow-wrap:anywhere}
 .ib-overlay .ib-reagent-detail p{font-size:14px;color:var(--ib-soft);overflow-wrap:anywhere}
-.ib-overlay .ib-reagent-detail dl>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;padding:10px 0;border-top:1px solid var(--ib-hair);font-size:15px;line-height:1.6}
+.ib-overlay .ib-reagent-detail dl>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;padding:9px 0;border-top:1px solid var(--ib-hair);font-size:14px;line-height:1.6}
 .ib-overlay .ib-reagent-detail dt{color:var(--ib-soft)}
 .ib-overlay .ib-reagent-detail dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.ib-overlay .ib-reagent-detail dd small{display:block;color:var(--ib-soft);font-size:13px;margin-top:4px}
+.ib-overlay .ib-reagent-detail dd small{display:block;color:var(--ib-soft);font-size:12px;margin-top:4px}
 .ib-overlay .ib-reagent-detail footer{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
-@container(max-width:850px){.ib-overlay .ib-reagent-row{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:12px}.ib-overlay .ib-reagent-main{grid-column:1/3}.ib-overlay .ib-reagent-row-actions{grid-column:3;grid-row:1}.ib-overlay .ib-reagent-stock{grid-column:3}.ib-overlay .ib-reagent-sources summary>span{display:block;margin:6px 0 0 16px}}
-@container(max-width:450px){.ib-overlay .ib-reagent-row{grid-template-columns:minmax(0,1fr) auto}.ib-overlay .ib-reagent-main{grid-column:1}.ib-overlay .ib-reagent-row-actions{grid-column:2}.ib-overlay .ib-reagent-stock{grid-column:2;grid-row:2}.ib-overlay .ib-reagent-place{grid-column:1/3}.ib-overlay .ib-reagent-filters label{flex-wrap:wrap}.ib-overlay .ib-reagent-filters select{max-width:100%}.ib-overlay .ib-reagent-source{align-items:flex-start;flex-wrap:wrap}.ib-overlay .ib-reagent-results-head{align-items:flex-start;flex-direction:column;gap:4px}}
-@media(max-width:600px){.ib-overlay .ib-reagent-detail dl>div{grid-template-columns:100px minmax(0,1fr);gap:10px}}
+.ib-overlay .ib-reagent-cloud-ok{padding:10px 12px;border-radius:8px;background:var(--ib-accent-soft);color:var(--ib-accent-ink);font-size:14px;margin-bottom:12px}
+.ib-overlay .ib-reagent-cloud-form{display:grid;gap:14px;margin-top:12px}
+.ib-overlay .ib-reagent-cloud-form label{display:grid;gap:6px;font-size:14px}
+.ib-overlay .ib-reagent-cloud-form input{height:40px;padding:8px 12px;border:1px solid var(--ib-line);border-radius:8px;background:var(--ib-bg);color:var(--ib-text);font:inherit}
+.ib-overlay .ib-reagent-protocol-box{padding:12px 14px;border-radius:8px;background:var(--ib-row-alt);border:1px solid var(--ib-hair);font-size:12px}
+.ib-overlay .ib-reagent-protocol-box pre{margin:8px 0 0;white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;line-height:1.5;color:var(--ib-soft)}
+@container(max-width:760px){.ib-overlay .ib-reagent-row{grid-template-columns:minmax(0,1fr) auto;gap:10px}.ib-overlay .ib-reagent-main{grid-column:1/3}.ib-overlay .ib-reagent-row-actions{grid-column:2}}
 `;
 
 // client/src/entry.js

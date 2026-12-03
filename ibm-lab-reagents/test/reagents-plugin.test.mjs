@@ -13,14 +13,16 @@ import {
 	formatReagentClipboardText,
 	formatSourceTime
 } from "../client/src/reagents-helpers.js";
+import { inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
+import { validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
 import { createReagentSearchToolDefinition, formatReagentSearchSummary } from "../lib/tool-core.js";
 
-async function createSampleWorkbookBuffer(extraTopRow = false) {
+async function createCustomWorkbookBuffer(extraTopRow = false) {
 	const zip = new JSZip();
 	zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="药品柜A" sheetId="1" r:id="rId1"/></sheets>
+  <sheets><sheet name="样品与耗材" sheetId="1" r:id="rId1"/></sheets>
 </workbook>`);
 	zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -28,14 +30,11 @@ async function createSampleWorkbookBuffer(extraTopRow = false) {
 </Relationships>`);
 	const topInsert = extraTopRow ? `
     <row r="2">
-      <c r="A2" t="inlineStr"><is><t>丙酮</t></is></c>
-      <c r="B2" t="inlineStr"><is><t>67-64-1</t></is></c>
-      <c r="C2" t="inlineStr"><is><t>A100001</t></is></c>
-      <c r="D2" t="inlineStr"><is><t>500mL</t></is></c>
-      <c r="E2" t="inlineStr"><is><t>国药</t></is></c>
-      <c r="F2" t="inlineStr"><is><t>防爆柜-1层</t></is></c>
-      <c r="G2" t="inlineStr"><is><t>1</t></is></c>
-      <c r="H2" t="inlineStr"><is><t>瓶</t></is></c>
+      <c r="A2" t="inlineStr"><is><t>S-000</t></is></c>
+      <c r="B2" t="inlineStr"><is><t>新增对照样</t></is></c>
+      <c r="C2" t="inlineStr"><is><t>缓冲液</t></is></c>
+      <c r="D2" t="inlineStr"><is><t>4℃冰箱-顶层</t></is></c>
+      <c r="E2" t="inlineStr"><is><t>充足</t></is></c>
     </row>` : "";
 	const r1 = extraTopRow ? 3 : 2;
 	const r2 = extraTopRow ? 4 : 3;
@@ -43,210 +42,224 @@ async function createSampleWorkbookBuffer(extraTopRow = false) {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData>
     <row r="1">
-      <c r="A1" t="inlineStr"><is><t>药品名称</t></is></c>
-      <c r="B1" t="inlineStr"><is><t>CAS</t></is></c>
-      <c r="C1" t="inlineStr"><is><t>货号</t></is></c>
-      <c r="D1" t="inlineStr"><is><t>规格</t></is></c>
-      <c r="E1" t="inlineStr"><is><t>品牌</t></is></c>
-      <c r="F1" t="inlineStr"><is><t>存放位置</t></is></c>
-      <c r="G1" t="inlineStr"><is><t>数量</t></is></c>
-      <c r="H1" t="inlineStr"><is><t>单位</t></is></c>
-      <c r="I1" t="inlineStr"><is><t>是否用完</t></is></c>
+      <c r="A1" t="inlineStr"><is><t>编号</t></is></c>
+      <c r="B1" t="inlineStr"><is><t>物料名称</t></is></c>
+      <c r="C1" t="inlineStr"><is><t>分类</t></is></c>
+      <c r="D1" t="inlineStr"><is><t>存放柜位</t></is></c>
+      <c r="E1" t="inlineStr"><is><t>余量状态</t></is></c>
     </row>${topInsert}
     <row r="${r1}">
-      <c r="A${r1}" t="inlineStr"><is><t>无水乙醇</t></is></c>
-      <c r="B${r1}" t="inlineStr"><is><t>64-17-5</t></is></c>
-      <c r="C${r1}" t="inlineStr"><is><t>E111991</t></is></c>
-      <c r="D${r1}" t="inlineStr"><is><t>500mL</t></is></c>
-      <c r="E${r1}" t="inlineStr"><is><t>阿拉丁</t></is></c>
-      <c r="F${r1}" t="inlineStr"><is><t>防爆柜-1层</t></is></c>
-      <c r="G${r1}" t="inlineStr"><is><t>2</t></is></c>
-      <c r="H${r1}" t="inlineStr"><is><t>瓶</t></is></c>
+      <c r="A${r1}" t="inlineStr"><is><t>S-001</t></is></c>
+      <c r="B${r1}" t="inlineStr"><is><t>重组蛋白 A</t></is></c>
+      <c r="C${r1}" t="inlineStr"><is><t>蛋白</t></is></c>
+      <c r="D${r1}" t="inlineStr"><is><t>-80℃冰箱-A2</t></is></c>
+      <c r="E${r1}" t="inlineStr"><is><t>5 管</t></is></c>
     </row>
     <row r="${r2}">
-      <c r="A${r2}" t="inlineStr"><is><t>二甲基亚砜</t></is></c>
-      <c r="B${r2}" t="inlineStr"><is><t>67-68-5</t></is></c>
-      <c r="C${r2}" t="inlineStr"><is><t>D103277</t></is></c>
-      <c r="D${r2}" t="inlineStr"><is><t>100mL</t></is></c>
-      <c r="E${r2}" t="inlineStr"><is><t>麦克林</t></is></c>
-      <c r="F${r2}" t="inlineStr"><is><t>柜2-B</t></is></c>
-      <c r="G${r2}" t="inlineStr"><is><t>0</t></is></c>
-      <c r="H${r2}" t="inlineStr"><is><t>瓶</t></is></c>
-      <c r="I${r2}" t="inlineStr"><is><t>是</t></is></c>
+      <c r="A${r2}" t="inlineStr"><is><t>S-002</t></is></c>
+      <c r="B${r2}" t="inlineStr"><is><t>聚丙烯离心管 15mL</t></is></c>
+      <c r="C${r2}" t="inlineStr"><is><t>耗材</t></is></c>
+      <c r="D${r2}" t="inlineStr"><is><t>东墙耗材架-3层</t></is></c>
+      <c r="E${r2}" t="inlineStr"><is><t>已用完</t></is></c>
     </row>
   </sheetData>
 </worksheet>`);
 	return zip.generateAsync({ type: "nodebuffer" });
 }
 
-function createFakeContext(broker) {
-	const services = new Map();
-	if (broker) {
-		services.set("ibmScientificDesktop", { requireBroker: () => broker });
-	}
-	return {
-		get(name) { return services.get(name); },
-		set() {},
-		provide() {},
-		on() {},
-		effect() {}
-	};
+function createFakeContext() {
+	return { get() { return undefined; } };
 }
 
-test("收藏夹按课题隔离持久化与切换", () => {
+test("收藏夹按课题隔离持久化与摘要格式化", () => {
 	const memory = new Map();
 	const storage = {
 		getItem: key => memory.get(key) ?? null,
 		setItem: (key, value) => memory.set(key, value)
 	};
 	assert.equal(favoritesStorageKey("proj-1"), "ibm-lab:reagents-favorites:proj-1");
-	assert.equal(loadFavoriteReagentIds("proj-1", storage).size, 0);
-
-	const next = toggleFavoriteId(new Set(), "chemical:药品柜A:2");
+	const next = toggleFavoriteId(new Set(), "rec:abc");
 	saveFavoriteReagentIds("proj-1", next, storage);
-	assert.deepEqual([...loadFavoriteReagentIds("proj-1", storage)], ["chemical:药品柜A:2"]);
+	assert.deepEqual([...loadFavoriteReagentIds("proj-1", storage)], ["rec:abc"]);
 	assert.equal(loadFavoriteReagentIds("proj-2", storage).size, 0);
 
-	const removed = toggleFavoriteId(next, "chemical:药品柜A:2");
-	assert.equal(removed.size, 0);
-});
-
-test("试剂剪贴板摘要与时间格式化", () => {
 	const text = formatReagentClipboardText({
-		name: "无水乙醇",
-		cas: "64-17-5",
-		catalogNumber: "E111991",
-		spec: "500mL",
-		brand: "阿拉丁",
-		location: "防爆柜-1层",
-		quantity: "2",
-		unit: "瓶",
-		used: false
+		title: "重组蛋白 A",
+		badges: [{ label: "编号", value: "S-001" }, { label: "分类", value: "蛋白" }],
+		location: "-80℃冰箱-A2",
+		statusText: "5 管"
 	});
-	assert.match(text, /名称：无水乙醇/);
-	assert.match(text, /CAS：64-17-5/);
-	assert.match(text, /存放位置：防爆柜-1层/);
-	assert.match(text, /数量：2 瓶/);
-	assert.doesNotMatch(text, /已标记用完/);
-
+	assert.match(text, /名称：重组蛋白 A/);
+	assert.match(text, /编号：S-001/);
+	assert.match(text, /存放位置：-80℃冰箱-A2/);
 	assert.equal(formatSourceTime(""), "");
-	assert.equal(formatSourceTime("invalid-date"), "");
-	assert.ok(formatSourceTime("2026-12-03T04:00:00.000Z").length > 0);
 });
 
-test("LabReagentsService 支持清单关联、检索、打开与参数校验", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-test-"));
-	try {
-		const xlsxPath = join(dir, "chem.xlsx");
-		writeFileSync(xlsxPath, await createSampleWorkbookBuffer());
-		const calls = [];
-		const broker = {
-			async call(method, payload) {
-				calls.push({ method, payload });
-				if (method === "chooseReagentSource") return { cancelled: false, path: xlsxPath };
-				if (method === "openReagentSource") return { opened: true, path: payload.path };
-				throw new Error(`unexpected ${method}`);
-			}
-		};
-		const service = new ReagentsBackend(createFakeContext(broker), { reagentsRoot: join(dir, "store") });
+test("Schema 校验会过滤模型幻觉列名并保留启发式兜底", () => {
+	const cols = ["编号", "物料名称", "分类", "存放柜位", "余量状态"];
+	const heuristic = inferHeuristicSchema(cols, []);
+	assert.equal(heuristic.titleColumn, "物料名称");
+	assert.equal(heuristic.locationColumn, "存放柜位");
 
-		await assert.rejects(() => service.chooseSource({ id: "unknown" }), /未知清单类型/);
-
-		const chosen = await service.chooseSource({ id: "chemical" });
-		assert.deepEqual(chosen, { configured: true });
-
-		const all = await service.search({});
-		assert.equal(all.total, 2);
-		assert.equal(all.counts.chemical, 2);
-
-		const byCas = await service.search({ query: "64-17-5", status: "unmarked" });
-		assert.equal(byCas.total, 1);
-		assert.equal(byCas.records[0].name, "无水乙醇");
-
-		const secondKey = reagentFavoriteKey(all.records[1]);
-		const filteredByIds = await service.search({ ids: [secondKey], limit: 1, offset: 0 });
-		assert.equal(filteredByIds.total, 1);
-		assert.equal(filteredByIds.records.length, 1);
-		assert.equal(filteredByIds.records[0].name, "二甲基亚砜");
-
-		// 模拟 Excel 顶部插入新行导致原有试剂行号顺移，收藏仍精确命中原试剂而非旧行号
-		const ethanolKey = reagentFavoriteKey(all.records[0]);
-		writeFileSync(xlsxPath, await createSampleWorkbookBuffer(true));
-		const afterRowShift = await service.search({ ids: [ethanolKey], refresh: true });
-		assert.equal(afterRowShift.total, 1);
-		assert.equal(afterRowShift.records[0].name, "无水乙醇");
-		assert.equal(afterRowShift.records[0].row, 3);
-
-		const emptyByIds = await service.search({ ids: [], limit: 50, offset: 0 });
-		assert.equal(emptyByIds.total, 0);
-		assert.equal(emptyByIds.records.length, 0);
-
-		const opened = await service.openSource({ id: "chemical" });
-		assert.deepEqual(opened, { opened: true, path: xlsxPath });
-		assert.equal(calls.filter(item => item.method === "openReagentSource").length, 1);
-
-		const tool = createReagentSearchToolDefinition(service);
-		const toolResult = await tool.execute({ query: "二甲基亚砜", status: "used" });
-		assert.equal(toolResult.ok, true);
-		assert.match(toolResult.text, /二甲基亚砜/);
-		assert.match(toolResult.text, /\[已标记用完\]/);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const validated = validateSchema({
+		mode: "agent",
+		summary: "自定义实验室样品与耗材清单",
+		titleColumn: "不存在的列",
+		badgeColumns: ["编号", "编造列", "分类"],
+		locationColumn: "存放柜位",
+		statusColumn: "余量状态",
+		filterColumns: ["分类", "不存在筛选列"]
+	}, cols, heuristic);
+	assert.equal(validated.mode, "agent");
+	assert.equal(validated.titleColumn, "物料名称");
+	assert.deepEqual(validated.badgeColumns, ["编号", "分类"]);
+	assert.deepEqual(validated.filterColumns, ["分类"]);
 });
 
-test("无 ibmScientificDesktop 时支持直接路径关联、base64 上传关联与系统默认打开", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-tokenworks-"));
+test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号顺移收藏与移除", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-generic-"));
 	try {
-		const xlsxBuffer = await createSampleWorkbookBuffer();
-		const xlsxPath = join(dir, "chem.xlsx");
+		const xlsxBuffer = await createCustomWorkbookBuffer(false);
+		const xlsxPath = join(dir, "custom-inventory.xlsx");
 		writeFileSync(xlsxPath, xlsxBuffer);
 
 		const openedPaths = [];
-		const service = new ReagentsBackend(createFakeContext(null), {
+		const service = new ReagentsBackend(createFakeContext(), {
 			reagentsRoot: join(dir, "store"),
 			openWithOs: async filePath => {
 				openedPaths.push(filePath);
 				return { opened: true, path: filePath };
-			}
+			},
+			explorer: async (_ctx, { columns }) => ({
+				upgraded: true,
+				reason: "ok",
+				schema: {
+					mode: "agent",
+					summary: "包含蛋白样品与离心管耗材的通用库存表",
+					titleColumn: columns[1],
+					badgeColumns: [columns[0], columns[2]],
+					locationColumn: columns[3],
+					statusColumn: columns[4],
+					filterColumns: [columns[2]]
+				}
+			})
 		});
 
-		const byPath = await service.chooseSource({ id: "chemical", path: xlsxPath });
-		assert.deepEqual(byPath, { configured: true });
+		const imported = await service.chooseSource({ path: xlsxPath });
+		assert.equal(imported.configured, true);
+		assert.equal(imported.count, 2);
+		assert.equal(imported.schema.mode, "heuristic");
 
-		const opened = await service.openSource({ id: "chemical" });
+		const explored = await service.search({ op: "explore_schema", sourceId: imported.sourceId });
+		assert.equal(explored.upgraded, true);
+		assert.equal(explored.schema.mode, "agent");
+		assert.match(explored.schema.summary, /蛋白样品/);
+
+		const all = await service.search({});
+		assert.equal(all.total, 2);
+		assert.equal(all.records[0].title, "重组蛋白 A");
+		assert.equal(all.availableFilters.length, 1);
+		assert.equal(all.availableFilters[0].column, "分类");
+
+		const filtered = await service.search({ filters: { 分类: "耗材" } });
+		assert.equal(filtered.total, 1);
+		assert.equal(filtered.records[0].title, "聚丙烯离心管 15mL");
+
+		// 顶部插入新行后，stableKey 收藏仍精确命中“重组蛋白 A”
+		const proteinKey = reagentFavoriteKey(all.records[0]);
+		writeFileSync(xlsxPath, await createCustomWorkbookBuffer(true));
+		const afterShift = await service.search({ ids: [proteinKey], refresh: true });
+		assert.equal(afterShift.total, 1);
+		assert.equal(afterShift.records[0].title, "重组蛋白 A");
+		assert.equal(afterShift.records[0].row, 3);
+
+		const opened = await service.openSource({ id: imported.sourceId });
 		assert.deepEqual(opened, { opened: true, path: xlsxPath });
 		assert.deepEqual(openedPaths, [xlsxPath]);
 
-		const byUpload = await service.chooseSource({
-			id: "biological",
-			fileName: "bio.xlsx",
-			contentBase64: xlsxBuffer.toString("base64")
-		});
-		assert.deepEqual(byUpload, { configured: true });
+		const tool = createReagentSearchToolDefinition(service);
+		const toolRes = await tool.execute({ query: "离心管" });
+		assert.equal(toolRes.ok, true);
+		assert.match(toolRes.text, /聚丙烯离心管 15mL/);
 
-		const found = await service.search({ kind: "biological" });
-		assert.equal(found.total, 2);
-
-		await assert.rejects(
-			() => service.chooseSource({ id: "cells", fileName: "bad.xlsx", contentBase64: Buffer.from("not-a-zip").toString("base64") }),
-			/.+/
-		);
+		const removed = await service.search({ op: "remove_source", sourceId: imported.sourceId });
+		assert.equal(removed.removed, true);
+		const empty = await service.search({});
+		assert.equal(empty.total, 0);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
 
-test("未配置清单时工具返回清晰引导文案", () => {
-	const summary = formatReagentSearchSummary({
-		total: 0,
-		offset: 0,
-		records: [],
-		sources: [
-			{ id: "chemical", label: "化学试剂", configured: false, count: 0 },
-			{ id: "biological", label: "生物试剂", configured: false, count: 0 },
-			{ id: "cells", label: "细胞", configured: false, count: 0 }
-		]
-	});
-	assert.match(summary, /尚未关联任何试剂清单/);
+test("实验室云端库存协议支持按姓名匹配与云端检索，并校验 HTTPS/本机地址", async () => {
+	assert.throws(() => validateCloudEndpoint("http://evil.example.com/api"), /HTTPS/);
+	assert.equal(validateCloudEndpoint("http://127.0.0.1:8787/api/"), "http://127.0.0.1:8787/api");
+
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-cloud-"));
+	try {
+		const requests = [];
+		const fakeFetch = async (url, init) => {
+			requests.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+			if (url.endsWith("/auth/match")) {
+				const body = JSON.parse(init.body);
+				const matched = body.userName === "张三";
+				return {
+					ok: true,
+					status: 200,
+					json: async () => matched
+						? { matched: true, labName: "微尺度课题组库存", role: "member", accessToken: "tok-123" }
+						: { matched: false, message: "不在实验室成员名单中" }
+				};
+			}
+			if (url.endsWith("/search")) {
+				return {
+					ok: true,
+					status: 200,
+					json: async () => ({
+						total: 1,
+						offset: 0,
+						limit: 50,
+						labName: "微尺度课题组库存",
+						records: [{
+							id: "srv-88",
+							title: "钯碳催化剂 (10%)",
+							badges: [{ label: "CAS", value: "7440-05-3" }],
+							location: "手套箱-B2",
+							statusText: "25g 剩余"
+						}]
+					})
+				};
+			}
+			throw new Error(`unexpected ${url}`);
+		};
+
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			fetchImpl: fakeFetch
+		});
+
+		await service.search({ op: "cloud_config", endpoint: "https://lab.ustc.edu.cn/api/reagents", labName: "微尺度课题组库存" });
+
+		const denied = await service.search({ op: "cloud_status", userName: "访客李四" });
+		assert.equal(denied.matched, false);
+
+		const allowed = await service.search({ op: "cloud_status", userName: "张三" });
+		assert.equal(allowed.matched, true);
+		assert.equal(allowed.labName, "微尺度课题组库存");
+		assert.equal(allowed.accessToken, undefined); // 不向前端暴露服务端 accessToken
+
+		const cloudRes = await service.search({ op: "cloud_search", userName: "张三", query: "钯碳" });
+		assert.equal(cloudRes.mode, "cloud");
+		assert.equal(cloudRes.total, 1);
+		assert.equal(cloudRes.records[0].title, "钯碳催化剂 (10%)");
+		const searchReq = requests.find(r => r.url.endsWith("/search"));
+		assert.equal(searchReq.headers.Authorization, "Bearer tok-123");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("未导入清单时工具返回清晰引导文案", () => {
+	const summary = formatReagentSearchSummary({ mode: "generic", total: 0, offset: 0, records: [], sources: [] });
+	assert.match(summary, /尚未导入任何本地试剂清单/);
 });

@@ -1,9 +1,3 @@
-export const REAGENT_KIND_LABELS = Object.freeze({
-	chemical: "化学试剂",
-	biological: "生物试剂",
-	cells: "细胞"
-});
-
 const FAVORITES_PREFIX = "ibm-lab:reagents-favorites:";
 
 function normalizedPart(value) {
@@ -13,7 +7,12 @@ function normalizedPart(value) {
 export function reagentFavoriteKey(row) {
 	if (!row || typeof row !== "object") return "";
 	if (typeof row.stableKey === "string" && row.stableKey.length > 0) return row.stableKey;
-	return [row.kind, row.name, row.cas, row.catalogNumber, row.spec, row.brand, row.location].map(normalizedPart).join("\u001f");
+	const entries = Object.entries(row.values || {})
+		.sort(([a], [b]) => a.localeCompare(b, "zh-CN"))
+		.map(([k, v]) => `${normalizedPart(k)}=${normalizedPart(v)}`)
+		.join("\u001f");
+	if (entries) return `${normalizedPart(row.fileName)}|${entries}`;
+	return [row.sourceId, row.title || row.name, row.location, row.statusText].map(normalizedPart).join("\u001f");
 }
 
 export function favoritesStorageKey(projectId) {
@@ -49,20 +48,16 @@ export function toggleFavoriteId(current, id) {
 
 export function formatReagentClipboardText(row) {
 	if (!row || typeof row !== "object") return "";
-	const quantity = row.quantity
-		? `${row.quantity}${row.unit && !String(row.quantity).includes(row.unit) ? ` ${row.unit}` : ""}`
-		: "";
+	const badges = (row.badges || []).map(b => (b.label ? `${b.label}：${b.value}` : b.value));
 	const parts = [
-		row.name ? `名称：${row.name}` : "",
-		row.cas ? `CAS：${row.cas}${row.casAsDate ? "（原表为日期格式）" : ""}` : "",
-		row.catalogNumber ? `货号：${row.catalogNumber}` : "",
-		row.spec ? `规格：${row.spec}` : "",
-		row.brand ? `品牌：${row.brand}` : "",
+		row.title || row.name ? `名称：${row.title || row.name}` : "",
+		row.subtitle ? `说明：${row.subtitle}` : "",
+		...badges,
 		row.location ? `存放位置：${row.location}` : "",
-		quantity ? `数量：${quantity}` : "",
-		row.used ? "状态：已标记用完" : ""
+		row.statusText ? `库存/状态：${row.statusText}` : ""
 	].filter(Boolean);
-	return parts.join(" | ");
+	if (parts.length > 0) return parts.join(" | ");
+	return (row.fields || []).map(f => `${f.label}：${f.value}`).join(" | ");
 }
 
 export function formatSourceTime(value) {
