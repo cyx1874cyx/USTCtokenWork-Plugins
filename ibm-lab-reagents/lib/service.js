@@ -52,6 +52,11 @@ export class ReagentsBackend {
 		this._openWithOs = typeof config?.openWithOs === "function" ? config.openWithOs : openFileWithOs;
 		this._explorer = typeof config?.explorer === "function" ? config.explorer : undefined;
 		this._fetchImpl = typeof config?.fetchImpl === "function" ? config.fetchImpl : undefined;
+		this._lastCloudIdentity = null;
+	}
+
+	lastCloudIdentity() {
+		return this._lastCloudIdentity ? { ...this._lastCloudIdentity } : null;
 	}
 
 	rootDir() {
@@ -86,11 +91,25 @@ export class ReagentsBackend {
 		const op = request?.op;
 		if (op === "cloud_status") {
 			const status = await this.cloud().matchUser(request);
+			if (status.matched) {
+				this._lastCloudIdentity = {
+					userName: String(request.userName ?? "").trim(),
+					userId: String(request.userId ?? "").trim(),
+					email: String(request.email ?? "").trim()
+				};
+			} else if (!String(request.userName ?? "").trim()) {
+				this._lastCloudIdentity = null;
+			}
 			const { accessToken: _hidden, ...publicStatus } = status;
 			return cleanJson(publicStatus);
 		}
 		if (op === "cloud_search") {
-			return cleanJson(await this.cloud().search(request));
+			const resolved = {
+				...(this._lastCloudIdentity || {}),
+				...request,
+				userName: String(request.userName ?? this._lastCloudIdentity?.userName ?? "").trim()
+			};
+			return cleanJson(await this.cloud().search(resolved));
 		}
 		if (op === "cloud_config") {
 			return cleanJson(await this.cloud().setConfig(request));

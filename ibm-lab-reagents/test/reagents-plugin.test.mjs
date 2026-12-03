@@ -255,6 +255,33 @@ test("实验室云端库存协议支持按姓名匹配与云端检索，并校�
 		assert.equal(cloudRes.records[0].title, "钯碳催化剂 (10%)");
 		const searchReq = requests.find(r => r.url.endsWith("/search"));
 		assert.equal(searchReq.headers.Authorization, "Bearer tok-123");
+
+		// 助手工具在无本地清单时自动走已认证的云端库存（auto 与 cloud 均可用）
+		const tool = createReagentSearchToolDefinition(service);
+		const toolAuto = await tool.execute({ query: "钯碳" });
+		assert.equal(toolAuto.ok, true);
+		assert.match(toolAuto.text, /钯碳催化剂/);
+		const toolCloud = await tool.execute({ scope: "cloud", query: "钯碳" });
+		assert.equal(toolCloud.ok, true);
+		assert.match(toolCloud.text, /微尺度课题组库存/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("浏览器重复上传同名清单保留相同收藏 stableKey（不受随机存储前缀影响）", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-upload-key-"));
+	try {
+		const buf = await createCustomWorkbookBuffer(false);
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store") });
+		const first = await service.chooseSource({ fileName: "实验室常用表.xlsx", contentBase64: buf.toString("base64") });
+		const firstKey = (await service.search({})).records[0].stableKey;
+
+		await service.search({ op: "remove_source", sourceId: first.sourceId });
+		await service.chooseSource({ fileName: "实验室常用表.xlsx", contentBase64: buf.toString("base64") });
+		const matched = await service.search({ ids: [firstKey] });
+		assert.equal(matched.total, 1);
+		assert.equal(matched.records[0].stableKey, firstKey);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

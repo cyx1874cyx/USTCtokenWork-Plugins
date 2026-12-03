@@ -25,7 +25,8 @@ export function genericRecordStableKey(row) {
 		.sort(([a], [b]) => a.localeCompare(b, "zh-CN"))
 		.map(([k, v]) => `${normalized(k)}=${normalized(v)}`)
 		.join("\u001f");
-	const digest = createHash("sha256").update(`${normalized(row?.fileName)}|${core}`).digest("hex").slice(0, 24);
+	const logicalName = normalized(row?.sourceLabel || row?.fileName);
+	const digest = createHash("sha256").update(`${logicalName}|${core}`).digest("hex").slice(0, 24);
 	return `rec:${digest}`;
 }
 

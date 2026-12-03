@@ -40,10 +40,12 @@ export function formatReagentSearchSummary(result, request = {}) {
 export function createReagentSearchToolDefinition(labReagents) {
 	return {
 		name: "lab_reagents_search",
-		description: "检索实验室本地导入的任意 Excel 试剂/物料清单（以及已匹配的实验室云端库存），支持关键词与动态字段筛选。",
+		description: "检索实验室本地导入的任意 Excel 试剂/物料清单，或检索已匹配的实验室云端库存，支持关键词与分页。",
 		parameters: {
 			query: { type: "string", description: "检索关键词：名称、CAS、货号、品牌、位置或任意单元格文本" },
+			scope: { type: "string", enum: ["auto", "local", "cloud"], description: "检索范围：auto（默认，优先本地；本地为空且已连接实验室云端时自动查云端）、local（仅本地）、cloud（仅实验室云端库存）" },
 			sourceId: { type: "string", description: "可选：限定某份本地清单的 ID，默认 all" },
+			userName: { type: "string", description: "可选：云端检索时显式指定登录姓名（缺省自动复用当前已认证会话身份）" },
 			offset: { type: "number", description: "分页偏移，默认 0" },
 			limit: { type: "number", description: "返回条数，默认 20，最大 50" },
 			refresh: { type: "boolean", description: "是否强制重新读取 Excel 文件，默认 false" }
@@ -56,19 +58,37 @@ export function createReagentSearchToolDefinition(labReagents) {
 		async execute(args = {}) {
 			try {
 				const limit = Math.max(1, Math.min(50, Number(args.limit) || 20));
-				const request = {
+				const scope = ["auto", "local", "cloud"].includes(args.scope) ? args.scope : "auto";
+				const base = {
 					query: typeof args.query === "string" ? args.query : "",
-					sourceId: typeof args.sourceId === "string" ? args.sourceId : "all",
 					offset: Math.max(0, Math.floor(Number(args.offset) || 0)),
-					limit,
+					limit
+				};
+				if (scope === "cloud") {
+					const cloudReq = {
+						op: "cloud_search",
+						...base,
+						...(typeof args.userName === "string" && args.userName.trim() ? { userName: args.userName.trim() } : {})
+					};
+					const result = await labReagents.search(cloudReq);
+					return { ok: true, readOnly: true, text: formatReagentSearchSummary(result, cloudReq), data: result };
+				}
+				const localReq = {
+					...base,
+					sourceId: typeof args.sourceId === "string" ? args.sourceId : "all",
 					refresh: args.refresh === true
 				};
-				const result = await labReagents.search(request);
+				const localResult = await labReagents.search(localReq);
+				if (scope === "auto" && (localResult?.sources?.length ?? 0) === 0 && typeof labReagents.lastCloudIdentity === "function" && labReagents.lastCloudIdentity()?.userName) {
+					const cloudReq = { op: "cloud_search", ...base };
+					const cloudResult = await labReagents.search(cloudReq);
+					return { ok: true, readOnly: true, text: formatReagentSearchSummary(cloudResult, cloudReq), data: cloudResult };
+				}
 				return {
 					ok: true,
 					readOnly: true,
-					text: formatReagentSearchSummary(result, request),
-					data: result
+					text: formatReagentSearchSummary(localResult, localReq),
+					data: localResult
 				};
 			} catch (error) {
 				return {
