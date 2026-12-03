@@ -26,7 +26,8 @@ export function genericRecordStableKey(row) {
 		.map(([k, v]) => `${normalized(k)}=${normalized(v)}`)
 		.join("\u001f");
 	const logicalName = normalized(row?.sourceLabel || row?.fileName);
-	const digest = createHash("sha256").update(`${logicalName}|${core}`).digest("hex").slice(0, 24);
+	const sheetName = normalized(row?.sheet);
+	const digest = createHash("sha256").update(`${logicalName}|${sheetName}|${core}`).digest("hex").slice(0, 24);
 	return `rec:${digest}`;
 }
 

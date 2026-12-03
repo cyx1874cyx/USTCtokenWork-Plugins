@@ -13,7 +13,7 @@ import {
 	formatReagentClipboardText,
 	formatSourceTime
 } from "../client/src/reagents-helpers.js";
-import { inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
+import { genericRecordStableKey, inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
 import { parseGenericWorkbook, isSectionHeading } from "../lib/generic-workbook.js";
 import { validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
@@ -94,6 +94,10 @@ test("收藏夹按课题隔离持久化与摘要格式化", () => {
 	assert.match(text, /编号：S-001/);
 	assert.match(text, /存放位置：-80℃冰箱-A2/);
 	assert.equal(formatSourceTime(""), "");
+
+	const room1 = genericRecordStableKey({ sourceLabel: "清单", sheet: "房间一", values: { 名称: "乙醇", CAS: "64-17-5" } });
+	const room2 = genericRecordStableKey({ sourceLabel: "清单", sheet: "房间二", values: { 名称: "乙醇", CAS: "64-17-5" } });
+	assert.notEqual(room1, room2);
 });
 
 test("Schema 校验会过滤模型幻觉列名并保留启发式兜底", () => {
