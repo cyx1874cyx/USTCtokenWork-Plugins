@@ -13,14 +13,17 @@ import {
 	formatReagentClipboardText,
 	formatSourceTime
 } from "../client/src/reagents-helpers.js";
+import { genericRecordStableKey, inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
+import { parseGenericWorkbook, isSectionHeading } from "../lib/generic-workbook.js";
+import { validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
 import { createReagentSearchToolDefinition, formatReagentSearchSummary } from "../lib/tool-core.js";
 
-async function createSampleWorkbookBuffer(extraTopRow = false) {
+async function createCustomWorkbookBuffer(extraTopRow = false) {
 	const zip = new JSZip();
 	zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="药品柜A" sheetId="1" r:id="rId1"/></sheets>
+  <sheets><sheet name="样品与耗材" sheetId="1" r:id="rId1"/></sheets>
 </workbook>`);
 	zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -28,14 +31,11 @@ async function createSampleWorkbookBuffer(extraTopRow = false) {
 </Relationships>`);
 	const topInsert = extraTopRow ? `
     <row r="2">
-      <c r="A2" t="inlineStr"><is><t>丙酮</t></is></c>
-      <c r="B2" t="inlineStr"><is><t>67-64-1</t></is></c>
-      <c r="C2" t="inlineStr"><is><t>A100001</t></is></c>
-      <c r="D2" t="inlineStr"><is><t>500mL</t></is></c>
-      <c r="E2" t="inlineStr"><is><t>国药</t></is></c>
-      <c r="F2" t="inlineStr"><is><t>防爆柜-1层</t></is></c>
-      <c r="G2" t="inlineStr"><is><t>1</t></is></c>
-      <c r="H2" t="inlineStr"><is><t>瓶</t></is></c>
+      <c r="A2" t="inlineStr"><is><t>S-000</t></is></c>
+      <c r="B2" t="inlineStr"><is><t>新增对照样</t></is></c>
+      <c r="C2" t="inlineStr"><is><t>缓冲液</t></is></c>
+      <c r="D2" t="inlineStr"><is><t>4℃冰箱-顶层</t></is></c>
+      <c r="E2" t="inlineStr"><is><t>充足</t></is></c>
     </row>` : "";
 	const r1 = extraTopRow ? 3 : 2;
 	const r2 = extraTopRow ? 4 : 3;
@@ -43,210 +43,469 @@ async function createSampleWorkbookBuffer(extraTopRow = false) {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData>
     <row r="1">
-      <c r="A1" t="inlineStr"><is><t>药品名称</t></is></c>
-      <c r="B1" t="inlineStr"><is><t>CAS</t></is></c>
-      <c r="C1" t="inlineStr"><is><t>货号</t></is></c>
-      <c r="D1" t="inlineStr"><is><t>规格</t></is></c>
-      <c r="E1" t="inlineStr"><is><t>品牌</t></is></c>
-      <c r="F1" t="inlineStr"><is><t>存放位置</t></is></c>
-      <c r="G1" t="inlineStr"><is><t>数量</t></is></c>
-      <c r="H1" t="inlineStr"><is><t>单位</t></is></c>
-      <c r="I1" t="inlineStr"><is><t>是否用完</t></is></c>
+      <c r="A1" t="inlineStr"><is><t>编号</t></is></c>
+      <c r="B1" t="inlineStr"><is><t>物料名称</t></is></c>
+      <c r="C1" t="inlineStr"><is><t>分类</t></is></c>
+      <c r="D1" t="inlineStr"><is><t>存放柜位</t></is></c>
+      <c r="E1" t="inlineStr"><is><t>余量状态</t></is></c>
     </row>${topInsert}
     <row r="${r1}">
-      <c r="A${r1}" t="inlineStr"><is><t>无水乙醇</t></is></c>
-      <c r="B${r1}" t="inlineStr"><is><t>64-17-5</t></is></c>
-      <c r="C${r1}" t="inlineStr"><is><t>E111991</t></is></c>
-      <c r="D${r1}" t="inlineStr"><is><t>500mL</t></is></c>
-      <c r="E${r1}" t="inlineStr"><is><t>阿拉丁</t></is></c>
-      <c r="F${r1}" t="inlineStr"><is><t>防爆柜-1层</t></is></c>
-      <c r="G${r1}" t="inlineStr"><is><t>2</t></is></c>
-      <c r="H${r1}" t="inlineStr"><is><t>瓶</t></is></c>
+      <c r="A${r1}" t="inlineStr"><is><t>S-001</t></is></c>
+      <c r="B${r1}" t="inlineStr"><is><t>重组蛋白 A</t></is></c>
+      <c r="C${r1}" t="inlineStr"><is><t>蛋白</t></is></c>
+      <c r="D${r1}" t="inlineStr"><is><t>-80℃冰箱-A2</t></is></c>
+      <c r="E${r1}" t="inlineStr"><is><t>5 管</t></is></c>
     </row>
     <row r="${r2}">
-      <c r="A${r2}" t="inlineStr"><is><t>二甲基亚砜</t></is></c>
-      <c r="B${r2}" t="inlineStr"><is><t>67-68-5</t></is></c>
-      <c r="C${r2}" t="inlineStr"><is><t>D103277</t></is></c>
-      <c r="D${r2}" t="inlineStr"><is><t>100mL</t></is></c>
-      <c r="E${r2}" t="inlineStr"><is><t>麦克林</t></is></c>
-      <c r="F${r2}" t="inlineStr"><is><t>柜2-B</t></is></c>
-      <c r="G${r2}" t="inlineStr"><is><t>0</t></is></c>
-      <c r="H${r2}" t="inlineStr"><is><t>瓶</t></is></c>
-      <c r="I${r2}" t="inlineStr"><is><t>是</t></is></c>
+      <c r="A${r2}" t="inlineStr"><is><t>S-002</t></is></c>
+      <c r="B${r2}" t="inlineStr"><is><t>聚丙烯离心管 15mL</t></is></c>
+      <c r="C${r2}" t="inlineStr"><is><t>耗材</t></is></c>
+      <c r="D${r2}" t="inlineStr"><is><t>东墙耗材架-3层</t></is></c>
+      <c r="E${r2}" t="inlineStr"><is><t>已用完</t></is></c>
     </row>
   </sheetData>
 </worksheet>`);
 	return zip.generateAsync({ type: "nodebuffer" });
 }
 
-function createFakeContext(broker) {
-	const services = new Map();
-	if (broker) {
-		services.set("ibmScientificDesktop", { requireBroker: () => broker });
-	}
-	return {
-		get(name) { return services.get(name); },
-		set() {},
-		provide() {},
-		on() {},
-		effect() {}
-	};
+function createFakeContext() {
+	return { get() { return undefined; } };
 }
 
-test("收藏夹按课题隔离持久化与切换", () => {
+test("收藏夹按课题隔离持久化与摘要格式化", () => {
 	const memory = new Map();
 	const storage = {
 		getItem: key => memory.get(key) ?? null,
 		setItem: (key, value) => memory.set(key, value)
 	};
 	assert.equal(favoritesStorageKey("proj-1"), "ibm-lab:reagents-favorites:proj-1");
-	assert.equal(loadFavoriteReagentIds("proj-1", storage).size, 0);
-
-	const next = toggleFavoriteId(new Set(), "chemical:药品柜A:2");
+	const next = toggleFavoriteId(new Set(), "rec:abc");
 	saveFavoriteReagentIds("proj-1", next, storage);
-	assert.deepEqual([...loadFavoriteReagentIds("proj-1", storage)], ["chemical:药品柜A:2"]);
+	assert.deepEqual([...loadFavoriteReagentIds("proj-1", storage)], ["rec:abc"]);
 	assert.equal(loadFavoriteReagentIds("proj-2", storage).size, 0);
 
-	const removed = toggleFavoriteId(next, "chemical:药品柜A:2");
-	assert.equal(removed.size, 0);
-});
-
-test("试剂剪贴板摘要与时间格式化", () => {
 	const text = formatReagentClipboardText({
-		name: "无水乙醇",
-		cas: "64-17-5",
-		catalogNumber: "E111991",
-		spec: "500mL",
-		brand: "阿拉丁",
-		location: "防爆柜-1层",
-		quantity: "2",
-		unit: "瓶",
-		used: false
+		title: "重组蛋白 A",
+		badges: [{ label: "编号", value: "S-001" }, { label: "分类", value: "蛋白" }],
+		location: "-80℃冰箱-A2",
+		statusText: "5 管"
 	});
-	assert.match(text, /名称：无水乙醇/);
-	assert.match(text, /CAS：64-17-5/);
-	assert.match(text, /存放位置：防爆柜-1层/);
-	assert.match(text, /数量：2 瓶/);
-	assert.doesNotMatch(text, /已标记用完/);
-
+	assert.match(text, /名称：重组蛋白 A/);
+	assert.match(text, /编号：S-001/);
+	assert.match(text, /存放位置：-80℃冰箱-A2/);
 	assert.equal(formatSourceTime(""), "");
-	assert.equal(formatSourceTime("invalid-date"), "");
-	assert.ok(formatSourceTime("2026-12-03T04:00:00.000Z").length > 0);
+
+	const room1 = genericRecordStableKey({ sourceLabel: "清单", sheet: "房间一", values: { 名称: "乙醇", CAS: "64-17-5" } });
+	const room2 = genericRecordStableKey({ sourceLabel: "清单", sheet: "房间二", values: { 名称: "乙醇", CAS: "64-17-5" } });
+	assert.notEqual(room1, room2);
 });
 
-test("LabReagentsService 支持清单关联、检索、打开与参数校验", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-test-"));
-	try {
-		const xlsxPath = join(dir, "chem.xlsx");
-		writeFileSync(xlsxPath, await createSampleWorkbookBuffer());
-		const calls = [];
-		const broker = {
-			async call(method, payload) {
-				calls.push({ method, payload });
-				if (method === "chooseReagentSource") return { cancelled: false, path: xlsxPath };
-				if (method === "openReagentSource") return { opened: true, path: payload.path };
-				throw new Error(`unexpected ${method}`);
-			}
-		};
-		const service = new ReagentsBackend(createFakeContext(broker), { reagentsRoot: join(dir, "store") });
+test("Schema 校验会过滤模型幻觉列名并保留启发式兜底", () => {
+	const cols = ["编号", "物料名称", "分类", "存放柜位", "余量状态"];
+	const heuristic = inferHeuristicSchema(cols, []);
+	assert.equal(heuristic.titleColumn, "物料名称");
+	assert.equal(heuristic.locationColumn, "存放柜位");
 
-		await assert.rejects(() => service.chooseSource({ id: "unknown" }), /未知清单类型/);
-
-		const chosen = await service.chooseSource({ id: "chemical" });
-		assert.deepEqual(chosen, { configured: true });
-
-		const all = await service.search({});
-		assert.equal(all.total, 2);
-		assert.equal(all.counts.chemical, 2);
-
-		const byCas = await service.search({ query: "64-17-5", status: "unmarked" });
-		assert.equal(byCas.total, 1);
-		assert.equal(byCas.records[0].name, "无水乙醇");
-
-		const secondKey = reagentFavoriteKey(all.records[1]);
-		const filteredByIds = await service.search({ ids: [secondKey], limit: 1, offset: 0 });
-		assert.equal(filteredByIds.total, 1);
-		assert.equal(filteredByIds.records.length, 1);
-		assert.equal(filteredByIds.records[0].name, "二甲基亚砜");
-
-		// 模拟 Excel 顶部插入新行导致原有试剂行号顺移，收藏仍精确命中原试剂而非旧行号
-		const ethanolKey = reagentFavoriteKey(all.records[0]);
-		writeFileSync(xlsxPath, await createSampleWorkbookBuffer(true));
-		const afterRowShift = await service.search({ ids: [ethanolKey], refresh: true });
-		assert.equal(afterRowShift.total, 1);
-		assert.equal(afterRowShift.records[0].name, "无水乙醇");
-		assert.equal(afterRowShift.records[0].row, 3);
-
-		const emptyByIds = await service.search({ ids: [], limit: 50, offset: 0 });
-		assert.equal(emptyByIds.total, 0);
-		assert.equal(emptyByIds.records.length, 0);
-
-		const opened = await service.openSource({ id: "chemical" });
-		assert.deepEqual(opened, { opened: true, path: xlsxPath });
-		assert.equal(calls.filter(item => item.method === "openReagentSource").length, 1);
-
-		const tool = createReagentSearchToolDefinition(service);
-		const toolResult = await tool.execute({ query: "二甲基亚砜", status: "used" });
-		assert.equal(toolResult.ok, true);
-		assert.match(toolResult.text, /二甲基亚砜/);
-		assert.match(toolResult.text, /\[已标记用完\]/);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const validated = validateSchema({
+		mode: "agent",
+		summary: "自定义实验室样品与耗材清单",
+		titleColumn: "不存在的列",
+		badgeColumns: ["编号", "编造列", "分类"],
+		locationColumn: "存放柜位",
+		statusColumn: "余量状态",
+		filterColumns: ["分类", "不存在筛选列"]
+	}, cols, heuristic);
+	assert.equal(validated.mode, "agent");
+	assert.equal(validated.titleColumn, "物料名称");
+	assert.deepEqual(validated.badgeColumns, ["编号", "分类"]);
+	assert.deepEqual(validated.filterColumns, ["分类"]);
 });
 
-test("无 ibmScientificDesktop 时支持直接路径关联、base64 上传关联与系统默认打开", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-tokenworks-"));
+test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号顺移收藏与移除", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-generic-"));
 	try {
-		const xlsxBuffer = await createSampleWorkbookBuffer();
-		const xlsxPath = join(dir, "chem.xlsx");
+		const xlsxBuffer = await createCustomWorkbookBuffer(false);
+		const xlsxPath = join(dir, "custom-inventory.xlsx");
 		writeFileSync(xlsxPath, xlsxBuffer);
 
 		const openedPaths = [];
-		const service = new ReagentsBackend(createFakeContext(null), {
+		const service = new ReagentsBackend(createFakeContext(), {
 			reagentsRoot: join(dir, "store"),
 			openWithOs: async filePath => {
 				openedPaths.push(filePath);
 				return { opened: true, path: filePath };
-			}
+			},
+			explorer: async (_ctx, { columns }) => ({
+				upgraded: true,
+				reason: "ok",
+				schema: {
+					mode: "agent",
+					summary: "包含蛋白样品与离心管耗材的通用库存表",
+					titleColumn: columns[1],
+					badgeColumns: [columns[0], columns[2]],
+					locationColumn: columns[3],
+					statusColumn: columns[4],
+					filterColumns: [columns[2]]
+				}
+			})
 		});
 
-		const byPath = await service.chooseSource({ id: "chemical", path: xlsxPath });
-		assert.deepEqual(byPath, { configured: true });
+		const imported = await service.chooseSource({ path: xlsxPath });
+		assert.equal(imported.configured, true);
+		assert.equal(imported.count, 2);
+		assert.equal(imported.schema.mode, "heuristic");
 
-		const opened = await service.openSource({ id: "chemical" });
+		const explored = await service.search({ op: "explore_schema", sourceId: imported.sourceId });
+		assert.equal(explored.upgraded, true);
+		assert.equal(explored.schema.mode, "agent");
+		assert.match(explored.schema.summary, /蛋白样品/);
+
+		const all = await service.search({});
+		assert.equal(all.total, 2);
+		assert.equal(all.records[0].title, "重组蛋白 A");
+		assert.equal(all.availableFilters.length, 1);
+		assert.equal(all.availableFilters[0].column, "分类");
+
+		const filtered = await service.search({ filters: { 分类: "耗材" } });
+		assert.equal(filtered.total, 1);
+		assert.equal(filtered.records[0].title, "聚丙烯离心管 15mL");
+
+		// 顶部插入新行后，stableKey 收藏仍精确命中“重组蛋白 A”
+		const proteinKey = reagentFavoriteKey(all.records[0]);
+		writeFileSync(xlsxPath, await createCustomWorkbookBuffer(true));
+		const afterShift = await service.search({ ids: [proteinKey], refresh: true });
+		assert.equal(afterShift.total, 1);
+		assert.equal(afterShift.records[0].title, "重组蛋白 A");
+		assert.equal(afterShift.records[0].row, 3);
+
+		const opened = await service.openSource({ id: imported.sourceId });
 		assert.deepEqual(opened, { opened: true, path: xlsxPath });
 		assert.deepEqual(openedPaths, [xlsxPath]);
 
-		const byUpload = await service.chooseSource({
-			id: "biological",
-			fileName: "bio.xlsx",
-			contentBase64: xlsxBuffer.toString("base64")
-		});
-		assert.deepEqual(byUpload, { configured: true });
+		const tool = createReagentSearchToolDefinition(service);
+		const toolRes = await tool.execute({ query: "离心管" });
+		assert.equal(toolRes.ok, true);
+		assert.match(toolRes.text, /聚丙烯离心管 15mL/);
 
-		const found = await service.search({ kind: "biological" });
-		assert.equal(found.total, 2);
-
-		await assert.rejects(
-			() => service.chooseSource({ id: "cells", fileName: "bad.xlsx", contentBase64: Buffer.from("not-a-zip").toString("base64") }),
-			/.+/
-		);
+		const removed = await service.search({ op: "remove_source", sourceId: imported.sourceId });
+		assert.equal(removed.removed, true);
+		const empty = await service.search({});
+		assert.equal(empty.total, 0);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
 
-test("未配置清单时工具返回清晰引导文案", () => {
-	const summary = formatReagentSearchSummary({
-		total: 0,
-		offset: 0,
-		records: [],
-		sources: [
-			{ id: "chemical", label: "化学试剂", configured: false, count: 0 },
-			{ id: "biological", label: "生物试剂", configured: false, count: 0 },
-			{ id: "cells", label: "细胞", configured: false, count: 0 }
-		]
-	});
-	assert.match(summary, /尚未关联任何试剂清单/);
+test("实验室云端库存协议支持按姓名匹配与云端检索，并校验 HTTPS/本机地址", async () => {
+	assert.throws(() => validateCloudEndpoint("http://evil.example.com/api"), /HTTPS/);
+	assert.equal(validateCloudEndpoint("http://127.0.0.1:8787/api/"), "http://127.0.0.1:8787/api");
+
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-cloud-"));
+	try {
+		const requests = [];
+		const fakeFetch = async (url, init) => {
+			requests.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+			if (url.endsWith("/auth/match")) {
+				const body = JSON.parse(init.body);
+				const matched = body.userName === "张三";
+				return {
+					ok: true,
+					status: 200,
+					json: async () => matched
+						? { matched: true, labName: "微尺度课题组库存", role: "member", accessToken: "tok-123" }
+						: { matched: false, message: "不在实验室成员名单中" }
+				};
+			}
+			if (url.endsWith("/search")) {
+				return {
+					ok: true,
+					status: 200,
+					json: async () => ({
+						total: 1,
+						offset: 0,
+						limit: 50,
+						labName: "微尺度课题组库存",
+						records: [{
+							id: "srv-88",
+							title: "钯碳催化剂 (10%)",
+							badges: [{ label: "CAS", value: "7440-05-3" }],
+							location: "手套箱-B2",
+							statusText: "25g 剩余"
+						}]
+					})
+				};
+			}
+			throw new Error(`unexpected ${url}`);
+		};
+
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			fetchImpl: fakeFetch,
+			resolveIdentity: async () => ({ userName: "张三" })
+		});
+
+		await service.search({ op: "cloud_config", endpoint: "https://lab.ustc.edu.cn/api/reagents", labName: "微尺度课题组库存" });
+
+		const denied = await service.search({ op: "cloud_status", userName: "访客李四" });
+		assert.equal(denied.matched, false);
+
+		const allowed = await service.search({ op: "cloud_status", userName: "张三" });
+		assert.equal(allowed.matched, true);
+		assert.equal(allowed.labName, "微尺度课题组库存");
+		assert.equal(allowed.accessToken, undefined); // 不向前端暴露服务端 accessToken
+
+		const cloudRes = await service.search({ op: "cloud_search", userName: "张三", query: "钯碳" });
+		assert.equal(cloudRes.mode, "cloud");
+		assert.equal(cloudRes.total, 1);
+		assert.equal(cloudRes.records[0].title, "钯碳催化剂 (10%)");
+		const searchReq = requests.find(r => r.url.endsWith("/search"));
+		assert.equal(searchReq.headers.Authorization, "Bearer tok-123");
+
+		// 助手工具在无本地清单时自动走已认证的云端库存（auto 与 cloud 均可用）
+		const tool = createReagentSearchToolDefinition(service);
+		const toolAuto = await tool.execute({ query: "钯碳" });
+		assert.equal(toolAuto.ok, true);
+		assert.match(toolAuto.text, /钯碳催化剂/);
+		const toolCloud = await tool.execute({ scope: "cloud", query: "钯碳" });
+		assert.equal(toolCloud.ok, true);
+		assert.match(toolCloud.text, /微尺度课题组库存/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("浏览器重复上传同名清单保留相同收藏 stableKey（不受随机存储前缀影响）", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-upload-key-"));
+	try {
+		const buf = await createCustomWorkbookBuffer(false);
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store") });
+		const first = await service.chooseSource({ fileName: "实验室常用表.xlsx", contentBase64: buf.toString("base64") });
+		const firstKey = (await service.search({})).records[0].stableKey;
+
+		await service.search({ op: "remove_source", sourceId: first.sourceId });
+		await service.chooseSource({ fileName: "实验室常用表.xlsx", contentBase64: buf.toString("base64") });
+		const matched = await service.search({ ids: [firstKey] });
+		assert.equal(matched.total, 1);
+		assert.equal(matched.records[0].stableKey, firstKey);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("通用解析保留仅有名称的条目，且空表头列不会让数据行顶替表头", async () => {
+	const zip = new JSZip();
+	zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`);
+	zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/></Relationships>`);
+	const cell = (ref, text) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
+	zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+<row r="1">${cell("A1", "名称")}${cell("B1", "CAS")}</row>
+<row r="2">${cell("A2", "乙醇")}</row>
+<row r="3">${cell("A3", "丙酮")}${cell("B3", "67-64-1")}${cell("C3", "瓶")}</row>
+</sheetData></worksheet>`);
+	const parsed = await parseGenericWorkbook(await zip.generateAsync({ type: "nodebuffer" }), { id: "t", label: "t", fileName: "t.xlsx" });
+	assert.deepEqual(parsed.records.map(r => r.values["名称"]), ["乙醇", "丙酮"]);
+	assert.equal(parsed.records[0].values["分区"], undefined);
+	assert.equal(parsed.records[1].values["第 3 列"], "瓶");
+	assert.equal(isSectionHeading("乙醇"), false);
+	assert.equal(isSectionHeading("-20℃冰箱"), true);
+});
+
+test("收藏身份不含库存字段；探索期间导入或移除清单不会被过期配置覆盖", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-race-"));
+	try {
+		const pathA = join(dir, "a.xlsx");
+		const pathB = join(dir, "b.xlsx");
+		writeFileSync(pathA, await createCustomWorkbookBuffer(false));
+		writeFileSync(pathB, await createCustomWorkbookBuffer(false));
+
+		let release;
+		const gate = new Promise(resolve => { release = resolve; });
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			explorer: async (_ctx, { heuristicSchema }) => {
+				await gate;
+				return { upgraded: true, reason: "ok", schema: { ...heuristicSchema, mode: "agent", summary: "探索完成" } };
+			}
+		});
+
+		const a = await service.chooseSource({ path: pathA });
+
+		// A 正在探索时，导入 B；再让探索完成：B 不能丢。
+		const exploring = service.search({ op: "explore_schema", sourceId: a.sourceId });
+		const b = await service.chooseSource({ path: pathB });
+		release();
+		const explored = await exploring;
+		assert.equal(explored.upgraded, true);
+		const sources = (await service.search({})).sources.map(s => s.id).sort();
+		assert.deepEqual(sources, [a.sourceId, b.sourceId].sort());
+
+		// 探索期间 A 被移除：过期结果不得把 A 复活。
+		let release2;
+		const gate2 = new Promise(resolve => { release2 = resolve; });
+		const svc2 = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			explorer: async (_ctx, { heuristicSchema }) => {
+				await gate2;
+				return { upgraded: true, reason: "ok", schema: { ...heuristicSchema, mode: "agent" } };
+			}
+		});
+		const racing = svc2.search({ op: "explore_schema", sourceId: a.sourceId });
+		await svc2.search({ op: "remove_source", sourceId: a.sourceId });
+		release2();
+		assert.equal((await racing).reason, "source-changed");
+		assert.deepEqual((await svc2.search({})).sources.map(s => s.id), [b.sourceId]);
+
+		// 库存数量变化后，同一文件内同一试剂的收藏键保持不变。
+		const beforeStock = (await svc2.search({ sourceId: b.sourceId })).records.find(r => r.title === "重组蛋白 A");
+		assert.equal(beforeStock.statusText, "5 管");
+		const stockZip = await createCustomWorkbookBuffer(false);
+		const changed = (await JSZip.loadAsync(stockZip));
+		const sheet = await changed.file("xl/worksheets/sheet1.xml").async("string");
+		changed.file("xl/worksheets/sheet1.xml", sheet.replace("5 管", "2 管"));
+		writeFileSync(pathB, await changed.generateAsync({ type: "nodebuffer" }));
+		const after = (await svc2.search({ sourceId: b.sourceId, refresh: true })).records.find(r => r.title === "重组蛋白 A");
+		assert.equal(after.statusText, "2 管");
+		assert.equal(after.stableKey, beforeStock.stableKey);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("同名不同 userId/email 的云端鉴权缓存严格隔离，且旧版 sources.json 迁移保留 legacyStableKey 收藏兼容", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-auth-legacy-"));
+	try {
+		const authCalls = [];
+		const fakeFetch = async (url, init) => {
+			const body = JSON.parse(init.body);
+			if (url.endsWith("/auth/match")) {
+				authCalls.push(body);
+				const ok = body.userName === "张三" && body.userId === "u-member";
+				return {
+					ok: true,
+					status: 200,
+					json: async () => (ok ? { matched: true, labName: "课题组", accessToken: "secret-member-tok" } : { matched: false })
+				};
+			}
+			throw new Error("should not reach /search for unauthorized namesake");
+		};
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store"), fetchImpl: fakeFetch });
+		await service.search({ op: "cloud_config", endpoint: "https://lab.ustc.edu.cn/api/reagents" });
+
+		const member = await service.search({ op: "cloud_status", userName: "张三", userId: "u-member" });
+		assert.equal(member.matched, true);
+
+		// 同名不同 userId 不得复用已授权缓存或凭证
+		const namesake = await service.search({ op: "cloud_status", userName: "张三", userId: "u-outsider" });
+		assert.equal(namesake.matched, false);
+		assert.equal(authCalls.length, 2);
+		await assert.rejects(() => service.search({ op: "cloud_search", userName: "张三", userId: "u-outsider", query: "乙醇" }), /未匹配/);
+		await assert.rejects(() => service.search({ op: "cloud_search", query: "乙醇" }), /未匹配|尚未获取/);
+
+		// 旧版 sources.json 迁移后，原有 v0.1.0 收藏键仍可命中
+		const zip = new JSZip();
+		zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="药品柜A" sheetId="1" r:id="rId1"/></sheets></workbook>`);
+		zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/></Relationships>`);
+		zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+<row r="1"><c r="A1" t="inlineStr"><is><t>药品名称</t></is></c><c r="B1" t="inlineStr"><is><t>CAS</t></is></c><c r="C1" t="inlineStr"><is><t>货号</t></is></c><c r="D1" t="inlineStr"><is><t>规格</t></is></c><c r="E1" t="inlineStr"><is><t>品牌</t></is></c><c r="F1" t="inlineStr"><is><t>存放位置</t></is></c></row>
+<row r="2"><c r="A2" t="inlineStr"><is><t>无水乙醇</t></is></c><c r="B2" t="inlineStr"><is><t>64-17-5</t></is></c><c r="C2" t="inlineStr"><is><t>E111991</t></is></c><c r="D2" t="inlineStr"><is><t>500mL</t></is></c><c r="E2" t="inlineStr"><is><t>阿拉丁</t></is></c><c r="F2" t="inlineStr"><is><t>防爆柜-1层</t></is></c></row>
+</sheetData></worksheet>`);
+		const legacyXlsx = join(dir, "legacy-chem.xlsx");
+		writeFileSync(legacyXlsx, await zip.generateAsync({ type: "nodebuffer" }));
+		const legacyStore = join(dir, "legacy-store");
+		const legacySvc = new ReagentsBackend(createFakeContext(), { reagentsRoot: legacyStore });
+		const { mkdirSync } = await import("node:fs");
+		mkdirSync(legacyStore, { recursive: true });
+		writeFileSync(join(legacyStore, "sources.json"), JSON.stringify({ version: 1, sources: [{ id: "chemical", path: legacyXlsx }] }));
+
+		const legacyKey = ["chemical", "无水乙醇", "64-17-5", "e111991", "500ml", "阿拉丁", "防爆柜-1层"].join("\u001f");
+		const matchedLegacy = await legacySvc.search({ ids: [legacyKey] });
+		assert.equal(matchedLegacy.total, 1);
+		assert.equal(matchedLegacy.records[0].title, "无水乙醇");
+		assert.equal(matchedLegacy.records[0].legacyStableKey, legacyKey);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("鉴权进行中切换云端服务器地址时拒绝复用旧服务器凭证", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-endpoint-race-"));
+	try {
+		let releaseAuth;
+		const authGate = new Promise(resolve => { releaseAuth = resolve; });
+		const searchUrls = [];
+		const fakeFetch = async (url) => {
+			if (url.endsWith("/auth/match")) {
+				await authGate;
+				return {
+					ok: true,
+					status: 200,
+					json: async () => ({ matched: true, labName: "A", accessToken: "token-for-A" })
+				};
+			}
+			searchUrls.push(url);
+			throw new Error("should not call /search after endpoint switch");
+		};
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store"), fetchImpl: fakeFetch });
+		await service.search({ op: "cloud_config", endpoint: "https://server-a.example.com/api" });
+
+		const pendingSearch = service.search({ op: "cloud_search", userName: "张三", query: "乙醇" });
+		await service.search({ op: "cloud_config", endpoint: "https://server-b.example.com/api" });
+		releaseAuth();
+
+		await assert.rejects(() => pendingSearch, /配置已变更/);
+		assert.deepEqual(searchUrls, []);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("云端检索实时读取宿主登录态，登出或切号后不残留旧成员凭证，显式 userName 覆盖不混入旧 userId", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-host-identity-"));
+	try {
+		let currentHostAccount = { userName: "张三", userId: "u-member" };
+		const receivedAuth = [];
+		const fakeFetch = async (url, init) => {
+			const body = JSON.parse(init.body);
+			if (url.endsWith("/auth/match")) {
+				receivedAuth.push(body);
+				const ok = body.userId === "u-member";
+				return { ok: true, status: 200, json: async () => (ok ? { matched: true, labName: "A", accessToken: "tok-member" } : { matched: false }) };
+			}
+			if (url.endsWith("/search")) {
+				return { ok: true, status: 200, json: async () => ({ total: 1, records: [{ id: "c1", title: "受保护试剂" }] }) };
+			}
+			throw new Error(`unexpected ${url}`);
+		};
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			fetchImpl: fakeFetch,
+			resolveIdentity: async () => currentHostAccount
+		});
+		await service.search({ op: "cloud_config", endpoint: "https://lab.example.com/api" });
+
+		// 1) 宿主当前为成员时，无参 cloud_search 可正常检索
+		const okRes = await service.search({ op: "cloud_search", query: "受保护" });
+		assert.equal(okRes.total, 1);
+
+		// 2) 宿主登出或切为非成员后（即使未再调 cloud_status），无参 cloud_search 立即被拒
+		currentHostAccount = null;
+		await assert.rejects(() => service.search({ op: "cloud_search", query: "受保护" }), /尚未获取|未匹配/);
+
+		currentHostAccount = { userName: "外部人员", userId: "u-out" };
+		await assert.rejects(() => service.search({ op: "cloud_search", query: "受保护" }), /未匹配/);
+
+		// 3) 宿主为成员时，显式传入外部人员 userName 不得混入成员的 userId
+		currentHostAccount = { userName: "张三", userId: "u-member" };
+		await assert.rejects(() => service.search({ op: "cloud_search", userName: "外部人员", query: "受保护" }), /未匹配/);
+		const lastAuth = receivedAuth.at(-1);
+		assert.equal(lastAuth.userName, "外部人员");
+		assert.equal(lastAuth.userId, undefined);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("未导入清单时工具返回清晰引导文案", () => {
+	const summary = formatReagentSearchSummary({ mode: "generic", total: 0, offset: 0, records: [], sources: [] });
+	assert.match(summary, /尚未导入任何本地试剂清单/);
 });

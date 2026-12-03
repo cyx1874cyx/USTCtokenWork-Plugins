@@ -1,7 +1,9 @@
 import { Service } from "@deepseek-ai/cordis";
-import { ReagentsBackend, ReagentCatalog, REAGENT_KINDS } from "./service.js";
+import { ReagentsBackend } from "./service.js";
+import { GenericReagentCatalog } from "./generic-catalog.js";
+import { LabCloudProvider, LAB_CLOUD_PROTOCOL_SPEC } from "./lab-cloud-provider.js";
 
-export { ReagentsBackend, ReagentCatalog, REAGENT_KINDS };
+export { ReagentsBackend, GenericReagentCatalog, LabCloudProvider, LAB_CLOUD_PROTOCOL_SPEC };
 
 export class LabReagentsService extends Service {
 	static name = "labReagents";
@@ -13,6 +15,14 @@ export class LabReagentsService extends Service {
 
 	catalog() {
 		return this._backend.catalog();
+	}
+
+	cloud() {
+		return this._backend.cloud();
+	}
+
+	resolveCurrentIdentity() {
+		return this._backend.resolveCurrentIdentity();
 	}
 
 	search(request = {}) {

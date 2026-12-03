@@ -1,6 +1,6 @@
 {
   "name": "@ibm-lab/reagents",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "iBM Lab 试剂管理子插件：Excel 试剂清单解析、检索、常用收藏与科研助手查询。",
   "private": true,
   "type": "module",
@@ -24,6 +24,10 @@
     "test": "node --test test/*.test.mjs",
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.2.5",
+    "jszip": "^3.10.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.4",
@@ -50,7 +54,6 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "esbuild": "0.24.0",
-    "jszip": "^3.10.1"
+    "esbuild": "0.24.0"
   }
 }
