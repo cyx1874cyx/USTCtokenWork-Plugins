@@ -53,6 +53,8 @@ export function ReagentPanel({ call, project }) {
 		if (copyTimer.current) clearTimeout(copyTimer.current);
 	}, []);
 
+	const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
+
 	useEffect(() => {
 		let active = true;
 		let sequence = 0;
@@ -62,9 +64,9 @@ export function ReagentPanel({ call, project }) {
 			const refresh = force.current;
 			force.current = false;
 			try {
-				const result = await call("reagents_search", {
-					request: { query, kind, location, status, offset, limit: onlyFavorites ? 100 : 50, refresh }
-				});
+				const request = { query, kind, location, status, offset, limit: 50, refresh };
+				if (onlyFavorites) request.ids = [...favorites];
+				const result = await call("reagents_search", { request });
 				if (active && id === sequence) {
 					setData(result);
 					setError("");
@@ -82,7 +84,7 @@ export function ReagentPanel({ call, project }) {
 			clearTimeout(initial);
 			clearInterval(timer);
 		};
-	}, [call, query, kind, location, status, offset, onlyFavorites, revision]);
+	}, [call, query, kind, location, status, offset, onlyFavorites, favoriteIdsKey, revision]);
 
 	useEffect(() => {
 		if (!selected) return undefined;
@@ -136,9 +138,8 @@ export function ReagentPanel({ call, project }) {
 	const sources = data?.sources || Object.entries(REAGENT_KIND_LABELS).map(([id, label]) => ({ id, label, configured: false, count: 0 }));
 	const configuredCount = sources.filter(source => source.configured).length;
 	const warnings = sources.filter(source => source.error);
-	const allRecords = data?.records || [];
-	const visibleRecords = onlyFavorites ? allRecords.filter(row => favorites.has(row.id)) : allRecords;
-	const visibleTotal = onlyFavorites ? visibleRecords.length : (data?.total || 0);
+	const visibleRecords = data?.records || [];
+	const visibleTotal = data?.total || 0;
 
 	return h("section", { className: "ib-reagents", "aria-label": "试剂管理" },
 		h("div", { className: "ib-reagent-search" },
@@ -242,7 +243,7 @@ export function ReagentPanel({ call, project }) {
 				: onlyFavorites
 					? "当前筛选条件下没有收藏的试剂条目，可点击条目左侧 ☆ 收藏常用试剂。"
 					: "没有匹配的条目，试试其他名称、CAS 或货号。") : null,
-		!onlyFavorites && data?.total > data?.limit ? h("div", { className: "ib-reagent-pagination" },
+		data?.total > data?.limit ? h("div", { className: "ib-reagent-pagination" },
 			h("span", null, `${data.offset + 1}–${Math.min(data.offset + data.limit, data.total)} / ${data.total}`),
 			h("button", { className: "ib-act", disabled: loading || data.offset === 0, onClick: () => setOffset(Math.max(0, data.offset - data.limit)) }, "上一页"),
 			h("button", { className: "ib-act", disabled: loading || data.offset + data.limit >= data.total, onClick: () => setOffset(data.offset + data.limit) }, "下一页")) : null,

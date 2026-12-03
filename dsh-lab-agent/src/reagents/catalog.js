@@ -40,7 +40,8 @@ export class ReagentCatalog{
   }
   const tokens=normalized(String(request.query||'').slice(0,300)).split(' ').filter(Boolean),kind=Object.hasOwn(REAGENT_KINDS,request.kind)?request.kind:'all';
   const inKind=records.filter(row=>kind==='all'||row.kind===kind),locations=[...new Set(inKind.map(row=>row.location).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
-  let matches=inKind.filter(row=>(!request.location||row.location===request.location)&&(request.status!=='used'||row.used)&&(request.status!=='unmarked'||!row.used)&&tokens.every(token=>row.search.includes(token)||row.search.replaceAll(' ','').includes(token)));
+  const idSet=Array.isArray(request.ids)?new Set(request.ids.map(value=>String(value))):null;
+  let matches=inKind.filter(row=>(!idSet||idSet.has(row.id))&&(!request.location||row.location===request.location)&&(request.status!=='used'||row.used)&&(request.status!=='unmarked'||!row.used)&&tokens.every(token=>row.search.includes(token)||row.search.replaceAll(' ','').includes(token)));
   if(tokens.length){const query=normalized(request.query);const score=row=>normalized(row.cas)===query||normalized(row.catalogNumber)===query?4:normalized(row.name)===query?3:normalized(row.name).includes(query)?2:1;matches.sort((a,b)=>score(b)-score(a));}
   const limit=Math.max(1,Math.min(100,Number(request.limit)||50)),requested=Math.max(0,Math.floor(Number(request.offset)||0)),offset=matches.length?Math.min(requested,Math.floor((matches.length-1)/limit)*limit):0;
   return {total:matches.length,offset,limit,records:matches.slice(offset,offset+limit).map(({search,...row})=>row),sources,locations,counts:{all:records.length,...Object.fromEntries(Object.keys(REAGENT_KINDS).map(id=>[id,records.filter(row=>row.kind===id).length]))},checkedAt:new Date().toISOString()};

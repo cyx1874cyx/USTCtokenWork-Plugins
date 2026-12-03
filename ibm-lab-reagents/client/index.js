@@ -270,6 +270,7 @@ function ReagentPanel({ call, project }) {
   (0, import_react9.useEffect)(() => () => {
     if (copyTimer.current) clearTimeout(copyTimer.current);
   }, []);
+  const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
   (0, import_react9.useEffect)(() => {
     let active = true;
     let sequence = 0;
@@ -279,9 +280,9 @@ function ReagentPanel({ call, project }) {
       const refresh2 = force.current;
       force.current = false;
       try {
-        const result = await call("reagents_search", {
-          request: { query, kind, location: location2, status, offset, limit: onlyFavorites ? 100 : 50, refresh: refresh2 }
-        });
+        const request = { query, kind, location: location2, status, offset, limit: 50, refresh: refresh2 };
+        if (onlyFavorites) request.ids = [...favorites];
+        const result = await call("reagents_search", { request });
         if (active && id === sequence) {
           setData(result);
           setError("");
@@ -299,7 +300,7 @@ function ReagentPanel({ call, project }) {
       clearTimeout(initial);
       clearInterval(timer);
     };
-  }, [call, query, kind, location2, status, offset, onlyFavorites, revision]);
+  }, [call, query, kind, location2, status, offset, onlyFavorites, favoriteIdsKey, revision]);
   (0, import_react9.useEffect)(() => {
     if (!selected) return void 0;
     const onEscape = (event) => {
@@ -349,9 +350,8 @@ function ReagentPanel({ call, project }) {
   const sources = data?.sources || Object.entries(REAGENT_KIND_LABELS).map(([id, label]) => ({ id, label, configured: false, count: 0 }));
   const configuredCount = sources.filter((source) => source.configured).length;
   const warnings = sources.filter((source) => source.error);
-  const allRecords = data?.records || [];
-  const visibleRecords = onlyFavorites ? allRecords.filter((row) => favorites.has(row.id)) : allRecords;
-  const visibleTotal = onlyFavorites ? visibleRecords.length : data?.total || 0;
+  const visibleRecords = data?.records || [];
+  const visibleTotal = data?.total || 0;
   return h(
     "section",
     { className: "ib-reagents", "aria-label": "试剂管理" },
@@ -537,7 +537,7 @@ function ReagentPanel({ call, project }) {
       { className: "ib-lit-empty" },
       configuredCount === 0 ? "请先在上方「数据来源」中关联本机 Excel（.xlsx）试剂清单。" : onlyFavorites ? "当前筛选条件下没有收藏的试剂条目，可点击条目左侧 ☆ 收藏常用试剂。" : "没有匹配的条目，试试其他名称、CAS 或货号。"
     ) : null,
-    !onlyFavorites && data?.total > data?.limit ? h(
+    data?.total > data?.limit ? h(
       "div",
       { className: "ib-reagent-pagination" },
       h("span", null, `${data.offset + 1}–${Math.min(data.offset + data.limit, data.total)} / ${data.total}`),

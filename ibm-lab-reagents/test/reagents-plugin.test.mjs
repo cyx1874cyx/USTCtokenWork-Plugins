@@ -149,6 +149,16 @@ test("LabReagentsService 支持清单关联、检索、打开与参数校验", a
 		assert.equal(byCas.total, 1);
 		assert.equal(byCas.records[0].name, "无水乙醇");
 
+		const secondId = all.records[1].id;
+		const filteredByIds = await service.search({ ids: [secondId], limit: 1, offset: 0 });
+		assert.equal(filteredByIds.total, 1);
+		assert.equal(filteredByIds.records.length, 1);
+		assert.equal(filteredByIds.records[0].id, secondId);
+
+		const emptyByIds = await service.search({ ids: [], limit: 50, offset: 0 });
+		assert.equal(emptyByIds.total, 0);
+		assert.equal(emptyByIds.records.length, 0);
+
 		const opened = await service.openSource({ id: "chemical" });
 		assert.deepEqual(opened, { opened: true, path: xlsxPath });
 		assert.equal(calls.filter(item => item.method === "openReagentSource").length, 1);
