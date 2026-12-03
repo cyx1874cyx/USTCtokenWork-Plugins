@@ -25,10 +25,6 @@
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check"
   },
-  "dependencies": {
-    "fast-xml-parser": "^5.2.5",
-    "jszip": "^3.10.1"
-  },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.4",
     "@deepseek-ai/dsh-tools": "*",
@@ -54,6 +50,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "esbuild": "0.24.0"
+    "esbuild": "0.24.0",
+    "jszip": "^3.10.1"
   }
 }
