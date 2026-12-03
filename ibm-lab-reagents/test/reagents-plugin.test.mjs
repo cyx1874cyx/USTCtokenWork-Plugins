@@ -455,6 +455,48 @@ test("鉴权进行中切换云端服务器地址时拒绝复用旧服务器凭�
 	}
 });
 
+test("乱序返回的历史鉴权不得恢复已失效身份，显式 userName 覆盖不得混入旧 userId", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-identity-seq-"));
+	try {
+		let releaseOldMember;
+		const oldMemberGate = new Promise(resolve => { releaseOldMember = resolve; });
+		const receivedAuth = [];
+		const fakeFetch = async (url, init) => {
+			const body = JSON.parse(init.body);
+			if (url.endsWith("/auth/match")) {
+				receivedAuth.push(body);
+				if (body.userId === "u-member" && body.userName === "张三" && receivedAuth.length === 1) {
+					await oldMemberGate;
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "A", accessToken: "tok-member" }) };
+				}
+				const ok = body.userId === "u-member";
+				return { ok: true, status: 200, json: async () => (ok ? { matched: true, labName: "A", accessToken: "tok-member" } : { matched: false }) };
+			}
+			throw new Error("should not reach /search");
+		};
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store"), fetchImpl: fakeFetch });
+		await service.search({ op: "cloud_config", endpoint: "https://lab.example.com/api" });
+
+		// 1) 乱序竞态：先发成员鉴权（挂起），再发外部人员被拒，再放行旧成员响应 → 不得恢复 _lastCloudIdentity
+		const staleMember = service.search({ op: "cloud_status", userName: "张三", userId: "u-member" });
+		const newerDenied = await service.search({ op: "cloud_status", userName: "外部人员", userId: "u-out" });
+		assert.equal(newerDenied.matched, false);
+		releaseOldMember();
+		await staleMember;
+		assert.equal(service.lastCloudIdentity(), null);
+
+		// 2) 记住成员后，显式传入外部人员 userName 不得混入旧成员的 userId
+		const okMember = await service.search({ op: "cloud_status", userName: "张三", userId: "u-member", force: true });
+		assert.equal(okMember.matched, true);
+		await assert.rejects(() => service.search({ op: "cloud_search", userName: "外部人员", query: "乙醇" }), /未匹配/);
+		const lastAuth = receivedAuth.at(-1);
+		assert.equal(lastAuth.userName, "外部人员");
+		assert.equal(lastAuth.userId, undefined);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("未导入清单时工具返回清晰引导文案", () => {
 	const summary = formatReagentSearchSummary({ mode: "generic", total: 0, offset: 0, records: [], sources: [] });
 	assert.match(summary, /尚未导入任何本地试剂清单/);

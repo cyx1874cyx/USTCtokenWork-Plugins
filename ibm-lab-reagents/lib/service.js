@@ -53,6 +53,7 @@ export class ReagentsBackend {
 		this._explorer = typeof config?.explorer === "function" ? config.explorer : undefined;
 		this._fetchImpl = typeof config?.fetchImpl === "function" ? config.fetchImpl : undefined;
 		this._lastCloudIdentity = null;
+		this._cloudIdentitySeq = 0;
 	}
 
 	lastCloudIdentity() {
@@ -90,28 +91,39 @@ export class ReagentsBackend {
 	async search(request = {}) {
 		const op = request?.op;
 		if (op === "cloud_status") {
+			const seq = ++this._cloudIdentitySeq;
 			const status = await this.cloud().matchUser(request);
-			if (status.matched) {
-				this._lastCloudIdentity = {
-					userName: String(request.userName ?? "").trim(),
-					userId: String(request.userId ?? "").trim(),
-					email: String(request.email ?? "").trim()
-				};
-			} else {
-				this._lastCloudIdentity = null;
+			if (seq === this._cloudIdentitySeq) {
+				if (status.matched) {
+					this._lastCloudIdentity = {
+						userName: String(request.userName ?? "").trim(),
+						userId: String(request.userId ?? "").trim(),
+						email: String(request.email ?? "").trim()
+					};
+				} else {
+					this._lastCloudIdentity = null;
+				}
 			}
 			const { accessToken: _hidden, ...publicStatus } = status;
 			return cleanJson(publicStatus);
 		}
 		if (op === "cloud_search") {
-			const resolved = {
-				...(this._lastCloudIdentity || {}),
-				...request,
-				userName: String(request.userName ?? this._lastCloudIdentity?.userName ?? "").trim()
-			};
-			return cleanJson(await this.cloud().search(resolved));
+			const hasExplicitIdentity = Boolean(
+				String(request.userName ?? "").trim()
+				|| String(request.userId ?? "").trim()
+				|| String(request.email ?? "").trim()
+			);
+			const identity = hasExplicitIdentity
+				? {
+					userName: String(request.userName ?? "").trim(),
+					userId: String(request.userId ?? "").trim(),
+					email: String(request.email ?? "").trim()
+				}
+				: (this._lastCloudIdentity || { userName: "", userId: "", email: "" });
+			return cleanJson(await this.cloud().search({ ...request, ...identity }));
 		}
 		if (op === "cloud_config") {
+			this._cloudIdentitySeq += 1;
 			this._lastCloudIdentity = null;
 			return cleanJson(await this.cloud().setConfig(request));
 		}
