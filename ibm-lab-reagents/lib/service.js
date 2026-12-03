@@ -1,15 +1,55 @@
-import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
 import { ReagentCatalog, REAGENT_KINDS } from "dsh-lab-agent/reagents/catalog";
 import { cleanJson } from "dsh-lab-agent/json-boundary";
 import { labAgentRoot } from "dsh-lab-agent/paths";
 
 export { ReagentCatalog, REAGENT_KINDS };
 
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function sanitizeFileName(rawName, fallbackId) {
+	const base = basename(String(rawName || "")).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim();
+	const stem = base.replace(/\.xlsx$/i, "").replace(/^\.+/, "").slice(0, 80) || fallbackId;
+	return `${stem}.xlsx`;
+}
+
+function openFileWithOs(filePath) {
+	return new Promise((resolve, reject) => {
+		let command;
+		let args;
+		if (process.platform === "win32") {
+			command = "explorer.exe";
+			args = [filePath];
+		} else if (process.platform === "darwin") {
+			command = "open";
+			args = [filePath];
+		} else {
+			command = "xdg-open";
+			args = [filePath];
+		}
+		const child = spawn(command, args, {
+			detached: true,
+			stdio: "ignore",
+			windowsHide: true,
+			shell: false
+		});
+		child.once("error", reject);
+		child.once("spawn", () => {
+			child.unref();
+			resolve({ opened: true, path: filePath });
+		});
+	});
+}
+
 export class ReagentsBackend {
 	constructor(ctx, config = {}) {
 		this.ctx = ctx;
 		this.config = config ?? {};
 		this._catalog = null;
+		this._openWithOs = typeof config?.openWithOs === "function" ? config.openWithOs : openFileWithOs;
 	}
 
 	catalog() {
@@ -18,12 +58,14 @@ export class ReagentsBackend {
 		return this._catalog;
 	}
 
-	#requireBroker() {
+	#getBroker() {
 		const desktop = this.ctx?.get?.("ibmScientificDesktop");
-		if (!desktop || typeof desktop.requireBroker !== "function") {
-			throw new Error("当前运行环境未启用桌面文件桥接服务，无法调用本机文件选择器或打开清单");
+		if (!desktop || typeof desktop.requireBroker !== "function") return null;
+		try {
+			return desktop.requireBroker();
+		} catch {
+			return null;
 		}
-		return desktop.requireBroker();
 	}
 
 	async search(request = {}) {
@@ -34,13 +76,47 @@ export class ReagentsBackend {
 		if (!Object.hasOwn(REAGENT_KINDS, request?.id)) {
 			throw new Error("未知清单类型");
 		}
-		const selected = await this.#requireBroker().call("chooseReagentSource", {}, 300000);
+		if (typeof request?.path === "string" && request.path.trim()) {
+			return cleanJson(await this.catalog().setSource(request.id, request.path.trim()));
+		}
+		if (typeof request?.contentBase64 === "string" && request.contentBase64.length > 0) {
+			if (request.contentBase64.length > Math.ceil(MAX_UPLOAD_BYTES * 4 / 3) + 1024) {
+				throw new Error("清单为空或超过 25 MB");
+			}
+			const fileName = sanitizeFileName(request.fileName, request.id);
+			if (extname(fileName).toLowerCase() !== ".xlsx") {
+				throw new Error("请选择本机 .xlsx 清单文件");
+			}
+			const buffer = Buffer.from(request.contentBase64, "base64");
+			if (!buffer.length || buffer.length > MAX_UPLOAD_BYTES) {
+				throw new Error("清单为空或超过 25 MB");
+			}
+			const uploadsDir = join(this.catalog().root, "uploads");
+			await mkdir(uploadsDir, { recursive: true });
+			const savedPath = join(uploadsDir, `${request.id}-${randomUUID().slice(0, 8)}-${fileName}`);
+			await writeFile(savedPath, buffer);
+			try {
+				return cleanJson(await this.catalog().setSource(request.id, savedPath));
+			} catch (error) {
+				await unlink(savedPath).catch(() => {});
+				throw error;
+			}
+		}
+		const broker = this.#getBroker();
+		if (!broker) {
+			throw new Error("当前运行环境未提供原生文件对话框，请在界面中通过文件选择器上传 .xlsx 清单");
+		}
+		const selected = await broker.call("chooseReagentSource", {}, 300000);
 		if (selected?.cancelled) return { cancelled: true };
 		return cleanJson(await this.catalog().setSource(request.id, selected.path));
 	}
 
 	async openSource(request = {}) {
 		const source = await this.catalog().source(request?.id);
-		return cleanJson(await this.#requireBroker().call("openReagentSource", { path: source.path }));
+		const broker = this.#getBroker();
+		if (broker) {
+			return cleanJson(await broker.call("openReagentSource", { path: source.path }));
+		}
+		return cleanJson(await this._openWithOs(source.path));
 	}
 }
