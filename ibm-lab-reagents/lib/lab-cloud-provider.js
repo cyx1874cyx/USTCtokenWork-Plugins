@@ -21,9 +21,16 @@ const MATCH_CACHE_TTL_MS = 5 * 60 * 1000;
 export const LAB_CLOUD_PROTOCOL_SPEC = Object.freeze({
 	matchEndpoint: "POST <endpoint>/auth/match",
 	searchEndpoint: "POST <endpoint>/search",
-	matchRequest: { provider: "ustc", userName: "张三", userId: "(可选)", email: "(可选)" },
+	matchRequest: {
+		provider: "ustc",
+		sub: "科大OIDC唯一标识(可选)",
+		userName: "张三",
+		email: "zhangsan@mail.ustc.edu.cn(可选)",
+		gid: "学工号/GID(可选)",
+		affiliation: "院系/身份(可选)"
+	},
 	matchResponse: { matched: true, labName: "实验室库存", role: "member", accessToken: "(可选)" },
-	searchRequest: { userName: "张三", query: "", filters: {}, offset: 0, limit: 50 },
+	searchRequest: { userName: "张三", sub: "(可选)", email: "(可选)", query: "", filters: {}, offset: 0, limit: 50 },
 	searchResponse: {
 		total: 1,
 		offset: 0,
@@ -123,21 +130,32 @@ export class LabCloudProvider {
 		return { configured: Boolean(next.endpoint), endpoint: next.endpoint, labName: next.labName, timeoutMs: next.timeoutMs };
 	}
 
-	async matchUser({ userName, userId, email, provider = "ustc", force = false } = {}) {
+	clearCache() {
+		this._configVersion += 1;
+		this.matchCache.clear();
+	}
+
+	async matchUser({ userName, sub, userId, email, gid, affiliation, provider = "ustc", force = false } = {}) {
 		const startVersion = this._configVersion;
 		const config = await this.getConfig();
 		const cleanName = String(userName ?? "").trim();
+		const cleanSub = String(sub ?? userId ?? "").trim();
+		const cleanEmail = String(email ?? "").trim().toLowerCase();
+		const cleanGid = String(gid ?? "").trim();
+		const cleanAffiliation = String(affiliation ?? "").trim();
 		if (!config.configured) {
 			return {
 				configured: false,
 				matched: false,
 				endpoint: "",
 				userName: cleanName,
+				email: cleanEmail || undefined,
+				affiliation: cleanAffiliation || undefined,
 				labName: config.labName,
 				protocol: LAB_CLOUD_PROTOCOL_SPEC
 			};
 		}
-		if (!cleanName) {
+		if (!cleanName && !cleanSub && !cleanEmail) {
 			return {
 				configured: true,
 				matched: false,
@@ -148,10 +166,8 @@ export class LabCloudProvider {
 			};
 		}
 
-		const cleanUserId = String(userId ?? "").trim();
-		const cleanEmail = String(email ?? "").trim();
 		const cleanProvider = String(provider || "ustc").trim();
-		const cacheKey = JSON.stringify([config.endpoint, cleanProvider, cleanName, cleanUserId, cleanEmail]);
+		const cacheKey = JSON.stringify([config.endpoint, cleanProvider, cleanSub, cleanName, cleanEmail, cleanGid, cleanAffiliation]);
 		const cached = this.matchCache.get(cacheKey);
 		if (!force && cached && Date.now() - cached.at < MATCH_CACHE_TTL_MS) {
 			return cached.value;
@@ -163,7 +179,15 @@ export class LabCloudProvider {
 			const response = await this.fetchImpl(`${config.endpoint}/auth/match`, {
 				method: "POST",
 				headers,
-				body: JSON.stringify({ provider: cleanProvider, userName: cleanName, userId: cleanUserId || undefined, email: cleanEmail || undefined }),
+				body: JSON.stringify({
+					provider: cleanProvider,
+					userName: cleanName || undefined,
+					sub: cleanSub || undefined,
+					userId: cleanSub || undefined,
+					email: cleanEmail || undefined,
+					gid: cleanGid || undefined,
+					affiliation: cleanAffiliation || undefined
+				}),
 				signal: AbortSignal.timeout(config.timeoutMs)
 			});
 			if (!response.ok) {
@@ -196,9 +220,9 @@ export class LabCloudProvider {
 		}
 	}
 
-	async search({ userName, userId, email, query = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
+	async search({ userName, sub, userId, email, gid, affiliation, query = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
 		const startVersion = this._configVersion;
-		const auth = await this.matchUser({ userName, userId, email });
+		const auth = await this.matchUser({ userName, sub, userId, email, gid, affiliation });
 		if (!auth.configured) throw new Error("尚未配置实验室云端库存服务器地址");
 		if (!auth.matched) throw new Error(auth.error || auth.message || "当前登录账号未匹配到实验室库存访问权限");
 
@@ -209,16 +233,20 @@ export class LabCloudProvider {
 		const targetEndpoint = auth.endpoint;
 		const headers = {
 			"Content-Type": "application/json",
-			"X-Lab-User-Name": encodeURIComponent(auth.userName)
+			"X-Lab-User-Name": encodeURIComponent(auth.userName || "")
 		};
 		const token = auth.accessToken || config.staticToken;
 		if (token) headers.Authorization = `Bearer ${token}`;
 
+		const cleanSub = String(sub ?? userId ?? "").trim();
+		const cleanEmail = String(email ?? "").trim().toLowerCase();
 		const response = await this.fetchImpl(`${targetEndpoint}/search`, {
 			method: "POST",
 			headers,
 			body: JSON.stringify({
 				userName: auth.userName,
+				sub: cleanSub || undefined,
+				email: cleanEmail || undefined,
 				query: String(query || "").slice(0, 300),
 				filters: filters && typeof filters === "object" ? filters : {},
 				ids: Array.isArray(ids) ? ids : undefined,

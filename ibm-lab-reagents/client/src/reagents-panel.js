@@ -478,7 +478,12 @@ export function ReagentPanel({ call, project, ctx }) {
 					onClick: () => { setTab("cloud"); setFilters({}); setOffset(0); }
 				}, cloudStatus.labName || "实验室云端库存", h("span", { className: "ib-reagent-cloud-badge" }, "已认证")) : null),
 			h("div", { className: "ib-reagent-mode-right" },
-				identity.userName ? h("span", { className: "ib-reagent-user-chip", title: "当前词元工坊登录账号" }, `账号：${identity.userName}`) : null,
+				(cloudStatus?.hostIdentity?.userName || identity.userName) ? h("span", {
+					className: "ib-reagent-user-chip",
+					title: cloudStatus?.hostIdentity?.email
+						? `词元工坊已认证身份：${cloudStatus.hostIdentity.userName} (${cloudStatus.hostIdentity.email})`
+						: "当前词元工坊登录账号"
+				}, `账号：${cloudStatus?.hostIdentity?.userName || identity.userName}${cloudStatus?.hostIdentity?.email ? ` · ${cloudStatus.hostIdentity.email}` : ""}`) : null,
 				h("button", {
 					type: "button",
 					className: "ib-act",
@@ -641,7 +646,9 @@ export function ReagentPanel({ call, project, ctx }) {
 					h("header", null,
 						h("h2", null, "实验室云端库存连接"),
 						h("button", { className: "ib-act", onClick: () => setCloudModalOpen(false) }, "关闭")),
-					h("p", null, `当前词元工坊登录姓名：${identity.userName || "未获取到（请先在词元工坊登录）"}`),
+					h("p", null, (cloudStatus?.hostIdentity?.userName || identity.userName)
+						? `当前词元工坊已认证身份：${cloudStatus?.hostIdentity?.userName || identity.userName}${cloudStatus?.hostIdentity?.email ? `（${cloudStatus.hostIdentity.email}）` : ""}${cloudStatus?.hostIdentity?.affiliation ? ` · ${cloudStatus.hostIdentity.affiliation}` : ""}${cloudStatus?.hostIdentity?.hasSub ? " · 含唯一 OIDC sub" : ""}`
+						: "当前词元工坊登录状态：未登录（请先在词元工坊左下角登录科大账号，无需二次输入信息）"),
 					cloudStatus?.error ? h("div", { className: "ib-error", role: "alert" }, cloudStatus.error) : null,
 					cloudStatus?.matched ? h("div", { className: "ib-reagent-cloud-ok" }, `已匹配实验室权限：${cloudStatus.labName}${cloudStatus.role ? `（${cloudStatus.role}）` : ""}`) : null,
 					h("form", { className: "ib-reagent-cloud-form", onSubmit: handleSaveCloudConfig },
@@ -662,13 +669,13 @@ export function ReagentPanel({ call, project, ctx }) {
 								onChange: event => setCloudLabNameInput(event.target.value)
 							})),
 						h("div", { className: "ib-reagent-protocol-box" },
-							h("b", null, "服务端对接协议（按姓名匹配）"),
+							h("b", null, "服务端零二次输入对接协议（宿主自动提取科大 OIDC 权威身份）"),
 							h("pre", null,
 								"1) POST <endpoint>/auth/match\n" +
-								"   Req: { provider: \"ustc\", userName: \"张三\", userId?, email? }\n" +
+								"   Req: { provider: \"ustc\", sub, userName, email, gid?, affiliation? }\n" +
 								"   Res: { matched: true, labName: \"课题组库存\", accessToken? }\n\n" +
 								"2) POST <endpoint>/search\n" +
-								"   Req: { userName: \"张三\", query, filters, offset, limit }\n" +
+								"   Req: { userName, sub?, email?, query, filters, offset, limit }\n" +
 								"   Res: { total, records: [{ id, title, badges, location, statusText, fields }] }")),
 						h("footer", null,
 							h("button", { type: "button", className: "ib-act", onClick: () => setCloudModalOpen(false) }, "取消"),
