@@ -14,6 +14,7 @@ import {
 	formatSourceTime
 } from "../client/src/reagents-helpers.js";
 import { inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
+import { parseGenericWorkbook, isSectionHeading } from "../lib/generic-workbook.js";
 import { validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
 import { createReagentSearchToolDefinition, formatReagentSearchSummary } from "../lib/tool-core.js";
@@ -257,6 +258,24 @@ test("实验室云端库存协议支持按姓名匹配与云端检索，并校�
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("通用解析保留仅有名称的条目，且空表头列不会让数据行顶替表头", async () => {
+	const zip = new JSZip();
+	zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`);
+	zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/></Relationships>`);
+	const cell = (ref, text) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
+	zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+<row r="1">${cell("A1", "名称")}${cell("B1", "CAS")}</row>
+<row r="2">${cell("A2", "乙醇")}</row>
+<row r="3">${cell("A3", "丙酮")}${cell("B3", "67-64-1")}${cell("C3", "瓶")}</row>
+</sheetData></worksheet>`);
+	const parsed = await parseGenericWorkbook(await zip.generateAsync({ type: "nodebuffer" }), { id: "t", label: "t", fileName: "t.xlsx" });
+	assert.deepEqual(parsed.records.map(r => r.values["名称"]), ["乙醇", "丙酮"]);
+	assert.equal(parsed.records[0].values["分区"], undefined);
+	assert.equal(parsed.records[1].values["第 3 列"], "瓶");
+	assert.equal(isSectionHeading("乙醇"), false);
+	assert.equal(isSectionHeading("-20℃冰箱"), true);
 });
 
 test("未导入清单时工具返回清晰引导文案", () => {

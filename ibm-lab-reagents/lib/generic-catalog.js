@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join } from "node:path";
-import { parseGenericWorkbook } from "dsh-lab-agent/reagents/workbook";
+import { parseGenericWorkbook } from "./generic-workbook.js";
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const AGENT_TIMEOUT_MS = 25000;
