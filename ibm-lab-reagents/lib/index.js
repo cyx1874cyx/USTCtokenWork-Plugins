@@ -21,8 +21,8 @@ export class LabReagentsService extends Service {
 		return this._backend.cloud();
 	}
 
-	lastCloudIdentity() {
-		return this._backend.lastCloudIdentity();
+	resolveCurrentIdentity() {
+		return this._backend.resolveCurrentIdentity();
 	}
 
 	search(request = {}) {

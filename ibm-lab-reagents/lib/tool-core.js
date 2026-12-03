@@ -79,10 +79,13 @@ export function createReagentSearchToolDefinition(labReagents) {
 					refresh: args.refresh === true
 				};
 				const localResult = await labReagents.search(localReq);
-				if (scope === "auto" && (localResult?.sources?.length ?? 0) === 0 && typeof labReagents.lastCloudIdentity === "function" && labReagents.lastCloudIdentity()?.userName) {
-					const cloudReq = { op: "cloud_search", ...base };
-					const cloudResult = await labReagents.search(cloudReq);
-					return { ok: true, readOnly: true, text: formatReagentSearchSummary(cloudResult, cloudReq), data: cloudResult };
+				if (scope === "auto" && (localResult?.sources?.length ?? 0) === 0 && typeof labReagents.resolveCurrentIdentity === "function") {
+					const hostIdentity = await labReagents.resolveCurrentIdentity();
+					if (hostIdentity?.userName) {
+						const cloudReq = { op: "cloud_search", ...base, ...hostIdentity };
+						const cloudResult = await labReagents.search(cloudReq);
+						return { ok: true, readOnly: true, text: formatReagentSearchSummary(cloudResult, cloudReq), data: cloudResult };
+					}
 				}
 				return {
 					ok: true,

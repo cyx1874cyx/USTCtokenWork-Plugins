@@ -52,12 +52,36 @@ export class ReagentsBackend {
 		this._openWithOs = typeof config?.openWithOs === "function" ? config.openWithOs : openFileWithOs;
 		this._explorer = typeof config?.explorer === "function" ? config.explorer : undefined;
 		this._fetchImpl = typeof config?.fetchImpl === "function" ? config.fetchImpl : undefined;
-		this._lastCloudIdentity = null;
-		this._cloudIdentitySeq = 0;
+		this._resolveIdentity = typeof config?.resolveIdentity === "function" ? config.resolveIdentity : null;
 	}
 
-	lastCloudIdentity() {
-		return this._lastCloudIdentity ? { ...this._lastCloudIdentity } : null;
+	async resolveCurrentIdentity() {
+		if (this._resolveIdentity) {
+			const raw = await this._resolveIdentity();
+			if (!raw || typeof raw !== "object") return null;
+			const userName = String(raw.userName ?? raw.name ?? "").trim();
+			if (!userName) return null;
+			return {
+				userName,
+				userId: String(raw.userId ?? raw.sub ?? "").trim(),
+				email: String(raw.email ?? "").trim()
+			};
+		}
+		const accounts = this.ctx?.get?.("oidcAccounts");
+		if (!accounts || typeof accounts.status !== "function") return null;
+		try {
+			const result = await accounts.status("ustc");
+			const status = result?.ok === true ? result.value : result;
+			const userName = String(status?.userName ?? status?.name ?? "").trim();
+			if (!userName) return null;
+			return {
+				userName,
+				userId: String(status?.userId ?? status?.sub ?? "").trim(),
+				email: String(status?.email ?? "").trim()
+			};
+		} catch {
+			return null;
+		}
 	}
 
 	rootDir() {
@@ -91,19 +115,7 @@ export class ReagentsBackend {
 	async search(request = {}) {
 		const op = request?.op;
 		if (op === "cloud_status") {
-			const seq = ++this._cloudIdentitySeq;
 			const status = await this.cloud().matchUser(request);
-			if (seq === this._cloudIdentitySeq) {
-				if (status.matched) {
-					this._lastCloudIdentity = {
-						userName: String(request.userName ?? "").trim(),
-						userId: String(request.userId ?? "").trim(),
-						email: String(request.email ?? "").trim()
-					};
-				} else {
-					this._lastCloudIdentity = null;
-				}
-			}
 			const { accessToken: _hidden, ...publicStatus } = status;
 			return cleanJson(publicStatus);
 		}
@@ -119,12 +131,10 @@ export class ReagentsBackend {
 					userId: String(request.userId ?? "").trim(),
 					email: String(request.email ?? "").trim()
 				}
-				: (this._lastCloudIdentity || { userName: "", userId: "", email: "" });
+				: ((await this.resolveCurrentIdentity()) || { userName: "", userId: "", email: "" });
 			return cleanJson(await this.cloud().search({ ...request, ...identity }));
 		}
 		if (op === "cloud_config") {
-			this._cloudIdentitySeq += 1;
-			this._lastCloudIdentity = null;
 			return cleanJson(await this.cloud().setConfig(request));
 		}
 		if (op === "explore_schema") {

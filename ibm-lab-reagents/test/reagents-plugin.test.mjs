@@ -236,7 +236,8 @@ test("实验室云端库存协议支持按姓名匹配与云端检索，并校�
 
 		const service = new ReagentsBackend(createFakeContext(), {
 			reagentsRoot: join(dir, "store"),
-			fetchImpl: fakeFetch
+			fetchImpl: fakeFetch,
+			resolveIdentity: async () => ({ userName: "张三" })
 		});
 
 		await service.search({ op: "cloud_config", endpoint: "https://lab.ustc.edu.cn/api/reagents", labName: "微尺度课题组库存" });
@@ -389,10 +390,9 @@ test("同名不同 userId/email 的云端鉴权缓存严格隔离，且旧版 so
 		const member = await service.search({ op: "cloud_status", userName: "张三", userId: "u-member" });
 		assert.equal(member.matched, true);
 
-		// 同名不同 userId 不得复用已授权缓存或凭证，且失权后必须清空默认云端身份
+		// 同名不同 userId 不得复用已授权缓存或凭证
 		const namesake = await service.search({ op: "cloud_status", userName: "张三", userId: "u-outsider" });
 		assert.equal(namesake.matched, false);
-		assert.equal(service.lastCloudIdentity(), null);
 		assert.equal(authCalls.length, 2);
 		await assert.rejects(() => service.search({ op: "cloud_search", userName: "张三", userId: "u-outsider", query: "乙醇" }), /未匹配/);
 		await assert.rejects(() => service.search({ op: "cloud_search", query: "乙醇" }), /未匹配|尚未获取/);
@@ -455,40 +455,44 @@ test("鉴权进行中切换云端服务器地址时拒绝复用旧服务器凭�
 	}
 });
 
-test("乱序返回的历史鉴权不得恢复已失效身份，显式 userName 覆盖不得混入旧 userId", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-identity-seq-"));
+test("云端检索实时读取宿主登录态，登出或切号后不残留旧成员凭证，显式 userName 覆盖不混入旧 userId", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-host-identity-"));
 	try {
-		let releaseOldMember;
-		const oldMemberGate = new Promise(resolve => { releaseOldMember = resolve; });
+		let currentHostAccount = { userName: "张三", userId: "u-member" };
 		const receivedAuth = [];
 		const fakeFetch = async (url, init) => {
 			const body = JSON.parse(init.body);
 			if (url.endsWith("/auth/match")) {
 				receivedAuth.push(body);
-				if (body.userId === "u-member" && body.userName === "张三" && receivedAuth.length === 1) {
-					await oldMemberGate;
-					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "A", accessToken: "tok-member" }) };
-				}
 				const ok = body.userId === "u-member";
 				return { ok: true, status: 200, json: async () => (ok ? { matched: true, labName: "A", accessToken: "tok-member" } : { matched: false }) };
 			}
-			throw new Error("should not reach /search");
+			if (url.endsWith("/search")) {
+				return { ok: true, status: 200, json: async () => ({ total: 1, records: [{ id: "c1", title: "受保护试剂" }] }) };
+			}
+			throw new Error(`unexpected ${url}`);
 		};
-		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store"), fetchImpl: fakeFetch });
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			fetchImpl: fakeFetch,
+			resolveIdentity: async () => currentHostAccount
+		});
 		await service.search({ op: "cloud_config", endpoint: "https://lab.example.com/api" });
 
-		// 1) 乱序竞态：先发成员鉴权（挂起），再发外部人员被拒，再放行旧成员响应 → 不得恢复 _lastCloudIdentity
-		const staleMember = service.search({ op: "cloud_status", userName: "张三", userId: "u-member" });
-		const newerDenied = await service.search({ op: "cloud_status", userName: "外部人员", userId: "u-out" });
-		assert.equal(newerDenied.matched, false);
-		releaseOldMember();
-		await staleMember;
-		assert.equal(service.lastCloudIdentity(), null);
+		// 1) 宿主当前为成员时，无参 cloud_search 可正常检索
+		const okRes = await service.search({ op: "cloud_search", query: "受保护" });
+		assert.equal(okRes.total, 1);
 
-		// 2) 记住成员后，显式传入外部人员 userName 不得混入旧成员的 userId
-		const okMember = await service.search({ op: "cloud_status", userName: "张三", userId: "u-member", force: true });
-		assert.equal(okMember.matched, true);
-		await assert.rejects(() => service.search({ op: "cloud_search", userName: "外部人员", query: "乙醇" }), /未匹配/);
+		// 2) 宿主登出或切为非成员后（即使未再调 cloud_status），无参 cloud_search 立即被拒
+		currentHostAccount = null;
+		await assert.rejects(() => service.search({ op: "cloud_search", query: "受保护" }), /尚未获取|未匹配/);
+
+		currentHostAccount = { userName: "外部人员", userId: "u-out" };
+		await assert.rejects(() => service.search({ op: "cloud_search", query: "受保护" }), /未匹配/);
+
+		// 3) 宿主为成员时，显式传入外部人员 userName 不得混入成员的 userId
+		currentHostAccount = { userName: "张三", userId: "u-member" };
+		await assert.rejects(() => service.search({ op: "cloud_search", userName: "外部人员", query: "受保护" }), /未匹配/);
 		const lastAuth = receivedAuth.at(-1);
 		assert.equal(lastAuth.userName, "外部人员");
 		assert.equal(lastAuth.userId, undefined);
