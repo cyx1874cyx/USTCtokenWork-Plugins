@@ -97,7 +97,7 @@ export class ReagentsBackend {
 					userId: String(request.userId ?? "").trim(),
 					email: String(request.email ?? "").trim()
 				};
-			} else if (!String(request.userName ?? "").trim()) {
+			} else {
 				this._lastCloudIdentity = null;
 			}
 			const { accessToken: _hidden, ...publicStatus } = status;
@@ -112,6 +112,7 @@ export class ReagentsBackend {
 			return cleanJson(await this.cloud().search(resolved));
 		}
 		if (op === "cloud_config") {
+			this._lastCloudIdentity = null;
 			return cleanJson(await this.cloud().setConfig(request));
 		}
 		if (op === "explore_schema") {

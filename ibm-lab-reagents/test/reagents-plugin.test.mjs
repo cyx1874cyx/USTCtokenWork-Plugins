@@ -389,11 +389,13 @@ test("同名不同 userId/email 的云端鉴权缓存严格隔离，且旧版 so
 		const member = await service.search({ op: "cloud_status", userName: "张三", userId: "u-member" });
 		assert.equal(member.matched, true);
 
-		// 同名不同 userId 不得复用已授权缓存或凭证
+		// 同名不同 userId 不得复用已授权缓存或凭证，且失权后必须清空默认云端身份
 		const namesake = await service.search({ op: "cloud_status", userName: "张三", userId: "u-outsider" });
 		assert.equal(namesake.matched, false);
+		assert.equal(service.lastCloudIdentity(), null);
 		assert.equal(authCalls.length, 2);
 		await assert.rejects(() => service.search({ op: "cloud_search", userName: "张三", userId: "u-outsider", query: "乙醇" }), /未匹配/);
+		await assert.rejects(() => service.search({ op: "cloud_search", query: "乙醇" }), /未匹配|尚未获取/);
 
 		// 旧版 sources.json 迁移后，原有 v0.1.0 收藏键仍可命中
 		const zip = new JSZip();
