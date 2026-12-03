@@ -191,6 +191,22 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(removed.removed, true);
 		const empty = await service.search({});
 		assert.equal(empty.total, 0);
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -271,6 +287,22 @@ test("实验室云端库存协议支持按姓名匹配与云端检索，并校�
 		const toolCloud = await tool.execute({ scope: "cloud", query: "钯碳" });
 		assert.equal(toolCloud.ok, true);
 		assert.match(toolCloud.text, /微尺度课题组库存/);
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -289,6 +321,22 @@ test("浏览器重复上传同名清单保留相同收藏 stableKey（不受随�
 		const matched = await service.search({ ids: [firstKey] });
 		assert.equal(matched.total, 1);
 		assert.equal(matched.records[0].stableKey, firstKey);
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -368,6 +416,22 @@ test("收藏身份不含库存字段；探索期间导入或移除清单不会�
 		const after = (await svc2.search({ sourceId: b.sourceId, refresh: true })).records.find(r => r.title === "重组蛋白 A");
 		assert.equal(after.statusText, "2 管");
 		assert.equal(after.stableKey, beforeStock.stableKey);
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -424,6 +488,22 @@ test("同名不同 userId/email 的云端鉴权缓存严格隔离，且旧版 so
 		assert.equal(matchedLegacy.total, 1);
 		assert.equal(matchedLegacy.records[0].title, "无水乙醇");
 		assert.equal(matchedLegacy.records[0].legacyStableKey, legacyKey);
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -456,6 +536,22 @@ test("鉴权进行中切换云端服务器地址时拒绝复用旧服务器凭�
 
 		await assert.rejects(() => pendingSearch, /配置已变更/);
 		assert.deepEqual(searchUrls, []);
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -502,6 +598,22 @@ test("云端检索实时读取宿主登录态，登出或切号后不残留旧�
 		const lastAuth = receivedAuth.at(-1);
 		assert.equal(lastAuth.userName, "外部人员");
 		assert.equal(lastAuth.userId, "u-out");
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -585,6 +697,22 @@ test("宿主 oidcAccounts 经 authorizedFetch 自动提取科大 UserInfo（sub/
 		assert.equal(afterLogout.matched, false);
 		assert.equal(afterLogout.hostIdentity, null);
 		await assert.rejects(() => service.search({ op: "cloud_search", query: "氯仿" }), /尚未获取|未匹配/);
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

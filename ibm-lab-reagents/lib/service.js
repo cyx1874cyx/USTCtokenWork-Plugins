@@ -141,7 +141,7 @@ export class ReagentsBackend {
 		}
 	}
 
-	async resolveCurrentIdentity() {
+	async resolveCurrentIdentity(depth = 0) {
 		if (this._resolveIdentity) {
 			return normalizeIdentityObject(await this._resolveIdentity());
 		}
@@ -155,6 +155,9 @@ export class ReagentsBackend {
 			status = res?.ok === true ? res.value : res;
 		} catch {
 			return null;
+		}
+		if (this._accountEpoch !== startEpoch) {
+			return depth < 2 ? this.resolveCurrentIdentity(depth + 1) : null;
 		}
 		if (!status || (status.state && status.state !== "connected")) {
 			this._userinfoCache = null;
@@ -193,12 +196,15 @@ export class ReagentsBackend {
 			}
 		}
 
+		if (this._accountEpoch !== startEpoch) {
+			return depth < 2 ? this.resolveCurrentIdentity(depth + 1) : null;
+		}
 		const merged = normalizeIdentityObject({
 			...(claims || {}),
 			userName: statusName || claims?.name,
 			affiliation: statusAffiliation || claims?.affiliation
 		});
-		if (merged && this._accountEpoch === startEpoch) {
+		if (merged) {
 			this._userinfoCache = { epoch: startEpoch, statusName, at: Date.now(), identity: merged };
 		}
 		return merged;
@@ -223,8 +229,12 @@ export class ReagentsBackend {
 	async search(request = {}) {
 		const op = request?.op;
 		if (op === "cloud_status") {
+			const startEpoch = this._accountEpoch;
 			const { identity, hostIdentity } = await this.#effectiveIdentity(request);
 			const status = await this.cloud().matchUser({ ...request, ...identity });
+			if (this._accountEpoch !== startEpoch) {
+				return cleanJson({ configured: status.configured, matched: false, endpoint: status.endpoint, userName: "", labName: status.labName, hostIdentity: null });
+			}
 			const { accessToken: _hidden, ...publicStatus } = status;
 			return cleanJson({
 				...publicStatus,
@@ -232,8 +242,16 @@ export class ReagentsBackend {
 			});
 		}
 		if (op === "cloud_search") {
+			const startEpoch = this._accountEpoch;
 			const { identity } = await this.#effectiveIdentity(request);
-			return cleanJson(await this.cloud().search({ ...request, ...identity }));
+			if (this._accountEpoch !== startEpoch) {
+				throw new Error("登录账户状态已变更，请重试");
+			}
+			const result = await this.cloud().search({ ...request, ...identity });
+			if (this._accountEpoch !== startEpoch) {
+				throw new Error("登录账户状态已变更，请重试");
+			}
+			return cleanJson(result);
 		}
 		if (op === "cloud_config") {
 			return cleanJson(await this.cloud().setConfig(request));
