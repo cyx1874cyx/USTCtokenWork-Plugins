@@ -5,6 +5,9 @@ on:
     tags:
       - 'v*-tokenworks'
       - 'literature-v*-tokenworks'
+      - 'reagents-v*-tokenworks'
+      - 'nmr-v*-tokenworks'
+      - 'plotting-v*-tokenworks'
   workflow_dispatch:
     inputs:
       publish:
@@ -18,6 +21,9 @@ on:
           - auto
           - mother
           - literature
+          - reagents
+          - nmr
+          - plotting
           - all
         default: auto
 
@@ -46,87 +52,134 @@ jobs:
       packages: ${{ steps.scope.outputs.packages }}
       tag: ${{ steps.scope.outputs.tag }}
       mother: ${{ steps.scope.outputs.mother }}
-      literature: ${{ steps.scope.outputs.literature }}
+      subplugins: ${{ steps.scope.outputs.subplugins }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
       - name: Resolve scope and channel
         id: scope
+        env:
+          TARGET: ${{ inputs.target || 'auto' }}
         run: |
           set -euo pipefail
-          MOTHER="$(jq -r .version dsh-lab-agent/package.json)"
-          LITERATURE="$(jq -r .version ibm-lab-literature/package.json)"
-          TARGET="${{ inputs.target || 'auto' }}"
+          curl -fsSL --max-time 20 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/latest.json" -o latest-subplugins.json 2>/dev/null \
+            || curl -fsSL --max-time 20 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/latest.json" -o latest-subplugins.json 2>/dev/null \
+            || true
 
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "$GITHUB_REF_NAME" == literature-v*-tokenworks ]]; then
-            TAG="$GITHUB_REF_NAME"
-            EXPECTED="${TAG#literature-v}"
-            EXPECTED="${EXPECTED%-tokenworks}"
-            if [ "$LITERATURE" != "$EXPECTED" ]; then
-              echo "::error::标签 $TAG 与文献子包版本 $LITERATURE 不一致"
-              exit 1
-            fi
-            MODE="subplugins"
-            CHANNEL="subplugins"
-            PACKAGES='["ibm-lab-literature"]'
-          elif [ "$TARGET" = "literature" ] && [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
-            TAG="literature-v${LITERATURE}-tokenworks"
-            MODE="subplugins"
-            CHANNEL="subplugins"
-            PACKAGES='["ibm-lab-literature"]'
-          else
-            if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-              TAG="$GITHUB_REF_NAME"
-              EXPECTED="${TAG#v}"
-              EXPECTED="${EXPECTED%-tokenworks}"
-              if [ "$MOTHER" != "$EXPECTED" ]; then
-                echo "::error::标签 $TAG 与母插件版本 $MOTHER 不一致"
-                exit 1
-              fi
-            else
-              TAG="v${MOTHER}-tokenworks"
-            fi
+          node --input-type=module <<'EOF'
+          import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+          import { SUBPLUGIN_REGISTRY, compareSemver, inferMotherChannel } from './.github/release/build-assets.mjs';
 
-            if [[ "$MOTHER" == *-preview* || "$MOTHER" == *.preview* ]]; then
-              CHANNEL="preview"
-            else
-              CHANNEL="rc"
-            fi
+          const mother = JSON.parse(readFileSync('dsh-lab-agent/package.json', 'utf8')).version;
+          const refType = process.env.GITHUB_REF_TYPE || '';
+          const refName = process.env.GITHUB_REF_NAME || '';
+          const target = process.env.TARGET || 'auto';
+          const latestCatalog = existsSync('latest-subplugins.json')
+            ? JSON.parse(readFileSync('latest-subplugins.json', 'utf8'))
+            : { plugins: {} };
 
-            if [ "$TARGET" = "mother" ]; then
-              MODE="mother"
-              PACKAGES='["dsh-lab-agent"]'
-            elif [ "$TARGET" = "all" ]; then
-              MODE="combined"
-              PACKAGES='["dsh-lab-agent","ibm-lab-literature"]'
-            else
-              REMOTE_LIT=""
-              if curl -fsSL --max-time 20 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/latest.json" -o latest-subplugins.json 2>/dev/null \
-                || curl -fsSL --max-time 20 "https://raw.githubusercontent.com/cyx1874cyx/ibm-lab-tokenworks-plugins/main/catalogs/latest.json" -o latest-subplugins.json 2>/dev/null; then
-                REMOTE_LIT="$(jq -r '.plugins.literature.version // empty' latest-subplugins.json)"
-              fi
-              if [ -n "$REMOTE_LIT" ] && node --input-type=module -e "import { compareSemver } from './.github/release/build-assets.mjs'; process.exit(compareSemver(process.argv[1], process.argv[2]) >= 0 ? 0 : 1);" "$REMOTE_LIT" "$LITERATURE"; then
-                echo "子插件 @ibm-lab/literature 在线版本 $REMOTE_LIT >= 本地版本 $LITERATURE，本次母插件 ($CHANNEL) 独立构建并保留在线子插件版本"
-                MODE="mother"
-                PACKAGES='["dsh-lab-agent"]'
-              else
-                MODE="combined"
-                PACKAGES='["dsh-lab-agent","ibm-lab-literature"]'
-              fi
-            fi
-          fi
+          const localSubplugins = [];
+          for (const spec of Object.values(SUBPLUGIN_REGISTRY)) {
+            const pkgPath = `${spec.dir}/package.json`;
+            if (!existsSync(pkgPath)) continue;
+            const version = JSON.parse(readFileSync(pkgPath, 'utf8')).version;
+            localSubplugins.push({ ...spec, version });
+          }
+          const byId = new Map(localSubplugins.map((item) => [item.id, item]));
 
-          {
-            echo "mode=$MODE"
-            echo "channel=$CHANNEL"
-            echo "packages=$PACKAGES"
-            echo "tag=$TAG"
-            echo "mother=$MOTHER"
-            echo "literature=$LITERATURE"
-          } >> "$GITHUB_OUTPUT"
-          echo "模式=$MODE 通道=$CHANNEL 构建列表=$PACKAGES 标签=$TAG"
+          let mode = '';
+          let channel = '';
+          let tag = '';
+          let packages = [];
+          let selectedSubplugins = [];
+
+          const subTagMatch = refType === 'tag'
+            ? /^([a-z0-9-]+)-v(.+)-tokenworks$/.exec(refName)
+            : null;
+
+          if (subTagMatch && SUBPLUGIN_REGISTRY[subTagMatch[1]]) {
+            const [, subId, expectedVersion] = subTagMatch;
+            const item = byId.get(subId);
+            if (!item) throw new Error(`仓库中不存在子插件目录 ${SUBPLUGIN_REGISTRY[subId].dir}`);
+            if (item.version !== expectedVersion) {
+              throw new Error(`标签 ${refName} 与子插件 ${item.package} 版本 ${item.version} 不一致`);
+            }
+            mode = 'subplugins';
+            channel = 'subplugins';
+            tag = refName;
+            packages = [item.dir];
+            selectedSubplugins = [item];
+          } else if (refType !== 'tag' && SUBPLUGIN_REGISTRY[target]) {
+            const item = byId.get(target);
+            if (!item) throw new Error(`仓库中不存在子插件目录 ${SUBPLUGIN_REGISTRY[target].dir}`);
+            mode = 'subplugins';
+            channel = 'subplugins';
+            tag = `${item.id}-v${item.version}-tokenworks`;
+            packages = [item.dir];
+            selectedSubplugins = [item];
+          } else {
+            if (refType === 'tag') {
+              tag = refName;
+              const expected = tag.replace(/^v/, '').replace(/-tokenworks$/, '');
+              if (mother !== expected) {
+                throw new Error(`标签 ${tag} 与母插件版本 ${mother} 不一致`);
+              }
+            } else {
+              tag = `v${mother}-tokenworks`;
+            }
+
+            channel = inferMotherChannel(mother);
+
+            if (target === 'mother') {
+              selectedSubplugins = [];
+            } else if (target === 'all') {
+              selectedSubplugins = localSubplugins;
+            } else {
+              selectedSubplugins = localSubplugins.filter((item) => {
+                const remoteVersion = latestCatalog?.plugins?.[item.id]?.version;
+                if (!remoteVersion) {
+                  console.log(`子插件 ${item.package} 尚未在线发布，随本次母插件 (${channel}) 一起构建`);
+                  return true;
+                }
+                if (compareSemver(remoteVersion, item.version) >= 0) {
+                  console.log(`子插件 ${item.package} 在线版本 ${remoteVersion} >= 本地版本 ${item.version}，本次跳过构建并保留在线版本`);
+                  return false;
+                }
+                console.log(`子插件 ${item.package} 本地版本 ${item.version} > 在线版本 ${remoteVersion}，随本次母插件 (${channel}) 一起构建`);
+                return true;
+              });
+            }
+
+            if (selectedSubplugins.length > 0) {
+              mode = 'combined';
+              packages = ['dsh-lab-agent', ...selectedSubplugins.map((item) => item.dir)];
+            } else {
+              mode = 'mother';
+              packages = ['dsh-lab-agent'];
+            }
+          }
+
+          const subpluginsOutput = selectedSubplugins.map(({ id, dir, package: pkg, tgzPrefix, label, title, version }) => ({
+            id, dir, package: pkg, tgzPrefix, label, title, version,
+          }));
+
+          const out = [
+            `mode=${mode}`,
+            `channel=${channel}`,
+            `packages=${JSON.stringify(packages)}`,
+            `tag=${tag}`,
+            `mother=${mother}`,
+            `subplugins=${JSON.stringify(subpluginsOutput)}`,
+          ].join('\n') + '\n';
+          appendFileSync(process.env.GITHUB_OUTPUT, out);
+          console.log(`模式=${mode} 通道=${channel} 构建列表=${JSON.stringify(packages)} 标签=${tag}`);
+          EOF
 
   build:
     name: ${{ matrix.package }} / package
@@ -178,7 +231,7 @@ jobs:
           New-Item -ItemType Junction -Path 'node_modules/@deepseek-ai' -Target $dshScope | Out-Null
 
       - name: Install and link mother plugin
-        if: matrix.package == 'ibm-lab-literature'
+        if: matrix.package != 'dsh-lab-agent'
         run: |
           $mother = Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent'
           npm.cmd ci --prefix $mother --legacy-peer-deps --ignore-scripts --no-audit --no-fund
@@ -328,7 +381,7 @@ jobs:
       CHANNEL: ${{ needs.plan.outputs.channel }}
       TAG: ${{ needs.plan.outputs.tag }}
       MOTHER: ${{ needs.plan.outputs.mother }}
-      LITERATURE: ${{ needs.plan.outputs.literature }}
+      SUBPLUGINS_JSON: ${{ needs.plan.outputs.subplugins }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -391,56 +444,44 @@ jobs:
             EXISTING_ARGS=(--existing-catalog existing-subplugins.json)
           fi
 
+          SUBPLUGIN_ARGS=()
+          jq 'map(. + {file: ("staging/" + .tgzPrefix + "-" + .version + ".tgz")})' <<< "$SUBPLUGINS_JSON" > subplugins-manifest.json
+          if [ "$(jq length subplugins-manifest.json)" -gt 0 ]; then
+            SUBPLUGIN_ARGS=(--subplugins-json subplugins-manifest.json)
+          fi
+
           if [ "$MODE" = "subplugins" ]; then
             node .github/release/build-assets.mjs \
               --mode subplugins \
-              --literature "$LITERATURE" \
-              --literature-file "staging/ibm-lab-literature-$LITERATURE.tgz" \
               --tag "$TAG" \
               --notes "release/发布说明.md" \
+              "${SUBPLUGIN_ARGS[@]}" \
               "${EXISTING_ARGS[@]}" \
               --out dist
-            cp "staging/ibm-lab-literature-$LITERATURE.tgz" dist/
-          elif [ "$MODE" = "mother" ]; then
-            node .github/release/build-assets.mjs \
-              --mode mother \
-              --channel "$CHANNEL" \
-              --base-rc "$BASE_RC" \
-              --mother "$MOTHER" \
-              --extension "$EXTENSION_VERSION" \
-              --tag "$TAG" \
-              --previous "$PREV" \
-              --host-min "$HOST_MIN" \
-              --mother-file "staging/dsh-lab-agent-$MOTHER.tgz" \
-              --extension-file "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
-              --notes "release/发布说明.md" \
-              "${EXISTING_ARGS[@]}" \
-              --out dist
-            cp "staging/dsh-lab-agent-$MOTHER.tgz" \
-               "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
-               dist/
           else
             node .github/release/build-assets.mjs \
-              --mode combined \
+              --mode "$MODE" \
               --channel "$CHANNEL" \
               --base-rc "$BASE_RC" \
               --mother "$MOTHER" \
-              --literature "$LITERATURE" \
               --extension "$EXTENSION_VERSION" \
               --tag "$TAG" \
               --previous "$PREV" \
               --host-min "$HOST_MIN" \
               --mother-file "staging/dsh-lab-agent-$MOTHER.tgz" \
-              --literature-file "staging/ibm-lab-literature-$LITERATURE.tgz" \
               --extension-file "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
               --notes "release/发布说明.md" \
+              "${SUBPLUGIN_ARGS[@]}" \
               "${EXISTING_ARGS[@]}" \
               --out dist
             cp "staging/dsh-lab-agent-$MOTHER.tgz" \
-               "staging/ibm-lab-literature-$LITERATURE.tgz" \
                "release/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" \
                dist/
           fi
+
+          for file in $(jq -r '.[].file' subplugins-manifest.json); do
+            cp "$file" dist/
+          done
           cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Decide publish mode
@@ -465,16 +506,23 @@ jobs:
         if: env.PUBLISH == 'true'
         run: |
           set -euo pipefail
+          FILES=()
           if [ "$MODE" = "subplugins" ]; then
-            PKG_KEY="literature-$LITERATURE"
-            FILES=("dist/ibm-lab-literature-$LITERATURE.tgz" "dist/SHA256SUMS.txt" "dist/subplugins.catalog.json")
-          elif [ "$MODE" = "mother" ]; then
-            PKG_KEY="$MOTHER"
-            FILES=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" "dist/SHA256SUMS.txt")
+            PRIMARY_ID="$(jq -r '.[0].id' subplugins-manifest.json)"
+            PRIMARY_VER="$(jq -r '.[0].version' subplugins-manifest.json)"
+            PKG_KEY="${PRIMARY_ID}-${PRIMARY_VER}"
           else
             PKG_KEY="$MOTHER"
-            FILES=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-lab-literature-$LITERATURE.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" "dist/SHA256SUMS.txt" "dist/subplugins.catalog.json")
+            FILES+=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip")
           fi
+          while IFS= read -r tgz; do
+            [ -n "$tgz" ] && FILES+=("dist/$tgz")
+          done < <(jq -r '.[] | (.tgzPrefix + "-" + .version + ".tgz")' subplugins-manifest.json)
+          FILES+=("dist/SHA256SUMS.txt")
+          if [ -f "dist/subplugins.catalog.json" ]; then
+            FILES+=("dist/subplugins.catalog.json")
+          fi
+
           for file in "${FILES[@]}"; do
             name="$(basename "$file")"
             if [ "$name" = "dsh-lab-agent-$MOTHER.tgz" ] && [ "${SKIP_GITLAB_MOTHER_UPLOAD:-false}" = "true" ]; then
@@ -492,33 +540,29 @@ jobs:
         run: |
           set -euo pipefail
           base="https://git.ustc.edu.cn/api/v4/projects/$GITLAB_PROJECT_ID"
+          ENTRIES=()
           if [ "$MODE" = "subplugins" ]; then
-            PKG_KEY="literature-$LITERATURE"
-            REL_TITLE="iBM Lab · Literature v$LITERATURE"
-            ENTRIES=(
-              "文献子包 ibm-lab-literature $LITERATURE:ibm-lab-literature-$LITERATURE.tgz"
-              "校验文件 SHA256SUMS.txt:SHA256SUMS.txt"
-              "更新目录 subplugins.catalog.json:subplugins.catalog.json"
-            )
-          elif [ "$MODE" = "mother" ]; then
-            PKG_KEY="$MOTHER"
-            REL_TITLE="iBM Lab · TokenWorks v$MOTHER"
-            ENTRIES=(
-              "母插件 dsh-lab-agent $MOTHER:dsh-lab-agent-$MOTHER.tgz"
-              "浏览器扩展 ibm-literature-capture-edge $EXTENSION_VERSION:ibm-literature-capture-edge-$EXTENSION_VERSION.zip"
-              "校验文件 SHA256SUMS.txt:SHA256SUMS.txt"
-            )
+            PRIMARY_ID="$(jq -r '.[0].id' subplugins-manifest.json)"
+            PRIMARY_VER="$(jq -r '.[0].version' subplugins-manifest.json)"
+            PRIMARY_TITLE="$(jq -r '.[0].title' subplugins-manifest.json)"
+            PKG_KEY="${PRIMARY_ID}-${PRIMARY_VER}"
+            REL_TITLE="iBM Lab · ${PRIMARY_TITLE} v${PRIMARY_VER}"
           else
             PKG_KEY="$MOTHER"
             REL_TITLE="iBM Lab · TokenWorks v$MOTHER"
-            ENTRIES=(
+            ENTRIES+=(
               "母插件 dsh-lab-agent $MOTHER:dsh-lab-agent-$MOTHER.tgz"
-              "文献子包 ibm-lab-literature $LITERATURE:ibm-lab-literature-$LITERATURE.tgz"
               "浏览器扩展 ibm-literature-capture-edge $EXTENSION_VERSION:ibm-literature-capture-edge-$EXTENSION_VERSION.zip"
-              "校验文件 SHA256SUMS.txt:SHA256SUMS.txt"
-              "更新目录 subplugins.catalog.json:subplugins.catalog.json"
             )
           fi
+          while IFS= read -r entry; do
+            [ -n "$entry" ] && ENTRIES+=("$entry")
+          done < <(jq -r '.[] | (.label + " " + .tgzPrefix + " " + .version + ":" + .tgzPrefix + "-" + .version + ".tgz")' subplugins-manifest.json)
+          ENTRIES+=("校验文件 SHA256SUMS.txt:SHA256SUMS.txt")
+          if [ -f "dist/subplugins.catalog.json" ]; then
+            ENTRIES+=("更新目录 subplugins.catalog.json:subplugins.catalog.json")
+          fi
+
           jq -n --arg tag "$TAG" --arg name "$REL_TITLE" --rawfile body dist/release-body.md \
             '{name:$name, tag_name:$tag, ref:"main", description:$body}' > gitlab-release.json
           curl -fsS --request POST --header "PRIVATE-TOKEN: $GITLAB_TOKEN" \
@@ -543,15 +587,21 @@ jobs:
           if [ "$CHANNEL" = "preview" ]; then
             PRERELEASE_FLAG=(--prerelease)
           fi
+          GH_FILES=()
           if [ "$MODE" = "subplugins" ]; then
-            REL_TITLE="iBM Lab · Literature v$LITERATURE"
-            GH_FILES=("dist/ibm-lab-literature-$LITERATURE.tgz" "dist/SHA256SUMS.txt" "dist/subplugins.catalog.json")
-          elif [ "$MODE" = "mother" ]; then
-            REL_TITLE="iBM Lab · TokenWorks v$MOTHER"
-            GH_FILES=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" "dist/SHA256SUMS.txt")
+            PRIMARY_VER="$(jq -r '.[0].version' subplugins-manifest.json)"
+            PRIMARY_TITLE="$(jq -r '.[0].title' subplugins-manifest.json)"
+            REL_TITLE="iBM Lab · ${PRIMARY_TITLE} v${PRIMARY_VER}"
           else
             REL_TITLE="iBM Lab · TokenWorks v$MOTHER"
-            GH_FILES=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-lab-literature-$LITERATURE.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip" "dist/SHA256SUMS.txt" "dist/subplugins.catalog.json")
+            GH_FILES+=("dist/dsh-lab-agent-$MOTHER.tgz" "dist/ibm-literature-capture-edge-$EXTENSION_VERSION.zip")
+          fi
+          while IFS= read -r tgz; do
+            [ -n "$tgz" ] && GH_FILES+=("dist/$tgz")
+          done < <(jq -r '.[] | (.tgzPrefix + "-" + .version + ".tgz")' subplugins-manifest.json)
+          GH_FILES+=("dist/SHA256SUMS.txt")
+          if [ -f "dist/subplugins.catalog.json" ]; then
+            GH_FILES+=("dist/subplugins.catalog.json")
           fi
           gh release create "$TAG" \
             --repo "$RELEASE_REPO" \

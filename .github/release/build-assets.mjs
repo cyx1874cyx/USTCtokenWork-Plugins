@@ -7,6 +7,41 @@ export const GITLAB_PROJECT_ID = '10060';
 export const GITLAB_ARTIFACT_BASE = `https://git.ustc.edu.cn/api/v4/projects/${GITLAB_PROJECT_ID}/packages/generic/ibm-lab-tokenworks-plugins`;
 export const GITHUB_ARTIFACT_BASE = 'https://github.com/cyx1874cyx/ibm-lab-tokenworks-plugins/releases/download';
 
+export const SUBPLUGIN_REGISTRY = Object.freeze({
+  literature: Object.freeze({
+    id: 'literature',
+    dir: 'ibm-lab-literature',
+    package: '@ibm-lab/literature',
+    tgzPrefix: 'ibm-lab-literature',
+    label: '文献阅读子插件',
+    title: 'Literature',
+  }),
+  reagents: Object.freeze({
+    id: 'reagents',
+    dir: 'ibm-lab-reagents',
+    package: '@ibm-lab/reagents',
+    tgzPrefix: 'ibm-lab-reagents',
+    label: '试剂管理子插件',
+    title: 'Reagents',
+  }),
+  nmr: Object.freeze({
+    id: 'nmr',
+    dir: 'ibm-lab-nmr',
+    package: '@ibm-lab/nmr',
+    tgzPrefix: 'ibm-lab-nmr',
+    label: '核磁解析子插件',
+    title: 'NMR',
+  }),
+  plotting: Object.freeze({
+    id: 'plotting',
+    dir: 'ibm-lab-plotting',
+    package: '@ibm-lab/plotting',
+    tgzPrefix: 'ibm-lab-plotting',
+    label: '科研绘图子插件',
+    title: 'Plotting',
+  }),
+});
+
 export function sha256File(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
@@ -98,6 +133,42 @@ function artifactEntry(packageVersionKey, tag, file, meta) {
   return artifactUrls(packageVersionKey, tag, file).map((source) => ({ ...source, size: meta.size, sha256: meta.sha256 }));
 }
 
+function normalizeSubpluginItems({ subplugins, literature, literatureFile }) {
+  const items = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(subplugins) ? subplugins : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = String(raw.id ?? '').trim();
+    const spec = SUBPLUGIN_REGISTRY[id];
+    if (!spec) throw new Error(`不支持的子插件标识: ${id}`);
+    if (!raw.version || !raw.file) throw new Error(`子插件 ${id} 缺少 version 或 file`);
+    if (seen.has(id)) throw new Error(`重复的子插件标识: ${id}`);
+    seen.add(id);
+    items.push({
+      id,
+      package: raw.package || spec.package,
+      tgzPrefix: spec.tgzPrefix,
+      label: spec.label,
+      title: spec.title,
+      version: String(raw.version),
+      file: String(raw.file),
+    });
+  }
+  if (literature && literatureFile && !seen.has('literature')) {
+    const spec = SUBPLUGIN_REGISTRY.literature;
+    items.push({
+      id: 'literature',
+      package: spec.package,
+      tgzPrefix: spec.tgzPrefix,
+      label: spec.label,
+      title: spec.title,
+      version: String(literature),
+      file: String(literatureFile),
+    });
+  }
+  return items;
+}
+
 export function buildAssets(options) {
   const {
     mother,
@@ -114,54 +185,66 @@ export function buildAssets(options) {
     extensionFile,
     notesMarkdown,
     existingCatalog,
+    subplugins,
   } = options;
 
   const expect = (file, name) => {
     if (basename(file) !== name) throw new Error(`产物 ${file} 应为 ${name}`);
   };
   const meta = (file) => ({ size: readFileSync(file).length, sha256: sha256File(file) });
+  const subpluginItems = normalizeSubpluginItems({ subplugins, literature, literatureFile });
 
   // 模式 A：仅子插件独立发布（与母插件版本解耦）
   if (!mother) {
-    if (!literature || !literatureFile) throw new Error('子插件独立发布需要提供 literature 与 literatureFile');
-    const literatureName = `ibm-lab-literature-${literature}.tgz`;
-    expect(literatureFile, literatureName);
-    const literatureMeta = meta(literatureFile);
-    const packageKey = `literature-${literature}`;
-    const releaseTag = tag || `literature-v${literature}-tokenworks`;
-    const { section } = resolveNotes(notesMarkdown, `literature-${literature}`, {
+    if (subpluginItems.length === 0) {
+      throw new Error('子插件独立发布至少需要提供一个子插件产物');
+    }
+    const primary = subpluginItems[0];
+    const packageKey = subpluginItems.length === 1
+      ? `${primary.id}-${primary.version}`
+      : `subplugins-${tag || Date.now()}`;
+    const releaseTag = tag || `${primary.id}-v${primary.version}-tokenworks`;
+    const notesKey = subpluginItems.length === 1 ? `${primary.id}-${primary.version}` : releaseTag;
+    const defaultHeading = subpluginItems.length === 1
+      ? `${primary.package} ${primary.version}`
+      : `子插件更新 (${subpluginItems.map((item) => `${item.id}@${item.version}`).join(', ')})`;
+    const defaultSummary = subpluginItems.length === 1
+      ? `${primary.label} ${primary.package} 独立更新至 ${primary.version}。`
+      : `子插件独立更新：${subpluginItems.map((item) => `${item.package} ${item.version}`).join('、')}。`;
+
+    const { section } = resolveNotes(notesMarkdown, notesKey, {
       allowDefault: true,
-      defaultHeading: `@ibm-lab/literature ${literature}`,
-      defaultSummary: `文献阅读子插件 @ibm-lab/literature 独立更新至 ${literature}。`,
+      defaultHeading,
+      defaultSummary,
     });
 
-    const nextLiteratureEntry = {
-      package: '@ibm-lab/literature',
-      version: literature,
-      sources: artifactUrls(packageKey, releaseTag, literatureName),
-    };
-    const latestCatalog = {
-      schema: 1,
-      plugins: {
-        ...(existingCatalog?.plugins ?? {}),
-        literature: mergeLatestPluginEntry(existingCatalog?.plugins?.literature, nextLiteratureEntry),
-      },
-    };
-    const subpluginsCatalog = {
-      schema: 1,
-      plugins: {
-        literature: {
-          package: '@ibm-lab/literature',
-          version: literature,
-          sources: [{ id: 'release', url: `./${literatureName}` }],
-        },
-      },
-    };
+    const latestPlugins = { ...(existingCatalog?.plugins ?? {}) };
+    const releasePlugins = {};
+    const checksumPairs = [];
+
+    for (const item of subpluginItems) {
+      const tgzName = `${item.tgzPrefix}-${item.version}.tgz`;
+      expect(item.file, tgzName);
+      const itemMeta = meta(item.file);
+      const nextEntry = {
+        package: item.package,
+        version: item.version,
+        sources: artifactUrls(packageKey, releaseTag, tgzName),
+      };
+      latestPlugins[item.id] = mergeLatestPluginEntry(existingCatalog?.plugins?.[item.id], nextEntry);
+      releasePlugins[item.id] = {
+        package: item.package,
+        version: item.version,
+        sources: [{ id: 'release', url: `./${tgzName}` }],
+      };
+      checksumPairs.push([tgzName, itemMeta.sha256]);
+    }
+
+    const latestCatalog = { schema: 1, plugins: latestPlugins };
+    const subpluginsCatalog = { schema: 1, plugins: releasePlugins };
     const subpluginsContent = `${JSON.stringify(subpluginsCatalog, null, 2)}\n`;
-    const checksums = [
-      [literatureName, literatureMeta.sha256],
-      ['subplugins.catalog.json', createHash('sha256').update(subpluginsContent).digest('hex')],
-    ].sort(([a], [b]) => a.localeCompare(b)).map(([name, hash]) => `${hash}  ${name}`).join('\n');
+    checksumPairs.push(['subplugins.catalog.json', createHash('sha256').update(subpluginsContent).digest('hex')]);
+    const checksums = checksumPairs.sort(([a], [b]) => a.localeCompare(b)).map(([name, hash]) => `${hash}  ${name}`).join('\n');
 
     return {
       'catalogs/latest.json': `${JSON.stringify(latestCatalog, null, 2)}\n`,
@@ -221,47 +304,35 @@ export function buildAssets(options) {
     'release-body.md': `# ${tag}\n\n${section}\n`,
   };
 
-  if (literature && literatureFile) {
-    const literatureName = `ibm-lab-literature-${literature}.tgz`;
-    expect(literatureFile, literatureName);
-    const literatureMeta = meta(literatureFile);
+  if (subpluginItems.length > 0) {
+    const perMotherPlugins = { ...(existingCatalog?.plugins ?? {}) };
+    const latestPlugins = { ...(existingCatalog?.plugins ?? {}) };
+    const releasePlugins = {};
 
-    const nextLiteratureEntry = {
-      package: '@ibm-lab/literature',
-      version: literature,
-      sources: artifactUrls(mother, tag, literatureName),
-    };
-    const catalog = {
-      schema: 1,
-      plugins: {
-        ...(existingCatalog?.plugins ?? {}),
-        literature: nextLiteratureEntry,
-      },
-    };
-    const latestCatalog = {
-      schema: 1,
-      plugins: {
-        ...(existingCatalog?.plugins ?? {}),
-        literature: mergeLatestPluginEntry(existingCatalog?.plugins?.literature, nextLiteratureEntry),
-      },
-    };
-    const subpluginsCatalog = {
-      schema: 1,
-      plugins: {
-        literature: {
-          package: '@ibm-lab/literature',
-          version: literature,
-          sources: [{ id: 'release', url: `./${literatureName}` }],
-        },
-      },
-    };
+    for (const item of subpluginItems) {
+      const tgzName = `${item.tgzPrefix}-${item.version}.tgz`;
+      expect(item.file, tgzName);
+      const itemMeta = meta(item.file);
+      const nextEntry = {
+        package: item.package,
+        version: item.version,
+        sources: artifactUrls(mother, tag, tgzName),
+      };
+      perMotherPlugins[item.id] = nextEntry;
+      latestPlugins[item.id] = mergeLatestPluginEntry(existingCatalog?.plugins?.[item.id], nextEntry);
+      releasePlugins[item.id] = {
+        package: item.package,
+        version: item.version,
+        sources: [{ id: 'release', url: `./${tgzName}` }],
+      };
+      checksumPairs.push([tgzName, itemMeta.sha256]);
+    }
+
+    const subpluginsCatalog = { schema: 1, plugins: releasePlugins };
     const subpluginsContent = `${JSON.stringify(subpluginsCatalog, null, 2)}\n`;
-    checksumPairs.push(
-      [literatureName, literatureMeta.sha256],
-      ['subplugins.catalog.json', createHash('sha256').update(subpluginsContent).digest('hex')],
-    );
-    outputs['catalogs/latest.json'] = `${JSON.stringify(latestCatalog, null, 2)}\n`;
-    outputs[`catalogs/${mother}.json`] = `${JSON.stringify(catalog, null, 2)}\n`;
+    checksumPairs.push(['subplugins.catalog.json', createHash('sha256').update(subpluginsContent).digest('hex')]);
+    outputs['catalogs/latest.json'] = `${JSON.stringify({ schema: 1, plugins: latestPlugins }, null, 2)}\n`;
+    outputs[`catalogs/${mother}.json`] = `${JSON.stringify({ schema: 1, plugins: perMotherPlugins }, null, 2)}\n`;
     outputs['subplugins.catalog.json'] = subpluginsContent;
   } else if (existingCatalog?.plugins && Object.keys(existingCatalog.plugins).length > 0) {
     outputs[`catalogs/${mother}.json`] = `${JSON.stringify({ schema: 1, plugins: existingCatalog.plugins }, null, 2)}\n`;
@@ -296,12 +367,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const existingCatalog = args['existing-catalog'] && existsSync(args['existing-catalog'])
     ? JSON.parse(readFileSync(args['existing-catalog'], 'utf8'))
     : undefined;
+  const subplugins = args['subplugins-json'] && existsSync(args['subplugins-json'])
+    ? JSON.parse(readFileSync(args['subplugins-json'], 'utf8'))
+    : undefined;
 
   if (mode === 'subplugins') {
-    for (const name of ['literature', 'literature-file', 'tag', 'out']) {
+    for (const name of ['tag', 'out']) {
       if (!args[name]) throw new Error(`缺少参数 --${name}`);
     }
+    if (!subplugins && (!args.literature || !args['literature-file'])) {
+      throw new Error('缺少参数 --subplugins-json 或 --literature / --literature-file');
+    }
     const assets = buildAssets({
+      subplugins,
       literature: args.literature,
       literatureFile: args['literature-file'],
       tag: args.tag,
@@ -319,6 +397,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       mother: args.mother,
       channel: args.channel,
       baseRc: args['base-rc'],
+      subplugins,
       literature: args.literature || undefined,
       literatureFile: args['literature-file'] || undefined,
       extension: args.extension,

@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [dsh-lab-agent, ibm-lab-literature]
+        package: [dsh-lab-agent, ibm-lab-literature, ibm-lab-reagents]
     defaults:
       run:
         shell: pwsh
@@ -65,7 +65,7 @@ jobs:
           New-Item -ItemType Junction -Path 'node_modules/@deepseek-ai' -Target $dshScope | Out-Null
 
       - name: Install and link mother plugin
-        if: matrix.package == 'ibm-lab-literature'
+        if: matrix.package != 'dsh-lab-agent'
         run: |
           $mother = Join-Path $env:GITHUB_WORKSPACE 'dsh-lab-agent'
           npm.cmd ci --prefix $mother --legacy-peer-deps --ignore-scripts --no-audit --no-fund
