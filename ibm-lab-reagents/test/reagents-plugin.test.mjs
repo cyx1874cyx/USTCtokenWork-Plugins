@@ -339,6 +339,61 @@ test("收藏身份不含库存字段；探索期间导入或移除清单不会�
 	}
 });
 
+test("同名不同 userId/email 的云端鉴权缓存严格隔离，且旧版 sources.json 迁移保留 legacyStableKey 收藏兼容", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-auth-legacy-"));
+	try {
+		const authCalls = [];
+		const fakeFetch = async (url, init) => {
+			const body = JSON.parse(init.body);
+			if (url.endsWith("/auth/match")) {
+				authCalls.push(body);
+				const ok = body.userName === "张三" && body.userId === "u-member";
+				return {
+					ok: true,
+					status: 200,
+					json: async () => (ok ? { matched: true, labName: "课题组", accessToken: "secret-member-tok" } : { matched: false })
+				};
+			}
+			throw new Error("should not reach /search for unauthorized namesake");
+		};
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store"), fetchImpl: fakeFetch });
+		await service.search({ op: "cloud_config", endpoint: "https://lab.ustc.edu.cn/api/reagents" });
+
+		const member = await service.search({ op: "cloud_status", userName: "张三", userId: "u-member" });
+		assert.equal(member.matched, true);
+
+		// 同名不同 userId 不得复用已授权缓存或凭证
+		const namesake = await service.search({ op: "cloud_status", userName: "张三", userId: "u-outsider" });
+		assert.equal(namesake.matched, false);
+		assert.equal(authCalls.length, 2);
+		await assert.rejects(() => service.search({ op: "cloud_search", userName: "张三", userId: "u-outsider", query: "乙醇" }), /未匹配/);
+
+		// 旧版 sources.json 迁移后，原有 v0.1.0 收藏键仍可命中
+		const zip = new JSZip();
+		zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="药品柜A" sheetId="1" r:id="rId1"/></sheets></workbook>`);
+		zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x" Target="worksheets/sheet1.xml"/></Relationships>`);
+		zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+<row r="1"><c r="A1" t="inlineStr"><is><t>药品名称</t></is></c><c r="B1" t="inlineStr"><is><t>CAS</t></is></c><c r="C1" t="inlineStr"><is><t>货号</t></is></c><c r="D1" t="inlineStr"><is><t>规格</t></is></c><c r="E1" t="inlineStr"><is><t>品牌</t></is></c><c r="F1" t="inlineStr"><is><t>存放位置</t></is></c></row>
+<row r="2"><c r="A2" t="inlineStr"><is><t>无水乙醇</t></is></c><c r="B2" t="inlineStr"><is><t>64-17-5</t></is></c><c r="C2" t="inlineStr"><is><t>E111991</t></is></c><c r="D2" t="inlineStr"><is><t>500mL</t></is></c><c r="E2" t="inlineStr"><is><t>阿拉丁</t></is></c><c r="F2" t="inlineStr"><is><t>防爆柜-1层</t></is></c></row>
+</sheetData></worksheet>`);
+		const legacyXlsx = join(dir, "legacy-chem.xlsx");
+		writeFileSync(legacyXlsx, await zip.generateAsync({ type: "nodebuffer" }));
+		const legacyStore = join(dir, "legacy-store");
+		const legacySvc = new ReagentsBackend(createFakeContext(), { reagentsRoot: legacyStore });
+		const { mkdirSync } = await import("node:fs");
+		mkdirSync(legacyStore, { recursive: true });
+		writeFileSync(join(legacyStore, "sources.json"), JSON.stringify({ version: 1, sources: [{ id: "chemical", path: legacyXlsx }] }));
+
+		const legacyKey = ["chemical", "无水乙醇", "64-17-5", "e111991", "500ml", "阿拉丁", "防爆柜-1层"].join("\u001f");
+		const matchedLegacy = await legacySvc.search({ ids: [legacyKey] });
+		assert.equal(matchedLegacy.total, 1);
+		assert.equal(matchedLegacy.records[0].title, "无水乙醇");
+		assert.equal(matchedLegacy.records[0].legacyStableKey, legacyKey);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("未导入清单时工具返回清晰引导文案", () => {
 	const summary = formatReagentSearchSummary({ mode: "generic", total: 0, offset: 0, records: [], sources: [] });
 	assert.match(summary, /尚未导入任何本地试剂清单/);

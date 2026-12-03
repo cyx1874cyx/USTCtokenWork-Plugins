@@ -145,7 +145,10 @@ export class LabCloudProvider {
 			};
 		}
 
-		const cacheKey = `${config.endpoint}|${cleanName}`;
+		const cleanUserId = String(userId ?? "").trim();
+		const cleanEmail = String(email ?? "").trim();
+		const cleanProvider = String(provider || "ustc").trim();
+		const cacheKey = JSON.stringify([config.endpoint, cleanProvider, cleanName, cleanUserId, cleanEmail]);
 		const cached = this.matchCache.get(cacheKey);
 		if (!force && cached && Date.now() - cached.at < MATCH_CACHE_TTL_MS) {
 			return cached.value;
@@ -157,7 +160,7 @@ export class LabCloudProvider {
 			const response = await this.fetchImpl(`${config.endpoint}/auth/match`, {
 				method: "POST",
 				headers,
-				body: JSON.stringify({ provider, userName: cleanName, userId: userId || undefined, email: email || undefined }),
+				body: JSON.stringify({ provider: cleanProvider, userName: cleanName, userId: cleanUserId || undefined, email: cleanEmail || undefined }),
 				signal: AbortSignal.timeout(config.timeoutMs)
 			});
 			if (!response.ok) {

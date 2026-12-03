@@ -51,13 +51,21 @@ function useTokenWorksIdentity(ctx) {
 	useEffect(() => {
 		let alive = true;
 		let timer = 0;
+		let missingAttempts = 0;
 		const read = async () => {
+			if (!alive) return;
 			let accounts = null;
-			try { accounts = ctx?.get?.("remote.oidcAccounts") ?? null; } catch { /* 非词元工坊宿主 */ }
+			try { accounts = ctx?.get?.("remote.oidcAccounts") ?? null; } catch { /* 宿主服务尚未注册 */ }
 			if (!accounts || typeof accounts.status !== "function") {
-				if (alive) setIdentity(old => ({ ...old, loaded: true }));
+				missingAttempts += 1;
+				if (alive) {
+					setIdentity(old => (old.loaded ? old : { ...old, loaded: true }));
+					// 启动阶段 remote.oidcAccounts 可能晚于插件面板注册，前 20 次持续轮询重试。
+					if (missingAttempts < 20) timer = setTimeout(read, 1500);
+				}
 				return;
 			}
+			missingAttempts = 0;
 			try {
 				const result = await accounts.status("ustc");
 				const status = result?.ok === true ? result.value : null;
@@ -66,10 +74,13 @@ function useTokenWorksIdentity(ctx) {
 				const email = String(status?.email ?? "").trim();
 				if (alive) {
 					setIdentity({ userName, userId, email, loaded: true });
-					timer = setTimeout(read, userName ? 60000 : 5000);
+					timer = setTimeout(read, userName ? 60000 : 3000);
 				}
 			} catch {
-				if (alive) setIdentity(old => ({ ...old, loaded: true }));
+				if (alive) {
+					setIdentity(old => (old.loaded ? old : { ...old, loaded: true }));
+					timer = setTimeout(read, 5000);
+				}
 			}
 		};
 		void read();
@@ -336,9 +347,16 @@ export function ReagentPanel({ call, project, ctx }) {
 		}
 	};
 
-	const handleToggleFavorite = key => {
+	const handleToggleFavorite = (key, legacyKey) => {
 		setFavorites(current => {
-			const next = toggleFavoriteId(current, key);
+			let next;
+			if (current.has(key) || (legacyKey && current.has(legacyKey))) {
+				next = new Set(current);
+				next.delete(key);
+				if (legacyKey) next.delete(legacyKey);
+			} else {
+				next = toggleFavoriteId(current, key);
+			}
 			saveFavoriteReagentIds(projectId, next);
 			return next;
 		});
@@ -530,7 +548,7 @@ export function ReagentPanel({ call, project, ctx }) {
 			h("div", { className: "ib-reagent-results", "aria-busy": currentLoading },
 				visibleRecords.map(row => {
 					const favKey = reagentFavoriteKey(row);
-					const starred = favorites.has(favKey);
+					const starred = favorites.has(favKey) || Boolean(row.legacyStableKey && favorites.has(row.legacyStableKey));
 					const copied = copiedId === row.id;
 					return h("article", { className: "ib-reagent-row", key: row.id, "data-reagent-id": row.id },
 						h("div", { className: "ib-reagent-main" },
@@ -540,7 +558,7 @@ export function ReagentPanel({ call, project, ctx }) {
 									className: "ib-reagent-star",
 									"aria-pressed": starred,
 									title: starred ? "取消本课题收藏" : "收藏到本课题常用试剂",
-									onClick: () => handleToggleFavorite(favKey)
+									onClick: () => handleToggleFavorite(favKey, row.legacyStableKey)
 								}, starred ? "★" : "☆"),
 								h("button", { className: "ib-reagent-name", onClick: () => setSelected(row) }, row.title)),
 							row.subtitle ? h("div", { className: "ib-reagent-subtitle" }, row.subtitle) : null,

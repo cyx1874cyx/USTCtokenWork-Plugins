@@ -193,6 +193,24 @@ export async function exploreSchemaWithAgent(ctx, { label, fileName, columns, sh
 	}
 }
 
+export function legacyReagentStableKey(row) {
+	const values = row?.values || {};
+	const pick = pattern => {
+		const entries = Object.entries(values).filter(([k, v]) => v && pattern.test(k));
+		return entries.map(([, v]) => v).join(" / ");
+	};
+	const kind = ["chemical", "biological", "cells"].includes(row?.sourceId) ? row.sourceId : "";
+	if (!kind) return "";
+	const name = pick(/^(?:药品名称|药品|名称|试剂名称|抗体名称|细胞名称|中文名|英文名)$/) || "未填写名称";
+	const cas = pick(/^CAS(?:号)?$/i);
+	const catalogNumber = pick(/^(?:货号|产品编号|编号)$/);
+	const spec = pick(/^规格$/);
+	const brand = pick(/^(?:品牌|厂家|生产商)$/);
+	const explicitLocation = pick(/^(?:位置|存放位置|存储位置|储存位置)$/);
+	const location = explicitLocation || [row?.sheet, values["分区"]].filter(Boolean).join(" · ");
+	return [kind, name, cas, catalogNumber, spec, brand, location].map(normalized).join("\u001f");
+}
+
 export function projectGenericRecord(row, schema) {
 	const values = row.values || {};
 	const title = (schema.titleColumn && values[schema.titleColumn])
@@ -209,6 +227,7 @@ export function projectGenericRecord(row, schema) {
 	return {
 		id: row.id,
 		stableKey: row.stableKey,
+		...(row.legacyStableKey ? { legacyStableKey: row.legacyStableKey } : {}),
 		sourceId: row.sourceId,
 		sourceLabel: row.sourceLabel,
 		fileName: row.fileName,
@@ -297,13 +316,14 @@ export class GenericReagentCatalog {
 		});
 		const records = parsed.records.map(row => {
 			const stableKey = genericRecordStableKey(row);
+			const legacyStableKey = legacyReagentStableKey(row);
 			const search = normalized([
 				row.sourceLabel,
 				row.fileName,
 				row.sheet,
 				...row.fields.map(field => `${field.label} ${field.value}`)
 			].join(" "));
-			return { ...row, stableKey, search };
+			return { ...row, stableKey, ...(legacyStableKey ? { legacyStableKey } : {}), search };
 		});
 		const heuristic = inferHeuristicSchema(parsed.columns, records);
 		const schema = source.schema && source.schemaFingerprint === parsed.columns.join("\u001f")
@@ -480,7 +500,7 @@ export class GenericReagentCatalog {
 		const tokens = normalized(String(request.query || "").slice(0, 300)).split(" ").filter(Boolean);
 
 		let matches = inSource.filter(({ projected, search }) => {
-			if (idSet && !idSet.has(projected.stableKey) && !idSet.has(projected.id)) return false;
+			if (idSet && !idSet.has(projected.stableKey) && !(projected.legacyStableKey && idSet.has(projected.legacyStableKey)) && !idSet.has(projected.id)) return false;
 			for (const [col, expected] of filterEntries) {
 				if (projected.values?.[col] !== expected) return false;
 			}

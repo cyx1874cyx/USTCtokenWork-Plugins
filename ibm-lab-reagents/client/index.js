@@ -288,16 +288,23 @@ function useTokenWorksIdentity(ctx) {
   (0, import_react9.useEffect)(() => {
     let alive = true;
     let timer = 0;
+    let missingAttempts = 0;
     const read = async () => {
+      if (!alive) return;
       let accounts = null;
       try {
         accounts = ctx?.get?.("remote.oidcAccounts") ?? null;
       } catch {
       }
       if (!accounts || typeof accounts.status !== "function") {
-        if (alive) setIdentity((old) => ({ ...old, loaded: true }));
+        missingAttempts += 1;
+        if (alive) {
+          setIdentity((old) => old.loaded ? old : { ...old, loaded: true });
+          if (missingAttempts < 20) timer = setTimeout(read, 1500);
+        }
         return;
       }
+      missingAttempts = 0;
       try {
         const result = await accounts.status("ustc");
         const status = result?.ok === true ? result.value : null;
@@ -306,10 +313,13 @@ function useTokenWorksIdentity(ctx) {
         const email = String(status?.email ?? "").trim();
         if (alive) {
           setIdentity({ userName, userId, email, loaded: true });
-          timer = setTimeout(read, userName ? 6e4 : 5e3);
+          timer = setTimeout(read, userName ? 6e4 : 3e3);
         }
       } catch {
-        if (alive) setIdentity((old) => ({ ...old, loaded: true }));
+        if (alive) {
+          setIdentity((old) => old.loaded ? old : { ...old, loaded: true });
+          timer = setTimeout(read, 5e3);
+        }
       }
     };
     void read();
@@ -550,9 +560,16 @@ function ReagentPanel({ call, project, ctx }) {
       setError(reason?.message || String(reason));
     }
   };
-  const handleToggleFavorite = (key2) => {
+  const handleToggleFavorite = (key2, legacyKey) => {
     setFavorites((current) => {
-      const next = toggleFavoriteId(current, key2);
+      let next;
+      if (current.has(key2) || legacyKey && current.has(legacyKey)) {
+        next = new Set(current);
+        next.delete(key2);
+        if (legacyKey) next.delete(legacyKey);
+      } else {
+        next = toggleFavoriteId(current, key2);
+      }
       saveFavoriteReagentIds(projectId, next);
       return next;
     });
@@ -822,7 +839,7 @@ function ReagentPanel({ call, project, ctx }) {
         { className: "ib-reagent-results", "aria-busy": currentLoading },
         visibleRecords.map((row) => {
           const favKey = reagentFavoriteKey(row);
-          const starred = favorites.has(favKey);
+          const starred = favorites.has(favKey) || Boolean(row.legacyStableKey && favorites.has(row.legacyStableKey));
           const copied = copiedId === row.id;
           return h(
             "article",
@@ -838,7 +855,7 @@ function ReagentPanel({ call, project, ctx }) {
                   className: "ib-reagent-star",
                   "aria-pressed": starred,
                   title: starred ? "取消本课题收藏" : "收藏到本课题常用试剂",
-                  onClick: () => handleToggleFavorite(favKey)
+                  onClick: () => handleToggleFavorite(favKey, row.legacyStableKey)
                 }, starred ? "★" : "☆"),
                 h("button", { className: "ib-reagent-name", onClick: () => setSelected(row) }, row.title)
               ),
