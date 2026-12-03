@@ -1,0 +1,11 @@
+# iBM Lab 试剂管理子插件 — 组合入口
+#
+# 试剂清单目录服务与科研助手检索工具均在本插件内注册；
+# 母插件提供 labRemote 代理、ibmScientificDesktop（可选）以及基础运行时。
+- insert:
+    - id: lab-reagents
+      name: '@ibm-lab/reagents'
+
+    - id: lab-reagents-tools
+      name: '@ibm-lab/reagents/tools'
+      inject: [tools, labReagents]

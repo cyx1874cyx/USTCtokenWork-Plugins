@@ -200,3 +200,83 @@ test('合并发布时 catalogs/latest.json 不得回退已独立发布的更新�
   assert.equal(latest.plugins.literature.version, '0.2.15');
   assert.equal(perMother.plugins.literature.version, '0.2.8');
 });
+
+test('支持新子插件独立发布（如 @ibm-lab/reagents）并保留目录中其他子插件', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-reagents-'));
+  const reagentsFile = join(dir, 'ibm-lab-reagents-0.1.0.tgz');
+  writeFileSync(reagentsFile, 'reagents-package');
+
+  const assets = buildAssets({
+    subplugins: [{ id: 'reagents', version: '0.1.0', file: reagentsFile }],
+    tag: 'reagents-v0.1.0-tokenworks',
+    publishedAt: '2026-12-03T08:00:00.000Z',
+    notesMarkdown: '# 发布说明\n',
+    existingCatalog: {
+      schema: 1,
+      plugins: {
+        literature: {
+          package: '@ibm-lab/literature',
+          version: '0.2.12',
+          sources: [{ id: 'github', url: 'https://example.com/ibm-lab-literature-0.2.12.tgz' }],
+        },
+      },
+    },
+  });
+
+  const latest = JSON.parse(assets['catalogs/latest.json']);
+  assert.equal(latest.plugins.reagents.package, '@ibm-lab/reagents');
+  assert.equal(latest.plugins.reagents.version, '0.1.0');
+  assert.equal(latest.plugins.literature.version, '0.2.12');
+  assert.match(latest.plugins.reagents.sources[0].url, /packages\/generic\/ibm-lab-tokenworks-plugins\/reagents-0\.1\.0\/ibm-lab-reagents-0\.1\.0\.tgz$/);
+  assert.match(latest.plugins.reagents.sources[1].url, /releases\/download\/reagents-v0\.1\.0-tokenworks\/ibm-lab-reagents-0\.1\.0\.tgz$/);
+  assert.match(assets['release-body.md'], /@ibm-lab\/reagents 0\.1\.0/);
+});
+
+test('支持母包与多个子插件联合发布（如 preview.1 同时发 literature 与 reagents）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-multi-'));
+  const motherFile = join(dir, 'dsh-lab-agent-0.10.0-preview.1.tgz');
+  const literatureFile = join(dir, 'ibm-lab-literature-0.2.12.tgz');
+  const reagentsFile = join(dir, 'ibm-lab-reagents-0.1.0.tgz');
+  const extensionFile = join(dir, 'ibm-literature-capture-edge-0.11.0.zip');
+  writeFileSync(motherFile, 'mother-0.10.0-preview.1');
+  writeFileSync(literatureFile, 'lit-0.2.12');
+  writeFileSync(reagentsFile, 'reagents-0.1.0');
+  writeFileSync(extensionFile, 'ext-0.11.0');
+
+  const assets = buildAssets({
+    mother: '0.10.0-preview.1',
+    baseRc: '0.8.0-rc.30',
+    extension: '0.11.0',
+    tag: 'v0.10.0-preview.1-tokenworks',
+    previous: '0.8.0-preview.1',
+    hostMin: '0.2.0-rc.1',
+    publishedAt: '2026-12-03T08:00:00.000Z',
+    motherFile,
+    extensionFile,
+    subplugins: [
+      { id: 'literature', version: '0.2.12', file: literatureFile },
+      { id: 'reagents', version: '0.1.0', file: reagentsFile },
+    ],
+    notesMarkdown: '# 发布说明\n',
+  });
+
+  const preview = JSON.parse(assets['mother/preview.json']);
+  assert.equal(preview.version, '0.10.0-preview.1');
+  assert.equal(preview.channel, 'preview');
+
+  const latest = JSON.parse(assets['catalogs/latest.json']);
+  assert.equal(latest.plugins.literature.version, '0.2.12');
+  assert.equal(latest.plugins.reagents.version, '0.1.0');
+
+  const subplugins = JSON.parse(assets['subplugins.catalog.json']);
+  assert.deepEqual(Object.keys(subplugins.plugins).sort(), ['literature', 'reagents']);
+
+  const sums = assets['SHA256SUMS.txt'].trimEnd().split('\n').map((line) => line.split('  ')[1]);
+  assert.deepEqual(sums, [
+    'dsh-lab-agent-0.10.0-preview.1.tgz',
+    'ibm-lab-literature-0.2.12.tgz',
+    'ibm-lab-reagents-0.1.0.tgz',
+    'ibm-literature-capture-edge-0.11.0.zip',
+    'subplugins.catalog.json',
+  ].sort());
+});
