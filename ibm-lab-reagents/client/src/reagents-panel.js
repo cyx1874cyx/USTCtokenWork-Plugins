@@ -250,7 +250,7 @@ export function ReagentPanel({ call, project, ctx }) {
 		};
 		const initial = setTimeout(loadCloud, 120);
 		return () => { active = false; clearTimeout(initial); };
-	}, [call, tab, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+	}, [call, tab, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
 
 	useEffect(() => {
 		if (!selected && !cloudModalOpen) return undefined;
@@ -402,6 +402,10 @@ export function ReagentPanel({ call, project, ctx }) {
 		setCloudSaving(true);
 		setError("");
 		try {
+			setCloudData(null);
+			setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+			setFilters({});
+			setOffset(0);
 			await call("reagents_search", {
 				request: {
 					op: "cloud_config",
@@ -410,6 +414,7 @@ export function ReagentPanel({ call, project, ctx }) {
 				}
 			});
 			await refreshCloudStatus(true);
+			setRevision(old => old + 1);
 			setCloudModalOpen(false);
 		} catch (reason) {
 			setError(reason?.message || String(reason));
