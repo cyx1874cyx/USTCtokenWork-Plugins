@@ -602,6 +602,26 @@ test("宿主 oidcAccounts 经 authorizedFetch 自动提取科大 UserInfo（sub/
 		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
 		releaseUserinfo();
 		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
+
+		// UserInfo 端点超时卡住时自动在有界时间内降级到 status 中的 userName/affiliation，不阻塞检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		fakeOidcAccounts.authorizedFetch = () => new Promise(() => {}); // 永久挂起模拟网络卡死
+		const fallbackSvc = new ReagentsBackend(ctx, {
+			reagentsRoot: join(dir, "store"),
+			userinfoTimeoutMs: 60,
+			fetchImpl: async (url, init) => {
+				const body = JSON.parse(init.body);
+				if (url.endsWith("/auth/match")) {
+					return { ok: true, status: 200, json: async () => ({ matched: body.userName === "张三", labName: "局域网库存" }) };
+				}
+				return { ok: true, status: 200, json: async () => ({ total: 1, records: [{ id: "lan-1", title: "局域网试剂" }] }) };
+			}
+		});
+		const fallbackStatus = await fallbackSvc.search({ op: "cloud_status" });
+		assert.equal(fallbackStatus.matched, true);
+		assert.equal(fallbackStatus.hostIdentity.userName, "张三");
+		assert.equal(fallbackStatus.hostIdentity.affiliation, "化学与材料科学学院");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

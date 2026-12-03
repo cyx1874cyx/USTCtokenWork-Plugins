@@ -11,6 +11,7 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const USTC_PROFILE_ID = "ustc";
 const USTC_USERINFO_URL = "https://id.ustc.edu.cn/oidc/userinfo";
 const USERINFO_CACHE_TTL_MS = 10 * 60 * 1000;
+const DEFAULT_USERINFO_TIMEOUT_MS = 4000;
 
 function sanitizeFileName(rawName, fallbackId) {
 	const base = basename(String(rawName || "")).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim();
@@ -96,6 +97,7 @@ export class ReagentsBackend {
 		this._fetchImpl = typeof config?.fetchImpl === "function" ? config.fetchImpl : undefined;
 		this._resolveIdentity = typeof config?.resolveIdentity === "function" ? config.resolveIdentity : null;
 		this._userinfoUrl = String(config?.userinfoUrl || USTC_USERINFO_URL);
+		this._userinfoTimeoutMs = Math.max(50, Math.min(15000, Number(config?.userinfoTimeoutMs) || DEFAULT_USERINFO_TIMEOUT_MS));
 		this._userinfoCache = null;
 		this._accountEpoch = 0;
 
@@ -184,15 +186,29 @@ export class ReagentsBackend {
 			}
 		}
 		if (!claims && typeof accounts.authorizedFetch === "function") {
+			let timer;
+			const controller = new AbortController();
 			try {
-				const response = await accounts.authorizedFetch(USTC_PROFILE_ID, this._userinfoUrl, {
-					headers: { accept: "application/json" }
+				const timeoutPromise = new Promise((_, reject) => {
+					timer = setTimeout(() => {
+						controller.abort();
+						reject(new Error("OIDC UserInfo request timed out"));
+					}, this._userinfoTimeoutMs);
 				});
-				if (response?.ok) {
-					claims = await response.json();
-				}
+				const fetchTask = (async () => {
+					const response = await accounts.authorizedFetch(USTC_PROFILE_ID, this._userinfoUrl, {
+						headers: { accept: "application/json" },
+						signal: controller.signal
+					});
+					return response?.ok ? response.json() : null;
+				})();
+				claims = await Promise.race([fetchTask, timeoutPromise]);
+				fetchTask.catch(() => {});
 			} catch {
-				// 离线或校外网络不可达 UserInfo 时降级保留 status 中的已验证姓名与归属
+				// 离线、超时或校外网络不可达 UserInfo 时降级保留 status 中的已验证姓名与归属
+				claims = null;
+			} finally {
+				if (timer) clearTimeout(timer);
 			}
 		}
 
