@@ -394,6 +394,38 @@ test("同名不同 userId/email 的云端鉴权缓存严格隔离，且旧版 so
 	}
 });
 
+test("鉴权进行中切换云端服务器地址时拒绝复用旧服务器凭证", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-endpoint-race-"));
+	try {
+		let releaseAuth;
+		const authGate = new Promise(resolve => { releaseAuth = resolve; });
+		const searchUrls = [];
+		const fakeFetch = async (url) => {
+			if (url.endsWith("/auth/match")) {
+				await authGate;
+				return {
+					ok: true,
+					status: 200,
+					json: async () => ({ matched: true, labName: "A", accessToken: "token-for-A" })
+				};
+			}
+			searchUrls.push(url);
+			throw new Error("should not call /search after endpoint switch");
+		};
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store"), fetchImpl: fakeFetch });
+		await service.search({ op: "cloud_config", endpoint: "https://server-a.example.com/api" });
+
+		const pendingSearch = service.search({ op: "cloud_search", userName: "张三", query: "乙醇" });
+		await service.search({ op: "cloud_config", endpoint: "https://server-b.example.com/api" });
+		releaseAuth();
+
+		await assert.rejects(() => pendingSearch, /配置已变更/);
+		assert.deepEqual(searchUrls, []);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("未导入清单时工具返回清晰引导文案", () => {
 	const summary = formatReagentSearchSummary({ mode: "generic", total: 0, offset: 0, records: [], sources: [] });
 	assert.match(summary, /尚未导入任何本地试剂清单/);

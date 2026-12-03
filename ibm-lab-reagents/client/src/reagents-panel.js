@@ -134,6 +134,13 @@ export function ReagentPanel({ call, project, ctx }) {
 		if (copyTimer.current) clearTimeout(copyTimer.current);
 	}, []);
 
+	// 登录账号切换或登出时立即清空上一账号的受保护云端库存数据与详情弹窗
+	useEffect(() => {
+		setCloudData(null);
+		setCloudStatus(null);
+		setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+	}, [identity.userName, identity.userId, identity.email]);
+
 	// 读取实验室云端连接与登录身份匹配状态
 	const refreshCloudStatus = useCallback(async (forceCheck = false) => {
 		try {
@@ -147,10 +154,17 @@ export function ReagentPanel({ call, project, ctx }) {
 				}
 			});
 			setCloudStatus(result);
+			if (!result?.matched) {
+				setCloudData(null);
+				setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+				setTab(current => (current === "cloud" ? "local" : current));
+			}
 			if (result?.endpoint) setCloudEndpointInput(result.endpoint);
 			if (result?.labName) setCloudLabNameInput(result.labName);
 		} catch {
-			// 云端未配置或探测异常不影响本地模式
+			setCloudData(null);
+			setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+			setTab(current => (current === "cloud" ? "local" : current));
 		}
 	}, [call, identity.userName, identity.userId, identity.email]);
 
@@ -181,7 +195,11 @@ export function ReagentPanel({ call, project, ctx }) {
 					setError("");
 				}
 			} catch (reason) {
-				if (active && id === sequence) setError(reason?.message || String(reason));
+				if (active && id === sequence) {
+					setCloudData(null);
+					setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+					setError(reason?.message || String(reason));
+				}
 			} finally {
 				if (active && id === sequence) setLoading(false);
 			}
@@ -221,7 +239,11 @@ export function ReagentPanel({ call, project, ctx }) {
 					setError("");
 				}
 			} catch (reason) {
-				if (active && id === sequence) setError(reason?.message || String(reason));
+				if (active && id === sequence) {
+					setCloudData(null);
+					setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+					setError(reason?.message || String(reason));
+				}
 			} finally {
 				if (active && id === sequence) setCloudLoading(false);
 			}
@@ -400,8 +422,9 @@ export function ReagentPanel({ call, project, ctx }) {
 	const activeSource = localSources.find(item => item.id === sourceId) || (localSources.length === 1 ? localSources[0] : null);
 	const isLocalEmpty = tab === "local" && !loading && localSources.length === 0 && !exploringOverlay;
 
-	const currentData = tab === "cloud" ? cloudData : data;
-	const currentLoading = tab === "cloud" ? cloudLoading : loading;
+	const isCloudActive = tab === "cloud" && cloudStatus?.matched === true;
+	const currentData = isCloudActive ? cloudData : data;
+	const currentLoading = isCloudActive ? cloudLoading : loading;
 	const visibleRecords = currentData?.records || [];
 	const visibleTotal = currentData?.total || 0;
 	const availableFilters = currentData?.availableFilters || [];

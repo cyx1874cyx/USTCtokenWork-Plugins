@@ -81,6 +81,7 @@ export class LabCloudProvider {
 		this.configPath = join(root, "cloud-config.json");
 		this.fetchImpl = fetchImpl;
 		this.matchCache = new Map();
+		this._configVersion = 0;
 	}
 
 	async getConfig() {
@@ -117,11 +118,13 @@ export class LabCloudProvider {
 		const tmp = join(this.root, `cloud-config-${randomUUID()}.tmp`);
 		await writeFile(tmp, JSON.stringify(next, null, 2) + "\n", "utf8");
 		await rename(tmp, this.configPath);
+		this._configVersion += 1;
 		this.matchCache.clear();
 		return { configured: Boolean(next.endpoint), endpoint: next.endpoint, labName: next.labName, timeoutMs: next.timeoutMs };
 	}
 
 	async matchUser({ userName, userId, email, provider = "ustc", force = false } = {}) {
+		const startVersion = this._configVersion;
 		const config = await this.getConfig();
 		const cleanName = String(userName ?? "").trim();
 		if (!config.configured) {
@@ -177,7 +180,9 @@ export class LabCloudProvider {
 				accessToken: typeof payload?.accessToken === "string" ? payload.accessToken : "",
 				message: payload?.message ? String(payload.message) : ""
 			};
-			this.matchCache.set(cacheKey, { at: Date.now(), value });
+			if (this._configVersion === startVersion) {
+				this.matchCache.set(cacheKey, { at: Date.now(), value });
+			}
 			return value;
 		} catch (error) {
 			return {
@@ -192,11 +197,16 @@ export class LabCloudProvider {
 	}
 
 	async search({ userName, userId, email, query = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
+		const startVersion = this._configVersion;
 		const auth = await this.matchUser({ userName, userId, email });
 		if (!auth.configured) throw new Error("尚未配置实验室云端库存服务器地址");
 		if (!auth.matched) throw new Error(auth.error || auth.message || "当前登录账号未匹配到实验室库存访问权限");
 
 		const config = await this.getConfig();
+		if (this._configVersion !== startVersion || config.endpoint !== auth.endpoint) {
+			throw new Error("实验室云端服务器配置已变更，请重新检索");
+		}
+		const targetEndpoint = auth.endpoint;
 		const headers = {
 			"Content-Type": "application/json",
 			"X-Lab-User-Name": encodeURIComponent(auth.userName)
@@ -204,7 +214,7 @@ export class LabCloudProvider {
 		const token = auth.accessToken || config.staticToken;
 		if (token) headers.Authorization = `Bearer ${token}`;
 
-		const response = await this.fetchImpl(`${config.endpoint}/search`, {
+		const response = await this.fetchImpl(`${targetEndpoint}/search`, {
 			method: "POST",
 			headers,
 			body: JSON.stringify({

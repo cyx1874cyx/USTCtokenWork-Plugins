@@ -365,6 +365,11 @@ function ReagentPanel({ call, project, ctx }) {
   (0, import_react9.useEffect)(() => () => {
     if (copyTimer.current) clearTimeout(copyTimer.current);
   }, []);
+  (0, import_react9.useEffect)(() => {
+    setCloudData(null);
+    setCloudStatus(null);
+    setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
+  }, [identity.userName, identity.userId, identity.email]);
   const refreshCloudStatus = (0, import_react9.useCallback)(async (forceCheck = false) => {
     try {
       const result = await call("reagents_search", {
@@ -377,9 +382,17 @@ function ReagentPanel({ call, project, ctx }) {
         }
       });
       setCloudStatus(result);
+      if (!result?.matched) {
+        setCloudData(null);
+        setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
+        setTab((current) => current === "cloud" ? "local" : current);
+      }
       if (result?.endpoint) setCloudEndpointInput(result.endpoint);
       if (result?.labName) setCloudLabNameInput(result.labName);
     } catch {
+      setCloudData(null);
+      setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
+      setTab((current) => current === "cloud" ? "local" : current);
     }
   }, [call, identity.userName, identity.userId, identity.email]);
   (0, import_react9.useEffect)(() => {
@@ -406,7 +419,11 @@ function ReagentPanel({ call, project, ctx }) {
           setError("");
         }
       } catch (reason) {
-        if (active && id === sequence) setError(reason?.message || String(reason));
+        if (active && id === sequence) {
+          setCloudData(null);
+          setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
+          setError(reason?.message || String(reason));
+        }
       } finally {
         if (active && id === sequence) setLoading(false);
       }
@@ -444,7 +461,11 @@ function ReagentPanel({ call, project, ctx }) {
           setError("");
         }
       } catch (reason) {
-        if (active && id === sequence) setError(reason?.message || String(reason));
+        if (active && id === sequence) {
+          setCloudData(null);
+          setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
+          setError(reason?.message || String(reason));
+        }
       } finally {
         if (active && id === sequence) setCloudLoading(false);
       }
@@ -609,8 +630,9 @@ function ReagentPanel({ call, project, ctx }) {
   const localSources = data?.sources || [];
   const activeSource = localSources.find((item) => item.id === sourceId) || (localSources.length === 1 ? localSources[0] : null);
   const isLocalEmpty = tab === "local" && !loading && localSources.length === 0 && !exploringOverlay;
-  const currentData = tab === "cloud" ? cloudData : data;
-  const currentLoading = tab === "cloud" ? cloudLoading : loading;
+  const isCloudActive = tab === "cloud" && cloudStatus?.matched === true;
+  const currentData = isCloudActive ? cloudData : data;
+  const currentLoading = isCloudActive ? cloudLoading : loading;
   const visibleRecords = currentData?.records || [];
   const visibleTotal = currentData?.total || 0;
   const availableFilters = currentData?.availableFilters || [];
