@@ -183,6 +183,14 @@ var REAGENT_KIND_LABELS = Object.freeze({
   cells: "细胞"
 });
 var FAVORITES_PREFIX = "ibm-lab:reagents-favorites:";
+function normalizedPart(value) {
+  return String(value ?? "").normalize("NFKC").toLowerCase().replace(/[‐‑‒–—−]/g, "-").replace(/\s+/g, " ").trim();
+}
+function reagentFavoriteKey(row) {
+  if (!row || typeof row !== "object") return "";
+  if (typeof row.stableKey === "string" && row.stableKey.length > 0) return row.stableKey;
+  return [row.kind, row.name, row.cas, row.catalogNumber, row.spec, row.brand, row.location].map(normalizedPart).join("");
+}
 function favoritesStorageKey(projectId) {
   return `${FAVORITES_PREFIX}${projectId || "_global"}`;
 }
@@ -473,7 +481,8 @@ function ReagentPanel({ call, project }) {
       "div",
       { className: "ib-reagent-results", "aria-busy": loading },
       visibleRecords.map((row) => {
-        const starred = favorites.has(row.id);
+        const favKey = reagentFavoriteKey(row);
+        const starred = favorites.has(favKey);
         const copied = copiedId === row.id;
         return h(
           "article",
@@ -489,7 +498,7 @@ function ReagentPanel({ call, project }) {
                 className: "ib-reagent-star",
                 "aria-pressed": starred,
                 title: starred ? "取消本课题收藏" : "收藏到本课题常用试剂",
-                onClick: () => handleToggleFavorite(row.id)
+                onClick: () => handleToggleFavorite(favKey)
               }, starred ? "★" : "☆"),
               h("button", { className: "ib-reagent-name", onClick: () => setSelected(row) }, row.name)
             ),

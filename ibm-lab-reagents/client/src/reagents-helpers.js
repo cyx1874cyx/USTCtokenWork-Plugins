@@ -6,6 +6,16 @@ export const REAGENT_KIND_LABELS = Object.freeze({
 
 const FAVORITES_PREFIX = "ibm-lab:reagents-favorites:";
 
+function normalizedPart(value) {
+	return String(value ?? "").normalize("NFKC").toLowerCase().replace(/[‐‑‒–—−]/g, "-").replace(/\s+/g, " ").trim();
+}
+
+export function reagentFavoriteKey(row) {
+	if (!row || typeof row !== "object") return "";
+	if (typeof row.stableKey === "string" && row.stableKey.length > 0) return row.stableKey;
+	return [row.kind, row.name, row.cas, row.catalogNumber, row.spec, row.brand, row.location].map(normalizedPart).join("\u001f");
+}
+
 export function favoritesStorageKey(projectId) {
 	return `${FAVORITES_PREFIX}${projectId || "_global"}`;
 }

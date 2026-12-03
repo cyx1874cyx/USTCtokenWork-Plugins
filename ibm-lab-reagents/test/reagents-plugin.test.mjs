@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import JSZip from "jszip";
 import {
+	reagentFavoriteKey,
 	favoritesStorageKey,
 	loadFavoriteReagentIds,
 	saveFavoriteReagentIds,
@@ -15,7 +16,7 @@ import {
 import { ReagentsBackend } from "../lib/service.js";
 import { createReagentSearchToolDefinition, formatReagentSearchSummary } from "../lib/tool-core.js";
 
-async function createSampleWorkbookBuffer() {
+async function createSampleWorkbookBuffer(extraTopRow = false) {
 	const zip = new JSZip();
 	zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -25,6 +26,19 @@ async function createSampleWorkbookBuffer() {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
 </Relationships>`);
+	const topInsert = extraTopRow ? `
+    <row r="2">
+      <c r="A2" t="inlineStr"><is><t>丙酮</t></is></c>
+      <c r="B2" t="inlineStr"><is><t>67-64-1</t></is></c>
+      <c r="C2" t="inlineStr"><is><t>A100001</t></is></c>
+      <c r="D2" t="inlineStr"><is><t>500mL</t></is></c>
+      <c r="E2" t="inlineStr"><is><t>国药</t></is></c>
+      <c r="F2" t="inlineStr"><is><t>防爆柜-1层</t></is></c>
+      <c r="G2" t="inlineStr"><is><t>1</t></is></c>
+      <c r="H2" t="inlineStr"><is><t>瓶</t></is></c>
+    </row>` : "";
+	const r1 = extraTopRow ? 3 : 2;
+	const r2 = extraTopRow ? 4 : 3;
 	zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData>
@@ -38,27 +52,27 @@ async function createSampleWorkbookBuffer() {
       <c r="G1" t="inlineStr"><is><t>数量</t></is></c>
       <c r="H1" t="inlineStr"><is><t>单位</t></is></c>
       <c r="I1" t="inlineStr"><is><t>是否用完</t></is></c>
+    </row>${topInsert}
+    <row r="${r1}">
+      <c r="A${r1}" t="inlineStr"><is><t>无水乙醇</t></is></c>
+      <c r="B${r1}" t="inlineStr"><is><t>64-17-5</t></is></c>
+      <c r="C${r1}" t="inlineStr"><is><t>E111991</t></is></c>
+      <c r="D${r1}" t="inlineStr"><is><t>500mL</t></is></c>
+      <c r="E${r1}" t="inlineStr"><is><t>阿拉丁</t></is></c>
+      <c r="F${r1}" t="inlineStr"><is><t>防爆柜-1层</t></is></c>
+      <c r="G${r1}" t="inlineStr"><is><t>2</t></is></c>
+      <c r="H${r1}" t="inlineStr"><is><t>瓶</t></is></c>
     </row>
-    <row r="2">
-      <c r="A2" t="inlineStr"><is><t>无水乙醇</t></is></c>
-      <c r="B2" t="inlineStr"><is><t>64-17-5</t></is></c>
-      <c r="C2" t="inlineStr"><is><t>E111991</t></is></c>
-      <c r="D2" t="inlineStr"><is><t>500mL</t></is></c>
-      <c r="E2" t="inlineStr"><is><t>阿拉丁</t></is></c>
-      <c r="F2" t="inlineStr"><is><t>防爆柜-1层</t></is></c>
-      <c r="G2" t="inlineStr"><is><t>2</t></is></c>
-      <c r="H2" t="inlineStr"><is><t>瓶</t></is></c>
-    </row>
-    <row r="3">
-      <c r="A3" t="inlineStr"><is><t>二甲基亚砜</t></is></c>
-      <c r="B3" t="inlineStr"><is><t>67-68-5</t></is></c>
-      <c r="C3" t="inlineStr"><is><t>D103277</t></is></c>
-      <c r="D3" t="inlineStr"><is><t>100mL</t></is></c>
-      <c r="E3" t="inlineStr"><is><t>麦克林</t></is></c>
-      <c r="F3" t="inlineStr"><is><t>柜2-B</t></is></c>
-      <c r="G3" t="inlineStr"><is><t>0</t></is></c>
-      <c r="H3" t="inlineStr"><is><t>瓶</t></is></c>
-      <c r="I3" t="inlineStr"><is><t>是</t></is></c>
+    <row r="${r2}">
+      <c r="A${r2}" t="inlineStr"><is><t>二甲基亚砜</t></is></c>
+      <c r="B${r2}" t="inlineStr"><is><t>67-68-5</t></is></c>
+      <c r="C${r2}" t="inlineStr"><is><t>D103277</t></is></c>
+      <c r="D${r2}" t="inlineStr"><is><t>100mL</t></is></c>
+      <c r="E${r2}" t="inlineStr"><is><t>麦克林</t></is></c>
+      <c r="F${r2}" t="inlineStr"><is><t>柜2-B</t></is></c>
+      <c r="G${r2}" t="inlineStr"><is><t>0</t></is></c>
+      <c r="H${r2}" t="inlineStr"><is><t>瓶</t></is></c>
+      <c r="I${r2}" t="inlineStr"><is><t>是</t></is></c>
     </row>
   </sheetData>
 </worksheet>`);
@@ -149,11 +163,19 @@ test("LabReagentsService 支持清单关联、检索、打开与参数校验", a
 		assert.equal(byCas.total, 1);
 		assert.equal(byCas.records[0].name, "无水乙醇");
 
-		const secondId = all.records[1].id;
-		const filteredByIds = await service.search({ ids: [secondId], limit: 1, offset: 0 });
+		const secondKey = reagentFavoriteKey(all.records[1]);
+		const filteredByIds = await service.search({ ids: [secondKey], limit: 1, offset: 0 });
 		assert.equal(filteredByIds.total, 1);
 		assert.equal(filteredByIds.records.length, 1);
-		assert.equal(filteredByIds.records[0].id, secondId);
+		assert.equal(filteredByIds.records[0].name, "二甲基亚砜");
+
+		// 模拟 Excel 顶部插入新行导致原有试剂行号顺移，收藏仍精确命中原试剂而非旧行号
+		const ethanolKey = reagentFavoriteKey(all.records[0]);
+		writeFileSync(xlsxPath, await createSampleWorkbookBuffer(true));
+		const afterRowShift = await service.search({ ids: [ethanolKey], refresh: true });
+		assert.equal(afterRowShift.total, 1);
+		assert.equal(afterRowShift.records[0].name, "无水乙醇");
+		assert.equal(afterRowShift.records[0].row, 3);
 
 		const emptyByIds = await service.search({ ids: [], limit: 50, offset: 0 });
 		assert.equal(emptyByIds.total, 0);

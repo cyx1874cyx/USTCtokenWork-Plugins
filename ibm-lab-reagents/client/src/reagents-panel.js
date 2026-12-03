@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { h, useProjectViewValue } from "dsh-lab-agent/client-sdk";
 import {
 	REAGENT_KIND_LABELS,
+	reagentFavoriteKey,
 	loadFavoriteReagentIds,
 	saveFavoriteReagentIds,
 	toggleFavoriteId,
@@ -206,7 +207,8 @@ export function ReagentPanel({ call, project }) {
 			h("span", null, data?.checkedAt ? `最近同步 ${formatSourceTime(data.checkedAt)} · 数量与用完标记按原表显示` : "数量与用完标记按原表显示")),
 		h("div", { className: "ib-reagent-results", "aria-busy": loading },
 			visibleRecords.map(row => {
-				const starred = favorites.has(row.id);
+				const favKey = reagentFavoriteKey(row);
+				const starred = favorites.has(favKey);
 				const copied = copiedId === row.id;
 				return h("article", { className: "ib-reagent-row", key: row.id, "data-reagent-id": row.id },
 					h("div", { className: "ib-reagent-main" },
@@ -216,7 +218,7 @@ export function ReagentPanel({ call, project }) {
 								className: "ib-reagent-star",
 								"aria-pressed": starred,
 								title: starred ? "取消本课题收藏" : "收藏到本课题常用试剂",
-								onClick: () => handleToggleFavorite(row.id)
+								onClick: () => handleToggleFavorite(favKey)
 							}, starred ? "★" : "☆"),
 							h("button", { className: "ib-reagent-name", onClick: () => setSelected(row) }, row.name)),
 						h("div", { className: "ib-reagent-identifiers" },
