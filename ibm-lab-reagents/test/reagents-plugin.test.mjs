@@ -238,18 +238,20 @@ test("实验室云端库存协议支持按姓名匹配与云端检索，并校�
 			throw new Error(`unexpected ${url}`);
 		};
 
+		let currentIdentity = { userName: "访客李四" };
 		const service = new ReagentsBackend(createFakeContext(), {
 			reagentsRoot: join(dir, "store"),
 			fetchImpl: fakeFetch,
-			resolveIdentity: async () => ({ userName: "张三" })
+			resolveIdentity: async () => currentIdentity
 		});
 
 		await service.search({ op: "cloud_config", endpoint: "https://lab.ustc.edu.cn/api/reagents", labName: "微尺度课题组库存" });
 
-		const denied = await service.search({ op: "cloud_status", userName: "访客李四" });
+		const denied = await service.search({ op: "cloud_status" });
 		assert.equal(denied.matched, false);
 
-		const allowed = await service.search({ op: "cloud_status", userName: "张三" });
+		currentIdentity = { userName: "张三" };
+		const allowed = await service.search({ op: "cloud_status" });
 		assert.equal(allowed.matched, true);
 		assert.equal(allowed.labName, "微尺度课题组库存");
 		assert.equal(allowed.accessToken, undefined); // 不向前端暴露服务端 accessToken
@@ -494,12 +496,132 @@ test("云端检索实时读取宿主登录态，登出或切号后不残留旧�
 		currentHostAccount = { userName: "外部人员", userId: "u-out" };
 		await assert.rejects(() => service.search({ op: "cloud_search", query: "受保护" }), /未匹配/);
 
-		// 3) 宿主为成员时，显式传入外部人员 userName 不得混入成员的 userId
-		currentHostAccount = { userName: "张三", userId: "u-member" };
-		await assert.rejects(() => service.search({ op: "cloud_search", userName: "外部人员", query: "受保护" }), /未匹配/);
+		// 3) 宿主为非成员时，即使请求体试图伪造传入成员 userName 也会被宿主权威身份覆盖拒绝
+		currentHostAccount = { userName: "外部人员", userId: "u-out" };
+		await assert.rejects(() => service.search({ op: "cloud_search", userName: "张三", userId: "u-member", query: "受保护" }), /未匹配/);
 		const lastAuth = receivedAuth.at(-1);
 		assert.equal(lastAuth.userName, "外部人员");
-		assert.equal(lastAuth.userId, undefined);
+		assert.equal(lastAuth.userId, "u-out");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("宿主 oidcAccounts 经 authorizedFetch 自动提取科大 UserInfo（sub/email/name/affiliation）并在 accounts-changed 时自动失效", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-ustc-oidc-"));
+	try {
+		const listeners = [];
+		let signedIn = true;
+		let userinfoCalls = 0;
+		const fakeOidcAccounts = {
+			async status(profileId) {
+				assert.equal(profileId, "ustc");
+				return signedIn
+					? { state: "connected", userName: "张三", affiliation: "化学与材料科学学院" }
+					: { state: "signed_out" };
+			},
+			async identityToken() {
+				const err = new Error("unavailable");
+				err.code = "oidc_identity_token_unavailable";
+				throw err;
+			},
+			async authorizedFetch(profileId, url) {
+				assert.equal(profileId, "ustc");
+				assert.equal(url, "https://id.ustc.edu.cn/oidc/userinfo");
+				userinfoCalls += 1;
+				return {
+					ok: true,
+					status: 200,
+					json: async () => ({
+						sub: "ustc-sub-20260001",
+						name: "张三",
+						email: "zhangsan@mail.ustc.edu.cn",
+						email_verified: true,
+						gid: "SA24000001"
+					})
+				};
+			}
+		};
+		const ctx = {
+			get(name) { return name === "oidcAccounts" ? fakeOidcAccounts : undefined; },
+			on(event, fn) { if (event === "oidc/accounts-changed") listeners.push(fn); return () => {}; },
+			effect() {}
+		};
+
+		const matchBodies = [];
+		const fakeFetch = async (url, init) => {
+			const body = JSON.parse(init.body);
+			if (url.endsWith("/auth/match")) {
+				matchBodies.push(body);
+				const ok = body.email === "zhangsan@mail.ustc.edu.cn" && body.sub === "ustc-sub-20260001";
+				return { ok: true, status: 200, json: async () => (ok ? { matched: true, labName: "微尺度实验室", accessToken: "tok-ustc" } : { matched: false }) };
+			}
+			return { ok: true, status: 200, json: async () => ({ total: 1, records: [{ id: "r1", title: "氘代氯仿" }] }) };
+		};
+
+		const service = new ReagentsBackend(ctx, { reagentsRoot: join(dir, "store"), fetchImpl: fakeFetch });
+		await service.search({ op: "cloud_config", endpoint: "https://lab.ustc.edu.cn/api/reagents" });
+
+		// 前端即使只传 userName（甚至不传），后端也会自动补全宿主权威 sub / email / gid / affiliation
+		const status = await service.search({ op: "cloud_status", userName: "张三" });
+		assert.equal(status.matched, true);
+		assert.equal(status.hostIdentity.email, "zhangsan@mail.ustc.edu.cn");
+		assert.equal(status.hostIdentity.gid, "SA24000001");
+		assert.equal(status.hostIdentity.affiliation, "化学与材料科学学院");
+		assert.equal(status.hostIdentity.hasSub, true);
+		assert.equal(matchBodies[0].sub, "ustc-sub-20260001");
+		assert.equal(matchBodies[0].email, "zhangsan@mail.ustc.edu.cn");
+		assert.equal(userinfoCalls, 1);
+
+		// 缓存期内不重复请求 UserInfo
+		const searchRes = await service.search({ op: "cloud_search", query: "氯仿" });
+		assert.equal(searchRes.total, 1);
+		assert.equal(userinfoCalls, 1);
+
+		// 触发 oidc/accounts-changed 登出事件后立即清空 UserInfo 与云端鉴权缓存
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		const afterLogout = await service.search({ op: "cloud_status" });
+		assert.equal(afterLogout.matched, false);
+		assert.equal(afterLogout.hostIdentity, null);
+		await assert.rejects(() => service.search({ op: "cloud_search", query: "氯仿" }), /尚未获取|未匹配/);
+
+		// UserInfo 请求挂起期间发生登出事件：不得返回已登出账号的身份或放行检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		let releaseUserinfo;
+		const userinfoGate = new Promise(resolve => { releaseUserinfo = resolve; });
+		const origFetch = fakeOidcAccounts.authorizedFetch;
+		fakeOidcAccounts.authorizedFetch = async (...args) => {
+			await userinfoGate;
+			return origFetch(...args);
+		};
+		const inFlightSearch = service.search({ op: "cloud_search", query: "氯仿" });
+		await new Promise(resolve => setTimeout(resolve, 20));
+		signedIn = false;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "signed_out" });
+		releaseUserinfo();
+		await assert.rejects(() => inFlightSearch, /已变更|尚未获取|未匹配/);
+
+		// UserInfo 端点超时卡住时自动在有界时间内降级到 status 中的 userName/affiliation，不阻塞检索
+		signedIn = true;
+		for (const fn of listeners) fn({ profileID: "ustc", state: "connected" });
+		fakeOidcAccounts.authorizedFetch = () => new Promise(() => {}); // 永久挂起模拟网络卡死
+		const fallbackSvc = new ReagentsBackend(ctx, {
+			reagentsRoot: join(dir, "store"),
+			userinfoTimeoutMs: 60,
+			fetchImpl: async (url, init) => {
+				const body = JSON.parse(init.body);
+				if (url.endsWith("/auth/match")) {
+					return { ok: true, status: 200, json: async () => ({ matched: body.userName === "张三", labName: "局域网库存" }) };
+				}
+				return { ok: true, status: 200, json: async () => ({ total: 1, records: [{ id: "lan-1", title: "局域网试剂" }] }) };
+			}
+		});
+		const fallbackStatus = await fallbackSvc.search({ op: "cloud_status" });
+		assert.equal(fallbackStatus.matched, true);
+		assert.equal(fallbackStatus.hostIdentity.userName, "张三");
+		assert.equal(fallbackStatus.hostIdentity.affiliation, "化学与材料科学学院");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

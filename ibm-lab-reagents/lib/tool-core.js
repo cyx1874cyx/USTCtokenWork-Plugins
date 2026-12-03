@@ -43,9 +43,8 @@ export function createReagentSearchToolDefinition(labReagents) {
 		description: "检索实验室本地导入的任意 Excel 试剂/物料清单，或检索已匹配的实验室云端库存，支持关键词与分页。",
 		parameters: {
 			query: { type: "string", description: "检索关键词：名称、CAS、货号、品牌、位置或任意单元格文本" },
-			scope: { type: "string", enum: ["auto", "local", "cloud"], description: "检索范围：auto（默认，优先本地；本地为空且已连接实验室云端时自动查云端）、local（仅本地）、cloud（仅实验室云端库存）" },
+			scope: { type: "string", enum: ["auto", "local", "cloud"], description: "检索范围：auto（默认，优先本地；本地为空且已连接实验室云端时自动查云端）、local（仅本地）、cloud（仅实验室云端库存，自动使用宿主登录身份）" },
 			sourceId: { type: "string", description: "可选：限定某份本地清单的 ID，默认 all" },
-			userName: { type: "string", description: "可选：云端检索时显式指定登录姓名（缺省自动复用当前已认证会话身份）" },
 			offset: { type: "number", description: "分页偏移，默认 0" },
 			limit: { type: "number", description: "返回条数，默认 20，最大 50" },
 			refresh: { type: "boolean", description: "是否强制重新读取 Excel 文件，默认 false" }
@@ -65,11 +64,7 @@ export function createReagentSearchToolDefinition(labReagents) {
 					limit
 				};
 				if (scope === "cloud") {
-					const cloudReq = {
-						op: "cloud_search",
-						...base,
-						...(typeof args.userName === "string" && args.userName.trim() ? { userName: args.userName.trim() } : {})
-					};
+					const cloudReq = { op: "cloud_search", ...base };
 					const result = await labReagents.search(cloudReq);
 					return { ok: true, readOnly: true, text: formatReagentSearchSummary(result, cloudReq), data: result };
 				}

@@ -8,11 +8,54 @@ import { GenericReagentCatalog } from "./generic-catalog.js";
 import { LabCloudProvider } from "./lab-cloud-provider.js";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const USTC_PROFILE_ID = "ustc";
+const USTC_USERINFO_URL = "https://id.ustc.edu.cn/oidc/userinfo";
+const USERINFO_CACHE_TTL_MS = 10 * 60 * 1000;
+const DEFAULT_USERINFO_TIMEOUT_MS = 4000;
 
 function sanitizeFileName(rawName, fallbackId) {
 	const base = basename(String(rawName || "")).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim();
 	const stem = base.replace(/\.xlsx$/i, "").replace(/^\.+/, "").slice(0, 80) || fallbackId;
 	return `${stem}.xlsx`;
+}
+
+function decodeJwtPayload(token) {
+	try {
+		const part = String(token || "").split(".")[1];
+		if (!part) return null;
+		return JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+	} catch {
+		return null;
+	}
+}
+
+function normalizeIdentityObject(raw) {
+	if (!raw || typeof raw !== "object") return null;
+	const sub = String(raw.sub ?? raw.userId ?? "").trim();
+	const userName = String(raw.userName ?? raw.name ?? "").trim();
+	const email = raw.email_verified === false ? "" : String(raw.email ?? "").trim().toLowerCase();
+	const gid = String(raw.gid ?? raw.student_id ?? raw.preferred_username ?? "").trim();
+	const affiliation = String(raw.affiliation ?? "").trim();
+	if (!userName && !sub && !email) return null;
+	return {
+		sub,
+		userId: sub,
+		userName: userName || sub,
+		email,
+		gid,
+		affiliation
+	};
+}
+
+function publicHostIdentity(identity) {
+	if (!identity) return null;
+	return {
+		userName: identity.userName || "",
+		...(identity.email ? { email: identity.email } : {}),
+		...(identity.affiliation ? { affiliation: identity.affiliation } : {}),
+		...(identity.gid ? { gid: identity.gid } : {}),
+		hasSub: Boolean(identity.sub)
+	};
 }
 
 function openFileWithOs(filePath) {
@@ -53,34 +96,22 @@ export class ReagentsBackend {
 		this._explorer = typeof config?.explorer === "function" ? config.explorer : undefined;
 		this._fetchImpl = typeof config?.fetchImpl === "function" ? config.fetchImpl : undefined;
 		this._resolveIdentity = typeof config?.resolveIdentity === "function" ? config.resolveIdentity : null;
-	}
+		this._userinfoUrl = String(config?.userinfoUrl || USTC_USERINFO_URL);
+		this._userinfoTimeoutMs = Math.max(50, Math.min(15000, Number(config?.userinfoTimeoutMs) || DEFAULT_USERINFO_TIMEOUT_MS));
+		this._userinfoCache = null;
+		this._accountEpoch = 0;
 
-	async resolveCurrentIdentity() {
-		if (this._resolveIdentity) {
-			const raw = await this._resolveIdentity();
-			if (!raw || typeof raw !== "object") return null;
-			const userName = String(raw.userName ?? raw.name ?? "").trim();
-			if (!userName) return null;
-			return {
-				userName,
-				userId: String(raw.userId ?? raw.sub ?? "").trim(),
-				email: String(raw.email ?? "").trim()
-			};
-		}
-		const accounts = this.ctx?.get?.("oidcAccounts");
-		if (!accounts || typeof accounts.status !== "function") return null;
-		try {
-			const result = await accounts.status("ustc");
-			const status = result?.ok === true ? result.value : result;
-			const userName = String(status?.userName ?? status?.name ?? "").trim();
-			if (!userName) return null;
-			return {
-				userName,
-				userId: String(status?.userId ?? status?.sub ?? "").trim(),
-				email: String(status?.email ?? "").trim()
-			};
-		} catch {
-			return null;
+		if (typeof ctx?.on === "function") {
+			const off = ctx.on("oidc/accounts-changed", event => {
+				if (!event?.profileID || event.profileID === USTC_PROFILE_ID) {
+					this._accountEpoch += 1;
+					this._userinfoCache = null;
+					this._cloud?.clearCache?.();
+				}
+			});
+			if (typeof off === "function" && typeof ctx?.effect === "function") {
+				ctx.effect(() => off);
+			}
 		}
 	}
 
@@ -112,27 +143,131 @@ export class ReagentsBackend {
 		}
 	}
 
+	async resolveCurrentIdentity(depth = 0) {
+		if (this._resolveIdentity) {
+			return normalizeIdentityObject(await this._resolveIdentity());
+		}
+		const accounts = this.ctx?.get?.("oidcAccounts");
+		if (!accounts || typeof accounts.status !== "function") return null;
+
+		const startEpoch = this._accountEpoch;
+		let status;
+		try {
+			const res = await accounts.status(USTC_PROFILE_ID);
+			status = res?.ok === true ? res.value : res;
+		} catch {
+			return null;
+		}
+		if (this._accountEpoch !== startEpoch) {
+			return depth < 2 ? this.resolveCurrentIdentity(depth + 1) : null;
+		}
+		if (!status || (status.state && status.state !== "connected")) {
+			this._userinfoCache = null;
+			return null;
+		}
+
+		const statusName = String(status.userName ?? status.name ?? "").trim();
+		const statusAffiliation = String(status.affiliation ?? "").trim();
+		const cached = this._userinfoCache;
+		if (cached && cached.epoch === startEpoch && cached.statusName === statusName && Date.now() - cached.at < USERINFO_CACHE_TTL_MS) {
+			return cached.identity;
+		}
+
+		// 在宿主进程内直接读取 OIDC 权威身份（ID Token 或带 Bearer Token 的 UserInfo），用户无需二次输入
+		let claims = null;
+		if (typeof accounts.identityToken === "function") {
+			try {
+				const tok = await accounts.identityToken(USTC_PROFILE_ID);
+				claims = decodeJwtPayload(tok?.token);
+			} catch (error) {
+				if (error?.code && error.code !== "oidc_identity_token_unavailable") {
+					claims = null;
+				}
+			}
+		}
+		if (!claims && typeof accounts.authorizedFetch === "function") {
+			let timer;
+			const controller = new AbortController();
+			try {
+				const timeoutPromise = new Promise((_, reject) => {
+					timer = setTimeout(() => {
+						controller.abort();
+						reject(new Error("OIDC UserInfo request timed out"));
+					}, this._userinfoTimeoutMs);
+				});
+				const fetchTask = (async () => {
+					const response = await accounts.authorizedFetch(USTC_PROFILE_ID, this._userinfoUrl, {
+						headers: { accept: "application/json" },
+						signal: controller.signal
+					});
+					return response?.ok ? response.json() : null;
+				})();
+				claims = await Promise.race([fetchTask, timeoutPromise]);
+				fetchTask.catch(() => {});
+			} catch {
+				// 离线、超时或校外网络不可达 UserInfo 时降级保留 status 中的已验证姓名与归属
+				claims = null;
+			} finally {
+				if (timer) clearTimeout(timer);
+			}
+		}
+
+		if (this._accountEpoch !== startEpoch) {
+			return depth < 2 ? this.resolveCurrentIdentity(depth + 1) : null;
+		}
+		const merged = normalizeIdentityObject({
+			...(claims || {}),
+			userName: statusName || claims?.name,
+			affiliation: statusAffiliation || claims?.affiliation
+		});
+		if (merged) {
+			this._userinfoCache = { epoch: startEpoch, statusName, at: Date.now(), identity: merged };
+		}
+		return merged;
+	}
+
+	async #effectiveIdentity(request = {}) {
+		const hasHostSource = Boolean(this._resolveIdentity || typeof this.ctx?.get?.("oidcAccounts")?.status === "function");
+		if (hasHostSource) {
+			const hostIdentity = await this.resolveCurrentIdentity();
+			return {
+				identity: hostIdentity || { userName: "", sub: "", userId: "", email: "", gid: "", affiliation: "" },
+				hostIdentity
+			};
+		}
+		// 仅在无宿主 OIDC 服务的纯协议调试环境下允许请求体直接传入身份字段
+		return {
+			identity: normalizeIdentityObject(request) || { userName: "", sub: "", userId: "", email: "", gid: "", affiliation: "" },
+			hostIdentity: null
+		};
+	}
+
 	async search(request = {}) {
 		const op = request?.op;
 		if (op === "cloud_status") {
-			const status = await this.cloud().matchUser(request);
+			const startEpoch = this._accountEpoch;
+			const { identity, hostIdentity } = await this.#effectiveIdentity(request);
+			const status = await this.cloud().matchUser({ ...request, ...identity });
+			if (this._accountEpoch !== startEpoch) {
+				return cleanJson({ configured: status.configured, matched: false, endpoint: status.endpoint, userName: "", labName: status.labName, hostIdentity: null });
+			}
 			const { accessToken: _hidden, ...publicStatus } = status;
-			return cleanJson(publicStatus);
+			return cleanJson({
+				...publicStatus,
+				hostIdentity: publicHostIdentity(hostIdentity)
+			});
 		}
 		if (op === "cloud_search") {
-			const hasExplicitIdentity = Boolean(
-				String(request.userName ?? "").trim()
-				|| String(request.userId ?? "").trim()
-				|| String(request.email ?? "").trim()
-			);
-			const identity = hasExplicitIdentity
-				? {
-					userName: String(request.userName ?? "").trim(),
-					userId: String(request.userId ?? "").trim(),
-					email: String(request.email ?? "").trim()
-				}
-				: ((await this.resolveCurrentIdentity()) || { userName: "", userId: "", email: "" });
-			return cleanJson(await this.cloud().search({ ...request, ...identity }));
+			const startEpoch = this._accountEpoch;
+			const { identity } = await this.#effectiveIdentity(request);
+			if (this._accountEpoch !== startEpoch) {
+				throw new Error("登录账户状态已变更，请重试");
+			}
+			const result = await this.cloud().search({ ...request, ...identity });
+			if (this._accountEpoch !== startEpoch) {
+				throw new Error("登录账户状态已变更，请重试");
+			}
+			return cleanJson(result);
 		}
 		if (op === "cloud_config") {
 			return cleanJson(await this.cloud().setConfig(request));
