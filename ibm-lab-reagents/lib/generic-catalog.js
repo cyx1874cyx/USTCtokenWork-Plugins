@@ -15,8 +15,13 @@ function assertXlsxPath(filePath) {
 	return filePath;
 }
 
+// 数量、库存、状态、日期等随盘点变化的列不参与收藏身份，避免日常更新库存后收藏失效。
+const MUTABLE_COLUMN = /(?:数量|库存|余量|剩余|状态|用完|净重|冻存|日期|时间|备注|qty|quantity|stock|status|remain|date|time|note)/i;
+
 export function genericRecordStableKey(row) {
-	const core = Object.entries(row?.values || {})
+	const entries = Object.entries(row?.values || {});
+	const identifying = entries.filter(([k]) => !MUTABLE_COLUMN.test(k));
+	const core = (identifying.length ? identifying : entries)
 		.sort(([a], [b]) => a.localeCompare(b, "zh-CN"))
 		.map(([k, v]) => `${normalized(k)}=${normalized(v)}`)
 		.join("\u001f");
@@ -226,6 +231,14 @@ export class GenericReagentCatalog {
 		this.legacyConfigPath = join(root, "sources.json");
 		this.cache = new Map();
 		this.explorer = explorer || exploreSchemaWithAgent;
+		this._lockTail = Promise.resolve();
+	}
+
+	/** 串行化对清单配置的读-改-写，避免并发导入/移除/探索互相覆盖。 */
+	#withLock(task) {
+		const run = this._lockTail.then(task, task);
+		this._lockTail = run.then(() => undefined, () => undefined);
+		return run;
 	}
 
 	async loadSources() {
@@ -312,7 +325,11 @@ export class GenericReagentCatalog {
 		return next;
 	}
 
-	async addOrUpdateSource({ id, label, path: filePath }) {
+	async addOrUpdateSource(input) {
+		return this.#withLock(() => this.#addOrUpdateSourceLocked(input));
+	}
+
+	async #addOrUpdateSourceLocked({ id, label, path: filePath }) {
 		assertXlsxPath(filePath);
 		const sources = await this.loadSources();
 		const existing = id ? sources.find(item => item.id === id) : sources.find(item => item.path.toLowerCase() === filePath.toLowerCase());
@@ -344,12 +361,14 @@ export class GenericReagentCatalog {
 	}
 
 	async removeSource(id) {
-		const sources = await this.loadSources();
-		const next = sources.filter(item => item.id !== id);
-		if (next.length === sources.length) throw new Error("未找到指定清单");
-		await this.saveSources(next);
-		this.cache.delete(id);
-		return { removed: true, id };
+		return this.#withLock(async () => {
+			const sources = await this.loadSources();
+			const next = sources.filter(item => item.id !== id);
+			if (next.length === sources.length) throw new Error("未找到指定清单");
+			await this.saveSources(next);
+			this.cache.delete(id);
+			return { removed: true, id };
+		});
 	}
 
 	async source(id) {
@@ -361,31 +380,39 @@ export class GenericReagentCatalog {
 	}
 
 	async exploreSchema(ctx, id) {
-		const sources = await this.loadSources();
-		const target = sources.find(item => item.id === id);
-		if (!target) throw new Error("未找到指定清单");
-		const loaded = await this.readSource(target, false);
+		// Agent 探索耗时较长，期间用户可能继续导入/移除清单：此处只读取目标，
+		// 保存时在锁内重新读取最新配置并仅合并目标条目。
+		const snapshot = (await this.loadSources()).find(item => item.id === id);
+		if (!snapshot) throw new Error("未找到指定清单");
+		const loaded = await this.readSource(snapshot, false);
 		const result = await this.explorer(ctx, {
-			label: target.label,
-			fileName: basename(target.path),
+			label: snapshot.label,
+			fileName: basename(snapshot.path),
 			columns: loaded.columns,
 			sheets: loaded.sheets,
 			heuristicSchema: loaded.heuristicSchema
 		});
 		const validated = validateSchema(result.schema, loaded.columns, loaded.heuristicSchema);
-		loaded.schema = validated;
-		this.cache.set(target.id, loaded);
 
-		const updated = sources.map(item => (item.id === target.id
-			? { ...item, schema: validated, schemaFingerprint: loaded.columnsFingerprint, schemaUpdatedAt: new Date().toISOString() }
-			: item));
-		await this.saveSources(updated);
-		return {
-			sourceId: target.id,
-			schema: validated,
-			upgraded: result.upgraded === true,
-			reason: result.reason || "ok"
-		};
+		return this.#withLock(async () => {
+			const latest = await this.loadSources();
+			const current = latest.find(item => item.id === id);
+			if (!current || current.path !== snapshot.path) {
+				// 清单已被移除或替换，丢弃过期的探索结果，不写回配置。
+				return { sourceId: id, schema: loaded.schema, upgraded: false, reason: "source-changed" };
+			}
+			const cached = this.cache.get(id);
+			if (cached) cached.schema = validated;
+			await this.saveSources(latest.map(item => (item.id === id
+				? { ...item, schema: validated, schemaFingerprint: loaded.columnsFingerprint, schemaUpdatedAt: new Date().toISOString() }
+				: item)));
+			return {
+				sourceId: id,
+				schema: validated,
+				upgraded: result.upgraded === true,
+				reason: result.reason || "ok"
+			};
+		});
 	}
 
 	async search(request = {}) {

@@ -278,6 +278,67 @@ test("通用解析保留仅有名称的条目，且空表头列不会让数据�
 	assert.equal(isSectionHeading("-20℃冰箱"), true);
 });
 
+test("收藏身份不含库存字段；探索期间导入或移除清单不会被过期配置覆盖", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-race-"));
+	try {
+		const pathA = join(dir, "a.xlsx");
+		const pathB = join(dir, "b.xlsx");
+		writeFileSync(pathA, await createCustomWorkbookBuffer(false));
+		writeFileSync(pathB, await createCustomWorkbookBuffer(false));
+
+		let release;
+		const gate = new Promise(resolve => { release = resolve; });
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			explorer: async (_ctx, { heuristicSchema }) => {
+				await gate;
+				return { upgraded: true, reason: "ok", schema: { ...heuristicSchema, mode: "agent", summary: "探索完成" } };
+			}
+		});
+
+		const a = await service.chooseSource({ path: pathA });
+
+		// A 正在探索时，导入 B；再让探索完成：B 不能丢。
+		const exploring = service.search({ op: "explore_schema", sourceId: a.sourceId });
+		const b = await service.chooseSource({ path: pathB });
+		release();
+		const explored = await exploring;
+		assert.equal(explored.upgraded, true);
+		const sources = (await service.search({})).sources.map(s => s.id).sort();
+		assert.deepEqual(sources, [a.sourceId, b.sourceId].sort());
+
+		// 探索期间 A 被移除：过期结果不得把 A 复活。
+		let release2;
+		const gate2 = new Promise(resolve => { release2 = resolve; });
+		const svc2 = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			explorer: async (_ctx, { heuristicSchema }) => {
+				await gate2;
+				return { upgraded: true, reason: "ok", schema: { ...heuristicSchema, mode: "agent" } };
+			}
+		});
+		const racing = svc2.search({ op: "explore_schema", sourceId: a.sourceId });
+		await svc2.search({ op: "remove_source", sourceId: a.sourceId });
+		release2();
+		assert.equal((await racing).reason, "source-changed");
+		assert.deepEqual((await svc2.search({})).sources.map(s => s.id), [b.sourceId]);
+
+		// 库存数量变化后，同一文件内同一试剂的收藏键保持不变。
+		const beforeStock = (await svc2.search({ sourceId: b.sourceId })).records.find(r => r.title === "重组蛋白 A");
+		assert.equal(beforeStock.statusText, "5 管");
+		const stockZip = await createCustomWorkbookBuffer(false);
+		const changed = (await JSZip.loadAsync(stockZip));
+		const sheet = await changed.file("xl/worksheets/sheet1.xml").async("string");
+		changed.file("xl/worksheets/sheet1.xml", sheet.replace("5 管", "2 管"));
+		writeFileSync(pathB, await changed.generateAsync({ type: "nodebuffer" }));
+		const after = (await svc2.search({ sourceId: b.sourceId, refresh: true })).records.find(r => r.title === "重组蛋白 A");
+		assert.equal(after.statusText, "2 管");
+		assert.equal(after.stableKey, beforeStock.stableKey);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("未导入清单时工具返回清晰引导文案", () => {
 	const summary = formatReagentSearchSummary({ mode: "generic", total: 0, offset: 0, records: [], sources: [] });
 	assert.match(summary, /尚未导入任何本地试剂清单/);
