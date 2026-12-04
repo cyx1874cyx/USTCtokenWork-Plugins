@@ -335,6 +335,39 @@ test("云端域名被网络拦截时回退到固定 IP 并校验证书域名", a
 	}
 });
 
+test("直连超时后域名重试使用新的超时信号", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-direct-retry-signal-"));
+	try {
+		let fetchCalls = 0;
+		let directCalls = 0;
+		const provider = new LabCloudProvider(dir, {
+			fetchImpl: async (url, init) => {
+				fetchCalls += 1;
+				if (fetchCalls === 1) throw new TypeError("fetch failed");
+				assert.equal(init.signal?.aborted, false);
+				return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存" }) };
+			},
+			directRequest: async () => {
+				directCalls += 1;
+				if (directCalls === 1) {
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存" }) };
+				}
+				throw new Error("实验室云端请求超时");
+			}
+		});
+		const first = await provider.matchUser({ userName: "张三", force: true });
+		assert.equal(first.matched, true);
+		assert.equal(provider.preferDirect, true);
+
+		const second = await provider.matchUser({ userName: "张三", force: true });
+		assert.equal(second.matched, true);
+		assert.equal(fetchCalls, 2);
+		assert.equal(directCalls, 2);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("自定义云端地址不会走固定 IP 回退", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-no-direct-fallback-"));
 	try {

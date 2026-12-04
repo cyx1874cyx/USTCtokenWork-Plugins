@@ -216,7 +216,7 @@ export class LabCloudProvider {
 			} catch (directError) {
 				this.preferDirect = false;
 				try {
-					return await this.fetchImpl(endpoint, init);
+					return await this.fetchImpl(endpoint, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 				} catch {
 					throw directError;
 				}
