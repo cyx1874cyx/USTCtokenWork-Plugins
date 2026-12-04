@@ -15,7 +15,7 @@ import {
 } from "../client/src/reagents-helpers.js";
 import { genericRecordStableKey, inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
 import { parseGenericWorkbook, isSectionHeading } from "../lib/generic-workbook.js";
-import { validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
+import { LabCloudProvider, validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
 import { createReagentSearchToolDefinition, formatReagentSearchSummary } from "../lib/tool-core.js";
 
@@ -296,6 +296,94 @@ test("未配置云端地址时默认使用实验室服务器", async () => {
 		assert.equal(status.endpoint, "https://polyprodrug.icu/reagents-api");
 		assert.equal(requests[0].url, "https://polyprodrug.icu/reagents-api/auth/match");
 		assert.equal(requests[0].body.gid, undefined);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("云端域名被网络拦截时回退到固定 IP 并校验证书域名", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-direct-fallback-"));
+	try {
+		let fetchCalls = 0;
+		const directCalls = [];
+		const provider = new LabCloudProvider(dir, {
+			fetchImpl: async () => {
+				fetchCalls += 1;
+				throw new TypeError("fetch failed");
+			},
+			directRequest: async (url, init) => {
+				directCalls.push({ url, init });
+				if (url.endsWith("/auth/match")) {
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存", accessToken: "tok-direct" }) };
+				}
+				return { ok: true, status: 200, json: async () => ({ total: 1, records: [{ id: "cloud-1", title: "无水乙醇" }] }) };
+			}
+		});
+		const status = await provider.matchUser({ userName: "张三", email: "zhangsan@mail.ustc.edu.cn" });
+		assert.equal(status.matched, true);
+		assert.equal(fetchCalls, 1);
+		assert.equal(directCalls.length, 1);
+		assert.equal(directCalls[0].url, "https://polyprodrug.icu/reagents-api/auth/match");
+		assert.equal(JSON.parse(directCalls[0].init.body).email, "zhangsan@mail.ustc.edu.cn");
+
+		const result = await provider.search({ userName: "张三", email: "zhangsan@mail.ustc.edu.cn", query: "乙醇" });
+		assert.equal(result.total, 1);
+		assert.equal(fetchCalls, 1);
+		assert.equal(directCalls.length, 2);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("直连超时后域名重试使用新的超时信号", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-direct-retry-signal-"));
+	try {
+		let fetchCalls = 0;
+		let directCalls = 0;
+		const provider = new LabCloudProvider(dir, {
+			fetchImpl: async (url, init) => {
+				fetchCalls += 1;
+				if (fetchCalls === 1) throw new TypeError("fetch failed");
+				assert.equal(init.signal?.aborted, false);
+				return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存" }) };
+			},
+			directRequest: async () => {
+				directCalls += 1;
+				if (directCalls === 1) {
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存" }) };
+				}
+				throw new Error("实验室云端请求超时");
+			}
+		});
+		const first = await provider.matchUser({ userName: "张三", force: true });
+		assert.equal(first.matched, true);
+		assert.equal(provider.preferDirect, true);
+
+		const second = await provider.matchUser({ userName: "张三", force: true });
+		assert.equal(second.matched, true);
+		assert.equal(fetchCalls, 2);
+		assert.equal(directCalls, 2);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("自定义云端地址不会走固定 IP 回退", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-no-direct-fallback-"));
+	try {
+		let directCalls = 0;
+		const provider = new LabCloudProvider(dir, {
+			fetchImpl: async () => { throw new TypeError("fetch failed"); },
+			directRequest: async () => {
+				directCalls += 1;
+				return { ok: true, status: 200, json: async () => ({ matched: true }) };
+			}
+		});
+		await provider.setConfig({ endpoint: "https://lab.ustc.edu.cn/api/reagents" });
+		const status = await provider.matchUser({ userName: "张三" });
+		assert.equal(status.matched, false);
+		assert.match(status.error, /连接实验室库存服务器失败/);
+		assert.equal(directCalls, 0);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

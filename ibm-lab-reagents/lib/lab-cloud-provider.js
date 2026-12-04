@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { request as httpsRequest } from "node:https";
 import { join } from "node:path";
+import { checkServerIdentity } from "node:tls";
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const MATCH_CACHE_TTL_MS = 5 * 60 * 1000;
 // 实验室内部云端服务，地址固定写死；环境变量与本地配置仅用于开发调试时覆盖。
 const DEFAULT_CLOUD_ENDPOINT = "https://polyprodrug.icu/reagents-api";
 const DEFAULT_LAB_NAME = "iBM Lab 实验室库存";
+// 部分网络会按 SNI 拦截 polyprodrug.icu；直连固定 IP 并校验证书域名可绕过 SNI 过滤。
+const DIRECT_FALLBACK_IP = "47.117.183.248";
+const DIRECT_FALLBACK_HOST = "polyprodrug.icu";
+const MAX_DIRECT_RESPONSE_BYTES = 10 * 1024 * 1024;
 
 /**
  * 实验室内部云端库存标准 HTTP 协议说明（供后端服务器实现对照）：
@@ -84,11 +90,70 @@ function normalizeCloudRecord(row, index) {
 	};
 }
 
+function isDirectFallbackEndpoint(endpoint) {
+	try {
+		const url = new URL(endpoint);
+		return url.protocol === "https:"
+			&& url.hostname === DIRECT_FALLBACK_HOST
+			&& (url.pathname === "/reagents-api" || url.pathname.startsWith("/reagents-api/"));
+	} catch {
+		return false;
+	}
+}
+
+function requestViaDirectIp(endpoint, init = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+	const url = new URL(endpoint);
+	const body = typeof init.body === "string" ? init.body : undefined;
+	const headers = { ...(init.headers || {}), Host: DIRECT_FALLBACK_HOST };
+	if (body !== undefined) headers["Content-Length"] = Buffer.byteLength(body);
+	return new Promise((resolve, reject) => {
+		const req = httpsRequest({
+			host: DIRECT_FALLBACK_IP,
+			port: 443,
+			path: `${url.pathname}${url.search}`,
+			method: init.method || "GET",
+			headers,
+			servername: "",
+			signal: init.signal,
+			timeout: timeoutMs,
+			checkServerIdentity: (_host, cert) => checkServerIdentity(DIRECT_FALLBACK_HOST, cert)
+		}, res => {
+			const chunks = [];
+			let size = 0;
+			res.on("data", chunk => {
+				size += chunk.length;
+				if (size > MAX_DIRECT_RESPONSE_BYTES) {
+					req.destroy(new Error("实验室云端响应体过大"));
+					return;
+				}
+				chunks.push(chunk);
+			});
+			res.on("error", reject);
+			res.on("end", () => {
+				const text = Buffer.concat(chunks).toString("utf8");
+				resolve({
+					ok: res.statusCode >= 200 && res.statusCode < 300,
+					status: res.statusCode,
+					text: async () => text,
+					json: async () => JSON.parse(text)
+				});
+			});
+		});
+		req.on("timeout", () => req.destroy(new Error("实验室云端请求超时")));
+		req.on("error", reject);
+		if (body !== undefined) req.write(body);
+		req.end();
+	});
+}
+
 export class LabCloudProvider {
-	constructor(root, { fetchImpl = fetch } = {}) {
+	constructor(root, { fetchImpl = fetch, directRequest } = {}) {
 		this.root = root;
 		this.configPath = join(root, "cloud-config.json");
 		this.fetchImpl = fetchImpl;
+		this.directRequest = typeof directRequest === "function" ? directRequest : requestViaDirectIp;
+		this.allowDirectFallback = typeof directRequest === "function" || fetchImpl === globalThis.fetch;
+		this.preferDirect = false;
 		this.matchCache = new Map();
 		this._configVersion = 0;
 	}
@@ -128,6 +193,7 @@ export class LabCloudProvider {
 		await writeFile(tmp, JSON.stringify(next, null, 2) + "\n", "utf8");
 		await rename(tmp, this.configPath);
 		this._configVersion += 1;
+		this.preferDirect = false;
 		this.matchCache.clear();
 		return { configured: Boolean(next.endpoint), endpoint: next.endpoint, labName: next.labName, timeoutMs: next.timeoutMs };
 	}
@@ -135,6 +201,35 @@ export class LabCloudProvider {
 	clearCache() {
 		this._configVersion += 1;
 		this.matchCache.clear();
+	}
+
+	async #request(endpoint, init, timeoutMs) {
+		const canDirect = this.allowDirectFallback && isDirectFallbackEndpoint(endpoint);
+		const directAttempt = () => this.directRequest(
+			endpoint,
+			{ ...init, signal: AbortSignal.timeout(timeoutMs) },
+			timeoutMs
+		);
+		if (canDirect && this.preferDirect) {
+			try {
+				return await directAttempt();
+			} catch (directError) {
+				this.preferDirect = false;
+				try {
+					return await this.fetchImpl(endpoint, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+				} catch {
+					throw directError;
+				}
+			}
+		}
+		try {
+			return await this.fetchImpl(endpoint, init);
+		} catch (error) {
+			if (!canDirect) throw error;
+			const response = await directAttempt();
+			this.preferDirect = true;
+			return response;
+		}
 	}
 
 	async matchUser({ userName, sub, userId, email, affiliation, provider = "ustc", force = false } = {}) {
@@ -177,7 +272,7 @@ export class LabCloudProvider {
 		try {
 			const headers = { "Content-Type": "application/json" };
 			if (config.staticToken) headers.Authorization = `Bearer ${config.staticToken}`;
-			const response = await this.fetchImpl(`${config.endpoint}/auth/match`, {
+			const response = await this.#request(`${config.endpoint}/auth/match`, {
 				method: "POST",
 				headers,
 				body: JSON.stringify({
@@ -189,7 +284,7 @@ export class LabCloudProvider {
 					affiliation: cleanAffiliation || undefined
 				}),
 				signal: AbortSignal.timeout(config.timeoutMs)
-			});
+			}, config.timeoutMs);
 			if (!response.ok) {
 				throw new Error(`HTTP ${response.status}`);
 			}
@@ -240,7 +335,7 @@ export class LabCloudProvider {
 
 		const cleanSub = String(sub ?? userId ?? "").trim();
 		const cleanEmail = String(email ?? "").trim().toLowerCase();
-		const response = await this.fetchImpl(`${targetEndpoint}/search`, {
+		const response = await this.#request(`${targetEndpoint}/search`, {
 			method: "POST",
 			headers,
 			body: JSON.stringify({
@@ -254,7 +349,7 @@ export class LabCloudProvider {
 				limit: Math.max(1, Math.min(100, Number(limit) || 50))
 			}),
 			signal: AbortSignal.timeout(config.timeoutMs)
-		});
+		}, config.timeoutMs);
 		if (!response.ok) {
 			throw new Error(`实验室云端库存检索失败：HTTP ${response.status}`);
 		}
