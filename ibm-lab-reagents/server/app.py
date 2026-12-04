@@ -99,7 +99,7 @@ class Config:
             self.session_ttl = int(raw.get("sessionTtlSeconds", 1800))
         except (TypeError, ValueError) as error:
             raise ConfigError("sessionTtlSeconds 必须是整数") from error
-        self.session_ttl = max(60, min(86400, self.session_ttl))
+        self.session_ttl = max(360, min(86400, self.session_ttl))
 
         self.static_token = str(raw.get("staticToken") or "")
         if self.static_token and len(self.static_token) < 16:

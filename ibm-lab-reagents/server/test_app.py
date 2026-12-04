@@ -236,6 +236,17 @@ class CloudApiTests(unittest.TestCase):
         finally:
             harness.close()
 
+    def test_session_ttl_never_shorter_than_client_cache(self):
+        root = Path(self.tmp.name) / "ttl"
+        root.mkdir()
+        write_json(root / "config.json", {
+            "sessionSecret": "y" * 48,
+            "sessionTtlSeconds": 60,
+            "allowlistFile": "allowlist.json",
+            "inventoryFile": "data/inventory.csv",
+        })
+        self.assertEqual(app.Config(root / "config.json").session_ttl, 360)
+
     def test_manage_uses_configured_allowlist(self):
         root = Path(self.tmp.name) / "managed"
         root.mkdir()
