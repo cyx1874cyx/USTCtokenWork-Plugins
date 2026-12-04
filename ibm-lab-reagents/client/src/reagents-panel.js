@@ -46,6 +46,24 @@ async function writeClipboard(text) {
 	textarea.remove();
 }
 
+function cloudIcon() {
+	return h("svg", {
+		className: "ib-reagent-cloud-icon",
+		viewBox: "0 0 24 24",
+		width: 14,
+		height: 14,
+		"aria-hidden": "true",
+		focusable: "false"
+	}, h("path", {
+		d: "M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z",
+		fill: "none",
+		stroke: "currentColor",
+		strokeWidth: 1.8,
+		strokeLinecap: "round",
+		strokeLinejoin: "round"
+	}));
+}
+
 function useTokenWorksIdentity(ctx) {
 	const [identity, setIdentity] = useState({ userName: "", userId: "", email: "", loaded: false });
 	useEffect(() => {
@@ -93,7 +111,6 @@ export function ReagentPanel({ call, project, ctx }) {
 	const projectId = project?.id || "_lab";
 	const identity = useTokenWorksIdentity(ctx);
 
-	const [tab, setTab] = useState("local"); // "local" | "cloud"
 	const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
 	const [sourceId, setSourceId] = useProjectViewValue("_lab", "reagents-source", "all");
 	const [filters, setFilters] = useState({});
@@ -118,8 +135,12 @@ export function ReagentPanel({ call, project, ctx }) {
 	const [cloudStatus, setCloudStatus] = useState(null);
 	const [cloudData, setCloudData] = useState(null);
 	const [cloudLoading, setCloudLoading] = useState(false);
-	const [cloudModalOpen, setCloudModalOpen] = useState(false);
-	const [cloudSaving, setCloudSaving] = useState(false);
+
+	const cloudSourceId = "lab-cloud";
+	const isCloudActive = sourceId === cloudSourceId && cloudStatus?.matched === true;
+	const cloudResolved = identity.loaded && cloudStatus !== null;
+	const localSourceId = sourceId === cloudSourceId ? "all" : sourceId;
+	const cloudAutoSelected = useRef(false);
 
 	const force = useRef(false);
 	const copyTimer = useRef(0);
@@ -136,6 +157,7 @@ export function ReagentPanel({ call, project, ctx }) {
 	useEffect(() => {
 		setCloudData(null);
 		setCloudStatus(null);
+		cloudAutoSelected.current = false;
 		setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
 	}, [identity.userName, identity.userId, identity.email]);
 
@@ -155,26 +177,47 @@ export function ReagentPanel({ call, project, ctx }) {
 			if (!result?.matched) {
 				setCloudData(null);
 				setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
-				setTab(current => (current === "cloud" ? "local" : current));
+				setSourceId(current => (current === cloudSourceId ? "all" : current));
 			}
-		} catch {
+		} catch (reason) {
 			setCloudData(null);
+			setCloudStatus({ matched: false, error: reason?.message || String(reason) });
 			setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
-			setTab(current => (current === "cloud" ? "local" : current));
+			setSourceId(current => (current === cloudSourceId ? "all" : current));
 		}
-	}, [call, identity.userName, identity.userId, identity.email]);
+	}, [call, identity.userName, identity.userId, identity.email, cloudSourceId, setSourceId]);
 
 	useEffect(() => {
 		if (!identity.loaded) return;
 		void refreshCloudStatus(false);
 	}, [identity.loaded, identity.userName, refreshCloudStatus]);
 
+	// 身份校验通过后默认选中实验室云端清单，无需额外点击切换
+	useEffect(() => {
+		if (!cloudStatus?.matched) {
+			cloudAutoSelected.current = false;
+			return;
+		}
+		if (cloudAutoSelected.current) return;
+		cloudAutoSelected.current = true;
+		if (sourceId !== "all") return;
+		setSourceId(cloudSourceId);
+		setFilters({});
+		setOffset(0);
+	}, [cloudStatus?.matched, sourceId, cloudSourceId, setSourceId]);
+
+	// 云端鉴权临时失败时定时重试，避免移除连接弹窗后只能重启恢复
+	useEffect(() => {
+		if (!identity.loaded || !cloudStatus?.error) return undefined;
+		const timer = setInterval(() => void refreshCloudStatus(true), 30000);
+		return () => clearInterval(timer);
+	}, [identity.loaded, cloudStatus?.error, refreshCloudStatus]);
+
 	const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
 	const filtersKey = JSON.stringify(filters);
 
-	// 加载本地通用清单
+	// 加载本地清单文件（云端选中时仍轻量刷新文件来源，供来源胶囊展示）
 	useEffect(() => {
-		if (tab !== "local") return undefined;
 		let active = true;
 		let sequence = 0;
 		const load = async () => {
@@ -183,15 +226,17 @@ export function ReagentPanel({ call, project, ctx }) {
 			const refresh = force.current;
 			force.current = false;
 			try {
-				const request = { query, sourceId, filters, offset, limit: 50, refresh };
-				if (onlyFavorites) request.ids = [...favorites];
+				const request = isCloudActive
+					? { query: "", sourceId: "all", filters: {}, offset: 0, limit: 1, refresh }
+					: { query, sourceId: localSourceId, filters, offset, limit: 50, refresh };
+				if (!isCloudActive && onlyFavorites) request.ids = [...favorites];
 				const result = await call("reagents_search", { request });
 				if (active && id === sequence) {
 					setData(result);
-					setError("");
+					if (!isCloudActive) setError("");
 				}
 			} catch (reason) {
-				if (active && id === sequence) {
+				if (active && id === sequence && !isCloudActive) {
 					setCloudData(null);
 					setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
 					setError(reason?.message || String(reason));
@@ -207,11 +252,11 @@ export function ReagentPanel({ call, project, ctx }) {
 			clearTimeout(initial);
 			clearInterval(timer);
 		};
-	}, [call, tab, query, sourceId, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+	}, [call, isCloudActive, localSourceId, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
 
 	// 加载实验室云端库存
 	useEffect(() => {
-		if (tab !== "cloud") return undefined;
+		if (!isCloudActive) return undefined;
 		let active = true;
 		let sequence = 0;
 		const loadCloud = async () => {
@@ -246,22 +291,20 @@ export function ReagentPanel({ call, project, ctx }) {
 		};
 		const initial = setTimeout(loadCloud, 120);
 		return () => { active = false; clearTimeout(initial); };
-	}, [call, tab, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+	}, [call, isCloudActive, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
 
 	useEffect(() => {
-		if (!selected && !cloudModalOpen) return undefined;
+		if (!selected) return undefined;
 		const onEscape = event => {
-			if (event.key === "Escape") {
-				setSelected(null);
-				setCloudModalOpen(false);
-			}
+			if (event.key === "Escape") setSelected(null);
 		};
 		document.addEventListener("keydown", onEscape);
 		return () => document.removeEventListener("keydown", onEscape);
-	}, [selected, cloudModalOpen]);
+	}, [selected]);
 
 	const triggerRefresh = () => {
 		force.current = true;
+		if (!cloudStatus?.matched) void refreshCloudStatus(true);
 		setRevision(old => old + 1);
 	};
 
@@ -310,7 +353,6 @@ export function ReagentPanel({ call, project, ctx }) {
 				fileName: file.name,
 				stage: `已提取 ${imported.count} 条记录，Agent 正在探索最优条目展示…`
 			});
-			setTab("local");
 			setSourceId(imported.sourceId || "all");
 			setFilters({});
 			setOffset(0);
@@ -393,31 +435,16 @@ export function ReagentPanel({ call, project, ctx }) {
 		}
 	};
 
-	const handleRefreshCloud = async () => {
-		setCloudSaving(true);
-		setError("");
-		try {
-			await refreshCloudStatus(true);
-			setRevision(old => old + 1);
-			setCloudModalOpen(false);
-		} catch (reason) {
-			setError(reason?.message || String(reason));
-		} finally {
-			setCloudSaving(false);
-		}
-	};
-
 	const localSources = data?.sources || [];
 	const activeSource = localSources.find(item => item.id === sourceId) || (localSources.length === 1 ? localSources[0] : null);
-	const isLocalEmpty = tab === "local" && !loading && localSources.length === 0 && !exploringOverlay;
+	const isLocalEmpty = !isCloudActive && !loading && localSources.length === 0 && !cloudStatus?.matched && cloudResolved && !exploringOverlay;
 
-	const isCloudActive = tab === "cloud" && cloudStatus?.matched === true;
 	const currentData = isCloudActive ? cloudData : data;
 	const currentLoading = isCloudActive ? cloudLoading : loading;
 	const visibleRecords = currentData?.records || [];
 	const visibleTotal = currentData?.total || 0;
 	const availableFilters = currentData?.availableFilters || [];
-	const warnings = tab === "local" ? localSources.filter(s => s.error) : [];
+	const warnings = isCloudActive ? [] : localSources.filter(s => s.error);
 
 	const dropHandlers = {
 		onDragOver: event => { event.preventDefault(); setDragging(true); },
@@ -444,35 +471,15 @@ export function ReagentPanel({ call, project, ctx }) {
 		"aria-label": "试剂管理",
 		...dropHandlers
 	},
-		// 顶部双模式切换条（开放本地清单 / 实验室云端库存）
+		// 顶部账号信息条（云端清单已作为文件来源展示）
 		h("div", { className: "ib-reagent-mode-bar" },
-			h("div", { className: "ib-reagent-mode-tabs", role: "tablist" },
-				h("button", {
-					type: "button",
-					role: "tab",
-					className: "ib-act",
-					"aria-selected": tab === "local",
-					onClick: () => { setTab("local"); setFilters({}); setOffset(0); }
-				}, "本地清单", localSources.length ? h("span", null, String(data?.totalAll ?? 0)) : null),
-				cloudStatus?.matched ? h("button", {
-					type: "button",
-					role: "tab",
-					className: "ib-act",
-					"aria-selected": tab === "cloud",
-					onClick: () => { setTab("cloud"); setFilters({}); setOffset(0); }
-				}, cloudStatus.labName || "实验室云端库存", h("span", { className: "ib-reagent-cloud-badge" }, "已认证")) : null),
 			h("div", { className: "ib-reagent-mode-right" },
 				(cloudStatus?.hostIdentity?.userName || identity.userName) ? h("span", {
 					className: "ib-reagent-user-chip",
 					title: cloudStatus?.hostIdentity?.email
 						? `词元工坊已认证身份：${cloudStatus.hostIdentity.userName} (${cloudStatus.hostIdentity.email})`
 						: "当前词元工坊登录账号"
-				}, `账号：${cloudStatus?.hostIdentity?.userName || identity.userName}${cloudStatus?.hostIdentity?.email ? ` · ${cloudStatus.hostIdentity.email}` : ""}`) : null,
-				h("button", {
-					type: "button",
-					className: "ib-act",
-					onClick: () => setCloudModalOpen(true)
-				}, cloudStatus?.matched ? "云端已连接" : "实验室云端"))),
+				}, `账号：${cloudStatus?.hostIdentity?.userName || identity.userName}${cloudStatus?.hostIdentity?.email ? ` · ${cloudStatus.hostIdentity.email}` : ""}`) : null)),
 
 		error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
 
@@ -496,29 +503,37 @@ export function ReagentPanel({ call, project, ctx }) {
 						id: "ib-reagent-query",
 						type: "search",
 						value: query,
-						placeholder: tab === "cloud" ? "检索实验室云端库存…" : "输入任意关键词检索条目（名称、CAS、货号、位置或任意单元格）",
+						placeholder: isCloudActive ? "检索实验室云端库存…" : "输入任意关键词检索条目（名称、CAS、货号、位置或任意单元格）",
 						onChange: event => { setQuery(event.target.value); setOffset(0); }
 					}),
-					tab === "local" ? h("button", { type: "button", className: "ib-act", onClick: () => void handlePickAndImport() }, "+ 导入清单") : null,
+					h("button", { type: "button", className: "ib-act", onClick: () => void handlePickAndImport() }, "+ 导入清单"),
 					h("button", { type: "button", className: "ib-act", disabled: currentLoading, onClick: triggerRefresh }, currentLoading ? "同步中…" : "刷新"))),
 
-			// 本地清单胶囊 + 收藏 + 动态筛选器
+			// 文件来源胶囊：本地清单文件 + 已认证的实验室云端清单
 			h("div", { className: "ib-reagent-filters" },
 				h("div", { className: "ib-reagent-kinds", role: "group", "aria-label": "清单筛选" },
-					tab === "local" ? h("button", {
+					localSources.length ? h("button", {
 						type: "button",
 						className: "ib-act",
 						"aria-pressed": sourceId === "all",
 						onClick: () => { setSourceId("all"); setFilters({}); setOffset(0); }
 					}, "全部清单", h("span", null, String(data?.totalAll ?? 0))) : null,
-					tab === "local" ? localSources.map(src => h("button", {
+					localSources.map(src => h("button", {
 						key: src.id,
 						type: "button",
 						className: "ib-act",
 						"aria-pressed": sourceId === src.id,
 						title: src.path,
 						onClick: () => { setSourceId(src.id); setFilters({}); setOffset(0); }
-					}, src.label, h("span", null, String(src.count ?? 0)))) : null,
+					}, src.label, h("span", null, String(src.count ?? 0)))),
+					cloudStatus?.matched ? h("button", {
+						key: cloudSourceId,
+						type: "button",
+						className: "ib-act",
+						"aria-pressed": isCloudActive,
+						title: "实验室云端清单",
+						onClick: () => { setSourceId(cloudSourceId); setFilters({}); setOffset(0); }
+					}, cloudStatus.labName || "实验室云端库存", cloudIcon(), cloudData ? h("span", null, String(cloudData.total ?? 0)) : null) : null,
 					h("button", {
 						type: "button",
 						className: "ib-act ib-reagent-fav-filter",
@@ -540,7 +555,7 @@ export function ReagentPanel({ call, project, ctx }) {
 						filterDef.options.map(option => h("option", { key: option, value: option }, option)))))),
 
 			// Agent 探索提示条 / 选中清单操作条
-			tab === "local" && (agentNotice || activeSource) ? h("div", { className: "ib-reagent-agent-bar" },
+			!isCloudActive && (agentNotice || activeSource) ? h("div", { className: "ib-reagent-agent-bar" },
 				h("div", { className: "ib-reagent-agent-info" },
 					h("span", { className: "ib-reagent-schema-pill", "data-mode": activeSource?.schema?.mode || "heuristic" },
 						agentExploringId ? "Agent 探索中…" : activeSource?.schema?.mode === "agent" ? "Agent 智能映射" : "启发式映射"),
@@ -621,23 +636,5 @@ export function ReagentPanel({ call, project, ctx }) {
 						selected.sourceId && selected.sourceId !== "lab-cloud"
 							? h("button", { className: "ib-act", type: "button", onClick: () => void handleOpenSource(selected.sourceId) }, "打开原始清单")
 							: null))),
-			document.body) : null,
-
-		// 实验室云端库存配置与协议弹窗
-		cloudModalOpen ? createPortal(
-			h("div", { className: "ib-overlay ib-reagent-modal", onClick: event => { if (event.target === event.currentTarget) setCloudModalOpen(false); } },
-				h("section", { className: "ib-reagent-detail", role: "dialog", "aria-modal": true, "aria-label": "实验室云端库存设置" },
-					h("header", null,
-						h("h2", null, "实验室云端库存连接"),
-						h("button", { className: "ib-act", onClick: () => setCloudModalOpen(false) }, "关闭")),
-					h("p", null, (cloudStatus?.hostIdentity?.userName || identity.userName)
-						? `当前词元工坊已认证身份：${cloudStatus?.hostIdentity?.userName || identity.userName}${cloudStatus?.hostIdentity?.email ? `（${cloudStatus.hostIdentity.email}）` : ""}${cloudStatus?.hostIdentity?.affiliation ? ` · ${cloudStatus.hostIdentity.affiliation}` : ""}${cloudStatus?.hostIdentity?.hasSub ? " · 含唯一 OIDC sub" : ""}`
-						: "当前词元工坊登录状态：未登录（请先在词元工坊左下角登录科大账号，无需二次输入信息）"),
-					cloudStatus?.error ? h("div", { className: "ib-error", role: "alert" }, cloudStatus.error) : null,
-					cloudStatus?.matched ? h("div", { className: "ib-reagent-cloud-ok" }, `已匹配实验室权限：${cloudStatus.labName}${cloudStatus.role ? `（${cloudStatus.role}）` : ""}`) : null,
-					h("p", null, `实验室服务器：${cloudStatus?.endpoint || "https://polyprodrug.icu/reagents-api"}`),
-					h("footer", null,
-						h("button", { type: "button", className: "ib-act", onClick: () => setCloudModalOpen(false) }, "关闭"),
-						h("button", { type: "button", className: "ib-btn", "data-primary": true, disabled: cloudSaving, onClick: () => void handleRefreshCloud() }, cloudSaving ? "校验中…" : "重新校验身份")))),
 			document.body) : null);
 }
