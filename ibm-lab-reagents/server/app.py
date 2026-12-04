@@ -370,6 +370,7 @@ class Service:
         payload = {
             "v": 1,
             "sub": member["sub"],
+            "gid": member["gid"],
             "name": member["name"],
             "email": member["email"],
             "role": member["role"],

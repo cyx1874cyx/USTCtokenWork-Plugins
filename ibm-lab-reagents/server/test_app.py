@@ -203,6 +203,21 @@ class CloudApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result["total"], 0)
 
+    def test_gid_only_member_can_search(self):
+        harness = ServerHarness(Path(self.tmp.name) / "gid", allowlist=[
+            {"gid": "PB21000002"},
+        ])
+        try:
+            _, match, _ = harness.request("POST", "/auth/match", {"gid": "PB21000002"})
+            self.assertTrue(match["matched"])
+            status, result, _ = harness.request(
+                "POST", "/search", {}, {"Authorization": "Bearer " + match["accessToken"]}
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(result["total"], 2)
+        finally:
+            harness.close()
+
     def test_cors_preflight(self):
         status, _, headers = self.harness.request("OPTIONS", "/auth/match", headers={"Origin": "http://localhost"})
         self.assertEqual(status, 204)
