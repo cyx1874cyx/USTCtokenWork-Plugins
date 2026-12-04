@@ -34,7 +34,6 @@ function normalizeIdentityObject(raw) {
 	const sub = String(raw.sub ?? raw.userId ?? "").trim();
 	const userName = String(raw.userName ?? raw.name ?? "").trim();
 	const email = raw.email_verified === false ? "" : String(raw.email ?? "").trim().toLowerCase();
-	const gid = String(raw.gid ?? raw.student_id ?? raw.preferred_username ?? "").trim();
 	const affiliation = String(raw.affiliation ?? "").trim();
 	if (!userName && !sub && !email) return null;
 	return {
@@ -42,7 +41,6 @@ function normalizeIdentityObject(raw) {
 		userId: sub,
 		userName: userName || sub,
 		email,
-		gid,
 		affiliation
 	};
 }
@@ -53,7 +51,6 @@ function publicHostIdentity(identity) {
 		userName: identity.userName || "",
 		...(identity.email ? { email: identity.email } : {}),
 		...(identity.affiliation ? { affiliation: identity.affiliation } : {}),
-		...(identity.gid ? { gid: identity.gid } : {}),
 		hasSub: Boolean(identity.sub)
 	};
 }
@@ -231,13 +228,13 @@ export class ReagentsBackend {
 		if (hasHostSource) {
 			const hostIdentity = await this.resolveCurrentIdentity();
 			return {
-				identity: hostIdentity || { userName: "", sub: "", userId: "", email: "", gid: "", affiliation: "" },
+				identity: hostIdentity || { userName: "", sub: "", userId: "", email: "", affiliation: "" },
 				hostIdentity
 			};
 		}
 		// 仅在无宿主 OIDC 服务的纯协议调试环境下允许请求体直接传入身份字段
 		return {
-			identity: normalizeIdentityObject(request) || { userName: "", sub: "", userId: "", email: "", gid: "", affiliation: "" },
+			identity: normalizeIdentityObject(request) || { userName: "", sub: "", userId: "", email: "", affiliation: "" },
 			hostIdentity: null
 		};
 	}

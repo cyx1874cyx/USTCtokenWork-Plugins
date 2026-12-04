@@ -129,13 +129,11 @@ class AllowList:
         self._lock = threading.Lock()
         self._stamp = None
         self._by_sub = {}
-        self._by_gid = {}
         self._by_email = {}
         self._by_name = {}
 
     def _reset(self):
         self._by_sub = {}
-        self._by_gid = {}
         self._by_email = {}
         self._by_name = {}
 
@@ -163,7 +161,7 @@ class AllowList:
             self._reset()
             return
 
-        by_sub, by_gid, by_email = {}, {}, {}
+        by_sub, by_email = {}, {}
         by_name = {}
         for entry in members:
             if not isinstance(entry, dict):
@@ -171,31 +169,27 @@ class AllowList:
             member = {
                 "name": _clean(entry.get("name")),
                 "email": _norm_email(entry.get("email")),
-                "gid": _clean(entry.get("gid")),
                 "sub": _clean(entry.get("sub")),
                 "role": _clean(entry.get("role")) or "member",
             }
-            if not any(member[key] for key in ("name", "email", "gid", "sub")):
+            if not any(member[key] for key in ("name", "email", "sub")):
                 continue
-            for key, index in (("sub", by_sub), ("gid", by_gid), ("email", by_email)):
+            for key, index in (("sub", by_sub), ("email", by_email)):
                 if member[key]:
                     index.setdefault(member[key], member)
             if member["name"]:
                 by_name.setdefault(member["name"], []).append(member)
-        self._by_sub, self._by_gid, self._by_email, self._by_name = by_sub, by_gid, by_email, by_name
+        self._by_sub, self._by_email, self._by_name = by_sub, by_email, by_name
         self._stamp = stamp
 
     def match(self, identity, allow_name=True):
         sub = _clean(identity.get("sub") or identity.get("userId"))
-        gid = _clean(identity.get("gid"))
         email = _norm_email(identity.get("email"))
         name = _clean(identity.get("userName") or identity.get("name"))
         with self._lock:
             self._ensure()
             if sub and sub in self._by_sub:
                 return self._by_sub[sub], "sub"
-            if gid and gid in self._by_gid:
-                return self._by_gid[gid], "gid"
             if email and email in self._by_email:
                 return self._by_email[email], "email"
             if allow_name and name and name in self._by_name:
@@ -207,7 +201,7 @@ class AllowList:
     def is_empty(self):
         with self._lock:
             self._ensure()
-            return not (self._by_sub or self._by_gid or self._by_email or self._by_name)
+            return not (self._by_sub or self._by_email or self._by_name)
 
 
 class Inventory:
@@ -380,7 +374,6 @@ class Service:
         payload = {
             "v": 1,
             "sub": member["sub"],
-            "gid": member["gid"],
             "name": member["name"],
             "email": member["email"],
             "role": member["role"],
@@ -598,7 +591,6 @@ class Handler(BaseHTTPRequestHandler):
             "userName": request.get("userName"),
             "sub": request.get("sub") or request.get("userId"),
             "email": request.get("email"),
-            "gid": request.get("gid"),
             "affiliation": request.get("affiliation"),
         }
         if self.service.config.static_token:
@@ -626,7 +618,6 @@ class Handler(BaseHTTPRequestHandler):
                 "userName": request.get("userName"),
                 "sub": request.get("sub"),
                 "email": request.get("email"),
-                "gid": request.get("gid"),
             })
             if member is None:
                 self._error(403, "当前账号不在实验室成员名单中")
@@ -636,7 +627,7 @@ class Handler(BaseHTTPRequestHandler):
             self._error(401, "未授权：请先完成 /auth/match 获取访问令牌")
             return
         if not payload.get("static"):
-            has_strong_identity = any(_clean(payload.get(key)) for key in ("sub", "gid", "email"))
+            has_strong_identity = any(_clean(payload.get(key)) for key in ("sub", "email"))
             member, _ = self.service.allowlist.match(payload, allow_name=not has_strong_identity)
             if member is None:
                 self._error(403, "当前账号不在实验室成员名单中")
