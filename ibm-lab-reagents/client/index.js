@@ -1019,7 +1019,7 @@ function ReagentPanel({ call, project, ctx }) {
               h(
                 "pre",
                 null,
-                '1) POST <endpoint>/auth/match\n   Req: { provider: "ustc", sub, userName, email, gid?, affiliation? }\n   Res: { matched: true, labName: "课题组库存", accessToken? }\n\n2) POST <endpoint>/search\n   Req: { userName, sub?, email?, query, filters, offset, limit }\n   Res: { total, records: [{ id, title, badges, location, statusText, fields }] }'
+                '1) POST <endpoint>/auth/match\n   Req: { provider: "ustc", sub, userName, email?, affiliation? }\n   Res: { matched: true, labName: "课题组库存", accessToken? }\n\n2) POST <endpoint>/search\n   Req: { userName, sub?, email?, query, filters, offset, limit }\n   Res: { total, records: [{ id, title, badges, location, statusText, fields }] }'
               )
             ),
             h(

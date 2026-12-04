@@ -90,23 +90,21 @@ def cmd_members(args):
             return
         for member in members:
             print(
-                "%-10s %-28s %-12s %-24s %s"
+                "%-10s %-28s %-24s %s"
                 % (
                     member.get("name", ""),
                     member.get("email", ""),
-                    member.get("gid", ""),
                     member.get("sub", ""),
                     member.get("role", "member"),
                 )
             )
         return
     if args.action == "add":
-        if not any([args.name, args.email, args.gid, args.sub]):
-            raise SystemExit("至少提供 name / email / gid / sub 之一")
+        if not any([args.name, args.email, args.sub]):
+            raise SystemExit("至少提供 name / email / sub 之一")
         entry = {
             "name": (args.name or "").strip(),
             "email": (args.email or "").strip().lower(),
-            "gid": (args.gid or "").strip(),
             "sub": (args.sub or "").strip(),
             "role": (args.role or "member").strip(),
         }
@@ -114,27 +112,25 @@ def cmd_members(args):
             same = (
                 (entry["sub"] and entry["sub"] == member.get("sub"))
                 or (entry["email"] and entry["email"] == member.get("email"))
-                or (entry["gid"] and entry["gid"] == member.get("gid"))
             )
             if same:
                 members[index] = entry
                 write_json(path, data)
-                print("已更新成员：%s" % (entry["name"] or entry["email"] or entry["gid"] or entry["sub"]))
+                print("已更新成员：%s" % (entry["name"] or entry["email"] or entry["sub"]))
                 return
         members.append(entry)
         write_json(path, data)
-        print("已添加成员：%s" % (entry["name"] or entry["email"] or entry["gid"] or entry["sub"]))
+        print("已添加成员：%s" % (entry["name"] or entry["email"] or entry["sub"]))
         return
     if args.action == "remove":
-        if not any([args.name, args.email, args.gid, args.sub]):
-            raise SystemExit("至少提供 name / email / gid / sub 之一用于删除")
+        if not any([args.name, args.email, args.sub]):
+            raise SystemExit("至少提供 name / email / sub 之一用于删除")
         kept = []
         removed = 0
         for member in members:
             same = (
                 (args.sub and args.sub == member.get("sub"))
                 or (args.email and args.email.lower() == member.get("email"))
-                or (args.gid and args.gid == member.get("gid"))
                 or (args.name and args.name == member.get("name"))
             )
             if same:
@@ -178,7 +174,6 @@ def main(argv=None):
     members.add_argument("action", choices=["list", "add", "remove"])
     members.add_argument("--name")
     members.add_argument("--email")
-    members.add_argument("--gid")
     members.add_argument("--sub")
     members.add_argument("--role", default="member")
     members.set_defaults(func=cmd_members)

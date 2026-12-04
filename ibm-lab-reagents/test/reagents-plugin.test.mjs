@@ -562,15 +562,16 @@ test("宿主 oidcAccounts 经 authorizedFetch 自动提取科大 UserInfo（sub/
 		const service = new ReagentsBackend(ctx, { reagentsRoot: join(dir, "store"), fetchImpl: fakeFetch });
 		await service.search({ op: "cloud_config", endpoint: "https://lab.ustc.edu.cn/api/reagents" });
 
-		// 前端即使只传 userName（甚至不传），后端也会自动补全宿主权威 sub / email / gid / affiliation
+		// 前端即使只传 userName（甚至不传），后端也会自动补全宿主权威 sub / email / affiliation
 		const status = await service.search({ op: "cloud_status", userName: "张三" });
 		assert.equal(status.matched, true);
 		assert.equal(status.hostIdentity.email, "zhangsan@mail.ustc.edu.cn");
-		assert.equal(status.hostIdentity.gid, "SA24000001");
+		assert.equal(status.hostIdentity.gid, undefined);
 		assert.equal(status.hostIdentity.affiliation, "化学与材料科学学院");
 		assert.equal(status.hostIdentity.hasSub, true);
 		assert.equal(matchBodies[0].sub, "ustc-sub-20260001");
 		assert.equal(matchBodies[0].email, "zhangsan@mail.ustc.edu.cn");
+		assert.equal(matchBodies[0].gid, undefined);
 		assert.equal(userinfoCalls, 1);
 
 		// 缓存期内不重复请求 UserInfo

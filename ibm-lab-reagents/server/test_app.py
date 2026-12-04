@@ -71,8 +71,8 @@ class CloudApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.harness = ServerHarness(self.tmp.name, allowlist=[
-            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "gid": "PB21000001", "sub": "sub-zhang", "role": "admin"},
-            {"name": "李四", "email": "lisi@mail.ustc.edu.cn", "gid": "PB21000002", "sub": "sub-li", "role": "member"},
+            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang", "role": "admin"},
+            {"name": "李四", "email": "lisi@mail.ustc.edu.cn", "sub": "sub-li", "role": "member"},
         ])
 
     def tearDown(self):
@@ -178,7 +178,7 @@ class CloudApiTests(unittest.TestCase):
         _, match, _ = self.harness.request("POST", "/auth/match", {"email": "lisi@mail.ustc.edu.cn"})
         token = match["accessToken"]
         write_json(self.harness.root / "allowlist.json", {"members": [
-            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "gid": "PB21000001", "sub": "sub-zhang", "role": "admin"},
+            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang", "role": "admin"},
         ]})
         status, _, _ = self.harness.request("POST", "/search", {}, {"Authorization": "Bearer " + token})
         self.assertEqual(status, 403)
@@ -237,18 +237,14 @@ class CloudApiTests(unittest.TestCase):
         finally:
             harness.close()
 
-    def test_gid_only_member_can_search(self):
+    def test_gid_is_not_a_credential(self):
         harness = ServerHarness(Path(self.tmp.name) / "gid", allowlist=[
-            {"gid": "PB21000002"},
+            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn"},
         ])
         try:
-            _, match, _ = harness.request("POST", "/auth/match", {"gid": "PB21000002"})
-            self.assertTrue(match["matched"])
-            status, result, _ = harness.request(
-                "POST", "/search", {}, {"Authorization": "Bearer " + match["accessToken"]}
-            )
+            status, payload, _ = harness.request("POST", "/auth/match", {"gid": "PB21000002"})
             self.assertEqual(status, 200)
-            self.assertEqual(result["total"], 2)
+            self.assertFalse(payload["matched"])
         finally:
             harness.close()
 

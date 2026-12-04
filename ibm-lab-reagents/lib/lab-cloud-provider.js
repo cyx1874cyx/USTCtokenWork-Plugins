@@ -26,7 +26,6 @@ export const LAB_CLOUD_PROTOCOL_SPEC = Object.freeze({
 		sub: "科大OIDC唯一标识(可选)",
 		userName: "张三",
 		email: "zhangsan@mail.ustc.edu.cn(可选)",
-		gid: "学工号/GID(可选)",
 		affiliation: "院系/身份(可选)"
 	},
 	matchResponse: { matched: true, labName: "实验室库存", role: "member", accessToken: "(可选)" },
@@ -135,13 +134,12 @@ export class LabCloudProvider {
 		this.matchCache.clear();
 	}
 
-	async matchUser({ userName, sub, userId, email, gid, affiliation, provider = "ustc", force = false } = {}) {
+	async matchUser({ userName, sub, userId, email, affiliation, provider = "ustc", force = false } = {}) {
 		const startVersion = this._configVersion;
 		const config = await this.getConfig();
 		const cleanName = String(userName ?? "").trim();
 		const cleanSub = String(sub ?? userId ?? "").trim();
 		const cleanEmail = String(email ?? "").trim().toLowerCase();
-		const cleanGid = String(gid ?? "").trim();
 		const cleanAffiliation = String(affiliation ?? "").trim();
 		if (!config.configured) {
 			return {
@@ -167,7 +165,7 @@ export class LabCloudProvider {
 		}
 
 		const cleanProvider = String(provider || "ustc").trim();
-		const cacheKey = JSON.stringify([config.endpoint, cleanProvider, cleanSub, cleanName, cleanEmail, cleanGid, cleanAffiliation]);
+		const cacheKey = JSON.stringify([config.endpoint, cleanProvider, cleanSub, cleanName, cleanEmail, cleanAffiliation]);
 		const cached = this.matchCache.get(cacheKey);
 		if (!force && cached && Date.now() - cached.at < MATCH_CACHE_TTL_MS) {
 			return cached.value;
@@ -185,7 +183,6 @@ export class LabCloudProvider {
 					sub: cleanSub || undefined,
 					userId: cleanSub || undefined,
 					email: cleanEmail || undefined,
-					gid: cleanGid || undefined,
 					affiliation: cleanAffiliation || undefined
 				}),
 				signal: AbortSignal.timeout(config.timeoutMs)
@@ -220,9 +217,9 @@ export class LabCloudProvider {
 		}
 	}
 
-	async search({ userName, sub, userId, email, gid, affiliation, query = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
+	async search({ userName, sub, userId, email, affiliation, query = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
 		const startVersion = this._configVersion;
-		const auth = await this.matchUser({ userName, sub, userId, email, gid, affiliation });
+		const auth = await this.matchUser({ userName, sub, userId, email, affiliation });
 		if (!auth.configured) throw new Error("尚未配置实验室云端库存服务器地址");
 		if (!auth.matched) throw new Error(auth.error || auth.message || "当前登录账号未匹配到实验室库存访问权限");
 

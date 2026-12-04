@@ -672,7 +672,7 @@ export function ReagentPanel({ call, project, ctx }) {
 							h("b", null, "服务端零二次输入对接协议（宿主自动提取科大 OIDC 权威身份）"),
 							h("pre", null,
 								"1) POST <endpoint>/auth/match\n" +
-								"   Req: { provider: \"ustc\", sub, userName, email, gid?, affiliation? }\n" +
+								"   Req: { provider: \"ustc\", sub, userName, email?, affiliation? }\n" +
 								"   Res: { matched: true, labName: \"课题组库存\", accessToken? }\n\n" +
 								"2) POST <endpoint>/search\n" +
 								"   Req: { userName, sub?, email?, query, filters, offset, limit }\n" +
