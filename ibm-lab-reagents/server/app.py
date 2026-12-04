@@ -308,6 +308,8 @@ class Inventory:
                 self._records = []
                 self._filters = []
                 return self._records, self._filters
+            if stat.st_size > 20 * 1024 * 1024:
+                raise ValueError("库存文件超过 20MB，请拆分或改用 JSON")
             stamp = (stat.st_mtime_ns, stat.st_size)
             if stamp == self._stamp:
                 return self._records, self._filters
@@ -343,8 +345,9 @@ class RateLimiter:
                 return False
             bucket.append(now)
             if len(self._hits) > 4096:
-                for stale in [k for k, v in self._hits.items() if not v][:512]:
-                    self._hits.pop(stale, None)
+                stale = [k for k, v in self._hits.items() if not v or now - v[-1] > self.window]
+                for item in stale[:1024]:
+                    self._hits.pop(item, None)
             return True
 
 
@@ -614,6 +617,12 @@ class Handler(BaseHTTPRequestHandler):
         if payload is None:
             self._error(401, "未授权：请先完成 /auth/match 获取访问令牌")
             return
+        if not payload.get("static"):
+            member, _ = self.service.allowlist.match(payload)
+            if member is None:
+                self._error(403, "当前账号不在实验室成员名单中")
+                return
+            payload["role"] = member["role"]
         try:
             result = self.service.search(payload, request)
         except Exception as error:

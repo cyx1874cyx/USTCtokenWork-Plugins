@@ -173,6 +173,15 @@ class CloudApiTests(unittest.TestCase):
         finally:
             harness.close()
 
+    def test_revoked_member_token_rejected(self):
+        _, match, _ = self.harness.request("POST", "/auth/match", {"email": "lisi@mail.ustc.edu.cn"})
+        token = match["accessToken"]
+        write_json(self.harness.root / "allowlist.json", {"members": [
+            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "gid": "PB21000001", "sub": "sub-zhang", "role": "admin"},
+        ]})
+        status, _, _ = self.harness.request("POST", "/search", {}, {"Authorization": "Bearer " + token})
+        self.assertEqual(status, 403)
+
     def test_cors_preflight(self):
         status, _, headers = self.harness.request("OPTIONS", "/auth/match", headers={"Origin": "http://localhost"})
         self.assertEqual(status, 204)
