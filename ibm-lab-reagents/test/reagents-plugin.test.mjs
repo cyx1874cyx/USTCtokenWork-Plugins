@@ -276,6 +276,31 @@ test("实验室云端库存协议支持按姓名匹配与云端检索，并校�
 	}
 });
 
+test("未配置云端地址时默认使用实验室服务器", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-default-cloud-"));
+	try {
+		const requests = [];
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			resolveIdentity: async () => ({ userName: "张三", email: "zhangsan@mail.ustc.edu.cn" }),
+			fetchImpl: async (url, init) => {
+				requests.push({ url, body: JSON.parse(init.body) });
+				if (url.endsWith("/auth/match")) {
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存", accessToken: "tok-default" }) };
+				}
+				return { ok: true, status: 200, json: async () => ({ total: 0, records: [] }) };
+			}
+		});
+		const status = await service.search({ op: "cloud_status" });
+		assert.equal(status.matched, true);
+		assert.equal(status.endpoint, "https://polyprodrug.icu/reagents-api");
+		assert.equal(requests[0].url, "https://polyprodrug.icu/reagents-api/auth/match");
+		assert.equal(requests[0].body.gid, undefined);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("浏览器重复上传同名清单保留相同收藏 stableKey（不受随机存储前缀影响）", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-upload-key-"));
 	try {

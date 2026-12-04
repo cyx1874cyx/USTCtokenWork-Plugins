@@ -354,8 +354,6 @@ function ReagentPanel({ call, project, ctx }) {
   const [cloudData, setCloudData] = (0, import_react9.useState)(null);
   const [cloudLoading, setCloudLoading] = (0, import_react9.useState)(false);
   const [cloudModalOpen, setCloudModalOpen] = (0, import_react9.useState)(false);
-  const [cloudEndpointInput, setCloudEndpointInput] = (0, import_react9.useState)("");
-  const [cloudLabNameInput, setCloudLabNameInput] = (0, import_react9.useState)("实验室云端库存");
   const [cloudSaving, setCloudSaving] = (0, import_react9.useState)(false);
   const force = (0, import_react9.useRef)(false);
   const copyTimer = (0, import_react9.useRef)(0);
@@ -387,8 +385,6 @@ function ReagentPanel({ call, project, ctx }) {
         setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
         setTab((current) => current === "cloud" ? "local" : current);
       }
-      if (result?.endpoint) setCloudEndpointInput(result.endpoint);
-      if (result?.labName) setCloudLabNameInput(result.labName);
     } catch {
       setCloudData(null);
       setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
@@ -607,22 +603,10 @@ function ReagentPanel({ call, project, ctx }) {
       setError("复制到剪贴板失败，请手动在详情弹窗中复制。");
     }
   };
-  const handleSaveCloudConfig = async (event) => {
-    event.preventDefault();
+  const handleRefreshCloud = async () => {
     setCloudSaving(true);
     setError("");
     try {
-      setCloudData(null);
-      setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
-      setFilters({});
-      setOffset(0);
-      await call("reagents_search", {
-        request: {
-          op: "cloud_config",
-          endpoint: cloudEndpointInput.trim(),
-          labName: cloudLabNameInput.trim() || "实验室云端库存"
-        }
-      });
       await refreshCloudStatus(true);
       setRevision((old) => old + 1);
       setCloudModalOpen(false);
@@ -721,7 +705,7 @@ function ReagentPanel({ call, project, ctx }) {
           type: "button",
           className: "ib-act",
           onClick: () => setCloudModalOpen(true)
-        }, cloudStatus?.configured ? cloudStatus.matched ? "云端已连接" : "云端设置" : "实验室云端")
+        }, cloudStatus?.matched ? "云端已连接" : "实验室云端")
       )
     ),
     error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
@@ -987,47 +971,12 @@ function ReagentPanel({ call, project, ctx }) {
           h("p", null, cloudStatus?.hostIdentity?.userName || identity.userName ? `当前词元工坊已认证身份：${cloudStatus?.hostIdentity?.userName || identity.userName}${cloudStatus?.hostIdentity?.email ? `（${cloudStatus.hostIdentity.email}）` : ""}${cloudStatus?.hostIdentity?.affiliation ? ` · ${cloudStatus.hostIdentity.affiliation}` : ""}${cloudStatus?.hostIdentity?.hasSub ? " · 含唯一 OIDC sub" : ""}` : "当前词元工坊登录状态：未登录（请先在词元工坊左下角登录科大账号，无需二次输入信息）"),
           cloudStatus?.error ? h("div", { className: "ib-error", role: "alert" }, cloudStatus.error) : null,
           cloudStatus?.matched ? h("div", { className: "ib-reagent-cloud-ok" }, `已匹配实验室权限：${cloudStatus.labName}${cloudStatus.role ? `（${cloudStatus.role}）` : ""}`) : null,
+          h("p", null, `实验室服务器：${cloudStatus?.endpoint || "https://polyprodrug.icu/reagents-api"}`),
           h(
-            "form",
-            { className: "ib-reagent-cloud-form", onSubmit: handleSaveCloudConfig },
-            h(
-              "label",
-              null,
-              h("span", null, "服务器基地址（HTTPS 或本机 http://127.0.0.1，留空即停用）"),
-              h("input", {
-                type: "url",
-                value: cloudEndpointInput,
-                placeholder: "https://lab-server.example.com/api/reagents",
-                onChange: (event) => setCloudEndpointInput(event.target.value)
-              })
-            ),
-            h(
-              "label",
-              null,
-              h("span", null, "显示名称"),
-              h("input", {
-                type: "text",
-                value: cloudLabNameInput,
-                placeholder: "实验室云端库存",
-                onChange: (event) => setCloudLabNameInput(event.target.value)
-              })
-            ),
-            h(
-              "div",
-              { className: "ib-reagent-protocol-box" },
-              h("b", null, "服务端零二次输入对接协议（宿主自动提取科大 OIDC 权威身份）"),
-              h(
-                "pre",
-                null,
-                '1) POST <endpoint>/auth/match\n   Req: { provider: "ustc", sub, userName, email?, affiliation? }\n   Res: { matched: true, labName: "课题组库存", accessToken? }\n\n2) POST <endpoint>/search\n   Req: { userName, sub?, email?, query, filters, offset, limit }\n   Res: { total, records: [{ id, title, badges, location, statusText, fields }] }'
-              )
-            ),
-            h(
-              "footer",
-              null,
-              h("button", { type: "button", className: "ib-act", onClick: () => setCloudModalOpen(false) }, "取消"),
-              h("button", { type: "submit", className: "ib-btn", "data-primary": true, disabled: cloudSaving }, cloudSaving ? "保存并校验…" : "保存并验证")
-            )
+            "footer",
+            null,
+            h("button", { type: "button", className: "ib-act", onClick: () => setCloudModalOpen(false) }, "关闭"),
+            h("button", { type: "button", className: "ib-btn", "data-primary": true, disabled: cloudSaving, onClick: () => void handleRefreshCloud() }, cloudSaving ? "校验中…" : "重新校验身份")
           )
         )
       ),
