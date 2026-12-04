@@ -4,6 +4,9 @@ import { join } from "node:path";
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const MATCH_CACHE_TTL_MS = 5 * 60 * 1000;
+// 实验室内部云端服务，地址固定写死；环境变量与本地配置仅用于开发调试时覆盖。
+const DEFAULT_CLOUD_ENDPOINT = "https://polyprodrug.icu/reagents-api";
+const DEFAULT_LAB_NAME = "iBM Lab 实验室库存";
 
 /**
  * 实验室内部云端库存标准 HTTP 协议说明（供后端服务器实现对照）：
@@ -99,13 +102,13 @@ export class LabCloudProvider {
 		} catch (error) {
 			if (error.code !== "ENOENT") throw error;
 		}
-		const endpoint = validateCloudEndpoint(envUrl || fileConfig.endpoint || "");
+		const endpoint = validateCloudEndpoint(envUrl || fileConfig.endpoint || DEFAULT_CLOUD_ENDPOINT);
 		const timeoutMs = Math.max(1500, Math.min(30000, Number(fileConfig.timeoutMs) || DEFAULT_TIMEOUT_MS));
 		return {
 			configured: Boolean(endpoint),
 			endpoint,
 			timeoutMs,
-			labName: String(fileConfig.labName || "实验室云端库存"),
+			labName: String(fileConfig.labName || DEFAULT_LAB_NAME),
 			hasStaticToken: Boolean(envToken || fileConfig.staticToken),
 			staticToken: String(envToken || fileConfig.staticToken || "")
 		};

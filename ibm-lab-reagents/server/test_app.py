@@ -248,6 +248,24 @@ class CloudApiTests(unittest.TestCase):
         finally:
             harness.close()
 
+    def test_filter_columns_skip_high_cardinality(self):
+        root = Path(self.tmp.name) / "filters"
+        root.mkdir()
+        records = [
+            {
+                "名称": "试剂%d" % i,
+                "编号": "id-%d" % i,
+                "类别": "化学试剂" if i % 2 else "生物试剂",
+                "存放位置": "柜A" if i < 30 else "柜B",
+                "品牌": "品牌A" if i % 2 else "品牌B",
+                "规格": "%dml" % i,
+            }
+            for i in range(60)
+        ]
+        write_json(root / "inventory.json", {"records": records})
+        _, filters = app.Inventory(root / "inventory.json").load()
+        self.assertEqual([item["column"] for item in filters], ["类别", "存放位置", "品牌"])
+
     def test_session_ttl_never_shorter_than_client_cache(self):
         root = Path(self.tmp.name) / "ttl"
         root.mkdir()

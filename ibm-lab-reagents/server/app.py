@@ -25,6 +25,16 @@ MAX_BODY_BYTES = 256 * 1024
 MAX_INVENTORY_ROWS = 50000
 MAX_VALUES_PER_RECORD = 60
 MAX_VALUE_CHARS = 2000
+MAX_FILTER_OPTIONS = 150
+MAX_FILTERS = 8
+FILTER_EXCLUDE = frozenset({
+    "名称", "编号", "id", "ID", "货号", "CAS", "规格", "日期", "备注",
+    "购买链接", "单价/元", "金额", "共计", "总", "总计", "结构式", "细胞图片",
+})
+FILTER_PREFERRED = (
+    "类别", "存放位置", "品牌", "单位", "购买人", "用途", "种属",
+    "抗体类型（流式/WB/ELISA/IF）", "标记染料", "细胞形态", "生长特性", "数量",
+)
 TOKEN_VERSION = "v1"
 TITLE_KEYS = ("名称", "品名", "试剂名称", "试剂", "name", "title", "标题", "item")
 ID_KEYS = ("id", "ID", "编号", "试剂编号", "货号")
@@ -284,17 +294,19 @@ class Inventory:
         }
 
     def _build_filters(self, records):
-        filters = []
-        columns = []
+        labels = []
         seen = set()
-        for record in records[:2000]:
+        for record in records:
             for label in record["values"]:
-                if label not in seen:
-                    seen.add(label)
-                    columns.append(label)
-        for label in columns[:8]:
+                if label in seen or label in FILTER_EXCLUDE:
+                    continue
+                seen.add(label)
+                labels.append(label)
+        candidates = []
+        for label in labels:
             options = []
             lower = set()
+            overflow = False
             for record in records:
                 value = record["values"].get(label)
                 if not value:
@@ -303,12 +315,21 @@ class Inventory:
                 if key in lower:
                     continue
                 lower.add(key)
-                options.append(value)
-                if len(options) >= 25:
+                if len(options) >= MAX_FILTER_OPTIONS:
+                    overflow = True
                     break
-            if 2 <= len(options) <= 25:
-                filters.append({"column": label, "options": options})
-        return filters
+                options.append(value)
+            if overflow or len(options) < 2:
+                continue
+            candidates.append({"column": label, "options": options})
+
+        def rank(item):
+            label = item["column"]
+            index = FILTER_PREFERRED.index(label) if label in FILTER_PREFERRED else len(FILTER_PREFERRED)
+            return (index, len(item["options"]))
+
+        candidates.sort(key=rank)
+        return candidates[:MAX_FILTERS]
 
     def load(self):
         with self._lock:
