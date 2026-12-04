@@ -185,7 +185,7 @@ class AllowList:
         self._by_sub, self._by_gid, self._by_email, self._by_name = by_sub, by_gid, by_email, by_name
         self._stamp = stamp
 
-    def match(self, identity):
+    def match(self, identity, allow_name=True):
         sub = _clean(identity.get("sub") or identity.get("userId"))
         gid = _clean(identity.get("gid"))
         email = _norm_email(identity.get("email"))
@@ -198,7 +198,7 @@ class AllowList:
                 return self._by_gid[gid], "gid"
             if email and email in self._by_email:
                 return self._by_email[email], "email"
-            if name and name in self._by_name:
+            if allow_name and name and name in self._by_name:
                 candidates = self._by_name[name]
                 if len(candidates) == 1:
                     return candidates[0], "name"
@@ -636,7 +636,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(401, "未授权：请先完成 /auth/match 获取访问令牌")
             return
         if not payload.get("static"):
-            member, _ = self.service.allowlist.match(payload)
+            has_strong_identity = any(_clean(payload.get(key)) for key in ("sub", "gid", "email"))
+            member, _ = self.service.allowlist.match(payload, allow_name=not has_strong_identity)
             if member is None:
                 self._error(403, "当前账号不在实验室成员名单中")
                 return

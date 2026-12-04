@@ -221,6 +221,22 @@ class CloudApiTests(unittest.TestCase):
         _, after, _ = self.harness.request("POST", "/search", {"query": "乙醇"}, headers)
         self.assertEqual(after["records"][0]["stableKey"], key_before)
 
+    def test_removed_member_not_revived_by_shared_name(self):
+        harness = ServerHarness(Path(self.tmp.name) / "shared-name", allowlist=[
+            {"name": "王五", "email": "w1@mail.ustc.edu.cn"},
+            {"name": "王五", "email": "w2@mail.ustc.edu.cn"},
+        ])
+        try:
+            _, match, _ = harness.request("POST", "/auth/match", {"email": "w1@mail.ustc.edu.cn"})
+            token = match["accessToken"]
+            write_json(harness.root / "allowlist.json", {"members": [
+                {"name": "王五", "email": "w2@mail.ustc.edu.cn"},
+            ]})
+            status, _, _ = harness.request("POST", "/search", {}, {"Authorization": "Bearer " + token})
+            self.assertEqual(status, 403)
+        finally:
+            harness.close()
+
     def test_gid_only_member_can_search(self):
         harness = ServerHarness(Path(self.tmp.name) / "gid", allowlist=[
             {"gid": "PB21000002"},
