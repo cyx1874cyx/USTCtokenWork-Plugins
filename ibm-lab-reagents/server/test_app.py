@@ -1,7 +1,10 @@
+import contextlib
+import io
 import json
 import sys
 import tempfile
 import threading
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -282,6 +285,27 @@ class CloudApiTests(unittest.TestCase):
         root.mkdir()
         write_json(root / "config.json", {"allowlistFile": "members/actual.json"})
         self.assertEqual(manage.allowlist_path(root), root / "members" / "actual.json")
+
+    def test_manage_check_reports_source_files(self):
+        root = Path(self.tmp.name) / "check"
+        (root / "data").mkdir(parents=True)
+        write_json(root / "config.json", {
+            "sessionSecret": "x" * 48,
+            "allowlistFile": "allowlist.json",
+            "inventoryFile": "data/inventory.json",
+        })
+        write_json(root / "allowlist.json", {"members": []})
+        write_json(root / "data" / "inventory.json", {"records": [
+            {"_file": "化学清单.xlsx", "_category": "化学试剂", "名称": "乙醇"},
+            {"_file": "细胞清单.xlsx", "_category": "细胞", "名称": "A375"},
+        ]})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            manage.cmd_check(types.SimpleNamespace(dir=str(root)))
+        text = output.getvalue()
+        self.assertIn("库存条目：2", text)
+        self.assertIn("化学清单.xlsx(1)", text)
+        self.assertIn("细胞清单.xlsx(1)", text)
 
     def test_cors_preflight(self):
         status, _, headers = self.harness.request("OPTIONS", "/auth/match", headers={"Origin": "http://localhost"})
