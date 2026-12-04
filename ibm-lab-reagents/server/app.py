@@ -132,23 +132,35 @@ class AllowList:
         self._by_email = {}
         self._by_name = {}
 
-    def _load(self):
+    def _reset(self):
+        self._by_sub = {}
+        self._by_gid = {}
+        self._by_email = {}
+        self._by_name = {}
+
+    def _ensure(self):
         try:
             stat = self.path.stat()
-        except FileNotFoundError:
-            return None, None
+        except OSError:
+            self._stamp = None
+            self._reset()
+            return
         stamp = (stat.st_mtime_ns, stat.st_size)
         if stamp == self._stamp:
-            return None, None
+            return
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError) as error:
-            print("allowlist load failed: %s" % error, file=sys.stderr, flush=True)
-            return None, None
+            print("allowlist load failed, denying all matches: %s" % error, file=sys.stderr, flush=True)
+            self._stamp = stamp
+            self._reset()
+            return
         members = raw.get("members") if isinstance(raw, dict) else raw
         if not isinstance(members, list):
-            print("allowlist invalid: members must be an array", file=sys.stderr, flush=True)
-            return None, None
+            print("allowlist invalid, denying all matches: members must be an array", file=sys.stderr, flush=True)
+            self._stamp = stamp
+            self._reset()
+            return
 
         by_sub, by_gid, by_email = {}, {}, {}
         by_name = {}
@@ -169,36 +181,31 @@ class AllowList:
                     index.setdefault(member[key], member)
             if member["name"]:
                 by_name.setdefault(member["name"], []).append(member)
-        return stamp, (by_sub, by_gid, by_email, by_name)
+        self._by_sub, self._by_gid, self._by_email, self._by_name = by_sub, by_gid, by_email, by_name
+        self._stamp = stamp
 
     def match(self, identity):
-        with self._lock:
-            stamp, indexes = self._load()
-            if indexes is not None:
-                self._stamp = stamp
-                self._by_sub, self._by_gid, self._by_email, self._by_name = indexes
         sub = _clean(identity.get("sub") or identity.get("userId"))
         gid = _clean(identity.get("gid"))
         email = _norm_email(identity.get("email"))
         name = _clean(identity.get("userName") or identity.get("name"))
-        if sub and sub in self._by_sub:
-            return self._by_sub[sub], "sub"
-        if gid and gid in self._by_gid:
-            return self._by_gid[gid], "gid"
-        if email and email in self._by_email:
-            return self._by_email[email], "email"
-        if name and name in self._by_name:
-            candidates = self._by_name[name]
-            if len(candidates) == 1:
-                return candidates[0], "name"
+        with self._lock:
+            self._ensure()
+            if sub and sub in self._by_sub:
+                return self._by_sub[sub], "sub"
+            if gid and gid in self._by_gid:
+                return self._by_gid[gid], "gid"
+            if email and email in self._by_email:
+                return self._by_email[email], "email"
+            if name and name in self._by_name:
+                candidates = self._by_name[name]
+                if len(candidates) == 1:
+                    return candidates[0], "name"
         return None, ""
 
     def is_empty(self):
         with self._lock:
-            stamp, indexes = self._load()
-            if indexes is not None:
-                self._stamp = stamp
-                self._by_sub, self._by_gid, self._by_email, self._by_name = indexes
+            self._ensure()
             return not (self._by_sub or self._by_gid or self._by_email or self._by_name)
 
 
@@ -429,11 +436,11 @@ class Service:
         query = _clean(request.get("query")).lower()[:300]
         raw_filters = request.get("filters")
         filters_in = raw_filters if isinstance(raw_filters, dict) else {}
-        ids = request.get("ids") if isinstance(request.get("ids"), list) else None
-        id_set = {_clean(item) for item in ids} if ids else None
+        raw_ids = request.get("ids")
+        id_set = {_clean(item) for item in raw_ids} if isinstance(raw_ids, list) else None
 
         def matches_filters(record):
-            if id_set is not None and record["id"] not in id_set:
+            if id_set is not None and record["id"] not in id_set and record["stableKey"] not in id_set:
                 return False
             if query:
                 haystack = " ".join(record["values"].values()).lower()

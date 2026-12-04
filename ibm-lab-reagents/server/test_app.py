@@ -182,6 +182,27 @@ class CloudApiTests(unittest.TestCase):
         status, _, _ = self.harness.request("POST", "/search", {}, {"Authorization": "Bearer " + token})
         self.assertEqual(status, 403)
 
+    def test_allowlist_failure_fails_closed(self):
+        _, match, _ = self.harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+        token = match["accessToken"]
+        (self.harness.root / "allowlist.json").unlink()
+        status, payload, _ = self.harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["matched"])
+        status, _, _ = self.harness.request("POST", "/search", {}, {"Authorization": "Bearer " + token})
+        self.assertEqual(status, 403)
+
+    def test_ids_accept_stable_keys_and_empty_list(self):
+        _, match, _ = self.harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+        headers = {"Authorization": "Bearer " + match["accessToken"]}
+        status, result, _ = self.harness.request("POST", "/search", {"ids": ["cloud:row-1"]}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["records"][0]["title"], "无水乙醇")
+        status, result, _ = self.harness.request("POST", "/search", {"ids": []}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["total"], 0)
+
     def test_cors_preflight(self):
         status, _, headers = self.harness.request("OPTIONS", "/auth/match", headers={"Origin": "http://localhost"})
         self.assertEqual(status, 204)
