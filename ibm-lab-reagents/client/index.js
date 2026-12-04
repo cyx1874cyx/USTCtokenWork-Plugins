@@ -369,6 +369,7 @@ function ReagentPanel({ call, project, ctx }) {
   const [cloudStatus, setCloudStatus] = (0, import_react9.useState)(null);
   const [cloudData, setCloudData] = (0, import_react9.useState)(null);
   const [cloudLoading, setCloudLoading] = (0, import_react9.useState)(false);
+  const [cloudAuthChecking, setCloudAuthChecking] = (0, import_react9.useState)(false);
   const cloudSourceId = "lab-cloud";
   const isCloudActive = sourceId === cloudSourceId && cloudStatus?.matched === true;
   const cloudResolved = identity.loaded && cloudStatus !== null;
@@ -405,11 +406,14 @@ function ReagentPanel({ call, project, ctx }) {
         setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
         setSourceId((current) => current === cloudSourceId ? "all" : current);
       }
+      return result;
     } catch (reason) {
+      const failure = { matched: false, error: `连接实验室库存服务器失败：${reason?.message || String(reason)}` };
       setCloudData(null);
-      setCloudStatus({ matched: false, error: reason?.message || String(reason) });
+      setCloudStatus(failure);
       setSelected((current) => current?.sourceId === "lab-cloud" ? null : current);
       setSourceId((current) => current === cloudSourceId ? "all" : current);
+      return failure;
     }
   }, [call, identity.userName, identity.userId, identity.email, cloudSourceId, setSourceId]);
   (0, import_react9.useEffect)(() => {
@@ -582,6 +586,23 @@ function ReagentPanel({ call, project, ctx }) {
     const file = await pickWorkbookFile();
     if (file) await importWorkbookFile(file, replaceId);
   };
+  const handleCloudImport = async () => {
+    setCloudAuthChecking(true);
+    setError("");
+    try {
+      const result = await refreshCloudStatus(true);
+      if (result?.matched) {
+        setSourceId(cloudSourceId);
+        setFilters({});
+        setOffset(0);
+        setRevision((old) => old + 1);
+        return;
+      }
+      setError(result?.error || result?.message || result?.reason || "未匹配到实验室库存权限，请先在词元工坊登录科大账号");
+    } finally {
+      setCloudAuthChecking(false);
+    }
+  };
   const handleDropFiles = (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -713,7 +734,13 @@ function ReagentPanel({ call, project, ctx }) {
           className: "ib-btn",
           "data-primary": true,
           onClick: () => void handlePickAndImport()
-        }, "导入 Excel 清单 (.xlsx)")
+        }, "导入 Excel 清单 (.xlsx)"),
+        h("button", {
+          type: "button",
+          className: "ib-btn ib-reagent-cloud-import",
+          disabled: cloudAuthChecking,
+          onClick: () => void handleCloudImport()
+        }, cloudAuthChecking ? "校验中…" : "从云端导入")
       ),
       h("small", null, "支持同时导入多份表格；修改原 Excel 保存后自动同步")
     ) : h(
@@ -971,7 +998,10 @@ var reagentsCss = `
 .ib-overlay .ib-reagent-empty-hero h2,.ib-overlay .ib-reagent-exploring-card h2{margin:0;font-size:22px}
 .ib-overlay .ib-reagent-empty-hero p,.ib-overlay .ib-reagent-exploring-card p{margin:0;color:var(--ib-soft);line-height:1.65;max-width:440px}
 .ib-overlay .ib-reagent-empty-hero small{color:var(--ib-soft);font-size:13px}
-.ib-overlay .ib-reagent-empty-actions{margin-top:6px}
+.ib-overlay .ib-reagent-empty-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.ib-overlay .ib-btn.ib-reagent-cloud-import{background:#fff!important;color:#111!important;border:1px solid #cfcfcf}
+.ib-overlay .ib-btn.ib-reagent-cloud-import:hover{background:#f3f3f3!important;color:#111!important}
+.ib-overlay .ib-btn.ib-reagent-cloud-import:disabled{opacity:.6;cursor:not-allowed}
 .ib-overlay .ib-reagent-exploring-card{border-style:solid}
 .ib-overlay .ib-reagent-exploring-file{font-weight:600;color:var(--ib-text)!important}
 .ib-overlay .ib-reagent-exploring-stage{font-size:14px;color:var(--ib-accent-ink)!important}

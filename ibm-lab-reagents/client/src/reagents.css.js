@@ -12,7 +12,10 @@ export const reagentsCss = `
 .ib-overlay .ib-reagent-empty-hero h2,.ib-overlay .ib-reagent-exploring-card h2{margin:0;font-size:22px}
 .ib-overlay .ib-reagent-empty-hero p,.ib-overlay .ib-reagent-exploring-card p{margin:0;color:var(--ib-soft);line-height:1.65;max-width:440px}
 .ib-overlay .ib-reagent-empty-hero small{color:var(--ib-soft);font-size:13px}
-.ib-overlay .ib-reagent-empty-actions{margin-top:6px}
+.ib-overlay .ib-reagent-empty-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.ib-overlay .ib-btn.ib-reagent-cloud-import{background:#fff!important;color:#111!important;border:1px solid #cfcfcf}
+.ib-overlay .ib-btn.ib-reagent-cloud-import:hover{background:#f3f3f3!important;color:#111!important}
+.ib-overlay .ib-btn.ib-reagent-cloud-import:disabled{opacity:.6;cursor:not-allowed}
 .ib-overlay .ib-reagent-exploring-card{border-style:solid}
 .ib-overlay .ib-reagent-exploring-file{font-weight:600;color:var(--ib-text)!important}
 .ib-overlay .ib-reagent-exploring-stage{font-size:14px;color:var(--ib-accent-ink)!important}
