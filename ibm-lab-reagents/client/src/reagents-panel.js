@@ -206,6 +206,13 @@ export function ReagentPanel({ call, project, ctx }) {
 		setOffset(0);
 	}, [cloudStatus?.matched, sourceId, cloudSourceId, setSourceId]);
 
+	// 云端鉴权临时失败时定时重试，避免移除连接弹窗后只能重启恢复
+	useEffect(() => {
+		if (!identity.loaded || !cloudStatus?.error) return undefined;
+		const timer = setInterval(() => void refreshCloudStatus(true), 30000);
+		return () => clearInterval(timer);
+	}, [identity.loaded, cloudStatus?.error, refreshCloudStatus]);
+
 	const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
 	const filtersKey = JSON.stringify(filters);
 
@@ -297,6 +304,7 @@ export function ReagentPanel({ call, project, ctx }) {
 
 	const triggerRefresh = () => {
 		force.current = true;
+		if (!cloudStatus?.matched) void refreshCloudStatus(true);
 		setRevision(old => old + 1);
 	};
 

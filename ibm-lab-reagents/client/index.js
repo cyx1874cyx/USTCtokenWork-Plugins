@@ -428,6 +428,11 @@ function ReagentPanel({ call, project, ctx }) {
     setFilters({});
     setOffset(0);
   }, [cloudStatus?.matched, sourceId, cloudSourceId, setSourceId]);
+  (0, import_react9.useEffect)(() => {
+    if (!identity.loaded || !cloudStatus?.error) return void 0;
+    const timer = setInterval(() => void refreshCloudStatus(true), 3e4);
+    return () => clearInterval(timer);
+  }, [identity.loaded, cloudStatus?.error, refreshCloudStatus]);
   const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
   const filtersKey = JSON.stringify(filters);
   (0, import_react9.useEffect)(() => {
@@ -514,6 +519,7 @@ function ReagentPanel({ call, project, ctx }) {
   }, [selected]);
   const triggerRefresh = () => {
     force.current = true;
+    if (!cloudStatus?.matched) void refreshCloudStatus(true);
     setRevision((old) => old + 1);
   };
   const runAgentExplore = async (targetSourceId, displayName) => {
