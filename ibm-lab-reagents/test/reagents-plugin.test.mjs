@@ -389,6 +389,39 @@ test("自定义云端地址不会走固定 IP 回退", async () => {
 	}
 });
 
+test("云端检索透传 sourceId 并返回 Excel 文件来源列表", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-cloud-sources-"));
+	try {
+		const requests = [];
+		const provider = new LabCloudProvider(dir, {
+			fetchImpl: async (url, init) => {
+				requests.push({ url, body: JSON.parse(init.body) });
+				if (url.endsWith("/auth/match")) {
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存" }) };
+				}
+				return {
+					ok: true,
+					status: 200,
+					json: async () => ({
+						total: 1,
+						sources: [{ id: "cloud-file-x", label: "iBM-化学试剂清单.xlsx", count: 1203 }],
+						records: [{ id: "cloud-1", title: "无水乙醇", fileName: "iBM-化学试剂清单.xlsx", sourceLabel: "化学试剂" }]
+					})
+				};
+			}
+		});
+		const result = await provider.search({ userName: "张三", sourceId: "cloud-file-x" });
+		assert.equal(result.sources.length, 1);
+		assert.equal(result.sources[0].label, "iBM-化学试剂清单.xlsx");
+		assert.equal(result.sources[0].count, 1203);
+		assert.equal(result.records[0].fileName, "iBM-化学试剂清单.xlsx");
+		const searchRequest = requests.find(item => item.url.endsWith("/search"));
+		assert.equal(searchRequest.body.sourceId, "cloud-file-x");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("浏览器重复上传同名清单保留相同收藏 stableKey（不受随机存储前缀影响）", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-upload-key-"));
 	try {

@@ -38,11 +38,12 @@ export const LAB_CLOUD_PROTOCOL_SPEC = Object.freeze({
 		affiliation: "院系/身份(可选)"
 	},
 	matchResponse: { matched: true, labName: "实验室库存", role: "member", accessToken: "(可选)" },
-	searchRequest: { userName: "张三", sub: "(可选)", email: "(可选)", query: "", filters: {}, offset: 0, limit: 50 },
+	searchRequest: { userName: "张三", sub: "(可选)", email: "(可选)", query: "", filters: {}, offset: 0, limit: 50, sourceId: "cloud-file-xxx(可选)" },
 	searchResponse: {
 		total: 1,
 		offset: 0,
 		limit: 50,
+		sources: [{ id: "cloud-file-xxx", label: "化学试剂清单.xlsx", count: 1203 }],
 		records: [{ id: "cloud-1", title: "无水乙醇", badges: [{ label: "CAS", value: "64-17-5" }], location: "防爆柜-1层", statusText: "3 瓶", fields: [] }]
 	}
 });
@@ -144,6 +145,16 @@ function requestViaDirectIp(endpoint, init = {}, timeoutMs = DEFAULT_TIMEOUT_MS)
 		if (body !== undefined) req.write(body);
 		req.end();
 	});
+}
+
+function normalizeCloudSource(item) {
+	const id = String(item?.id ?? "").trim();
+	if (!id) return null;
+	return {
+		id,
+		label: String(item?.label || id),
+		count: Number.isFinite(Number(item?.count)) ? Number(item.count) : 0
+	};
 }
 
 export class LabCloudProvider {
@@ -315,7 +326,7 @@ export class LabCloudProvider {
 		}
 	}
 
-	async search({ userName, sub, userId, email, affiliation, query = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
+	async search({ userName, sub, userId, email, affiliation, query = "", sourceId = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
 		const startVersion = this._configVersion;
 		const auth = await this.matchUser({ userName, sub, userId, email, affiliation });
 		if (!auth.configured) throw new Error("尚未配置实验室云端库存服务器地址");
@@ -343,6 +354,7 @@ export class LabCloudProvider {
 				sub: cleanSub || undefined,
 				email: cleanEmail || undefined,
 				query: String(query || "").slice(0, 300),
+				sourceId: String(sourceId || "").trim() || undefined,
 				filters: filters && typeof filters === "object" ? filters : {},
 				ids: Array.isArray(ids) ? ids : undefined,
 				offset: Math.max(0, Math.floor(Number(offset) || 0)),
@@ -361,6 +373,7 @@ export class LabCloudProvider {
 			total: Number.isFinite(Number(payload?.total)) ? Number(payload.total) : records.length,
 			offset: Number.isFinite(Number(payload?.offset)) ? Number(payload.offset) : Math.max(0, Math.floor(Number(offset) || 0)),
 			limit: Number.isFinite(Number(payload?.limit)) ? Number(payload.limit) : Math.max(1, Math.min(100, Number(limit) || 50)),
+			sources: Array.isArray(payload?.sources) ? payload.sources.map(normalizeCloudSource).filter(Boolean) : [],
 			records,
 			availableFilters: Array.isArray(payload?.availableFilters) ? payload.availableFilters : [],
 			checkedAt: new Date().toISOString()
