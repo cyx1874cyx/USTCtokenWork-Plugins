@@ -283,17 +283,16 @@ export function ReagentPanel({ call, project, ctx }) {
 			const id = ++sequence;
 			setCloudLoading(true);
 			try {
-				const aggregate = sourceId === CLOUD_SOURCE_ID;
 				const request = {
 					op: "cloud_search",
 					userName: identity.userName,
 					userId: identity.userId,
 					email: identity.email,
-					query: aggregate ? "" : query,
-					sourceId: aggregate ? undefined : sourceId,
-					filters: aggregate ? {} : filters,
-					offset: aggregate ? 0 : offset,
-					limit: aggregate ? 1 : 50
+					query,
+					sourceId: sourceId === CLOUD_SOURCE_ID ? undefined : sourceId,
+					filters,
+					offset,
+					limit: 50
 				};
 				if (onlyFavorites) request.ids = [...favorites];
 				const result = await call("reagents_search", { request });
@@ -481,10 +480,11 @@ export function ReagentPanel({ call, project, ctx }) {
 	const isLocalEmpty = !isCloudActive && !loading && localSources.length === 0 && !cloudStatus?.matched && cloudResolved && !exploringOverlay;
 
 	const currentData = isCloudActive ? cloudData : data;
-	const currentLoading = isCloudActive ? cloudLoading : loading;
-	const visibleRecords = currentData?.records || [];
-	const visibleTotal = currentData?.total || 0;
-	const availableFilters = currentData?.availableFilters || [];
+	const cloudAggregatePending = isCloudActive && sourceId === CLOUD_SOURCE_ID && cloudFiles.length > 0;
+	const currentLoading = cloudAggregatePending ? true : (isCloudActive ? cloudLoading : loading);
+	const visibleRecords = cloudAggregatePending ? [] : (currentData?.records || []);
+	const visibleTotal = cloudAggregatePending ? 0 : (currentData?.total || 0);
+	const availableFilters = cloudAggregatePending ? [] : (currentData?.availableFilters || []);
 	const warnings = isCloudActive ? [] : localSources.filter(s => s.error);
 
 	const dropHandlers = {
@@ -667,7 +667,7 @@ export function ReagentPanel({ call, project, ctx }) {
 					? "当前筛选条件下没有收藏的条目，可点击条目左侧 ☆ 收藏。"
 					: "没有匹配的条目，试试其他关键词或清空筛选条件。") : null,
 
-			currentData?.total > currentData?.limit ? h("div", { className: "ib-reagent-pagination" },
+			!cloudAggregatePending && currentData?.total > currentData?.limit ? h("div", { className: "ib-reagent-pagination" },
 				h("span", null, `${currentData.offset + 1}–${Math.min(currentData.offset + currentData.limit, currentData.total)} / ${currentData.total}`),
 				h("button", { className: "ib-act", disabled: currentLoading || currentData.offset === 0, onClick: () => setOffset(Math.max(0, currentData.offset - currentData.limit)) }, "上一页"),
 				h("button", { className: "ib-act", disabled: currentLoading || currentData.offset + currentData.limit >= currentData.total, onClick: () => setOffset(currentData.offset + currentData.limit) }, "下一页")) : null),
