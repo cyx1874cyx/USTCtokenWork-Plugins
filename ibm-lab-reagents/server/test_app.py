@@ -1,7 +1,10 @@
+import contextlib
+import io
 import json
 import sys
 import tempfile
 import threading
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -263,7 +266,7 @@ class CloudApiTests(unittest.TestCase):
             for i in range(60)
         ]
         write_json(root / "inventory.json", {"records": records})
-        _, filters = app.Inventory(root / "inventory.json").load()
+        _, filters, _ = app.Inventory(root / "inventory.json").load()
         self.assertEqual([item["column"] for item in filters], ["类别", "存放位置", "品牌"])
 
     def test_session_ttl_never_shorter_than_client_cache(self):
@@ -283,11 +286,64 @@ class CloudApiTests(unittest.TestCase):
         write_json(root / "config.json", {"allowlistFile": "members/actual.json"})
         self.assertEqual(manage.allowlist_path(root), root / "members" / "actual.json")
 
+    def test_manage_check_reports_source_files(self):
+        root = Path(self.tmp.name) / "check"
+        (root / "data").mkdir(parents=True)
+        write_json(root / "config.json", {
+            "sessionSecret": "x" * 48,
+            "allowlistFile": "allowlist.json",
+            "inventoryFile": "data/inventory.json",
+        })
+        write_json(root / "allowlist.json", {"members": []})
+        write_json(root / "data" / "inventory.json", {"records": [
+            {"_file": "化学清单.xlsx", "_category": "化学试剂", "名称": "乙醇"},
+            {"_file": "细胞清单.xlsx", "_category": "细胞", "名称": "A375"},
+        ]})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            manage.cmd_check(types.SimpleNamespace(dir=str(root)))
+        text = output.getvalue()
+        self.assertIn("库存条目：2", text)
+        self.assertIn("化学清单.xlsx(1)", text)
+        self.assertIn("细胞清单.xlsx(1)", text)
+
     def test_cors_preflight(self):
         status, _, headers = self.harness.request("OPTIONS", "/auth/match", headers={"Origin": "http://localhost"})
         self.assertEqual(status, 204)
         self.assertEqual(headers.get("Access-Control-Allow-Origin"), "*")
         self.assertIn("Authorization", headers.get("Access-Control-Allow-Headers", ""))
+
+    def test_search_groups_records_by_source_file(self):
+        harness = ServerHarness(Path(self.tmp.name) / "sources", allowlist=[
+            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn"},
+        ], inventory=json.dumps([
+            {"_file": "化学清单.xlsx", "_category": "化学试剂", "名称": "乙醇", "CAS": "64-17-5"},
+            {"_file": "化学清单.xlsx", "_category": "化学试剂", "名称": "丙酮", "CAS": "67-64-1"},
+            {"_file": "细胞清单.xlsx", "_category": "细胞", "名称": "A375", "存放位置": "液氮罐"},
+        ], ensure_ascii=False), inventory_name="inventory.json")
+        try:
+            _, match, _ = harness.request("POST", "/auth/match", {"userName": "张三"})
+            headers = {"Authorization": "Bearer " + match["accessToken"]}
+            status, result, _ = harness.request("POST", "/search", {}, headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(
+                [{"label": item["label"], "count": item["count"]} for item in result["sources"]],
+                [{"label": "化学清单.xlsx", "count": 2}, {"label": "细胞清单.xlsx", "count": 1}]
+            )
+            self.assertEqual(result["records"][0]["fileName"], "化学清单.xlsx")
+            self.assertEqual(result["records"][0]["sourceLabel"], "化学试剂")
+            self.assertNotIn("_file", result["records"][0]["values"])
+            self.assertNotIn("_category", result["records"][0]["values"])
+
+            cell_source = result["sources"][1]["id"]
+            status, filtered, _ = harness.request("POST", "/search", {"sourceId": cell_source}, headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(filtered["total"], 1)
+            self.assertEqual(filtered["records"][0]["title"], "A375")
+            self.assertEqual(filtered["records"][0]["sourceId"], cell_source)
+            self.assertNotIn("CAS", [item["column"] for item in filtered["availableFilters"]])
+        finally:
+            harness.close()
 
     def test_inventory_reloads_and_supports_json(self):
         harness = ServerHarness(Path(self.tmp.name) / "json", allowlist=[

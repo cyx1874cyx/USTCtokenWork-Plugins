@@ -10,8 +10,14 @@ import {
 	formatSourceTime
 } from "./reagents-helpers.js";
 
-function pickWorkbookFile() {
-	return new Promise(resolve => {
+const CLOUD_SOURCE_ID = "lab-cloud";
+
+function isCloudSourceId(value) {
+	const id = String(value ?? "");
+	return id === CLOUD_SOURCE_ID || id.startsWith("cloud-file-");
+}
+
+function pickWorkbookFile() {	return new Promise(resolve => {
 		const input = document.createElement("input");
 		input.type = "file";
 		input.accept = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -137,10 +143,9 @@ export function ReagentPanel({ call, project, ctx }) {
 	const [cloudLoading, setCloudLoading] = useState(false);
 	const [cloudAuthChecking, setCloudAuthChecking] = useState(false);
 
-	const cloudSourceId = "lab-cloud";
-	const isCloudActive = sourceId === cloudSourceId && cloudStatus?.matched === true;
+	const isCloudActive = isCloudSourceId(sourceId) && cloudStatus?.matched === true;
 	const cloudResolved = identity.loaded && cloudStatus !== null;
-	const localSourceId = sourceId === cloudSourceId ? "all" : sourceId;
+	const localSourceId = isCloudSourceId(sourceId) ? "all" : sourceId;
 	const cloudAutoSelected = useRef(false);
 
 	const force = useRef(false);
@@ -159,7 +164,7 @@ export function ReagentPanel({ call, project, ctx }) {
 		setCloudData(null);
 		setCloudStatus(null);
 		cloudAutoSelected.current = false;
-		setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+		setSelected(current => (isCloudSourceId(current?.sourceId) ? null : current));
 	}, [identity.userName, identity.userId, identity.email]);
 
 	// 读取实验室云端连接与登录身份匹配状态
@@ -177,19 +182,19 @@ export function ReagentPanel({ call, project, ctx }) {
 			setCloudStatus(result);
 			if (!result?.matched) {
 				setCloudData(null);
-				setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
-				setSourceId(current => (current === cloudSourceId ? "all" : current));
+				setSelected(current => (isCloudSourceId(current?.sourceId) ? null : current));
+				setSourceId(current => (isCloudSourceId(current) ? "all" : current));
 			}
 			return result;
 		} catch (reason) {
 			const failure = { matched: false, error: `连接实验室库存服务器失败：${reason?.message || String(reason)}` };
 			setCloudData(null);
 			setCloudStatus(failure);
-			setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
-			setSourceId(current => (current === cloudSourceId ? "all" : current));
+			setSelected(current => (isCloudSourceId(current?.sourceId) ? null : current));
+			setSourceId(current => (isCloudSourceId(current) ? "all" : current));
 			return failure;
 		}
-	}, [call, identity.userName, identity.userId, identity.email, cloudSourceId, setSourceId]);
+	}, [call, identity.userName, identity.userId, identity.email, setSourceId]);
 
 	useEffect(() => {
 		if (!identity.loaded) return;
@@ -205,10 +210,21 @@ export function ReagentPanel({ call, project, ctx }) {
 		if (cloudAutoSelected.current) return;
 		cloudAutoSelected.current = true;
 		if (sourceId !== "all") return;
-		setSourceId(cloudSourceId);
+		setSourceId(CLOUD_SOURCE_ID);
 		setFilters({});
 		setOffset(0);
-	}, [cloudStatus?.matched, sourceId, cloudSourceId, setSourceId]);
+	}, [cloudStatus?.matched, sourceId, setSourceId]);
+
+	// 云端清单按原始 Excel 文件拆分，加载来源后默认选中第一个文件
+	useEffect(() => {
+		if (!isCloudActive) return;
+		const files = cloudData?.sources;
+		if (!Array.isArray(files) || files.length === 0) return;
+		if (files.some(file => file.id === sourceId)) return;
+		setSourceId(files[0].id);
+		setFilters({});
+		setOffset(0);
+	}, [isCloudActive, sourceId, cloudData?.sources, setSourceId]);
 
 	// 云端鉴权临时失败时定时重试，避免移除连接弹窗后只能重启恢复
 	useEffect(() => {
@@ -242,7 +258,7 @@ export function ReagentPanel({ call, project, ctx }) {
 			} catch (reason) {
 				if (active && id === sequence && !isCloudActive) {
 					setCloudData(null);
-					setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+					setSelected(current => (isCloudSourceId(current?.sourceId) ? null : current));
 					setError(reason?.message || String(reason));
 				}
 			} finally {
@@ -273,6 +289,7 @@ export function ReagentPanel({ call, project, ctx }) {
 					userId: identity.userId,
 					email: identity.email,
 					query,
+					sourceId: sourceId === CLOUD_SOURCE_ID ? undefined : sourceId,
 					filters,
 					offset,
 					limit: 50
@@ -286,7 +303,7 @@ export function ReagentPanel({ call, project, ctx }) {
 			} catch (reason) {
 				if (active && id === sequence) {
 					setCloudData(null);
-					setSelected(current => (current?.sourceId === "lab-cloud" ? null : current));
+					setSelected(current => (isCloudSourceId(current?.sourceId) ? null : current));
 					setError(reason?.message || String(reason));
 				}
 			} finally {
@@ -295,7 +312,7 @@ export function ReagentPanel({ call, project, ctx }) {
 		};
 		const initial = setTimeout(loadCloud, 120);
 		return () => { active = false; clearTimeout(initial); };
-	}, [call, isCloudActive, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+	}, [call, isCloudActive, sourceId, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
 
 	useEffect(() => {
 		if (!selected) return undefined;
@@ -385,7 +402,7 @@ export function ReagentPanel({ call, project, ctx }) {
 		try {
 			const result = await refreshCloudStatus(true);
 			if (result?.matched) {
-				setSourceId(cloudSourceId);
+				setSourceId(CLOUD_SOURCE_ID);
 				setFilters({});
 				setOffset(0);
 				setRevision(old => old + 1);
@@ -458,14 +475,16 @@ export function ReagentPanel({ call, project, ctx }) {
 	};
 
 	const localSources = data?.sources || [];
+	const cloudFiles = cloudStatus?.matched ? (cloudData?.sources || []) : [];
 	const activeSource = localSources.find(item => item.id === sourceId) || (localSources.length === 1 ? localSources[0] : null);
 	const isLocalEmpty = !isCloudActive && !loading && localSources.length === 0 && !cloudStatus?.matched && cloudResolved && !exploringOverlay;
 
 	const currentData = isCloudActive ? cloudData : data;
-	const currentLoading = isCloudActive ? cloudLoading : loading;
-	const visibleRecords = currentData?.records || [];
-	const visibleTotal = currentData?.total || 0;
-	const availableFilters = currentData?.availableFilters || [];
+	const cloudAggregatePending = isCloudActive && sourceId === CLOUD_SOURCE_ID && cloudFiles.length > 0;
+	const currentLoading = cloudAggregatePending ? true : (isCloudActive ? cloudLoading : loading);
+	const visibleRecords = cloudAggregatePending ? [] : (currentData?.records || []);
+	const visibleTotal = cloudAggregatePending ? 0 : (currentData?.total || 0);
+	const availableFilters = cloudAggregatePending ? [] : (currentData?.availableFilters || []);
 	const warnings = isCloudActive ? [] : localSources.filter(s => s.error);
 
 	const dropHandlers = {
@@ -554,14 +573,21 @@ export function ReagentPanel({ call, project, ctx }) {
 						title: src.path,
 						onClick: () => { setSourceId(src.id); setFilters({}); setOffset(0); }
 					}, src.label, h("span", null, String(src.count ?? 0)))),
-					cloudStatus?.matched ? h("button", {
-						key: cloudSourceId,
+					cloudFiles.length ? cloudFiles.map(file => h("button", {
+						key: file.id,
 						type: "button",
 						className: "ib-act",
-						"aria-pressed": isCloudActive,
+						"aria-pressed": sourceId === file.id,
+						title: `${cloudStatus?.labName || "实验室云端清单"} · ${file.label}`,
+						onClick: () => { setSourceId(file.id); setFilters({}); setOffset(0); }
+					}, file.label, cloudIcon(), h("span", null, String(file.count ?? 0)))) : cloudStatus?.matched ? h("button", {
+						key: CLOUD_SOURCE_ID,
+						type: "button",
+						className: "ib-act",
+						"aria-pressed": sourceId === CLOUD_SOURCE_ID,
 						title: "实验室云端清单",
-						onClick: () => { setSourceId(cloudSourceId); setFilters({}); setOffset(0); }
-					}, cloudStatus.labName || "实验室云端库存", cloudIcon(), cloudData ? h("span", null, String(cloudData.total ?? 0)) : null) : null,
+						onClick: () => { setSourceId(CLOUD_SOURCE_ID); setFilters({}); setOffset(0); }
+					}, cloudStatus.labName || "实验室云端库存", cloudIcon()) : null,
 					h("button", {
 						type: "button",
 						className: "ib-act ib-reagent-fav-filter",
@@ -624,7 +650,7 @@ export function ReagentPanel({ call, project, ctx }) {
 							row.subtitle ? h("div", { className: "ib-reagent-subtitle" }, row.subtitle) : null,
 							(row.badges || []).length ? h("div", { className: "ib-reagent-identifiers" },
 								row.badges.map((badge, idx) => h("span", { key: idx }, badge.label ? `${badge.label}：${badge.value}` : badge.value))) : null,
-							h("small", null, `${row.sourceLabel} · ${row.sheet} · 第 ${row.row} 行`)),
+							h("small", null, `${row.sourceLabel}${row.fileName && row.fileName !== row.sourceLabel ? ` · ${row.fileName}` : ""} · ${row.sheet} · 第 ${row.row} 行`)),
 						h("div", { className: "ib-reagent-place" },
 							row.location ? h("small", null, "位置") : null,
 							h("span", null, row.location || "—")),
@@ -641,7 +667,7 @@ export function ReagentPanel({ call, project, ctx }) {
 					? "当前筛选条件下没有收藏的条目，可点击条目左侧 ☆ 收藏。"
 					: "没有匹配的条目，试试其他关键词或清空筛选条件。") : null,
 
-			currentData?.total > currentData?.limit ? h("div", { className: "ib-reagent-pagination" },
+			!cloudAggregatePending && currentData?.total > currentData?.limit ? h("div", { className: "ib-reagent-pagination" },
 				h("span", null, `${currentData.offset + 1}–${Math.min(currentData.offset + currentData.limit, currentData.total)} / ${currentData.total}`),
 				h("button", { className: "ib-act", disabled: currentLoading || currentData.offset === 0, onClick: () => setOffset(Math.max(0, currentData.offset - currentData.limit)) }, "上一页"),
 				h("button", { className: "ib-act", disabled: currentLoading || currentData.offset + currentData.limit >= currentData.total, onClick: () => setOffset(currentData.offset + currentData.limit) }, "下一页")) : null),
@@ -661,7 +687,7 @@ export function ReagentPanel({ call, project, ctx }) {
 								h("dd", null, field.value, field.note ? h("small", null, field.note) : null)))),
 					h("footer", null,
 						h("button", { className: "ib-act", type: "button", onClick: () => void handleCopy(selected) }, copiedId === selected.id ? "已复制摘要" : "复制条目信息"),
-						selected.sourceId && selected.sourceId !== "lab-cloud"
+						selected.sourceId && !isCloudSourceId(selected.sourceId)
 							? h("button", { className: "ib-act", type: "button", onClick: () => void handleOpenSource(selected.sourceId) }, "打开原始清单")
 							: null))),
 			document.body) : null);

@@ -151,12 +151,13 @@ def cmd_check(args):
     config = Config(config_path(args.dir))
     allow = read_json(allowlist_path(args.dir), {"members": []})
     inventory = Inventory(config.inventory_file)
-    records, filters = inventory.load()
+    records, filters, sources = inventory.load()
     print("配置文件：%s" % config.path)
     print("成员数量：%d" % len(allow.get("members", [])))
     print("库存文件：%s" % config.inventory_file)
     print("库存条目：%d" % len(records))
     print("筛选字段：%s" % (", ".join(item["column"] for item in filters) or "无"))
+    print("文件来源：%s" % (", ".join("%s(%d)" % (item["label"], item["count"]) for item in sources) or "无"))
 
 
 def main(argv=None):

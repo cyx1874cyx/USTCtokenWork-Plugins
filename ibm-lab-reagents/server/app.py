@@ -35,6 +35,7 @@ FILTER_PREFERRED = (
     "类别", "存放位置", "品牌", "单位", "购买人", "用途", "种属",
     "抗体类型（流式/WB/ELISA/IF）", "标记染料", "细胞形态", "生长特性", "数量",
 )
+META_KEYS = frozenset({"_file", "_category", "_sheet", "fileName", "sheet", "sourceId", "sourceLabel"})
 TOKEN_VERSION = "v1"
 TITLE_KEYS = ("名称", "品名", "试剂名称", "试剂", "name", "title", "标题", "item")
 ID_KEYS = ("id", "ID", "编号", "试剂编号", "货号")
@@ -221,6 +222,8 @@ class Inventory:
         self._stamp = None
         self._records = []
         self._filters = []
+        self._sources = []
+        self._source_filters = {}
 
     def _read_text(self):
         raw = self.path.read_bytes()
@@ -249,9 +252,13 @@ class Inventory:
         return [dict(row) for row in reader]
 
     def _normalize(self, row, index):
+        file_name = _clean(row.get("_file")) or self.path.name
+        category = _clean(row.get("_category")) or file_name
+        sheet_name = _clean(row.get("_sheet")) or "云端库存"
+        source_id = "cloud-file-" + hashlib.sha256(file_name.encode("utf-8")).hexdigest()[:12]
         values = {}
         for key, value in row.items():
-            if key is None:
+            if key is None or str(key).strip() in META_KEYS:
                 continue
             label = _clean(key)
             text = _clean(value)
@@ -281,9 +288,10 @@ class Inventory:
         return {
             "id": record_id,
             "stableKey": stable_key,
-            "sourceLabel": "实验室云端库存",
-            "fileName": self.path.name,
-            "sheet": "云端库存",
+            "sourceId": source_id,
+            "sourceLabel": category,
+            "fileName": file_name,
+            "sheet": sheet_name,
             "row": index + 1,
             "title": title,
             "badges": badges,
@@ -331,6 +339,21 @@ class Inventory:
         candidates.sort(key=rank)
         return candidates[:MAX_FILTERS]
 
+    def _build_sources(self, records):
+        counts = {}
+        labels = {}
+        for record in records:
+            source_id = record["sourceId"]
+            counts[source_id] = counts.get(source_id, 0) + 1
+            labels.setdefault(source_id, record["fileName"])
+        ordered = sorted(counts, key=lambda source_id: (-counts[source_id], labels[source_id]))
+        return [{"id": source_id, "label": labels[source_id], "count": counts[source_id]} for source_id in ordered]
+
+    def filters_for(self, source_id):
+        if not source_id or source_id == "all":
+            return self._filters
+        return self._source_filters.get(source_id, [])
+
     def load(self):
         with self._lock:
             try:
@@ -339,12 +362,14 @@ class Inventory:
                 self._stamp = None
                 self._records = []
                 self._filters = []
-                return self._records, self._filters
+                self._sources = []
+                self._source_filters = {}
+                return self._records, self._filters, self._sources
             if stat.st_size > 20 * 1024 * 1024:
                 raise ValueError("库存文件超过 20MB，请拆分或改用 JSON")
             stamp = (stat.st_mtime_ns, stat.st_size)
             if stamp == self._stamp:
-                return self._records, self._filters
+                return self._records, self._filters, self._sources
             rows = self._rows()[:MAX_INVENTORY_ROWS]
             records = []
             for index, row in enumerate(rows):
@@ -353,8 +378,15 @@ class Inventory:
                     records.append(record)
             self._records = records
             self._filters = self._build_filters(records)
+            self._sources = self._build_sources(records)
+            groups = {}
+            for record in records:
+                groups.setdefault(record["sourceId"], []).append(record)
+            self._source_filters = {
+                source_id: self._build_filters(group) for source_id, group in groups.items()
+            }
             self._stamp = stamp
-            return self._records, self._filters
+            return self._records, self._filters, self._sources
 
 
 class RateLimiter:
@@ -457,7 +489,11 @@ class Service:
         }
 
     def search(self, identity, request):
-        records, filters = self.inventory.load()
+        records, filters, sources = self.inventory.load()
+        source_id = _clean(request.get("sourceId"))
+        if source_id and source_id != "all":
+            records = [record for record in records if record["sourceId"] == source_id]
+            filters = self.inventory.filters_for(source_id)
         query = _clean(request.get("query")).lower()[:300]
         raw_filters = request.get("filters")
         filters_in = raw_filters if isinstance(raw_filters, dict) else {}
@@ -499,6 +535,7 @@ class Service:
             "limit": limit,
             "labName": self.config.lab_name,
             "availableFilters": filters,
+            "sources": sources,
             "records": page,
         }
 
