@@ -705,7 +705,7 @@ function ReagentPanel({ call, project, ctx }) {
           type: "button",
           className: "ib-act",
           onClick: () => setCloudModalOpen(true)
-        }, cloudStatus?.configured ? cloudStatus.matched ? "云端已连接" : "云端设置" : "实验室云端")
+        }, cloudStatus?.matched ? "云端已连接" : "实验室云端")
       )
     ),
     error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
