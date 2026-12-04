@@ -1,0 +1,201 @@
+import json
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import app  # noqa: E402
+
+
+def write_json(path, data):
+    Path(path).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+class ServerHarness:
+    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv"):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / "data").mkdir(exist_ok=True)
+        write_json(self.root / "config.json", {
+            "labName": "测试库存",
+            "bind": "127.0.0.1",
+            "port": 0,
+            "sessionTtlSeconds": 600,
+            "sessionSecret": "x" * 48,
+            "staticToken": static_token,
+            "allowOrigins": ["*"],
+            "rateLimitPerMinute": 1000,
+            "allowlistFile": "allowlist.json",
+            "inventoryFile": "data/" + inventory_name,
+        })
+        write_json(self.root / "allowlist.json", {"members": allowlist or []})
+        (self.root / "data" / inventory_name).write_text(
+            inventory
+            or "名称,规格,CAS,数量,存放位置\n无水乙醇,AR 500mL,64-17-5,3 瓶,防爆柜-1层\n丙酮,HPLC 1L,67-64-1,1 瓶,通风柜-A\n",
+            encoding="utf-8-sig",
+        )
+        self.config = app.Config(self.root / "config.json")
+        self.httpd = app.build_server(self.config)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def url(self, path):
+        return "http://127.0.0.1:%d%s" % (self.port, path)
+
+    def request(self, method, path, body=None, headers=None):
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+        request = urllib.request.Request(self.url(path), data=data, method=method, headers=headers or {})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                raw = response.read().decode("utf-8")
+                return response.status, (json.loads(raw) if raw else {}), dict(response.headers)
+        except urllib.error.HTTPError as error:
+            raw = error.read().decode("utf-8")
+            return error.code, (json.loads(raw) if raw else {}), dict(error.headers)
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class CloudApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.harness = ServerHarness(self.tmp.name, allowlist=[
+            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "gid": "PB21000001", "sub": "sub-zhang", "role": "admin"},
+            {"name": "李四", "email": "lisi@mail.ustc.edu.cn", "gid": "PB21000002", "sub": "sub-li", "role": "member"},
+        ])
+
+    def tearDown(self):
+        self.harness.close()
+        self.tmp.cleanup()
+
+    def test_healthz(self):
+        status, payload, _ = self.harness.request("GET", "/healthz")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+
+    def test_match_and_search(self):
+        status, payload, _ = self.harness.request("POST", "/auth/match", {"provider": "ustc", "email": "ZhangSan@mail.ustc.edu.cn"})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["matched"])
+        self.assertEqual(payload["role"], "admin")
+        token = payload["accessToken"]
+        self.assertTrue(token)
+
+        headers = {"Authorization": "Bearer " + token}
+        status, result, _ = self.harness.request("POST", "/search", {"query": "乙醇"}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["records"][0]["title"], "无水乙醇")
+        self.assertEqual(result["records"][0]["location"], "防爆柜-1层")
+        self.assertEqual(result["records"][0]["badges"], [{"label": "CAS", "value": "64-17-5"}])
+
+        status, result, _ = self.harness.request("POST", "/search", {"filters": {"存放位置": "通风柜-A"}}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["records"][0]["title"], "丙酮")
+
+        status, result, _ = self.harness.request("POST", "/search", {"offset": 1, "limit": 1}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(len(result["records"]), 1)
+        self.assertEqual(len(result["records"][0]["fields"]), 5)
+
+    def test_search_requires_token(self):
+        status, payload, _ = self.harness.request("POST", "/search", {})
+        self.assertEqual(status, 401)
+
+    def test_tampered_token_rejected(self):
+        _, match, _ = self.harness.request("POST", "/auth/match", {"userName": "张三"})
+        token = match["accessToken"]
+        head, body, signature = token.split(".")
+        forged = ".".join([head, body, signature[:-2] + ("AA" if signature[-2:] != "AA" else "BB")])
+        status, _, _ = self.harness.request("POST", "/search", {}, {"Authorization": "Bearer " + forged})
+        self.assertEqual(status, 401)
+
+    def test_unknown_identity_denied(self):
+        status, payload, _ = self.harness.request("POST", "/auth/match", {"email": "stranger@mail.ustc.edu.cn"})
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["matched"])
+        self.assertIn("名单", payload["message"])
+
+    def test_name_match_requires_unique(self):
+        harness = ServerHarness(Path(self.tmp.name) / "dup", allowlist=[
+            {"name": "王五", "email": "w1@mail.ustc.edu.cn"},
+            {"name": "王五", "email": "w2@mail.ustc.edu.cn"},
+        ])
+        try:
+            status, payload, _ = harness.request("POST", "/auth/match", {"userName": "王五"})
+            self.assertEqual(status, 200)
+            self.assertFalse(payload["matched"])
+            status, payload, _ = harness.request("POST", "/auth/match", {"email": "w2@mail.ustc.edu.cn"})
+            self.assertTrue(payload["matched"])
+        finally:
+            harness.close()
+
+    def test_empty_allowlist_message(self):
+        harness = ServerHarness(Path(self.tmp.name) / "empty", allowlist=[])
+        try:
+            status, payload, _ = harness.request("POST", "/auth/match", {"userName": "张三"})
+            self.assertEqual(status, 200)
+            self.assertFalse(payload["matched"])
+            self.assertIn("尚未配置", payload["message"])
+        finally:
+            harness.close()
+
+    def test_static_token_requirement(self):
+        harness = ServerHarness(Path(self.tmp.name) / "static", allowlist=[
+            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn"},
+        ], static_token="shared-secret-123456")
+        try:
+            status, payload, _ = harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+            self.assertEqual(status, 200)
+            self.assertFalse(payload["matched"])
+            status, payload, _ = harness.request(
+                "POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"},
+                {"Authorization": "Bearer shared-secret-123456"},
+            )
+            self.assertTrue(payload["matched"])
+            status, _, _ = harness.request(
+                "POST", "/search", {"userName": "张三", "email": "zhangsan@mail.ustc.edu.cn"},
+                {"Authorization": "Bearer shared-secret-123456"},
+            )
+            self.assertEqual(status, 200)
+        finally:
+            harness.close()
+
+    def test_cors_preflight(self):
+        status, _, headers = self.harness.request("OPTIONS", "/auth/match", headers={"Origin": "http://localhost"})
+        self.assertEqual(status, 204)
+        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "*")
+        self.assertIn("Authorization", headers.get("Access-Control-Allow-Headers", ""))
+
+    def test_inventory_reloads_and_supports_json(self):
+        harness = ServerHarness(Path(self.tmp.name) / "json", allowlist=[
+            {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn"},
+        ], inventory=json.dumps([
+            {"名称": "乙醚", "CAS": "60-29-7", "数量": "2 瓶", "存放位置": "防爆柜-2层"},
+        ], ensure_ascii=False), inventory_name="inventory.json")
+        try:
+            _, match, _ = harness.request("POST", "/auth/match", {"userName": "张三"})
+            status, result, _ = harness.request(
+                "POST", "/search", {"query": "乙醚"}, {"Authorization": "Bearer " + match["accessToken"]}
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["records"][0]["badges"], [{"label": "CAS", "value": "60-29-7"}])
+        finally:
+            harness.close()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

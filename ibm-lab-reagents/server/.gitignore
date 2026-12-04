@@ -1,0 +1,5 @@
+config.json
+allowlist.json
+data/inventory.csv
+data/inventory.json
+__pycache__/

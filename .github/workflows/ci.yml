@@ -99,3 +99,16 @@ jobs:
 
       - name: Test release asset generation
         run: node --test .github/release/build-assets.test.mjs
+
+  reagents-cloud:
+    name: reagents cloud API / Python 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run server tests
+        working-directory: ibm-lab-reagents/server
+        run: python3 -m unittest -v test_app
