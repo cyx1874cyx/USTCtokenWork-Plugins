@@ -1,9 +1,6 @@
 export const reagentsCss = `
 .ib-overlay .ib-reagents{container-type:inline-size;padding:0 0 28px;font-size:15px;min-height:calc(100vh - 200px);display:flex;flex-direction:column}
 .ib-overlay .ib-reagents.is-dragging{outline:2px dashed var(--ib-accent);outline-offset:6px;border-radius:12px}
-.ib-overlay .ib-reagent-mode-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--ib-hair)}
-.ib-overlay .ib-reagent-mode-right{display:flex;align-items:center;gap:10px;margin-left:auto}
-.ib-overlay .ib-reagent-user-chip{font-size:13px;color:var(--ib-soft)}
 .ib-overlay .ib-reagent-cloud-icon{width:14px;height:14px;flex:0 0 auto;opacity:.75}
 .ib-overlay .ib-reagent-fullscreen{justify-content:center;align-items:center;min-height:60vh}
 .ib-overlay .ib-reagent-empty-hero,.ib-overlay .ib-reagent-exploring-card{margin:auto;width:min(560px,100%);text-align:center;padding:48px 32px;border:2px dashed var(--ib-line);border-radius:16px;background:var(--ib-row-base);display:flex;flex-direction:column;align-items:center;gap:14px}
