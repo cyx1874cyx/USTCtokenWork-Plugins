@@ -721,19 +721,6 @@ function ReagentPanel({ call, project, ctx }) {
       "aria-label": "试剂管理",
       ...dropHandlers
     },
-    // 顶部账号信息条（云端清单已作为文件来源展示）
-    h(
-      "div",
-      { className: "ib-reagent-mode-bar" },
-      h(
-        "div",
-        { className: "ib-reagent-mode-right" },
-        cloudStatus?.hostIdentity?.userName || identity.userName ? h("span", {
-          className: "ib-reagent-user-chip",
-          title: cloudStatus?.hostIdentity?.email ? `词元工坊已认证身份：${cloudStatus.hostIdentity.userName} (${cloudStatus.hostIdentity.email})` : "当前词元工坊登录账号"
-        }, `账号：${cloudStatus?.hostIdentity?.userName || identity.userName}${cloudStatus?.hostIdentity?.email ? ` · ${cloudStatus.hostIdentity.email}` : ""}`) : null
-      )
-    ),
     error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
     // 全屏状态 2：尚未导入任何本地清单时的全屏引导导入页
     isLocalEmpty ? h(
@@ -1014,9 +1001,6 @@ function ReagentPanel({ call, project, ctx }) {
 var reagentsCss = `
 .ib-overlay .ib-reagents{container-type:inline-size;padding:0 0 28px;font-size:15px;min-height:calc(100vh - 200px);display:flex;flex-direction:column}
 .ib-overlay .ib-reagents.is-dragging{outline:2px dashed var(--ib-accent);outline-offset:6px;border-radius:12px}
-.ib-overlay .ib-reagent-mode-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--ib-hair)}
-.ib-overlay .ib-reagent-mode-right{display:flex;align-items:center;gap:10px;margin-left:auto}
-.ib-overlay .ib-reagent-user-chip{font-size:13px;color:var(--ib-soft)}
 .ib-overlay .ib-reagent-cloud-icon{width:14px;height:14px;flex:0 0 auto;opacity:.75}
 .ib-overlay .ib-reagent-fullscreen{justify-content:center;align-items:center;min-height:60vh}
 .ib-overlay .ib-reagent-empty-hero,.ib-overlay .ib-reagent-exploring-card{margin:auto;width:min(560px,100%);text-align:center;padding:48px 32px;border:2px dashed var(--ib-line);border-radius:16px;background:var(--ib-row-base);display:flex;flex-direction:column;align-items:center;gap:14px}

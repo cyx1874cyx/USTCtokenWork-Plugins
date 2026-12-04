@@ -512,16 +512,6 @@ export function ReagentPanel({ call, project, ctx }) {
 		"aria-label": "试剂管理",
 		...dropHandlers
 	},
-		// 顶部账号信息条（云端清单已作为文件来源展示）
-		h("div", { className: "ib-reagent-mode-bar" },
-			h("div", { className: "ib-reagent-mode-right" },
-				(cloudStatus?.hostIdentity?.userName || identity.userName) ? h("span", {
-					className: "ib-reagent-user-chip",
-					title: cloudStatus?.hostIdentity?.email
-						? `词元工坊已认证身份：${cloudStatus.hostIdentity.userName} (${cloudStatus.hostIdentity.email})`
-						: "当前词元工坊登录账号"
-				}, `账号：${cloudStatus?.hostIdentity?.userName || identity.userName}${cloudStatus?.hostIdentity?.email ? ` · ${cloudStatus.hostIdentity.email}` : ""}`) : null)),
-
 		error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
 
 		// 全屏状态 2：尚未导入任何本地清单时的全屏引导导入页
