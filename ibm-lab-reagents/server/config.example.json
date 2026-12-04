@@ -1,0 +1,12 @@
+{
+  "labName": "实验室云端库存",
+  "bind": "127.0.0.1",
+  "port": 18760,
+  "sessionTtlSeconds": 1800,
+  "sessionSecret": "REPLACE_WITH_manage.py_init_OR_48+_RANDOM_CHARS",
+  "staticToken": "",
+  "allowOrigins": ["*"],
+  "rateLimitPerMinute": 60,
+  "allowlistFile": "allowlist.json",
+  "inventoryFile": "data/inventory.csv"
+}

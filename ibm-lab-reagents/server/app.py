@@ -1,0 +1,683 @@
+#!/usr/bin/env python3
+"""iBM Lab reagents cloud API: POST /auth/match + POST /search.
+
+Standard-library only. Identity is matched against a local allowlist and a
+short-lived HMAC session token is issued for subsequent searches.
+"""
+
+import argparse
+import base64
+import csv
+import hashlib
+import hmac
+import io
+import json
+import secrets
+import sys
+import threading
+import time
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+MAX_BODY_BYTES = 256 * 1024
+MAX_INVENTORY_ROWS = 50000
+MAX_VALUES_PER_RECORD = 60
+MAX_VALUE_CHARS = 2000
+TOKEN_VERSION = "v1"
+TITLE_KEYS = ("名称", "品名", "试剂名称", "试剂", "name", "title", "标题", "item")
+ID_KEYS = ("id", "ID", "编号", "试剂编号", "货号")
+LOCATION_KEYS = ("位置", "存放位置", "库位", "location", "存储位置")
+STATUS_KEYS = ("数量", "库存", "库存数量", "status", "quantity", "余量")
+CAS_KEYS = ("CAS", "CAS号", "cas", "CAS No.", "CASNo")
+SPEC_KEYS = ("规格", "包装", "规格型号", "规格/包装", "spec", "package", "size")
+
+
+def _now():
+    return int(time.time())
+
+
+def _b64encode(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64decode(text):
+    padding = "=" * (-len(text) % 4)
+    return base64.urlsafe_b64decode(text + padding)
+
+
+def _clean(value):
+    return " ".join(str(value if value is not None else "").split())
+
+
+def _norm_email(value):
+    return _clean(value).lower()
+
+
+def _pick(mapping, keys):
+    lowered = {str(k).strip().lower(): k for k in mapping}
+    for key in keys:
+        original = lowered.get(key.lower())
+        if original is not None:
+            value = _clean(mapping.get(original))
+            if value:
+                return value
+    return ""
+
+
+class ConfigError(RuntimeError):
+    pass
+
+
+class Config:
+    def __init__(self, path):
+        self.path = Path(path).resolve()
+        self.root = self.path.parent
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError as error:
+            raise ConfigError("配置文件不存在：" + str(self.path)) from error
+        except json.JSONDecodeError as error:
+            raise ConfigError("配置文件不是合法 JSON：" + str(error)) from error
+        if not isinstance(raw, dict):
+            raise ConfigError("配置文件必须是 JSON 对象")
+
+        self.lab_name = _clean(raw.get("labName")) or "实验室云端库存"
+        self.bind = _clean(raw.get("bind")) or "127.0.0.1"
+        try:
+            self.port = int(raw.get("port", 18760))
+        except (TypeError, ValueError) as error:
+            raise ConfigError("port 必须是整数") from error
+        if not 0 <= self.port <= 65535:
+            raise ConfigError("port 超出范围")
+
+        self.session_secret = str(raw.get("sessionSecret") or "")
+        if len(self.session_secret) < 32:
+            raise ConfigError("sessionSecret 至少 32 个字符（可用 manage.py init 生成）")
+        try:
+            self.session_ttl = int(raw.get("sessionTtlSeconds", 1800))
+        except (TypeError, ValueError) as error:
+            raise ConfigError("sessionTtlSeconds 必须是整数") from error
+        self.session_ttl = max(360, min(86400, self.session_ttl))
+
+        self.static_token = str(raw.get("staticToken") or "")
+        if self.static_token and len(self.static_token) < 16:
+            raise ConfigError("staticToken 至少 16 个字符")
+
+        try:
+            self.rate_limit = int(raw.get("rateLimitPerMinute", 60))
+        except (TypeError, ValueError) as error:
+            raise ConfigError("rateLimitPerMinute 必须是整数") from error
+        self.rate_limit = max(5, min(6000, self.rate_limit))
+
+        self.allow_origins = raw.get("allowOrigins") or ["*"]
+        if not isinstance(self.allow_origins, list) or not all(isinstance(item, str) for item in self.allow_origins):
+            raise ConfigError("allowOrigins 必须是字符串数组")
+
+        self.allowlist_file = self._resolve(raw.get("allowlistFile", "allowlist.json"))
+        self.inventory_file = self._resolve(raw.get("inventoryFile", "data/inventory.csv"))
+
+    def _resolve(self, value):
+        path = Path(str(value))
+        return path if path.is_absolute() else (self.root / path)
+
+
+class AllowList:
+    def __init__(self, path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._stamp = None
+        self._by_sub = {}
+        self._by_gid = {}
+        self._by_email = {}
+        self._by_name = {}
+
+    def _reset(self):
+        self._by_sub = {}
+        self._by_gid = {}
+        self._by_email = {}
+        self._by_name = {}
+
+    def _ensure(self):
+        try:
+            stat = self.path.stat()
+        except OSError:
+            self._stamp = None
+            self._reset()
+            return
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        if stamp == self._stamp:
+            return
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as error:
+            print("allowlist load failed, denying all matches: %s" % error, file=sys.stderr, flush=True)
+            self._stamp = stamp
+            self._reset()
+            return
+        members = raw.get("members") if isinstance(raw, dict) else raw
+        if not isinstance(members, list):
+            print("allowlist invalid, denying all matches: members must be an array", file=sys.stderr, flush=True)
+            self._stamp = stamp
+            self._reset()
+            return
+
+        by_sub, by_gid, by_email = {}, {}, {}
+        by_name = {}
+        for entry in members:
+            if not isinstance(entry, dict):
+                continue
+            member = {
+                "name": _clean(entry.get("name")),
+                "email": _norm_email(entry.get("email")),
+                "gid": _clean(entry.get("gid")),
+                "sub": _clean(entry.get("sub")),
+                "role": _clean(entry.get("role")) or "member",
+            }
+            if not any(member[key] for key in ("name", "email", "gid", "sub")):
+                continue
+            for key, index in (("sub", by_sub), ("gid", by_gid), ("email", by_email)):
+                if member[key]:
+                    index.setdefault(member[key], member)
+            if member["name"]:
+                by_name.setdefault(member["name"], []).append(member)
+        self._by_sub, self._by_gid, self._by_email, self._by_name = by_sub, by_gid, by_email, by_name
+        self._stamp = stamp
+
+    def match(self, identity, allow_name=True):
+        sub = _clean(identity.get("sub") or identity.get("userId"))
+        gid = _clean(identity.get("gid"))
+        email = _norm_email(identity.get("email"))
+        name = _clean(identity.get("userName") or identity.get("name"))
+        with self._lock:
+            self._ensure()
+            if sub and sub in self._by_sub:
+                return self._by_sub[sub], "sub"
+            if gid and gid in self._by_gid:
+                return self._by_gid[gid], "gid"
+            if email and email in self._by_email:
+                return self._by_email[email], "email"
+            if allow_name and name and name in self._by_name:
+                candidates = self._by_name[name]
+                if len(candidates) == 1:
+                    return candidates[0], "name"
+        return None, ""
+
+    def is_empty(self):
+        with self._lock:
+            self._ensure()
+            return not (self._by_sub or self._by_gid or self._by_email or self._by_name)
+
+
+class Inventory:
+    def __init__(self, path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._stamp = None
+        self._records = []
+        self._filters = []
+
+    def _read_text(self):
+        raw = self.path.read_bytes()
+        for encoding in ("utf-8-sig", "gb18030", "utf-8"):
+            try:
+                return raw.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+        return raw.decode("utf-8", errors="replace")
+
+    def _rows(self):
+        text = self._read_text()
+        if self.path.suffix.lower() == ".json":
+            data = json.loads(text)
+            if isinstance(data, dict):
+                data = data.get("records") or data.get("rows") or []
+            if not isinstance(data, list):
+                raise ValueError("库存 JSON 必须是数组或 {records: []}")
+            return [row for row in data if isinstance(row, dict)]
+        sample = text[:4096]
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+        except csv.Error:
+            dialect = csv.excel
+        reader = csv.DictReader(io.StringIO(text), dialect=dialect)
+        return [dict(row) for row in reader]
+
+    def _normalize(self, row, index):
+        values = {}
+        for key, value in row.items():
+            if key is None:
+                continue
+            label = _clean(key)
+            text = _clean(value)
+            if not label or not text:
+                continue
+            if len(values) >= MAX_VALUES_PER_RECORD:
+                break
+            values[label] = text[:MAX_VALUE_CHARS]
+        if not values:
+            return None
+        title = _pick(values, TITLE_KEYS) or next(iter(values.values()))
+        explicit_id = _pick(values, ID_KEYS)
+        cas = _pick(values, CAS_KEYS)
+        spec = _pick(values, SPEC_KEYS)
+        if explicit_id:
+            record_id = explicit_id
+            stable_key = "cloud:" + explicit_id
+        else:
+            stem = "\u0001".join((title, cas, spec))
+            digest = hashlib.sha256(stem.encode("utf-8")).hexdigest()[:16]
+            record_id = digest
+            stable_key = "cloud:" + digest
+        location = _pick(values, LOCATION_KEYS)
+        status = _pick(values, STATUS_KEYS)
+        badges = [{"label": "CAS", "value": cas}] if cas else []
+        fields = [{"label": label, "value": value} for label, value in values.items()]
+        return {
+            "id": record_id,
+            "stableKey": stable_key,
+            "sourceLabel": "实验室云端库存",
+            "fileName": self.path.name,
+            "sheet": "云端库存",
+            "row": index + 1,
+            "title": title,
+            "badges": badges,
+            "location": location,
+            "statusText": status,
+            "fields": fields,
+            "values": values,
+        }
+
+    def _build_filters(self, records):
+        filters = []
+        columns = []
+        seen = set()
+        for record in records[:2000]:
+            for label in record["values"]:
+                if label not in seen:
+                    seen.add(label)
+                    columns.append(label)
+        for label in columns[:8]:
+            options = []
+            lower = set()
+            for record in records:
+                value = record["values"].get(label)
+                if not value:
+                    continue
+                key = value.lower()
+                if key in lower:
+                    continue
+                lower.add(key)
+                options.append(value)
+                if len(options) >= 25:
+                    break
+            if 2 <= len(options) <= 25:
+                filters.append({"column": label, "options": options})
+        return filters
+
+    def load(self):
+        with self._lock:
+            try:
+                stat = self.path.stat()
+            except FileNotFoundError:
+                self._stamp = None
+                self._records = []
+                self._filters = []
+                return self._records, self._filters
+            if stat.st_size > 20 * 1024 * 1024:
+                raise ValueError("库存文件超过 20MB，请拆分或改用 JSON")
+            stamp = (stat.st_mtime_ns, stat.st_size)
+            if stamp == self._stamp:
+                return self._records, self._filters
+            rows = self._rows()[:MAX_INVENTORY_ROWS]
+            records = []
+            for index, row in enumerate(rows):
+                record = self._normalize(row, index)
+                if record is not None:
+                    records.append(record)
+            self._records = records
+            self._filters = self._build_filters(records)
+            self._stamp = stamp
+            return self._records, self._filters
+
+
+class RateLimiter:
+    def __init__(self, limit, window_seconds=60):
+        self.limit = limit
+        self.window = window_seconds
+        self._lock = threading.Lock()
+        self._hits = {}
+
+    def allow(self, key):
+        now = time.monotonic()
+        with self._lock:
+            bucket = self._hits.get(key)
+            if bucket is None:
+                bucket = deque()
+                self._hits[key] = bucket
+            while bucket and now - bucket[0] > self.window:
+                bucket.popleft()
+            if len(bucket) >= self.limit:
+                return False
+            bucket.append(now)
+            if len(self._hits) > 4096:
+                stale = [k for k, v in self._hits.items() if not v or now - v[-1] > self.window]
+                for item in stale[:1024]:
+                    self._hits.pop(item, None)
+            return True
+
+
+class Service:
+    def __init__(self, config):
+        self.config = config
+        self.allowlist = AllowList(config.allowlist_file)
+        self.inventory = Inventory(config.inventory_file)
+        self.limiter = RateLimiter(config.rate_limit)
+
+    def issue_token(self, member):
+        issued = _now()
+        payload = {
+            "v": 1,
+            "sub": member["sub"],
+            "gid": member["gid"],
+            "name": member["name"],
+            "email": member["email"],
+            "role": member["role"],
+            "lab": self.config.lab_name,
+            "iat": issued,
+            "exp": issued + self.config.session_ttl,
+            "jti": secrets.token_hex(8),
+        }
+        body = _b64encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        signing_input = (TOKEN_VERSION + "." + body).encode("ascii")
+        signature = hmac.new(self.config.session_secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        return TOKEN_VERSION + "." + body + "." + _b64encode(signature)
+
+    def verify_token(self, token):
+        try:
+            version, body, signature = str(token).split(".")
+        except ValueError:
+            return None
+        if version != TOKEN_VERSION:
+            return None
+        try:
+            expected = hmac.new(
+                self.config.session_secret.encode("utf-8"),
+                (version + "." + body).encode("ascii"),
+                hashlib.sha256,
+            ).digest()
+            provided = _b64decode(signature)
+        except Exception:
+            return None
+        if not hmac.compare_digest(expected, provided):
+            return None
+        try:
+            payload = json.loads(_b64decode(body).decode("utf-8"))
+        except Exception:
+            return None
+        if not isinstance(payload, dict) or payload.get("v") != 1:
+            return None
+        now = _now()
+        if not isinstance(payload.get("exp"), int) or payload["exp"] <= now:
+            return None
+        if not isinstance(payload.get("iat"), int) or payload["iat"] > now + 60:
+            return None
+        if payload.get("lab") != self.config.lab_name:
+            return None
+        return payload
+
+    def matches_static_token(self, token):
+        return bool(self.config.static_token) and hmac.compare_digest(str(token), self.config.static_token)
+
+    def match(self, identity):
+        member, field = self.allowlist.match(identity)
+        if member is None:
+            return None
+        return {
+            "matched": True,
+            "labName": self.config.lab_name,
+            "role": member["role"],
+            "accessToken": self.issue_token(member),
+            "_field": field,
+        }
+
+    def search(self, identity, request):
+        records, filters = self.inventory.load()
+        query = _clean(request.get("query")).lower()[:300]
+        raw_filters = request.get("filters")
+        filters_in = raw_filters if isinstance(raw_filters, dict) else {}
+        raw_ids = request.get("ids")
+        id_set = {_clean(item) for item in raw_ids} if isinstance(raw_ids, list) else None
+
+        def matches_filters(record):
+            if id_set is not None and record["id"] not in id_set and record["stableKey"] not in id_set:
+                return False
+            if query:
+                haystack = " ".join(record["values"].values()).lower()
+                if query not in haystack:
+                    return False
+            for column, expected in filters_in.items():
+                if not isinstance(expected, str) or not expected.strip():
+                    continue
+                actual = record["values"].get(_clean(column))
+                if actual is None:
+                    return False
+                wanted = expected.strip().lower()
+                if actual.lower() != wanted and wanted not in actual.lower():
+                    return False
+            return True
+
+        matched = [record for record in records if matches_filters(record)]
+        try:
+            offset = max(0, int(request.get("offset", 0)))
+        except (TypeError, ValueError):
+            offset = 0
+        try:
+            limit = int(request.get("limit", 50))
+        except (TypeError, ValueError):
+            limit = 50
+        limit = max(1, min(100, limit))
+        page = matched[offset:offset + limit]
+        return {
+            "total": len(matched),
+            "offset": offset,
+            "limit": limit,
+            "labName": self.config.lab_name,
+            "availableFilters": filters,
+            "records": page,
+        }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "IBMLabReagentsCloud/1.0"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+    service = None
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
+        sys.stderr.flush()
+
+    def _cors_origin(self):
+        origin = self.headers.get("Origin")
+        allowed = self.service.config.allow_origins
+        if "*" in allowed:
+            return "*"
+        if origin and origin in allowed:
+            return origin
+        return None
+
+    def _common_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        origin = self._cors_origin()
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
+    def _send_json(self, status, payload, extra_headers=None):
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self._common_headers()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _error(self, status, message):
+        self._send_json(status, {"error": message})
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._common_headers()
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Lab-User-Name")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        path = urlsplit(self.path).path.rstrip("/")
+        if path == "/healthz":
+            self._send_json(200, {"ok": True, "labName": self.service.config.lab_name})
+            return
+        self._error(404, "not found")
+
+    def do_POST(self):
+        path = urlsplit(self.path).path.rstrip("/")
+        if path not in ("/auth/match", "/search"):
+            self._error(404, "not found")
+            return
+        client_ip = self.headers.get("X-Real-IP") or self.client_address[0]
+        if not self.service.limiter.allow(client_ip):
+            self._send_json(429, {"error": "请求过于频繁，请稍后再试"}, {"Retry-After": "60"})
+            return
+        try:
+            request = self._read_json()
+        except ValueError as error:
+            self._error(getattr(error, "status", 400), str(error))
+            return
+        if path == "/auth/match":
+            self._handle_match(request)
+        else:
+            self._handle_search(request)
+
+    def _read_json(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0:
+            raise ValueError("请求体不能为空")
+        if length > MAX_BODY_BYTES:
+            error = ValueError("请求体过大")
+            error.status = 413
+            raise error
+        self.connection.settimeout(15)
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("请求体必须是 UTF-8 JSON")
+        if not isinstance(data, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return data
+
+    def _bearer_token(self):
+        header = self.headers.get("Authorization", "")
+        if not header.lower().startswith("bearer "):
+            return ""
+        return header[7:].strip()
+
+    def _handle_match(self, request):
+        identity = {
+            "userName": request.get("userName"),
+            "sub": request.get("sub") or request.get("userId"),
+            "email": request.get("email"),
+            "gid": request.get("gid"),
+            "affiliation": request.get("affiliation"),
+        }
+        if self.service.config.static_token:
+            token = self._bearer_token()
+            if not token or not self.service.matches_static_token(token):
+                self._send_json(200, {"matched": False, "labName": self.service.config.lab_name, "message": "访问令牌无效"})
+                return
+        if not any(_clean(value) for value in identity.values()):
+            self._send_json(200, {"matched": False, "labName": self.service.config.lab_name, "message": "缺少登录身份信息"})
+            return
+        result = self.service.match(identity)
+        if result is None:
+            message = "当前账号不在实验室成员名单中" if not self.service.allowlist.is_empty() else "成员名单尚未配置，请联系管理员"
+            self._send_json(200, {"matched": False, "labName": self.service.config.lab_name, "message": message})
+            return
+        field = result.pop("_field")
+        self._send_json(200, result)
+        self.log_message("match ok field=%s", field)
+
+    def _handle_search(self, request):
+        token = self._bearer_token()
+        payload = self.service.verify_token(token) if token else None
+        if payload is None and token and self.service.matches_static_token(token):
+            member, field = self.service.allowlist.match({
+                "userName": request.get("userName"),
+                "sub": request.get("sub"),
+                "email": request.get("email"),
+                "gid": request.get("gid"),
+            })
+            if member is None:
+                self._error(403, "当前账号不在实验室成员名单中")
+                return
+            payload = {"name": member["name"], "role": member["role"], "static": True, "field": field}
+        if payload is None:
+            self._error(401, "未授权：请先完成 /auth/match 获取访问令牌")
+            return
+        if not payload.get("static"):
+            has_strong_identity = any(_clean(payload.get(key)) for key in ("sub", "gid", "email"))
+            member, _ = self.service.allowlist.match(payload, allow_name=not has_strong_identity)
+            if member is None:
+                self._error(403, "当前账号不在实验室成员名单中")
+                return
+            payload["role"] = member["role"]
+        try:
+            result = self.service.search(payload, request)
+        except Exception as error:
+            self.log_message("search failed: %s", type(error).__name__)
+            self._error(500, "库存数据加载失败，请联系管理员")
+            return
+        self._send_json(200, result)
+
+
+def build_server(config):
+    service = Service(config)
+    handler = type("BoundHandler", (Handler,), {"service": service})
+    httpd = ThreadingHTTPServer((config.bind, config.port), handler)
+    httpd.daemon_threads = True
+    return httpd
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="iBM Lab reagents cloud API")
+    parser.add_argument("--config", default="config.json", help="path to config.json")
+    args = parser.parse_args(argv)
+    try:
+        config = Config(args.config)
+    except ConfigError as error:
+        print("配置错误：%s" % error, file=sys.stderr)
+        return 2
+    httpd = build_server(config)
+    print("listening on %s:%d (lab=%s)" % (config.bind, config.port, config.lab_name), file=sys.stderr, flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
