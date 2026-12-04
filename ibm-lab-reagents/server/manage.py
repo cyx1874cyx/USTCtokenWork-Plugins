@@ -18,7 +18,11 @@ def config_path(directory):
 
 
 def allowlist_path(directory):
-    return Path(directory).resolve() / ALLOWLIST_NAME
+    directory = Path(directory).resolve()
+    config = read_json(config_path(directory), {})
+    relative = str(config.get("allowlistFile") or ALLOWLIST_NAME)
+    path = Path(relative)
+    return path if path.is_absolute() else (directory / path)
 
 
 def write_json(path, data):

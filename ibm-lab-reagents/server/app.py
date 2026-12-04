@@ -31,6 +31,7 @@ ID_KEYS = ("id", "ID", "编号", "试剂编号", "货号")
 LOCATION_KEYS = ("位置", "存放位置", "库位", "location", "存储位置")
 STATUS_KEYS = ("数量", "库存", "库存数量", "status", "quantity", "余量")
 CAS_KEYS = ("CAS", "CAS号", "cas", "CAS No.", "CASNo")
+SPEC_KEYS = ("规格", "包装", "规格型号", "规格/包装", "spec", "package", "size")
 
 
 def _now():
@@ -258,15 +259,24 @@ class Inventory:
         if not values:
             return None
         title = _pick(values, TITLE_KEYS) or next(iter(values.values()))
-        record_id = _pick(values, ID_KEYS) or "row-%d" % (index + 1)
+        explicit_id = _pick(values, ID_KEYS)
+        cas = _pick(values, CAS_KEYS)
+        spec = _pick(values, SPEC_KEYS)
+        if explicit_id:
+            record_id = explicit_id
+            stable_key = "cloud:" + explicit_id
+        else:
+            stem = "\u0001".join((title, cas, spec))
+            digest = hashlib.sha256(stem.encode("utf-8")).hexdigest()[:16]
+            record_id = digest
+            stable_key = "cloud:" + digest
         location = _pick(values, LOCATION_KEYS)
         status = _pick(values, STATUS_KEYS)
-        cas = _pick(values, CAS_KEYS)
         badges = [{"label": "CAS", "value": cas}] if cas else []
         fields = [{"label": label, "value": value} for label, value in values.items()]
         return {
             "id": record_id,
-            "stableKey": "cloud:" + record_id,
+            "stableKey": stable_key,
             "sourceLabel": "实验室云端库存",
             "fileName": self.path.name,
             "sheet": "云端库存",

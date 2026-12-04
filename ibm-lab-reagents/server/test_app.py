@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import app  # noqa: E402
+import manage  # noqa: E402
 
 
 def write_json(path, data):
@@ -195,13 +196,30 @@ class CloudApiTests(unittest.TestCase):
     def test_ids_accept_stable_keys_and_empty_list(self):
         _, match, _ = self.harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
         headers = {"Authorization": "Bearer " + match["accessToken"]}
-        status, result, _ = self.harness.request("POST", "/search", {"ids": ["cloud:row-1"]}, headers)
+        status, all_records, _ = self.harness.request("POST", "/search", {}, headers)
+        ethanol = next(record for record in all_records["records"] if record["title"] == "无水乙醇")
+        self.assertTrue(ethanol["stableKey"].startswith("cloud:"))
+        self.assertNotIn("row-", ethanol["stableKey"])
+        status, result, _ = self.harness.request("POST", "/search", {"ids": [ethanol["stableKey"]]}, headers)
         self.assertEqual(status, 200)
         self.assertEqual(result["total"], 1)
         self.assertEqual(result["records"][0]["title"], "无水乙醇")
         status, result, _ = self.harness.request("POST", "/search", {"ids": []}, headers)
         self.assertEqual(status, 200)
         self.assertEqual(result["total"], 0)
+
+    def test_stable_key_survives_row_reorder(self):
+        _, match, _ = self.harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+        headers = {"Authorization": "Bearer " + match["accessToken"]}
+        _, before, _ = self.harness.request("POST", "/search", {"query": "乙醇"}, headers)
+        key_before = before["records"][0]["stableKey"]
+        self.harness.config.inventory_file.write_text(
+            "名称,规格,CAS,数量,存放位置\n甲醇,HPLC 1L,67-56-1,2 瓶,通风柜-B\n"
+            "无水乙醇,AR 500mL,64-17-5,3 瓶,防爆柜-1层\n丙酮,HPLC 1L,67-64-1,1 瓶,通风柜-A\n",
+            encoding="utf-8-sig",
+        )
+        _, after, _ = self.harness.request("POST", "/search", {"query": "乙醇"}, headers)
+        self.assertEqual(after["records"][0]["stableKey"], key_before)
 
     def test_gid_only_member_can_search(self):
         harness = ServerHarness(Path(self.tmp.name) / "gid", allowlist=[
@@ -217,6 +235,12 @@ class CloudApiTests(unittest.TestCase):
             self.assertEqual(result["total"], 2)
         finally:
             harness.close()
+
+    def test_manage_uses_configured_allowlist(self):
+        root = Path(self.tmp.name) / "managed"
+        root.mkdir()
+        write_json(root / "config.json", {"allowlistFile": "members/actual.json"})
+        self.assertEqual(manage.allowlist_path(root), root / "members" / "actual.json")
 
     def test_cors_preflight(self):
         status, _, headers = self.harness.request("OPTIONS", "/auth/match", headers={"Origin": "http://localhost"})
