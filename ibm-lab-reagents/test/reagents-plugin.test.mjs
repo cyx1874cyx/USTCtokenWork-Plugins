@@ -604,6 +604,26 @@ test("云端检索透传 sourceId 并返回 Excel 文件来源列表", async () 
 	}
 });
 
+test("旧版云端服务端未识别 stockLevel 时明确提示升级", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-cloud-stock-legacy-"));
+	try {
+		const provider = new LabCloudProvider(dir, {
+			fetchImpl: async url => {
+				if (url.endsWith("/auth/match")) {
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存" }) };
+				}
+				return { ok: true, status: 200, json: async () => ({ total: 2, records: [{ id: "cloud-1", title: "A", statusText: "1 瓶" }, { id: "cloud-2", title: "B", statusText: "5 瓶" }] }) };
+			}
+		});
+		await assert.rejects(
+			() => provider.search({ userName: "张三", stockLevel: "low" }),
+			/不支持库存状态筛选.*升级/
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("浏览器重复上传同名清单保留相同收藏 stableKey（不受随机存储前缀影响）", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-upload-key-"));
 	try {

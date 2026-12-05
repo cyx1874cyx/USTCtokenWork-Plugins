@@ -376,9 +376,14 @@ export class LabCloudProvider {
 			throw new Error(`实验室云端库存检索失败：HTTP ${response.status}`);
 		}
 		const payload = await response.json();
-		const records = Array.isArray(payload?.records)
-			? payload.records.map((row, index) => normalizeCloudRecord(row, index, this.lowStockThreshold))
-			: [];
+		const rawRecords = Array.isArray(payload?.records) ? payload.records : [];
+		const requestedStock = String(stockLevel || "").trim();
+		// 旧版服务端不会识别 stockLevel：记录里也没有 stockLevel 字段。此时必须显式提示，
+		// 不能返回未筛选的结果，否则“低库存”等筛选会展示正常/用尽条目。
+		if (requestedStock && rawRecords.length > 0 && rawRecords.every(row => !row || row.stockLevel === undefined || row.stockLevel === null || row.stockLevel === "")) {
+			throw new Error("当前实验室库存服务器版本不支持库存状态筛选，请升级服务器后重试");
+		}
+		const records = rawRecords.map((row, index) => normalizeCloudRecord(row, index, this.lowStockThreshold));
 		return {
 			mode: "cloud",
 			labName: String(payload?.labName || auth.labName),
