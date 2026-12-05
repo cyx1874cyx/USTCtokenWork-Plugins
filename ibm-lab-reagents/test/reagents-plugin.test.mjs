@@ -265,6 +265,16 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(afterShift.records[0].title, "重组蛋白 A");
 		assert.equal(afterShift.records[0].row, 3);
 
+		const cleared = await service.search({
+			op: "update_schema",
+			sourceId: imported.sourceId,
+			schema: { titleColumn: imported.columns[1], badgeColumns: [], filterColumns: [] }
+		});
+		assert.deepEqual(cleared.schema.badgeColumns, []);
+		assert.deepEqual(cleared.schema.filterColumns, []);
+		const afterClear = await service.search({ sourceId: imported.sourceId });
+		assert.deepEqual(afterClear.availableFilters, []);
+
 		const opened = await service.openSource({ id: imported.sourceId });
 		assert.deepEqual(opened, { opened: true, path: xlsxPath });
 		assert.deepEqual(openedPaths, [xlsxPath]);
@@ -310,6 +320,44 @@ test("解析诊断会标记 CAS 日期并返回 warnings", async () => {
 	assert.equal(parsed.records[0].casAsDate, true);
 	assert.equal(parsed.records[1].casAsDate, undefined);
 	assert.match(parsed.warnings.join("\n"), /CAS 列有 1 个单元格被 Excel 识别为日期/);
+});
+
+test("Agent 探索期间保存的手动映射不会被过期结果覆盖", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-schema-race-"));
+	try {
+		const xlsxPath = join(dir, "race.xlsx");
+		writeFileSync(xlsxPath, await createCustomWorkbookBuffer(false));
+		let imported;
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			explorer: async () => {
+				await service.search({
+					op: "update_schema",
+					sourceId: imported.sourceId,
+					schema: { titleColumn: imported.columns[1], badgeColumns: [], filterColumns: [] }
+				});
+				return {
+					upgraded: true,
+					reason: "ok",
+					schema: {
+						mode: "agent",
+						titleColumn: imported.columns[0],
+						badgeColumns: [imported.columns[0]],
+						filterColumns: [imported.columns[2]]
+					}
+				};
+			}
+		});
+		imported = await service.chooseSource({ path: xlsxPath });
+		const explored = await service.search({ op: "explore_schema", sourceId: imported.sourceId });
+		assert.equal(explored.upgraded, false);
+		assert.equal(explored.reason, "schema-changed");
+		const latest = await service.search({ sourceId: imported.sourceId });
+		assert.equal(latest.sources[0].schema.mode, "manual");
+		assert.deepEqual(latest.sources[0].schema.badgeColumns, []);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("旧版三分类 id 的 choose_source 仍映射为中文来源标签", async () => {
