@@ -49378,11 +49378,13 @@ function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, mi
   const [snapshot, setSnapshot] = (0, import_react20.useState)({ tasks: [], revision: null, error: "" });
   const [now, setNow] = (0, import_react20.useState)(() => Date.now());
   const alive = (0, import_react20.useRef)(true);
+  const sequence = (0, import_react20.useRef)(0);
   const refresh = (0, import_react20.useCallback)(async () => {
     if (!projectId || !call) return null;
+    const current = ++sequence.current;
     try {
-      const result = await call("literature_task_progress", { request: { projectId } });
-      if (!alive.current) return null;
+      const result = await call("literature_task_progress", { projectId });
+      if (!alive.current || current !== sequence.current) return null;
       const next = {
         tasks: Array.isArray(result?.tasks) ? result.tasks : [],
         revision: result?.revision ?? null,
@@ -49391,7 +49393,7 @@ function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, mi
       setSnapshot(next);
       return next;
     } catch (error) {
-      if (alive.current) setSnapshot((previous) => ({ ...previous, error: error?.message ?? String(error) }));
+      if (alive.current && current === sequence.current) setSnapshot((previous) => ({ ...previous, error: error?.message ?? String(error) }));
       return null;
     }
   }, [projectId, call]);
@@ -49401,6 +49403,10 @@ function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, mi
       alive.current = false;
     };
   }, []);
+  (0, import_react20.useEffect)(() => {
+    sequence.current += 1;
+    setSnapshot({ tasks: [], revision: null, error: "" });
+  }, [projectId]);
   (0, import_react20.useEffect)(() => {
     if (!projectId || !call || !active) return void 0;
     let cancelled = false;
