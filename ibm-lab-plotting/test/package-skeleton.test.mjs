@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { SUBPLUGIN_REGISTRY } from "../../.github/release/build-assets.mjs";
+
+const root = new URL("../", import.meta.url);
+const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
+const path = (relative) => fileURLToPath(new URL(relative, root));
+const source = (relative) => readFileSync(path(relative), "utf8");
+
+const PACKAGE_NAME = "@ibm-lab/plotting";
+const SELF_SPECIFIERS = [
+	PACKAGE_NAME,
+	`${PACKAGE_NAME}/plot-records`,
+	`${PACKAGE_NAME}/plot/index`,
+	`${PACKAGE_NAME}/plot/models`,
+	`${PACKAGE_NAME}/plot/workspace`,
+	`${PACKAGE_NAME}/plot/editor`,
+	`${PACKAGE_NAME}/plot/image`,
+	`${PACKAGE_NAME}/plot/layout`,
+	`${PACKAGE_NAME}/plot/refinement`,
+	`${PACKAGE_NAME}/plot/consistency`,
+	`${PACKAGE_NAME}/origin-mcp`,
+	`${PACKAGE_NAME}/tools`,
+	`${PACKAGE_NAME}/cordis.patch.yml`,
+	`${PACKAGE_NAME}/client`,
+	`${PACKAGE_NAME}/package.json`
+];
+
+test("包身份与版本", () => {
+	assert.equal(pkg.name, PACKAGE_NAME);
+	assert.equal(pkg.version, "0.1.0");
+	assert.equal(pkg.private, true);
+	assert.equal(pkg.type, "module");
+	assert.equal(pkg.main, "./lib/index.js");
+	assert.equal(pkg.dsh?.bundle?.patch?.[0], "./cordis.patch.yml");
+});
+
+test("peerDependencies 锁定母插件与宿主运行时兼容范围", () => {
+	assert.equal(pkg.peerDependencies["dsh-lab-agent"], ">=0.10.0-preview.1 <0.11.0");
+	assert.equal(pkg.peerDependencies["@deepseek-ai/cordis"], "^4.0.4");
+	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-tools"], "*");
+	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-llm"], "*");
+	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-mcp-client"], "*");
+	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-storage-domain"], "*");
+	assert.equal(pkg.dependencies.zod, "^4.0.0");
+});
+
+test("exports 预留 E2/E3 计划入口", () => {
+	assert.equal(pkg.exports["."], "./lib/index.js");
+	assert.equal(pkg.exports["./plot-records"], "./lib/plot-records.js");
+	assert.equal(pkg.exports["./plot/*"], "./src/plot/*.js");
+	assert.equal(pkg.exports["./origin-mcp"], "./lib/origin-mcp.js");
+	assert.equal(pkg.exports["./tools"], "./lib/plotting-tool.js");
+	assert.equal(pkg.exports["./cordis.patch.yml"], "./cordis.patch.yml");
+	assert.equal(pkg.exports["./client"], "./client/index.js");
+	assert.equal(pkg.exports["./package.json"], "./package.json");
+});
+
+test("导出目标与构建入口文件存在", () => {
+	for (const relative of [
+		"./lib/index.js",
+		"./lib/plot-records.js",
+		"./lib/origin-mcp.js",
+		"./lib/plotting-tool.js",
+		"./src/plot/index.js",
+		"./cordis.patch.yml",
+		"./client/index.js",
+		"./client/src/entry.js",
+		"./scripts/build-client.mjs",
+		"./package.json"
+	]) {
+		assert.equal(existsSync(path(relative)), true, `缺少 ${relative}`);
+	}
+});
+
+test("包自引用可解析", () => {
+	for (const specifier of SELF_SPECIFIERS) {
+		const resolved = fileURLToPath(import.meta.resolve(specifier));
+		assert.equal(existsSync(resolved), true, `${specifier} 未解析到文件：${resolved}`);
+	}
+});
+
+test("客户端产物符合单文件注册契约", () => {
+	const bundle = source("./client/index.js");
+	assert.match(bundle, /__ModuleLoader__\.load\s*\(/);
+	assert.ok(bundle.includes(JSON.stringify(PACKAGE_NAME)));
+	assert.ok(bundle.includes("exports.apply = apply"));
+	assert.ok(bundle.includes("exports.inject = inject"));
+});
+
+test("包入口已切换到 E3 前端迁移阶段", async () => {
+	const entry = await import("../lib/index.js");
+	assert.equal(entry.name, "lab-plotting");
+	assert.deepEqual(entry.inject, []);
+	assert.equal(typeof entry.apply, "function");
+	assert.equal(entry.PLOTTING_PACKAGE.stage, "E3-client");
+
+	assert.match(source("./lib/plot-records.js"), /class LabPlotRecordsService/);
+	assert.match(source("./lib/plot-workspace.js"), /plotWorkspaceMethods/);
+	assert.match(source("./lib/plot-images.js"), /plotImageMethods/);
+	assert.match(source("./lib/plot-layouts.js"), /plotLayoutMethods/);
+	assert.match(source("./lib/plotting-tool.js"), /registerPlotEditorTools/);
+	assert.match(source("./lib/origin-mcp.js"), /export async function apply/);
+	assert.match(source("./src/plot/models.js"), /plotRecordSchema/);
+	assert.match(source("./src/plot/workspace.js"), /plotSpecSchema/);
+	assert.match(source("./client/src/components-plotting.js"), /export function PlottingPanel/);
+	assert.match(source("./client/src/entry.js"), /registerWorkbenchModule/);
+});
+
+test("Cordis patch 只挂空插件，不提前挂业务入口", () => {
+	const patch = source("./cordis.patch.yml");
+	assert.match(patch, /id:\s*lab-plotting/);
+	assert.match(patch, /name:\s*'@ibm-lab\/plotting'/);
+	assert.doesNotMatch(patch, /plot-records|origin-mcp|plotting-tool/);
+});
+
+test("与发布登记和插件开关保持一致", () => {
+	const spec = SUBPLUGIN_REGISTRY.plotting;
+	assert.equal(spec.dir, "ibm-lab-plotting");
+	assert.equal(spec.package, PACKAGE_NAME);
+	assert.equal(spec.tgzPrefix, "ibm-lab-plotting");
+
+	const release = source("../.github/workflows/release.yml");
+	assert.match(release, /plotting-v\*-tokenworks/);
+	assert.match(release, /^\s+-\s+plotting\s*$/m);
+
+	const settings = source("../dsh-lab-agent/lib/plugin-settings.js");
+	assert.match(settings, /id:\s*"plotting",[^\n]*package:\s*"@ibm-lab\/plotting"/);
+
+	const ci = source("../.github/workflows/ci.yml");
+	assert.match(ci, /package:\s*\[[^\]]*ibm-lab-plotting[^\]]*\]/);
+});
