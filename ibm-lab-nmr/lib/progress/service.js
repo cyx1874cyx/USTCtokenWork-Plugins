@@ -19,13 +19,65 @@ function writeJson(res, status, value) {
 	res.end(JSON.stringify(value));
 }
 
+function readBody(req, limit = 64 * 1024) {
+	return new Promise((resolve, reject) => {
+		let size = 0;
+		const chunks = [];
+		req.on("data", (chunk) => {
+			size += chunk.length;
+			if (size > limit) {
+				reject(new Error("请求体过大"));
+				return;
+			}
+			chunks.push(chunk);
+		});
+		req.on("end", () => {
+			try {
+				resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {});
+			} catch {
+				reject(new Error("请求体不是有效 JSON"));
+			}
+		});
+		req.on("error", reject);
+	});
+}
+
 /** 路由处理单独导出，便于在不启动 Cordis 的情况下测试。 */
 export async function handleNmrProgress(service, req, res) {
-	if (req.method && req.method !== "GET") {
-		writeJson(res, 405, { ok: false, schema: NMR_PROGRESS_SCHEMA, error: "仅支持 GET" });
+	const url = new URL(req.url ?? NMR_PROGRESS_PATH, "http://localhost");
+	const pathname = url.pathname.replace(/\/+$/, "");
+	if (req.method === "POST") {
+		if (pathname === NMR_PROGRESS_PATH) {
+			writeJson(res, 405, { ok: false, schema: NMR_PROGRESS_SCHEMA, error: "进度查询仅支持 GET" });
+			return;
+		}
+		if (!pathname.endsWith("/cancel")) {
+			writeJson(res, 404, { ok: false, schema: NMR_PROGRESS_SCHEMA, error: "未知进度操作" });
+			return;
+		}
+		let body;
+		try {
+			body = await readBody(req);
+		} catch (error) {
+			writeJson(res, 400, { ok: false, schema: NMR_PROGRESS_SCHEMA, error: error.message });
+			return;
+		}
+		if (!body.projectId || !body.taskId) {
+			writeJson(res, 400, { ok: false, schema: NMR_PROGRESS_SCHEMA, error: "缺少 projectId 或 taskId" });
+			return;
+		}
+		try {
+			const task = await service.cancelNmrTask(body);
+			writeJson(res, 200, { ok: true, schema: NMR_PROGRESS_SCHEMA, task });
+		} catch (error) {
+			writeJson(res, 400, { ok: false, schema: NMR_PROGRESS_SCHEMA, error: error?.message || "取消失败" });
+		}
 		return;
 	}
-	const url = new URL(req.url ?? NMR_PROGRESS_PATH, "http://localhost");
+	if (req.method && req.method !== "GET") {
+		writeJson(res, 405, { ok: false, schema: NMR_PROGRESS_SCHEMA, error: "仅支持 GET/POST" });
+		return;
+	}
 	const projectId = url.searchParams.get("projectId") || "";
 	if (!projectId) {
 		writeJson(res, 400, { ok: false, schema: NMR_PROGRESS_SCHEMA, error: "缺少 projectId" });
@@ -105,6 +157,11 @@ export class LabNmrProgressService extends Service {
 			operations: standalone,
 			...(events ? { events: events.events, latestSequence: events.latestSequence } : {})
 		};
+	}
+
+	async cancelNmrTask({ projectId, taskId, attempt, kind, jobId } = {}) {
+		if (!this.hasProject(projectId)) throw new Error("课题不存在");
+		return this.tasksService().cancelNmr(taskId, projectId, attempt, { scope: kind, jobId });
 	}
 
 	begin(input) {

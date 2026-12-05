@@ -16,7 +16,7 @@ import {NmrSimulationSettings} from './nmr-simulation-settings.js';
 import {NmrDeleteDialog} from './nmr-delete-dialog.js';
 import {isNmrData,isNmrStructure,nmrDropFiles} from './nmr-files.js';
 import {useMnovaStatus} from './use-mnova-status.js';
-import {useNmrProgress} from './progress/use-nmr-progress.js';
+import {cancelNmrProgress,useNmrProgress} from './progress/use-nmr-progress.js';
 import {NmrProgressTray} from './progress/nmr-progress.js';
 
 const dataDrag=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
@@ -126,7 +126,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  const rows=[...tasks,...nmrRows.filter(row=>!tasks.some(task=>task.id===row.id)).map(row=>({...row,status:row.status==='prepared'?'completed':row.status,artifacts:{spectrum:row.spectrumPath?{path:row.spectrumPath}:undefined,report:row.reportPath?{path:row.reportPath}:undefined}}))];
  const progressRow=entry=>rows.find(row=>row.id===entry.refs?.taskId);
  const cancelProgress=entry=>{const row=progressRow(entry);if(!row)return;return run(async()=>{
-  await call('characterization_nmr_cancel',{request:{projectId,taskId:row.id,attempt:row.attempt}});
+  await cancelNmrProgress(projectId,entry,row.attempt);
   await Promise.all([refresh(),progress.refresh()]);
  },'停止核磁任务');};
  const retryProgress=entry=>{const row=progressRow(entry);if(!row)return;
@@ -167,7 +167,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  ['draft','failed','queued','running'].includes(row.status)?h('button',{className:'ib-nmr-analysis','data-active':['queued','running'].includes(row.status)?'true':'false',disabled:busy||(!['queued','running'].includes(row.status)&&!mnova.canUseMnova),
   title:['queued','running'].includes(row.status)?'单击终止分析':mnova.canUseMnova?'开始分析':'未检测到 Mnova，无法开始分析',
   onClick:()=>void run(async()=>{
-   if(['queued','running'].includes(row.status)){await call('characterization_nmr_cancel',{request:{projectId,taskId:row.id,attempt:row.attempt}});await refresh();await progress.refresh();}
+   if(['queued','running'].includes(row.status)){await cancelNmrProgress(projectId,{kind:'nmr-task',refs:{taskId:row.id}},row.attempt);await refresh();await progress.refresh();}
    else if(!row.inputPath||!row.structurePath&&!row.compound?.smiles)setForm(newForm(row));
    else await start(row);
   },['queued','running'].includes(row.status)?'停止核磁分析':'启动核磁分析')},['queued','running'].includes(row.status)?h(SpinSvg,null):null,['queued','running'].includes(row.status)?(stageFor(row.id)||'正在分析'):'开始分析'):h('small',null,row.status==='completed'?'已完成':row.status),

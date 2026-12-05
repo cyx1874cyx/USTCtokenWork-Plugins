@@ -23,7 +23,7 @@ import { saveNmrDraft, nmrStructureSource, nmrOpenPath, nmrFolderPath, NMR_STRUC
 import { createNmrSimulation, listNmrSimulations, registerSimulationMnova, simulationStructure } from "./nmr-simulation.js";
 import { runMnova, runSyntheticNmrFid } from "./mnova-runtime.js";
 import { combineSignals } from "./abort.js";
-import { nmrCancelPlan } from "./progress/cancel.js";
+import { nmrCancelPlan, SIMULATION_PROGRESS_KINDS, TASK_PROGRESS_KINDS } from "./progress/cancel.js";
 import { stagePlan } from "./progress/model.js";
 import { canTransitionSimulation } from "./progress/simulation-state.js";
 
@@ -248,25 +248,26 @@ export class LabNmrTasksService extends Service {
 		});
 	}
 
-	async cancelNmr(id, projectId, attempt) {
+	async cancelNmr(id, projectId, attempt, options = {}) {
 		return this.serial(id, async () => {
 			const row = this.get(id, projectId);
 			if (row.attempt !== attempt) throw new Error("过期的任务尝试");
 			if (row.kind !== "nmr") throw new Error("该任务不是核磁任务");
-			const plan = nmrCancelPlan(row, nowIso());
+			const plan = nmrCancelPlan(row, nowIso(), options);
+			if (plan.stale) throw new Error("模拟任务已过期或不属于当前尝试");
 			if (!plan.active) return row;
 			const progress = this.progressService();
 			if (plan.taskActive) {
 				progress?.cancelTask(projectId, {
 					taskId: id,
-					kinds: ["import", "preflight", "process", "prepare", "annotate"],
+					kinds: TASK_PROGRESS_KINDS,
 					reason: "用户已停止核磁分析"
 				});
 				const agent = row.sessionId ? this.ctx.get("agents")?.get(row.sessionId) : undefined;
 				agent?.cancel({ kind: "user" });
 			}
 			if (plan.simulationActive) {
-				progress?.cancelTask(projectId, { taskId: id, kinds: ["simulation"], reason: "用户已停止模拟谱" });
+				progress?.cancelTask(projectId, { taskId: id, kinds: SIMULATION_PROGRESS_KINDS, reason: "用户已停止模拟谱" });
 			}
 			const next = taskSchema.parse({ ...row, ...plan.patch });
 			await this.requireTable().put(id, next);

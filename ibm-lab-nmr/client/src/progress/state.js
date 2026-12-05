@@ -76,6 +76,17 @@ export function activeProgressForTask(snapshot, taskId, kind) {
 	return visibleProgress(snapshot).find((entry) => entry.refs?.taskId === taskId && (!kind || entry.kind === kind));
 }
 
+/** 取消请求体：kind/jobId 用于只停止用户点中的进度条目。 */
+export function cancelNmrRequest(entry, projectId, attempt) {
+	return {
+		projectId,
+		taskId: entry?.refs?.taskId,
+		attempt,
+		kind: entry?.kind,
+		jobId: entry?.refs?.jobId
+	};
+}
+
 export function elapsedLabel(entry, now = Date.now()) {
 	const start = Date.parse(entry?.startedAt ?? entry?.updatedAt ?? "");
 	if (!Number.isFinite(start)) return "";

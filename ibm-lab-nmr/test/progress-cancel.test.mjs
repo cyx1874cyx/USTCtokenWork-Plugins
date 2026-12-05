@@ -35,6 +35,48 @@ test("模拟取消只标记 simulationJob，不影响已完成的分析", () => 
 	assert.deepEqual(plan.kinds, ["simulation"]);
 });
 
+test("只取消模拟谱时不重置分析，也不改变 attempt", () => {
+	const row = {
+		status: "running",
+		attempt: 3,
+		sessionId: "sess-3",
+		simulationJob: { id: "job-3", status: "running", attempt: 1, parameters: {} }
+	};
+	const plan = nmrCancelPlan(row, "2026-12-05T12:00:00.000Z", { scope: "nmr-simulation", jobId: "job-3" });
+	assert.equal(plan.active, true);
+	assert.equal(plan.taskActive, false);
+	assert.equal(plan.simulationActive, true);
+	assert.equal(plan.patch.status, undefined);
+	assert.equal(plan.patch.attempt, undefined);
+	assert.equal(plan.patch.simulationJob.status, "cancelled");
+	assert.deepEqual(plan.kinds, ["simulation"]);
+});
+
+test("只取消分析时保留模拟谱继续运行", () => {
+	const row = {
+		status: "running",
+		attempt: 3,
+		simulationJob: { id: "job-3", status: "running", attempt: 1, parameters: {} }
+	};
+	const plan = nmrCancelPlan(row, "2026-12-05T12:00:00.000Z", { scope: "nmr-task" });
+	assert.equal(plan.taskActive, true);
+	assert.equal(plan.simulationActive, false);
+	assert.equal(plan.patch.status, "draft");
+	assert.equal(plan.patch.attempt, 4);
+	assert.equal(plan.patch.simulationJob, undefined);
+	assert.ok(!plan.kinds.includes("simulation"));
+});
+
+test("模拟 jobId 不匹配时拒绝取消", () => {
+	const plan = nmrCancelPlan({
+		status: "completed",
+		attempt: 1,
+		simulationJob: { id: "job-new", status: "running", attempt: 1, parameters: {} }
+	}, undefined, { scope: "nmr-simulation", jobId: "job-old" });
+	assert.equal(plan.active, false);
+	assert.equal(plan.stale, true);
+});
+
 test("任务与模拟同时运行时都取消，attempt 只增加一次", () => {
 	const plan = nmrCancelPlan({
 		status: "running",

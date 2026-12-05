@@ -3129,6 +3129,15 @@ function progressSessionId(entry) {
 function visibleProgress(snapshot) {
   return (snapshot?.tasks ?? []).filter((entry) => entry.visible !== false);
 }
+function cancelNmrRequest(entry, projectId, attempt) {
+  return {
+    projectId,
+    taskId: entry?.refs?.taskId,
+    attempt,
+    kind: entry?.kind,
+    jobId: entry?.refs?.jobId
+  };
+}
 function elapsedLabel(entry, now = Date.now()) {
   const start = Date.parse(entry?.startedAt ?? entry?.updatedAt ?? "");
   if (!Number.isFinite(start)) return "";
@@ -3139,6 +3148,16 @@ function elapsedLabel(entry, now = Date.now()) {
 }
 
 // client/src/progress/use-nmr-progress.js
+async function cancelNmrProgress(projectId, entry, attempt) {
+  const response = await fetch(`${NMR_PROGRESS_URL}/cancel`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(cancelNmrRequest(entry, projectId, attempt))
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.error || `取消接口返回 ${response.status}`);
+  return data?.task;
+}
 async function readNmrProgress(projectId, { after, signal } = {}) {
   const params = new URLSearchParams({ projectId });
   if (after !== void 0) params.set("after", String(after));
@@ -3517,7 +3536,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     const row = progressRow(entry);
     if (!row) return;
     return run(async () => {
-      await call("characterization_nmr_cancel", { request: { projectId, taskId: row.id, attempt: row.attempt } });
+      await cancelNmrProgress(projectId, entry, row.attempt);
       await Promise.all([refresh(), progress.refresh()]);
     }, "停止核磁任务");
   };
@@ -3639,7 +3658,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
           title: ["queued", "running"].includes(row.status) ? "单击终止分析" : mnova.canUseMnova ? "开始分析" : "未检测到 Mnova，无法开始分析",
           onClick: () => void run(async () => {
             if (["queued", "running"].includes(row.status)) {
-              await call("characterization_nmr_cancel", { request: { projectId, taskId: row.id, attempt: row.attempt } });
+              await cancelNmrProgress(projectId, { kind: "nmr-task", refs: { taskId: row.id } }, row.attempt);
               await refresh();
               await progress.refresh();
             } else if (!row.inputPath || !row.structurePath && !row.compound?.smiles) setForm(newForm(row));

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import { test } from "node:test";
 import { NmrProgressRegistry } from "../lib/progress/registry.js";
 import { LabNmrProgressService, handleNmrProgress } from "../lib/progress/service.js";
@@ -7,16 +8,23 @@ const now = Date.parse("2026-12-05T12:00:00.000Z");
 
 function fakeService(rows = []) {
 	const registry = new NmrProgressRegistry({ now: () => now, idFactory: (() => { let n = 0; return () => `op-${++n}`; })(), epoch: "e" });
+	const calls = [];
 	const service = Object.create(LabNmrProgressService.prototype);
 	service.registry = registry;
 	service.ctx = {
 		get(name) {
 			if (name === "ibmCore") return { getProject: (id) => (id === "proj-1" ? { id } : null) };
-			if (name === "labNmrTasks") return { list: () => rows };
+			if (name === "labNmrTasks") return {
+				list: () => rows,
+				cancelNmr: async (...args) => {
+					calls.push(args);
+					return { id: args[0], projectId: args[1], status: "draft" };
+				}
+			};
 			return undefined;
 		}
 	};
-	return { service, registry };
+	return { service, registry, calls };
 }
 
 function response() {
@@ -27,6 +35,13 @@ function response() {
 		writeHead(status, headers) { this.status = status; this.headers = headers; this.headersSent = true; },
 		end(body) { this.body = body; }
 	};
+}
+
+function request(body, { method = "POST", url = "/api/lab-nmr-progress/cancel" } = {}) {
+	const stream = Readable.from([Buffer.from(JSON.stringify(body))]);
+	stream.method = method;
+	stream.url = url;
+	return stream;
 }
 
 test("快照合并任务阶段并保留未挂任务的独立操作", async () => {
@@ -84,6 +99,30 @@ test("进度路由校验 projectId、方法和课题存在性", async () => {
 	assert.equal(payload.ok, true);
 	assert.equal(payload.projectId, "proj-1");
 	assert.equal(payload.schema, "ibm-lab-nmr/progress/v1");
+});
+
+test("取消路由按 kind/jobId 只停止选中的进度条目", async () => {
+	const { service, calls } = fakeService([]);
+	const ok = response();
+	await handleNmrProgress(service, request({
+		projectId: "proj-1",
+		taskId: "task-1",
+		attempt: 2,
+		kind: "nmr-simulation",
+		jobId: "job-1"
+	}), ok);
+	assert.equal(ok.status, 200);
+	assert.equal(JSON.parse(ok.body).ok, true);
+	assert.deepEqual(calls[0], ["task-1", "proj-1", 2, { scope: "nmr-simulation", jobId: "job-1" }]);
+
+	const missing = response();
+	await handleNmrProgress(service, request({ projectId: "proj-1" }), missing);
+	assert.equal(missing.status, 400);
+	assert.match(missing.body, /taskId/);
+
+	const unknownPath = response();
+	await handleNmrProgress(service, request({ projectId: "proj-1", taskId: "task-1" }, { url: "/api/lab-nmr-progress/other" }), unknownPath);
+	assert.equal(unknownPath.status, 404);
 });
 
 test("独立操作结束一段时间后从快照消失", async () => {

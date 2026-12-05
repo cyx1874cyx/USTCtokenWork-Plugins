@@ -1,19 +1,36 @@
 /**
  * 取消语义的纯计算：任务分析与模拟谱可以独立取消。
  * 任务取消回到 draft 并递增 attempt；模拟取消只标记 simulationJob。
+ *
+ * scope:
+ *   - undefined：兼容旧入口，同时取消该行所有活动操作；
+ *   - "task"/"nmr-task"：只取消分析，不动模拟谱；
+ *   - "simulation"/"nmr-simulation"：只取消模拟谱，不动分析。
  */
 export const TASK_PROGRESS_KINDS = Object.freeze(["import", "preflight", "process", "prepare", "annotate"]);
 export const SIMULATION_PROGRESS_KINDS = Object.freeze(["simulation"]);
 
-export function nmrCancelPlan(row, now = new Date().toISOString()) {
+function normalizeScope(scope) {
+	if (scope === "nmr-task" || scope === "task") return "task";
+	if (scope === "nmr-simulation" || scope === "simulation") return "simulation";
+	return undefined;
+}
+
+export function nmrCancelPlan(row, now = new Date().toISOString(), { scope, jobId } = {}) {
+	const requested = normalizeScope(scope);
 	const taskActive = ["queued", "running"].includes(row?.status);
 	const simulationActive = ["queued", "running"].includes(row?.simulationJob?.status);
-	if (!taskActive && !simulationActive) {
-		return { active: false, taskActive: false, simulationActive: false, patch: {}, kinds: [] };
+	if (requested === "simulation" && jobId && row?.simulationJob?.id !== jobId) {
+		return { active: false, stale: true, taskActive: false, simulationActive: false, patch: {}, kinds: [] };
+	}
+	const cancelTask = taskActive && requested !== "simulation";
+	const cancelSimulation = simulationActive && requested !== "task";
+	if (!cancelTask && !cancelSimulation) {
+		return { active: false, stale: false, taskActive: false, simulationActive: false, patch: {}, kinds: [] };
 	}
 	const patch = { updatedAt: now };
 	const kinds = [];
-	if (taskActive) {
+	if (cancelTask) {
 		kinds.push(...TASK_PROGRESS_KINDS);
 		Object.assign(patch, {
 			status: "draft",
@@ -23,9 +40,16 @@ export function nmrCancelPlan(row, now = new Date().toISOString()) {
 			error: undefined
 		});
 	}
-	if (simulationActive) {
+	if (cancelSimulation) {
 		kinds.push(...SIMULATION_PROGRESS_KINDS);
 		patch.simulationJob = { ...row.simulationJob, status: "cancelled", error: undefined };
 	}
-	return { active: true, taskActive, simulationActive, patch, kinds };
+	return {
+		active: true,
+		stale: false,
+		taskActive: cancelTask,
+		simulationActive: cancelSimulation,
+		patch,
+		kinds
+	};
 }

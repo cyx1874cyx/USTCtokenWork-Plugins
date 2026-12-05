@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
 	NMR_PROGRESS_URL,
 	activeProgressForTask,
+	cancelNmrRequest,
 	canCancel,
 	canRetry,
 	elapsedLabel,
@@ -58,6 +59,19 @@ test("取消/重试与服务入口按任务与状态开放", () => {
 	assert.equal(canRetry(entry({ state: "failed", actions: { cancel: false, retry: true } })), true);
 	assert.equal(canRetry(entry()), false);
 	assert.equal(progressSessionId(entry()), "sess-1");
+});
+
+test("取消请求体携带条目类型与 jobId", () => {
+	assert.deepEqual(cancelNmrRequest(entry(), "proj-1", 2), {
+		projectId: "proj-1",
+		taskId: "task-1",
+		attempt: 2,
+		kind: "nmr-task",
+		jobId: undefined
+	});
+	const simulation = entry({ kind: "nmr-simulation", refs: { taskId: "task-1", jobId: "job-1" } });
+	assert.equal(cancelNmrRequest(simulation, "proj-1", 2).kind, "nmr-simulation");
+	assert.equal(cancelNmrRequest(simulation, "proj-1", 2).jobId, "job-1");
 });
 
 test("可见列表与按任务查找", () => {

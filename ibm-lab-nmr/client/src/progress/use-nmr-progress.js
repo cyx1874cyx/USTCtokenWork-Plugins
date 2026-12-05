@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NMR_PROGRESS_URL } from "./state.js";
+import { cancelNmrRequest, NMR_PROGRESS_URL } from "./state.js";
+
+/** 只取消选中的任务或模拟谱，不连带同一行的另一种活动操作。 */
+export async function cancelNmrProgress(projectId, entry, attempt) {
+	const response = await fetch(`${NMR_PROGRESS_URL}/cancel`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(cancelNmrRequest(entry, projectId, attempt))
+	});
+	const data = await response.json().catch(() => null);
+	if (!response.ok) throw new Error(data?.error || `取消接口返回 ${response.status}`);
+	return data?.task;
+}
 
 export async function readNmrProgress(projectId, { after, signal } = {}) {
 	const params = new URLSearchParams({ projectId });
