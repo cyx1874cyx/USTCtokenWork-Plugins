@@ -51382,14 +51382,35 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const retryProgressTask = async (task) => {
     switch (task.kind) {
       case "pdf-intake":
-      case "prepare-paper":
         await call("tasks_reading_pdf_retry", { request: { projectId, bundleId: task.refs?.bundleId } });
         notify?.("已重新触发文献识别");
         return;
+      case "prepare-paper": {
+        const bundle = bundles.find((row) => row.id === task.refs?.bundleId);
+        if (!bundle?.sourceMapPath && !bundle?.pdfPath) throw new Error("文献源文件缺失，无法重新解析");
+        await call("tasks_bundle_create", { request: { fields: { projectId, bundleId: bundle.id, sourceMapPath: bundle.sourceMapPath, pdfPath: bundle.sourceMapPath ? void 0 : bundle.pdfPath, title: bundle.title, doi: bundle.doi, journal: bundle.journal } } });
+        notify?.("已重新开始解析文献");
+        return;
+      }
       case "translation": {
         const req = { projectId, bundleId: task.refs?.bundleId, kind: task.refs?.kind === "si" ? "si" : "pdf" };
         const result = await call("tasks_translation_create", { request: req });
-        if (result?.translation?.status !== "completed" && !result?.readyToCompose) await onRequestArtifact?.(translationPrompt(req, result.translation.id), true, { ...req, translationId: result.translation.id });
+        const translation = result?.translation;
+        if (!translation?.id) throw new Error("翻译任务未能重新建立");
+        if (translation.status === "completed") {
+          notify?.("翻译已完成");
+          return;
+        }
+        if (result.readyToCompose) {
+          await call("tasks_translation_finish", { request: { ...req, translationId: translation.id } });
+          notify?.("已重新完成译文合成");
+          return;
+        }
+        if (result.reused) {
+          notify?.("翻译任务已在进行");
+          return;
+        }
+        await onRequestArtifact?.(translationPrompt(req, translation.id), true, { ...req, translationId: translation.id });
         notify?.("已重新启动翻译");
         return;
       }
