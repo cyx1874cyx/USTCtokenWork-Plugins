@@ -9,6 +9,8 @@ import {
 	formatReagentClipboardText,
 	formatSourceTime
 } from "./reagents-helpers.js";
+import { ReagentsOnboardingGuide } from "./reagents-onboarding-guide.js";
+import { markReagentsOnboardingDone, shouldAutoStartReagentsGuide } from "./reagents-onboarding-state.js";
 
 const CLOUD_SOURCE_ID = "lab-cloud";
 const SEARCH_DEBOUNCE_MS = 280;
@@ -200,6 +202,8 @@ function useTokenWorksIdentity(ctx) {
 export function ReagentPanel({ call, project, ctx }) {
 	const projectId = project?.id || "_lab";
 	const identity = useTokenWorksIdentity(ctx);
+	const panelRef = useRef(null);
+	const [guideOpen, setGuideOpen] = useState(() => shouldAutoStartReagentsGuide());
 
 	const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
 	const [sourceId, setSourceId] = useProjectViewValue("_lab", "reagents-source", "all");
@@ -540,6 +544,11 @@ export function ReagentPanel({ call, project, ctx }) {
 		}
 	};
 
+	const finishGuide = useCallback(() => {
+		markReagentsOnboardingDone();
+		setGuideOpen(false);
+	}, []);
+
 	const handleSaveMapping = async draft => {
 		const source = activeSource;
 		if (!source) {
@@ -625,6 +634,7 @@ export function ReagentPanel({ call, project, ctx }) {
 	}
 
 	return h("section", {
+		ref: panelRef,
 		className: `ib-reagents${dragging ? " is-dragging" : ""}`,
 		"aria-label": "试剂管理",
 		...dropHandlers
@@ -641,18 +651,25 @@ export function ReagentPanel({ call, project, ctx }) {
 					type: "button",
 					className: "ib-btn",
 					"data-primary": true,
+					"data-reagents-guide": "import",
 					onClick: () => void handlePickAndImport()
 				}, "导入 Excel 清单 (.xlsx)"),
 				h("button", {
 					type: "button",
 					className: "ib-btn ib-reagent-cloud-import",
+					"data-reagents-guide": "cloud",
 					disabled: cloudAuthChecking,
 					onClick: () => void handleCloudImport()
-				}, cloudAuthChecking ? "校验中…" : "从云端导入")),
+				}, cloudAuthChecking ? "校验中…" : "从云端导入"),
+				h("button", {
+					type: "button",
+					className: "ib-act",
+					onClick: () => setGuideOpen(true)
+				}, "查看指引")),
 			h("small", null, "支持同时导入多份表格；修改原 Excel 保存后自动同步")) : h("div", { className: "ib-reagent-workspace" },
 			// 搜索框行
 			h("div", { className: "ib-reagent-search" },
-				h("div", { className: "ib-reagent-search-line" },
+				h("div", { className: "ib-reagent-search-line", "data-reagents-guide": "search" },
 					h("input", {
 						id: "ib-reagent-query",
 						type: "search",
@@ -661,11 +678,12 @@ export function ReagentPanel({ call, project, ctx }) {
 						onChange: event => { setQuery(event.target.value); setOffset(0); }
 					}),
 					h("button", { type: "button", className: "ib-act", onClick: () => void handlePickAndImport() }, "+ 导入清单"),
-					h("button", { type: "button", className: "ib-act", disabled: currentLoading, onClick: triggerRefresh }, currentLoading ? "同步中…" : "刷新"))),
+					h("button", { type: "button", className: "ib-act", disabled: currentLoading, onClick: triggerRefresh }, currentLoading ? "同步中…" : "刷新"),
+					h("button", { type: "button", className: "ib-act", onClick: () => setGuideOpen(true) }, "指引"))),
 
 			// 文件来源胶囊：本地清单文件 + 已认证的实验室云端清单
-			h("div", { className: "ib-reagent-filters" },
-				h("div", { className: "ib-reagent-kinds", role: "group", "aria-label": "清单筛选" },
+			h("div", { className: "ib-reagent-filters", "data-reagents-guide": "filters" },
+				h("div", { className: "ib-reagent-kinds", role: "group", "aria-label": "清单筛选", "data-reagents-guide": "sources" },
 					localSources.length ? h("button", {
 						type: "button",
 						className: "ib-act",
@@ -699,6 +717,7 @@ export function ReagentPanel({ call, project, ctx }) {
 						type: "button",
 						className: "ib-act ib-reagent-fav-filter",
 						"aria-pressed": onlyFavorites,
+						"data-reagents-guide": "favorites",
 						onClick: () => { setOnlyFavorites(old => !old); setOffset(0); }
 					}, onlyFavorites ? "★ 仅看收藏" : "☆ 课题收藏", h("span", null, String(favorites.size)))),
 				availableFilters.map(filterDef => h("label", { key: filterDef.column },
@@ -817,5 +836,11 @@ export function ReagentPanel({ call, project, ctx }) {
 			onSave: handleSaveMapping,
 			saving: mappingSaving,
 			error: mappingError
-		}) : null);
+		}) : null,
+		h(ReagentsOnboardingGuide, {
+			active: guideOpen,
+			onFinish: finishGuide,
+			onSkip: finishGuide,
+			scopeRef: panelRef
+		}));
 }
