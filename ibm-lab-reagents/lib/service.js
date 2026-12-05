@@ -98,6 +98,8 @@ export class ReagentsBackend {
 		this._userinfoTimeoutMs = Math.max(50, Math.min(15000, Number(config?.userinfoTimeoutMs) || DEFAULT_USERINFO_TIMEOUT_MS));
 		this._userinfoCache = null;
 		this._accountEpoch = 0;
+		const threshold = Number(config?.lowStockThreshold);
+		this._lowStockThreshold = Number.isFinite(threshold) && threshold >= 0 ? threshold : 1;
 
 		if (typeof ctx?.on === "function") {
 			const off = ctx.on("oidc/accounts-changed", event => {
@@ -119,14 +121,20 @@ export class ReagentsBackend {
 
 	catalog() {
 		if (!this._catalog) {
-			this._catalog = new GenericReagentCatalog(this.rootDir(), { explorer: this._explorer });
+			this._catalog = new GenericReagentCatalog(this.rootDir(), {
+				explorer: this._explorer,
+				lowStockThreshold: this._lowStockThreshold
+			});
 		}
 		return this._catalog;
 	}
 
 	cloud() {
 		if (!this._cloud) {
-			this._cloud = new LabCloudProvider(this.rootDir(), { fetchImpl: this._fetchImpl });
+			this._cloud = new LabCloudProvider(this.rootDir(), {
+				fetchImpl: this._fetchImpl,
+				lowStockThreshold: this._lowStockThreshold
+			});
 		}
 		return this._cloud;
 	}

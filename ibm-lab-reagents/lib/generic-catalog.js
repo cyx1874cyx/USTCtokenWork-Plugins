@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { parseGenericWorkbook } from "./generic-workbook.js";
+import { STOCK_LEVELS, classifyStock } from "./stock.js";
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const AGENT_TIMEOUT_MS = 25000;
@@ -242,7 +243,7 @@ export function legacyReagentStableKey(row) {
 	return [kind, name, cas, catalogNumber, spec, brand, location].map(normalized).join("\u001f");
 }
 
-export function projectGenericRecord(row, schema) {
+export function projectGenericRecord(row, schema, options = {}) {
 	const values = row.values || {};
 	const title = (schema.titleColumn && values[schema.titleColumn])
 		|| row.fields?.[0]?.value
@@ -256,6 +257,12 @@ export function projectGenericRecord(row, schema) {
 	const location = schema.locationColumn ? (values[schema.locationColumn] || "") : "";
 	const statusText = schema.statusColumn ? (values[schema.statusColumn] || "") : "";
 	const used = recordUsedStatus(values, statusText, schema.statusColumn);
+	const stock = classifyStock({
+		statusText,
+		values,
+		statusColumn: schema.statusColumn,
+		threshold: options.lowStockThreshold
+	});
 	return {
 		id: row.id,
 		stableKey: row.stableKey,
@@ -271,6 +278,9 @@ export function projectGenericRecord(row, schema) {
 		location,
 		statusText,
 		used,
+		stockLevel: stock.level,
+		stockValue: stock.value,
+		stockUnit: stock.unit,
 		...(row.casAsDate ? { casAsDate: true } : {}),
 		fields: row.fields || [],
 		values
@@ -278,12 +288,15 @@ export function projectGenericRecord(row, schema) {
 }
 
 export class GenericReagentCatalog {
-	constructor(root, { explorer } = {}) {
+	constructor(root, { explorer, lowStockThreshold = 1 } = {}) {
 		this.root = root;
 		this.configPath = join(root, "generic-sources.json");
 		this.legacyConfigPath = join(root, "sources.json");
 		this.cache = new Map();
 		this.explorer = explorer || exploreSchemaWithAgent;
+		this.lowStockThreshold = Number.isFinite(Number(lowStockThreshold)) && Number(lowStockThreshold) >= 0
+			? Number(lowStockThreshold)
+			: 1;
 		this._lockTail = Promise.resolve();
 	}
 
@@ -523,7 +536,7 @@ export class GenericReagentCatalog {
 			counts[source.id] = counts[source.id] || 0;
 			if (data) {
 				for (const row of data.records) {
-					allProjected.push({ projected: projectGenericRecord(row, schema), search: row.search });
+					allProjected.push({ projected: projectGenericRecord(row, schema, { lowStockThreshold: this.lowStockThreshold }), search: row.search });
 					counts.all += 1;
 					counts[source.id] = (counts[source.id] || 0) + 1;
 				}
@@ -569,6 +582,7 @@ export class GenericReagentCatalog {
 		const legacyKind = typeof request.kind === "string" && request.kind && request.kind !== "all" ? request.kind : "";
 		const legacyLocation = typeof request.location === "string" ? request.location.trim() : "";
 		const legacyStatus = request.status === "used" || request.status === "unmarked" ? request.status : "";
+		const stockFilter = STOCK_LEVELS.includes(request.stockLevel) ? request.stockLevel : "";
 		const locations = [...new Set(inSource.map(({ projected }) => projected.location).filter(Boolean))]
 			.sort((a, b) => a.localeCompare(b, "zh-CN"));
 
@@ -578,6 +592,7 @@ export class GenericReagentCatalog {
 			if (legacyLocation && projected.location !== legacyLocation) return false;
 			if (legacyStatus === "used" && !projected.used) return false;
 			if (legacyStatus === "unmarked" && projected.used) return false;
+			if (stockFilter && projected.stockLevel !== stockFilter) return false;
 			for (const [col, expected] of filterEntries) {
 				if (projected.values?.[col] !== expected) return false;
 			}

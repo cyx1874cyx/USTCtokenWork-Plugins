@@ -75,6 +75,10 @@ export const reagentsCss = `
 .ib-overlay .ib-reagent-inline-warning{font-size:12px;color:#9a5b00;background:#fff4d6;border:1px solid #f0d28a;border-radius:6px;padding:4px 8px;margin-top:4px;line-height:1.45}
 .ib-overlay .ib-reagent-detail dl>div[data-warning=true]{background:#fff8e6}
 .ib-overlay .ib-reagent-detail dl>div[data-warning=true] dd small{color:#9a5b00}
+.ib-overlay .ib-reagent-stock-badge{display:inline-flex;width:max-content;padding:1px 7px;border-radius:999px;border:1px solid var(--ib-hair);background:var(--ib-row-alt);color:var(--ib-soft);font-size:12px;line-height:1.5}
+.ib-overlay .ib-reagent-stock-badge[data-level=low]{color:#9a5b00;background:#fff4d6;border-color:#f0d28a}
+.ib-overlay .ib-reagent-stock-badge[data-level=empty]{color:#a12626;background:#ffe9e9;border-color:#f2bcbc}
+.ib-overlay .ib-reagent-stock-badge[data-level=normal]{color:#0f766e;background:#e7f8f1;border-color:#b7e5d7}
 .ib-overlay .ib-reagent-mapping{width:min(860px,100%)}
 .ib-overlay .ib-reagent-mapping-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
 .ib-overlay .ib-reagent-mapping-field{display:grid;gap:6px;font-size:14px;min-width:0;margin:0;padding:0;border:0}

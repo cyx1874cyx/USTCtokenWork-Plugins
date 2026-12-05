@@ -15,6 +15,7 @@ import {
 } from "../client/src/reagents-helpers.js";
 import { genericRecordStableKey, inferHeuristicSchema, recordUsedStatus, validateSchema } from "../lib/generic-catalog.js";
 import { parseGenericWorkbook, isSectionHeading } from "../lib/generic-workbook.js";
+import { classifyStock, parseQuantity } from "../lib/stock.js";
 import { LabCloudProvider, validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
 import { createReagentSearchToolDefinition, formatReagentSearchSummary } from "../lib/tool-core.js";
@@ -127,6 +128,14 @@ test("收藏夹按课题隔离持久化与摘要格式化", () => {
 	assert.match(text, /名称：重组蛋白 A/);
 	assert.match(text, /编号：S-001/);
 	assert.match(text, /存放位置：-80℃冰箱-A2/);
+	const explicit = formatReagentClipboardText({
+		title: "甲醇",
+		values: { CAS: "67-56-1", 货号: "M-001", 存放位置: "通风柜-A" },
+		badges: []
+	});
+	assert.match(explicit, /CAS：67-56-1/);
+	assert.match(explicit, /货号：M-001/);
+	assert.match(explicit, /存放位置：通风柜-A/);
 	assert.equal(formatSourceTime(""), "");
 
 	const room1 = genericRecordStableKey({ sourceLabel: "清单", sheet: "房间一", values: { 名称: "乙醇", CAS: "64-17-5" } });
@@ -240,6 +249,13 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		const unmarked = await service.search({ status: "unmarked" });
 		assert.equal(unmarked.total, 1);
 		assert.equal(unmarked.records[0].title, "重组蛋白 A");
+		const emptyStock = await service.search({ stockLevel: "empty" });
+		assert.equal(emptyStock.total, 1);
+		assert.equal(emptyStock.records[0].title, "聚丙烯离心管 15mL");
+		const normalStock = await service.search({ stockLevel: "normal" });
+		assert.equal(normalStock.total, 1);
+		assert.equal(normalStock.records[0].title, "重组蛋白 A");
+		assert.equal((await service.search({ stockLevel: "low" })).total, 0);
 
 		// 顶部插入新行后，stableKey 收藏仍精确命中“重组蛋白 A”
 		const proteinKey = reagentFavoriteKey(all.records[0]);
@@ -275,6 +291,22 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("库存语义解析数量、单位、用完关键词与低库存阈值", () => {
+	assert.deepEqual(parseQuantity("3 瓶"), { value: 3, unit: "瓶" });
+	assert.deepEqual(parseQuantity("500 mL"), { value: 500, unit: "mL" });
+	assert.equal(parseQuantity("充足"), null);
+	assert.equal(classifyStock({ statusText: "已用完" }).level, "empty");
+	assert.equal(classifyStock({ statusText: "0 瓶" }).level, "empty");
+	assert.equal(classifyStock({ statusText: "1 瓶", threshold: 1 }).level, "low");
+	assert.equal(classifyStock({ statusText: "5 管", threshold: 1 }).level, "normal");
+	assert.equal(classifyStock({ statusText: "充足", threshold: 1 }).level, "unknown");
+	assert.equal(classifyStock({ values: { 数量: "2 盒" }, statusColumn: "数量", threshold: 2 }).level, "low");
+	assert.equal(classifyStock({ statusText: "1", statusColumn: "库存", values: { 库存: "1" } }).level, "low");
+	assert.equal(classifyStock({ values: { 已用完: "1", 数量: "5" } }).level, "empty");
+	assert.equal(recordUsedStatus({ 库存: "1" }, "1", "库存"), false);
+	assert.equal(recordUsedStatus({ 已用完: "1" }, "1", "已用完"), true);
 });
 
 test("解析诊断会标记 CAS 日期并返回 warnings", async () => {
@@ -567,6 +599,26 @@ test("云端检索透传 sourceId 并返回 Excel 文件来源列表", async () 
 		assert.equal(result.records[0].fileName, "iBM-化学试剂清单.xlsx");
 		const searchRequest = requests.find(item => item.url.endsWith("/search"));
 		assert.equal(searchRequest.body.sourceId, "cloud-file-x");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("旧版云端服务端未识别 stockLevel 时明确提示升级", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-cloud-stock-legacy-"));
+	try {
+		const provider = new LabCloudProvider(dir, {
+			fetchImpl: async url => {
+				if (url.endsWith("/auth/match")) {
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存" }) };
+				}
+				return { ok: true, status: 200, json: async () => ({ total: 2, records: [{ id: "cloud-1", title: "A", statusText: "1 瓶" }, { id: "cloud-2", title: "B", statusText: "5 瓶" }] }) };
+			}
+		});
+		await assert.rejects(
+			() => provider.search({ userName: "张三", stockLevel: "low" }),
+			/不支持库存状态筛选.*升级/
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
