@@ -40,8 +40,8 @@ export const reviewWorkbenchCss = `
 /* ── 按钮 / 徽标 ────────────────────────────────────────────────── */
 .ib-rw-btn{height:36px;padding:0 14px;border:1px solid var(--ib-hair);border-radius:9px;background:var(--ib-bg);color:var(--ib-text);font-size:14px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;flex:none}
 .ib-rw-btn:hover:enabled{border-color:var(--rw-teal-line);background:var(--ib-hover)}
-.ib-rw-btn[data-primary=true]{background:var(--rw-teal);border-color:transparent;color:#fff}
-.ib-rw-btn[data-primary=true]:hover:enabled{background:var(--rw-teal-ink);color:#fff}
+.ib-rw-btn[data-primary=true]{background:var(--ib-fill,var(--rw-teal));border-color:transparent;color:var(--ib-fill-ink,#fff)}
+.ib-rw-btn[data-primary=true]:hover:enabled{background:var(--ib-fill-hover,var(--rw-teal-ink));color:var(--ib-fill-ink,#fff)}
 .ib-rw-btn:disabled{opacity:.5;cursor:not-allowed}
 .ib-rw-btn[data-small=true]{height:30px;padding:0 10px;font-size:13px}
 .ib-rw-icon-btn{width:32px;height:32px;flex:none;border:1px solid var(--ib-hair);border-radius:8px;background:var(--ib-bg);color:var(--ib-soft);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
@@ -139,7 +139,7 @@ export const reviewWorkbenchCss = `
 .ib-paper-link{color:var(--rw-teal-ink);text-decoration:underline}
 .ib-paper-cite{display:inline;border:0;background:none;padding:0 1px;margin:0 1px;font:inherit;font-size:.85em;font-weight:600;color:var(--rw-teal);cursor:pointer;line-height:1;border-radius:3px;transition:background .15s,color .15s}
 .ib-paper-cite:hover{color:var(--rw-teal-ink);background:var(--rw-teal-soft)}
-.ib-paper-cite[data-active=true]{background:var(--rw-teal);color:#fff;padding:0 3px}
+.ib-paper-cite[data-active=true]{background:var(--ib-fill,var(--rw-teal));color:var(--ib-fill-ink,#fff);padding:0 3px}
 .ib-paper-empty{color:var(--rw-paper-soft);font-size:.97em;text-align:center;padding:40px 0;font-family:var(--ib-font,-apple-system,'Microsoft YaHei',sans-serif)}
 .ib-paper-footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 16px;background:var(--ib-panel);border-top:1px solid var(--ib-hair);font-size:13px;color:var(--ib-soft)}
 .ib-paper-pager{display:flex;align-items:center;gap:10px}
@@ -165,7 +165,7 @@ export const reviewWorkbenchCss = `
 .ib-rw-links-note{font-size:12px;color:var(--ib-soft);flex:none}
 .ib-rw-agent{position:relative;border:1px solid var(--ib-hair);border-radius:11px;padding:13px;background:var(--ib-bg);display:flex;flex-wrap:wrap;gap:11px}
 .ib-rw-agent-avatar{width:42px;height:42px;flex:none;display:flex;align-items:center;justify-content:center}
-.ib-rw-agent-avatar span{width:34px;height:34px;background:linear-gradient(135deg,#2dd4bf,#0f9488 55%,#0a6a61);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);box-shadow:0 2px 6px rgba(15,148,136,.4)}
+.ib-rw-agent-avatar span{width:34px;height:34px;background:linear-gradient(135deg,color-mix(in srgb,var(--rw-teal) 45%,#fff),var(--rw-teal) 55%,var(--rw-teal-ink));clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);box-shadow:0 2px 6px color-mix(in srgb,var(--rw-teal) 40%,transparent)}
 .ib-rw-agent-body{flex:1;min-width:0}
 .ib-rw-agent-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
 .ib-rw-agent-head b{font-size:14px;font-weight:600;color:var(--ib-text)}

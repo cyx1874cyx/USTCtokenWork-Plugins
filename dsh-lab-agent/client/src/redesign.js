@@ -13,17 +13,26 @@
  * 条目悬停淡灰背景；控件尺寸、圆角、图标、间距统一。
  */
 export const redesignCss = `
-:root,.ib-overlay,body.ib-research-chat{
-  /* 强调色：青绿（主）+ 蓝（已完成 PPT）。--ib-green 是历史别名，一并指向青绿，
-     这样旧规则里的 var(--ib-green) 也自动变成新版强调色。 */
-  --ib-accent:#0f9488;--ib-green:#0f9488;--ib-accent-ink:#0a6a61;--ib-accent-soft:#e2f4f1;--ib-accent-line:rgba(15,148,136,.28);
+:root,body,.ib-overlay{
+  /* 强调色跟随宿主配色方案（设置→通用→配色：DSH 原版/科大蓝/眼镜湖青/樱花粉），
+     浅色与深色由宿主 token 各自给出，插件不再写死青绿。
+     --ib-green 是历史别名，一并指向宿主强调色。 */
+  --ib-accent:var(--dsw-alias-state-business-primary,#4176e6);
+  --ib-green:var(--ib-accent);
+  --ib-accent-ink:var(--dsw-alias-link,var(--ib-accent));
+  --ib-accent-soft:var(--dsw-alias-state-business-tertiary,#e4edfd);
+  --ib-accent-line:color-mix(in srgb,var(--ib-accent) 28%,transparent);
+  /* 主按钮填充色与悬停色沿用宿主按钮配色（含浅色/深色两套）。 */
+  --ib-fill:var(--dsw-alias-button-info-fill,var(--ib-accent));
+  --ib-fill-hover:var(--dsw-alias-button-info-hover,var(--ib-accent-ink));
+  --ib-fill-ink:var(--dsw-alias-label-primary-inverted,#fff);
   --ib-blue:#2563eb;--ib-blue-soft:#e8effd;--ib-blue-line:rgba(37,99,235,.28);
   --ib-hover:rgba(15,23,42,.045);--ib-hair:rgba(15,23,42,.09);--ib-soft:#4b5563;
   --ib-radius:10px;--ib-control-h:36px;--ib-action-h:34px;
   --ib-row-base:#fff;--ib-row-alt:#f3f6f8;
 }
-@media(prefers-color-scheme:dark){:root,.ib-overlay,body.ib-research-chat{
-  --ib-accent:#2ec9b6;--ib-green:#2ec9b6;--ib-accent-ink:#8fe8db;--ib-accent-soft:rgba(46,201,182,.16);--ib-accent-line:rgba(46,201,182,.38);
+@media(prefers-color-scheme:dark){:root,body,.ib-overlay{
+  /* 强调色与按钮填充由宿主 token 自动切换到深色取值，这里只补中性色。 */
   --ib-blue:#5b8cf7;--ib-blue-soft:rgba(91,140,247,.18);--ib-blue-line:rgba(91,140,247,.4);
   --ib-hover:rgba(255,255,255,.05);--ib-hair:rgba(255,255,255,.12);--ib-soft:var(--ib-muted);
   --ib-row-base:var(--ib-bg);--ib-row-alt:var(--ib-panel);
@@ -54,8 +63,8 @@ export const redesignCss = `
 /* ── 控件统一：36px 高、10px 圆角、14px 字 ───────────────────────────────── */
 .ib-overlay .ib-btn{height:var(--ib-control-h);padding:0 14px;border-radius:var(--ib-radius);border:1px solid var(--ib-hair);background:var(--ib-bg);color:var(--ib-text);font-size:14px;font-weight:500;box-shadow:none;display:inline-flex;align-items:center;gap:7px}
 .ib-overlay .ib-btn:hover:enabled{border-color:var(--ib-accent-line);background:var(--ib-hover)}
-.ib-overlay .ib-btn[data-primary=true]{background:var(--ib-accent);border-color:transparent;color:#fff}
-.ib-overlay .ib-btn[data-primary=true]:hover:enabled{background:var(--ib-accent-ink);color:#fff}
+.ib-overlay .ib-btn[data-primary=true]{background:var(--ib-fill);border-color:transparent;color:var(--ib-fill-ink)}
+.ib-overlay .ib-btn[data-primary=true]:hover:enabled{background:var(--ib-fill-hover);color:var(--ib-fill-ink)}
 .ib-overlay .ib-btn[data-danger=true]{color:#b42318;border-color:var(--ib-hair);background:var(--ib-bg)}
 .ib-overlay input,.ib-overlay textarea,.ib-overlay select{font-size:14.5px;border-radius:var(--ib-radius);border:1px solid var(--ib-hair);background:var(--ib-bg)}
 /* ── 单行标签页：下划线选中（需求 §3.1/§8）──────────────────────────────── */
@@ -110,12 +119,12 @@ export const redesignCss = `
 .ib-overlay .ib-act:disabled{cursor:default;opacity:.6}
 .ib-overlay .ib-act[data-kind=accent]{color:var(--ib-accent-ink);background:var(--ib-accent-soft);border-color:var(--ib-accent-line)}
 .ib-overlay .ib-act[data-kind=accent]:hover:enabled{background:var(--ib-accent-soft);border-color:var(--ib-accent)}
-.ib-overlay .ib-act[data-done=true][data-kind=reading]{background:var(--ib-accent);border-color:transparent;color:#fff}
-.ib-overlay .ib-act[data-done=true][data-kind=reading]:hover:enabled{background:var(--ib-accent-ink);border-color:transparent;color:#fff}
+.ib-overlay .ib-act[data-done=true][data-kind=reading]{background:var(--ib-fill);border-color:transparent;color:var(--ib-fill-ink)}
+.ib-overlay .ib-act[data-done=true][data-kind=reading]:hover:enabled{background:var(--ib-fill-hover);border-color:transparent;color:var(--ib-fill-ink)}
 .ib-overlay .ib-act[data-done=true][data-kind=ppt]{background:var(--ib-blue);border-color:transparent;color:#fff}
 .ib-overlay .ib-act[data-done=true][data-kind=ppt]:hover:enabled{background:#1d4ed8;border-color:transparent;color:#fff}
-.ib-overlay .ib-reading-acts .ib-icon-btn[data-done=true]{background:var(--ib-accent);border-color:transparent;color:#fff}
-.ib-overlay .ib-reading-acts .ib-icon-btn[data-done=true]:hover:enabled{background:var(--ib-accent-ink);border-color:transparent;color:#fff}
+.ib-overlay .ib-reading-acts .ib-icon-btn[data-done=true]{background:var(--ib-fill);border-color:transparent;color:var(--ib-fill-ink)}
+.ib-overlay .ib-reading-acts .ib-icon-btn[data-done=true]:hover:enabled{background:var(--ib-fill-hover);border-color:transparent;color:var(--ib-fill-ink)}
 .ib-overlay .ib-reading-acts .ib-icon-btn[data-done=false]:hover:enabled{background:var(--ib-hover);border-color:var(--ib-soft)}
 .ib-overlay .ib-reading-acts .ib-icon-btn[data-active=true]{background:var(--ib-accent-soft);border-color:var(--ib-accent-line);color:var(--ib-accent-ink)}
 .ib-overlay .ib-reading-acts .ib-icon-btn:disabled{cursor:default;opacity:.6}
@@ -178,7 +187,8 @@ header:has([data-conversation-header-corner]) span[class*='_label']{display:none
   .sw04-difficulty,.sw04-plan-preview-head small){font-size:13px}
 .ib-overlay :is(.sw-head h3,.ib-preview-title b){font-size:16px}
 .ib-overlay .ib-preview-btn{height:32px;padding:0 12px;border-radius:8px;font-size:13.5px;border:1px solid var(--ib-hair);background:var(--ib-bg)}
-.ib-overlay .ib-preview-btn[data-primary=true]{background:var(--ib-accent);border-color:transparent;color:#fff}
+.ib-overlay .ib-preview-btn[data-primary=true]{background:var(--ib-fill);border-color:transparent;color:var(--ib-fill-ink)}
+.ib-overlay .ib-preview-btn[data-primary=true]:hover:enabled{background:var(--ib-fill-hover)}
 .ib-overlay .ib-preview-btn[data-danger=true]{color:#b42318}
 .ib-overlay :is(.ib-approval-card>p,.ib-approval-ok span){font-size:14px}
 .ib-overlay :is(.ib-fulltext-note,.ib-lit-note,.ib-sub){font-size:13.5px;color:var(--ib-soft)}

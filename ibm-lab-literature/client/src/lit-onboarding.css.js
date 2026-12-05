@@ -20,8 +20,8 @@ export const litOnboardingCss = `
 .ib-lit-guide-actions{display:flex;align-items:center;gap:8px}
 .ib-lit-guide-btn{border:1px solid var(--ib-line,#cbd5e1);border-radius:9px;background:var(--ib-panel,#f8fafc);color:var(--ib-text,#0f172a);font:inherit;font-size:13px;font-weight:550;padding:7px 13px;cursor:pointer;white-space:nowrap}
 .ib-lit-guide-btn:hover:not(:disabled){border-color:var(--ib-accent,#0f9d76);color:var(--ib-accent-ink,#0f766e)}
-.ib-lit-guide-btn[data-primary=true]{border-color:var(--ib-accent,#0f9d76);background:var(--ib-accent,#0f9d76);color:#ffffff;font-weight:650}
-.ib-lit-guide-btn[data-primary=true]:hover:not(:disabled){filter:brightness(.94);color:#ffffff}
+.ib-lit-guide-btn[data-primary=true]{border-color:var(--ib-fill,var(--ib-accent,#0f9d76));background:var(--ib-fill,var(--ib-accent,#0f9d76));color:var(--ib-fill-ink,#fff);font-weight:650}
+.ib-lit-guide-btn[data-primary=true]:hover:not(:disabled){background:var(--ib-fill-hover,var(--ib-accent-ink,#0f766e));color:var(--ib-fill-ink,#fff)}
 .ib-reader-header-actions{display:inline-flex;align-items:center;gap:6px;flex:none}
 @media (prefers-reduced-motion:reduce){.ib-lit-guide-backdrop,.ib-lit-guide-spotlight,.ib-lit-guide-card,.ib-lit-guide-dot{transition:none}}
 `;

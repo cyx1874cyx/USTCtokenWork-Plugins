@@ -21,8 +21,8 @@ export const onboardingCss = `
 .ib-guide-btn{border:1px solid var(--ib-line,#cbd5e1);border-radius:9px;background:var(--ib-panel,#f8fafc);color:var(--ib-text,#0f172a);font:inherit;font-size:13px;font-weight:550;padding:7px 13px;cursor:pointer;white-space:nowrap}
 .ib-guide-btn:hover:not(:disabled){border-color:var(--ib-accent,#0f9d76);color:var(--ib-accent-ink,#0f766e)}
 .ib-guide-btn:disabled{opacity:.45;cursor:not-allowed}
-.ib-guide-btn[data-primary=true]{border-color:var(--ib-accent,#0f9d76);background:var(--ib-accent,#0f9d76);color:#ffffff;font-weight:650}
-.ib-guide-btn[data-primary=true]:hover:not(:disabled){filter:brightness(.94);color:#ffffff}
+.ib-guide-btn[data-primary=true]{border-color:var(--ib-fill,var(--ib-accent,#0f9d76));background:var(--ib-fill,var(--ib-accent,#0f9d76));color:var(--ib-fill-ink,#fff);font-weight:650}
+.ib-guide-btn[data-primary=true]:hover:not(:disabled){background:var(--ib-fill-hover,var(--ib-accent-ink,#0f766e));color:var(--ib-fill-ink,#fff)}
 .ib-overview-project-actions{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ib-wb-guide-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ib-hair,var(--ib-line));background:var(--ib-bg);color:var(--ib-soft);border-radius:8px;padding:6px 11px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;margin-right:8px}
 .ib-wb-guide-btn:hover{border-color:var(--ib-accent);color:var(--ib-accent-ink);background:var(--ib-accent-soft)}
