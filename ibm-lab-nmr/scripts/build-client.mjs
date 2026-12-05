@@ -30,7 +30,7 @@ const built = await esbuild.build({
 	footer: { js: FOOTER }
 });
 
-const body = built.outputFiles?.[0]?.text;
+const body = built.outputFiles?.[0]?.text?.replace(/[ \t]+$/gm, "");
 if (!body) throw new Error("esbuild 未返回插件客户端产物");
 const registrations = body.match(/__ModuleLoader__\.load\s*\(/g) ?? [];
 if (registrations.length !== 1 || !body.includes(`id: ${JSON.stringify(id)}`) || !body.includes("return module.exports")) {
