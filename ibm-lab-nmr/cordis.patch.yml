@@ -1,0 +1,17 @@
+# iBM Lab 核磁解析子插件 — D1 骨架装配
+#
+# D1 只验证「包名可装配」与独立测试；不注册业务服务、工具或前端面板。
+# D2 起由本插件接管母包的 characterization/nmr：
+#   - 服务 labNmrTasks：替代 labCharacterization 的 nmr 分支（母包 remote.js
+#     已优先查找 labNmrTasks，找到即不再走母包壳）
+#   - 工具：lab_characterization_*、lab_nmr_simulation_*、mnova_*
+#   - 前端：panel id=characterization，注册时 override:true
+# 母包仅提供 ibmCore / ibmRuntime / storageDomain / webServer / client-sdk 等
+# 公共能力；本文件不得反向静态登记母包的 analysis 域。
+- insert:
+    - id: lab-nmr
+      name: '@ibm-lab/nmr'
+
+    - id: lab-nmr-tools
+      name: '@ibm-lab/nmr/tools'
+      inject: [tools]
