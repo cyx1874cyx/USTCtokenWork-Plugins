@@ -56,11 +56,15 @@ export async function createNmrSimulation(service,request){
  await writeFile(join(directory,'synthetic-model.json'),JSON.stringify(result,null,2));
  return result;
 }
-export async function registerSimulationMnova(service,projectId,taskId,result,path){
+export async function registerSimulationMnova(service,projectId,taskId,result,path,{jobId,signal}={}){
+ const abort=()=>{signal?.throwIfAborted();};
  return service.serial(taskId,async()=>{
+  abort();
   const row=service.get(taskId,projectId);if(row.kind!=='nmr')throw Error('条目不是核磁条目');
+  if(jobId&&(row.simulationJob?.id!==jobId||row.simulationJob?.status!=='running'))throw Error('模拟任务已取消或过期');
   const checked=await service.filePath(projectId,path),bytes=await readFile(checked);
   if(extname(checked).toLowerCase()!=='.mnova'||!bytes.length)throw Error('Mnova 未生成有效文档');
+  abort();
   const artifact={path:checked,fileName:'synthetic.mnova',sha256:(await import('node:crypto')).createHash('sha256').update(bytes).digest('hex'),byteLength:bytes.length};
   await service.table.put(taskId,{...row,simulationArtifact:artifact,simulationId:result.id,updatedAt:new Date().toISOString()});
   return artifact;

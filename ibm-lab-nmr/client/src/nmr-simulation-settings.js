@@ -4,7 +4,8 @@ import {h} from 'dsh-lab-agent/client-sdk';
 import {SIMULATION_SOLVENTS} from '../../src/nmr/simulation.js';
 
 export function NmrSimulationSettings({row,onClose,onGenerate}){
- const [p,setP]=useState({nucleus:'1H',solvent:'CDCl3',frequencyMHz:400,massMg:10,volumeMl:0.6,linewidthHz:1.5,temperatureK:298,scans:16,includeExchangeable:false}),[error,setError]=useState('');
+ const defaults={nucleus:'1H',solvent:'CDCl3',frequencyMHz:400,massMg:10,volumeMl:0.6,linewidthHz:1.5,temperatureK:298,scans:16,includeExchangeable:false};
+ const [p,setP]=useState({...defaults,...(row.simulationJob?.parameters||{})}),[error,setError]=useState('');
  const set=(key,value)=>setP(old=>({...old,[key]:value}));
  const number=(key,label,min,max)=>h('label',{className:'ib-field'},h('span',null,label),h('input',{type:'number',step:'any',min,max,value:p[key],onChange:e=>set(key,e.target.value)}));
  const select=(key,label,choices)=>h('label',{className:'ib-field'},h('span',null,label),h('select',{value:p[key],onChange:e=>{set(key,e.target.value);if(key==='nucleus')set('frequencyMHz',e.target.value==='1H'?400:100);}},choices.map(v=>h('option',{key:v,value:v},v))));
