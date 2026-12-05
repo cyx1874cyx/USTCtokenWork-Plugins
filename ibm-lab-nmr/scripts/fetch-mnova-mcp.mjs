@@ -38,12 +38,13 @@ const KEEP_PREFIXES = [
 
 const TREE_URL = (sha) => `https://data.jsdelivr.com/v1/packages/gh/${USER_REPO}@${sha}?structure=flat`;
 const FILE_URL = (sha, path) => `https://cdn.jsdelivr.net/gh/${USER_REPO}@${sha}${path}`;
+const REQUEST_TIMEOUT_MS = 60000;
 
 async function fetchJson(url, retries = 3) {
 	let lastError;
 	for (let i = 0; i < retries; i += 1) {
 		try {
-			const response = await fetch(url, { redirect: "follow" });
+			const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 			if (!response.ok) throw new Error(`GET ${url} -> ${response.status}`);
 			return await response.json();
 		} catch (error) {
@@ -58,7 +59,7 @@ async function fetchBuffer(url, retries = 4) {
 	let lastError;
 	for (let i = 0; i < retries; i += 1) {
 		try {
-			const response = await fetch(url, { redirect: "follow" });
+			const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 			if (!response.ok) throw new Error(`GET ${url} -> ${response.status}`);
 			const buffer = Buffer.from(await response.arrayBuffer());
 			if (!buffer.length) throw new Error(`empty body: ${url}`);
