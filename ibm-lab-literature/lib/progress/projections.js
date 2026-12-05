@@ -581,6 +581,8 @@ export function projectCaptureQueue(queue, projectId, now = Date.now()) {
 		startedAt: queue.startedAt,
 		updatedAt: queue.updatedAt ?? new Date(now).toISOString(),
 		lastProgressAt: queue.updatedAt,
+		// 队列是多个任务的聚合，单项心跳不能代表整队；避免误报“疑似卡死”。
+		liveness: { state: "unknown" },
 		finishedAt: queue.state === "succeeded" ? queue.updatedAt : undefined,
 		actions: { retry: false },
 		meta: {
