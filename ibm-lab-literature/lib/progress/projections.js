@@ -642,7 +642,12 @@ export function projectReview(review, raw, now = Date.now()) {
 					? waitingOf("requirements", "等待在科研助手中确认研究需求", "去讨论")
 					: undefined;
 	const failedRun = failedPackages.map((row) => runs.filter((run) => run.workPackageId === row.id).sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0))[0]).find(Boolean);
-	const errorMessage = failedRun?.error?.message || failedPackages[0]?.error?.message;
+	// 重试必须落到真正有失败 worker run 的工作包；blocked 的依赖包本身可能从未启动。
+	const latestRunOfPackage = (row) => runs.filter((run) => run.workPackageId === row.id).sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0))[0];
+	const retryablePackage = failedPackages.find((row) => row.status === "failed" && latestRunOfPackage(row)?.status === "failed")
+		?? failedPackages.find((row) => row.status === "failed")
+		?? failedPackages.find((row) => latestRunOfPackage(row)?.status === "failed");
+	const errorMessage = (retryablePackage ? latestRunOfPackage(retryablePackage)?.error?.message : undefined) || failedRun?.error?.message || failedPackages[0]?.error?.message;
 	const lastProgressAt = [review.lastProgressAt, review.updatedAt, latestRun?.lastProgressAt, ...runningPackages.map((row) => row.lastProgressAt)]
 		.filter(Boolean)
 		.sort((a, b) => (Date.parse(b) || 0) - (Date.parse(a) || 0))[0];
@@ -669,13 +674,13 @@ export function projectReview(review, raw, now = Date.now()) {
 		session: review.sessionId ? { id: review.sessionId, role: "main" } : undefined,
 		refs: {
 			reviewId: review.id,
-			workPackageId: failedPackages[0]?.id ?? runningPackages[0]?.id,
+			workPackageId: retryablePackage?.id ?? runningPackages[0]?.id,
 			sectionId: sections[0]?.id
 		},
 		actions: {
 			openSession: Boolean(review.sessionId),
 			openTask: true,
-			retry: state === "failed" || failedPackages.length > 0
+			retry: state === "failed" || Boolean(retryablePackage)
 		},
 		meta: {
 			stage: review.stage,
