@@ -637,12 +637,13 @@ export const literatureMethods = {
 		});
 		await this.ctx.ibmCore.commitSourceBundle(bundle);
 		let prepared;
+		const progressStartedAt = bundle.taskProgress?.startedAt ?? now;
 		try {
 			const preparing = { status: "running", progress: "preparing source bundle" };
 			stampTaskProgress(preparing, {
 				state: "running",
 				stage: { key: "prepare-paper", label: "正在生成文献结构化数据" },
-				startedAt: bundle.taskProgress?.startedAt ?? now
+				startedAt: progressStartedAt
 			}, now);
 			await this.transit("bundles", id, preparing);
 			await mkdir(entryLayout.entryDir, { recursive: true });
@@ -658,6 +659,7 @@ export const literatureMethods = {
 			stampTaskProgress(succeeded, {
 				state: "succeeded",
 				stage: { key: "done", label: "文献结构化数据就绪" },
+				startedAt: progressStartedAt,
 				error: undefined
 			}, new Date().toISOString());
 			const next = await this.transit("bundles", id, succeeded);
@@ -671,6 +673,7 @@ export const literatureMethods = {
 			stampTaskProgress(failed, {
 				state: "failed",
 				stage: { key: "failed", label: "文献结构化数据生成失败" },
+				startedAt: progressStartedAt,
 				error: { code: "prepare-paper-failed", message: error.message, retryable: true, at: new Date().toISOString() }
 			}, new Date().toISOString());
 			await this.transit("bundles", id, failed);
