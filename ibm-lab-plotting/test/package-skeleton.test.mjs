@@ -22,6 +22,9 @@ const SELF_SPECIFIERS = [
 	`${PACKAGE_NAME}/plot/layout`,
 	`${PACKAGE_NAME}/plot/refinement`,
 	`${PACKAGE_NAME}/plot/consistency`,
+	`${PACKAGE_NAME}/plot/progress`,
+	`${PACKAGE_NAME}/plot/preview`,
+	`${PACKAGE_NAME}/plot-runtime-progress`,
 	`${PACKAGE_NAME}/origin-mcp`,
 	`${PACKAGE_NAME}/origin-diagnostics`,
 	`${PACKAGE_NAME}/tools`,
@@ -53,6 +56,7 @@ test("exports 预留迁移与桥接诊断入口", () => {
 	assert.equal(pkg.exports["."], "./lib/index.js");
 	assert.equal(pkg.exports["./plot-records"], "./lib/plot-records.js");
 	assert.equal(pkg.exports["./plot/*"], "./src/plot/*.js");
+	assert.equal(pkg.exports["./plot-runtime-progress"], "./lib/plot-runtime-progress.js");
 	assert.equal(pkg.exports["./origin-mcp"], "./lib/origin-mcp.js");
 	assert.equal(pkg.exports["./origin-diagnostics"], "./lib/origin-diagnostics.js");
 	assert.equal(pkg.exports["./tools"], "./lib/plotting-tool.js");
@@ -65,10 +69,15 @@ test("导出目标与构建入口文件存在", () => {
 	for (const relative of [
 		"./lib/index.js",
 		"./lib/plot-records.js",
+		"./lib/plot-runtime-progress.js",
 		"./lib/origin-mcp.js",
 		"./lib/origin-diagnostics.js",
 		"./lib/plotting-tool.js",
 		"./src/plot/index.js",
+		"./src/plot/progress.js",
+		"./src/plot/preview.js",
+		"./client/src/plot-progress-view.js",
+		"./client/src/plot-startup-diagnostics.js",
 		"./cordis.patch.yml",
 		"./client/index.js",
 		"./client/src/entry.js",
@@ -96,16 +105,20 @@ test("客户端产物符合单文件注册契约", () => {
 	assert.ok(bundle.includes("exports.inject = inject"));
 });
 
-test("包入口已切换到 E4 桥接诊断阶段", async () => {
+test("包入口已切换到 E5 进度与预览阶段", async () => {
 	const entry = await import("../lib/index.js");
 	assert.equal(entry.name, "lab-plotting");
 	assert.deepEqual(entry.inject, []);
 	assert.equal(typeof entry.apply, "function");
-	assert.equal(entry.PLOTTING_PACKAGE.stage, "E4-diagnostics");
+	assert.equal(entry.PLOTTING_PACKAGE.stage, "E5-progress-preview");
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/origin-diagnostics"));
+	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/progress"));
+	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot-runtime-progress"));
 
 	assert.match(source("./lib/plot-records.js"), /class LabPlotRecordsService/);
 	assert.match(source("./lib/plot-workspace.js"), /plotWorkspaceMethods/);
+	assert.match(source("./lib/plot-workspace.js"), /plotOriginDiagnostics/);
+	assert.match(source("./lib/plot-runtime-progress.js"), /createPlotRuntimeProgress/);
 	assert.match(source("./lib/plot-images.js"), /plotImageMethods/);
 	assert.match(source("./lib/plot-layouts.js"), /plotLayoutMethods/);
 	assert.match(source("./lib/plotting-tool.js"), /registerPlotEditorTools/);
@@ -114,7 +127,11 @@ test("包入口已切换到 E4 桥接诊断阶段", async () => {
 	assert.match(source("./lib/origin-diagnostics.js"), /BRIDGE_PORT_OCCUPIED/);
 	assert.match(source("./src/plot/models.js"), /plotRecordSchema/);
 	assert.match(source("./src/plot/workspace.js"), /plotSpecSchema/);
+	assert.match(source("./src/plot/progress.js"), /createPlotProgress/);
+	assert.match(source("./src/plot/preview.js"), /choosePreviewSurface/);
 	assert.match(source("./client/src/components-plotting.js"), /export function PlottingPanel/);
+	assert.match(source("./client/src/components-plotting.js"), /PlotStageProgress/);
+	assert.match(source("./client/src/plot-startup-diagnostics.js"), /startOriginDiagnostics/);
 	assert.match(source("./client/src/entry.js"), /registerWorkbenchModule/);
 });
 

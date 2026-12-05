@@ -2,19 +2,21 @@
  * @ibm-lab/plotting 0.1.0 包入口。
  *
  * E3 已迁入前端科研绘图面板与客户端注册，E4 已提供 Origin 本机桥接诊断；
- * Cordis 实际挂载点仍等待 A4/A5 定稿。
+ * E5 增加四阶段进度、启动检测与本地即时预览。Cordis 实际挂载点仍等待 A4/A5。
  */
 
 export const PLOTTING_PACKAGE = Object.freeze({
 	id: "plotting",
 	package: "@ibm-lab/plotting",
 	version: "0.1.0",
-	stage: "E4-diagnostics"
+	stage: "E5-progress-preview"
 });
 
 export const PLANNED_ENTRIES = Object.freeze([
 	"@ibm-lab/plotting/plot-records",
 	"@ibm-lab/plotting/plot/index",
+	"@ibm-lab/plotting/plot/progress",
+	"@ibm-lab/plotting/plot-runtime-progress",
 	"@ibm-lab/plotting/origin-mcp",
 	"@ibm-lab/plotting/origin-diagnostics",
 	"@ibm-lab/plotting/tools"

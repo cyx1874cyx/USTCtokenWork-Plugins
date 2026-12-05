@@ -17,7 +17,7 @@ export class LabPlotRecordsService extends Service {
 		this.config = config ?? {};
 	}
 	async [Service.init]() {
-		this.plotClosed=false;this.plotJobs=new Map();this.plotStarting=new Set();this.plotPreviews=new Map();this.plotPreviewCache=new Map();
+		this.plotClosed=false;this.plotJobs=new Map();this.plotStarting=new Set();this.plotPreviews=new Map();this.plotPreviewCache=new Map();this.plotProgressState=new Map();
 		this.domain = await this.ctx.storageDomain.open(labPlotRecordsDomainSpec);
 		const projectFiles = this.ctx.get('ibmCore')?.projectFiles;
 		if (projectFiles) this.domain = await projectFiles.attachDomain(labPlotRecordsDomainSpec, this.domain);
@@ -32,8 +32,9 @@ export class LabPlotRecordsService extends Service {
 	async list(projectId) {
 		const rows = [...this.table.keys()].map((key) => this.table.get(key));
 		return (projectId ? rows.filter((row) => row.projectId === projectId) : rows).map(row=>{
-		 const state=this.plotPreviews?.get(row.id);
-		 return state&&row.workflow?{...row,workflow:{...row.workflow,...(state.current?{quickPreview:state.current}:{}),quickStatus:{pending:!!state.job,error:state.error||null}}}:row;
+		 const state=this.plotPreviews?.get(row.id),progress=this.plotProgressState?.get(row.id);
+		 if(!state&&!progress)return row;
+		 return {...row,...(progress?{plotProgress:progress}:{}),...(row.workflow?{workflow:{...row.workflow,...(state?.current?{quickPreview:state.current}:{}),...(progress?{plotProgress:progress}:{}),...(state?{quickStatus:{pending:!!state.job,error:state.error||null}}:{})}}:{})};
 		});
 	}
 	async get(id) {
@@ -81,7 +82,7 @@ export class LabPlotRecordsService extends Service {
 		if(this.plotPreviews.get(id)?.job)throw Error('绘图预览正在更新，请等待完成后移除');
 		if (this.table.get(id) === undefined) throw new Error(`plot record '${id}' not found`);
 		await this.table.delete(id);
-		this.plotPreviews.delete(id);
+		this.plotPreviews.delete(id);this.plotProgressState?.delete(id);
 		for(const key of this.plotPreviewCache.keys())if(key.split(':')[1]===id)this.plotPreviewCache.delete(key);
 		return true;
 	}

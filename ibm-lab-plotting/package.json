@@ -9,6 +9,7 @@
     ".": "./lib/index.js",
     "./plot-records": "./lib/plot-records.js",
     "./plot/*": "./src/plot/*.js",
+    "./plot-runtime-progress": "./lib/plot-runtime-progress.js",
     "./origin-mcp": "./lib/origin-mcp.js",
     "./origin-diagnostics": "./lib/origin-diagnostics.js",
     "./tools": "./lib/plotting-tool.js",
