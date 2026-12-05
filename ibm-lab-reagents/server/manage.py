@@ -62,6 +62,7 @@ def cmd_init(args):
         "staticToken": "",
         "allowOrigins": ["*"],
         "rateLimitPerMinute": 60,
+        "lowStockThreshold": 1,
         "allowlistFile": ALLOWLIST_NAME,
         "inventoryFile": "data/inventory.csv",
     }

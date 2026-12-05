@@ -46,15 +46,31 @@ export function toggleFavoriteId(current, id) {
 	return next;
 }
 
+function findReagentField(row, pattern) {
+	const candidates = [];
+	for (const [label, value] of Object.entries(row?.values || {})) candidates.push({ label, value });
+	for (const badge of row?.badges || []) candidates.push({ label: badge?.label || "", value: badge?.value || "" });
+	for (const field of row?.fields || []) candidates.push({ label: field?.label || "", value: field?.value || "" });
+	return candidates.find(item => pattern.test(String(item.label).trim()) && String(item.value).trim()) || null;
+}
+
 export function formatReagentClipboardText(row) {
 	if (!row || typeof row !== "object") return "";
-	const badges = (row.badges || []).map(b => (b.label ? `${b.label}：${b.value}` : b.value));
+	const cas = findReagentField(row, /^CAS(?:号)?$/i);
+	const catalogNumber = findReagentField(row, /^(?:货号|产品编号|编号|试剂编号)$/);
+	const location = row.location || findReagentField(row, /^(?:位置|存放位置|存储位置|储存位置|库位)$/)?.value || "";
+	const statusText = row.statusText || findReagentField(row, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/)?.value || "";
+	const extraBadges = (row.badges || [])
+		.filter(badge => !/^CAS(?:号)?$/i.test(String(badge?.label || "")) && !/^(?:货号|产品编号|编号|试剂编号)$/.test(String(badge?.label || "")))
+		.map(badge => (badge.label ? `${badge.label}：${badge.value}` : badge.value));
 	const parts = [
 		row.title || row.name ? `名称：${row.title || row.name}` : "",
 		row.subtitle ? `说明：${row.subtitle}` : "",
-		...badges,
-		row.location ? `存放位置：${row.location}` : "",
-		row.statusText ? `库存/状态：${row.statusText}` : ""
+		cas ? `CAS：${cas.value}` : "",
+		catalogNumber ? `${catalogNumber.label}：${catalogNumber.value}` : "",
+		location ? `存放位置：${location}` : "",
+		statusText ? `库存/状态：${statusText}` : "",
+		...extraBadges
 	].filter(Boolean);
 	if (parts.length > 0) return parts.join(" | ");
 	return (row.fields || []).map(f => `${f.label}：${f.value}`).join(" | ");
