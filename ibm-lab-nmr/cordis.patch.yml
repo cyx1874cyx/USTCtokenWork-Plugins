@@ -1,0 +1,15 @@
+# iBM Lab 核磁解析子插件 — D2 后端装配
+#
+# 由本插件接管母包 characterization/nmr：
+#   - labNmrStore / labNmr / labNmrTasks：存储域、数据集兼容、任务服务
+#   - labCharacterization / ibmAnalysis：母包公开服务名的兼容壳
+#   - 工具：lab_characterization_*、lab_nmr_simulation_*、mnova_*
+# 母包只提供 ibmCore / ibmRuntime / storageDomain / webServer / client-sdk 等
+# 公共能力。A4/A5 组合中不得同时挂载母包 analysis 域（同名服务/域会冲突）。
+- insert:
+    - id: lab-nmr
+      name: '@ibm-lab/nmr'
+
+    - id: lab-nmr-tools
+      name: '@ibm-lab/nmr/tools'
+      inject: [tools, labNmrTasks, ibmCore, ibmRuntime]

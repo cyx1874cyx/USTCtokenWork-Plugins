@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {h} from './h.js';
 import {useProjectViewValue} from './project-view-state.js';
+import {adaptGenericReagentsResult} from './reagents-compat.js';
 
 const kinds={chemical:'化学试剂',biological:'生物试剂',cells:'细胞'};
 const sourceTime=value=>value?new Date(value).toLocaleString('zh-CN',{hour12:false}):'';
@@ -17,7 +18,7 @@ export function ReagentPanel({call}){
   const load=async()=>{
    const id=++sequence;setLoading(true);
    const refresh=force.current;force.current=false;
-   try{const result=await call('reagents_search',{request:{query,kind,location,status,offset,limit:50,refresh}});if(active&&id===sequence){setData(result);setError('');}}
+   try{const raw=await call('reagents_search',{request:{query,kind,location,status,offset,limit:50,refresh}}),result=adaptGenericReagentsResult(raw);if(active&&id===sequence){setData(result);setError('');}}
    catch(reason){if(active&&id===sequence)setError(reason.message);}
    finally{if(active&&id===sequence)setLoading(false);}
   };
@@ -50,7 +51,7 @@ export function ReagentPanel({call}){
    sources.map(source=>h('div',{className:'ib-reagent-source',key:source.id},h('div',null,h('b',null,source.label),h('span',{title:source.path},source.fileName||'尚未关联清单'),h('small',null,source.configured?`${source.count} 条${source.modifiedAt?' · 文件更新 '+sourceTime(source.modifiedAt):''}`:'选择本机 Excel 文件'),(source.warnings||[]).map(text=>h('small',{key:text},text))),h('div',null,h('button',{className:'ib-act',disabled:busy||!source.configured,onClick:()=>void sourceAction('reagents_open_source',source.id)},'打开清单'),h('button',{className:'ib-act',disabled:busy,onClick:()=>void sourceAction('reagents_choose_source',source.id)},source.configured?'更换清单':'关联清单'))))),
   h('div',{className:'ib-reagent-results-head',role:'status'},h('b',null,loading?'正在检索…':`找到 ${data?.total||0} 条`),h('span',null,'数量与用完标记按原表显示')),
   h('div',{className:'ib-reagent-results','aria-busy':loading},(data?.records||[]).map(row=>h('article',{className:'ib-reagent-row',key:row.id,'data-reagent-id':row.id},
-   h('div',{className:'ib-reagent-main'},h('button',{className:'ib-reagent-name',onClick:()=>setSelected(row)},row.name),h('div',{className:'ib-reagent-identifiers'},row.cas?h('span',null,(row.casAsDate?'CAS 原表为日期：':'CAS ')+row.cas):null,row.catalogNumber?h('span',null,'货号 '+row.catalogNumber):null),h('small',null,`${kinds[row.kind]} · ${row.sheet} · 第 ${row.row} 行`)),
+   h('div',{className:'ib-reagent-main'},h('button',{className:'ib-reagent-name',onClick:()=>setSelected(row)},row.name),h('div',{className:'ib-reagent-identifiers'},row.cas?h('span',null,(row.casAsDate?'CAS 原表为日期：':'CAS ')+row.cas):null,row.catalogNumber?h('span',null,'货号 '+row.catalogNumber):null),h('small',null,`${kinds[row.kind]||row.kindLabel||row.sourceLabel||row.kind||'清单'} · ${row.sheet} · 第 ${row.row} 行`)),
    h('div',{className:'ib-reagent-spec'},h('span',null,row.spec||'规格未填写'),h('small',null,row.brand||'品牌未填写')),
    h('div',{className:'ib-reagent-place'},h('small',null,'存放位置'),h('span',null,row.location)),
    h('div',{className:'ib-reagent-stock'},h('span',null,row.quantity?`${row.quantity}${row.unit&&!row.quantity.includes(row.unit)?' '+row.unit:''}`:'数量未填写'),row.used?h('small',{'data-used':true},'已标记用完'):null),

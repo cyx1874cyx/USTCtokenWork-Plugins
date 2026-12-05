@@ -1,0 +1,6 @@
+node_modules/
+vendor/mnova-mcp/
+.venv-test/
+.verify-nmr/
+*.tgz
+*.log
