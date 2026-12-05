@@ -23212,17 +23212,20 @@ function PlotGuide({ context, active, onFinish, onSkip }) {
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         skip();
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         next();
       } else if (event.key === "ArrowLeft" && safeIndex > 0) {
         event.preventDefault();
+        event.stopImmediatePropagation();
         previous();
       }
     };
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => document.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [active, step2, safeIndex, next, previous, skip]);
   (0, import_react17.useEffect)(() => {
     if (active && cardRef.current && typeof cardRef.current.focus === "function") cardRef.current.focus({ preventScroll: true });
