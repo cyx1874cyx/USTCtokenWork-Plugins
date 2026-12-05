@@ -109,6 +109,8 @@ test("引导层挂到 body 且高于绘图弹窗层级，使用独立前缀", ()
 	const guide = source("client/src/plot-guide.js");
 	const css = source("client/src/plot-guide.css.js");
 	assert.match(guide, /createPortal\(node, document\.body\)/);
+	assert.match(guide, /window\.addEventListener\("keydown", onKeyDown, true\)/);
+	assert.match(guide, /stopImmediatePropagation/);
 	assert.match(css, /z-index:10030/);
 	assert.match(css, /\.ib-plot-guide-layer/);
 	assert.doesNotMatch(css, /\.ib-guide-layer/);

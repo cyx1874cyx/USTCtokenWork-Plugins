@@ -99,12 +99,12 @@ export function PlotGuide({ context, active, onFinish, onSkip }) {
 	useEffect(() => {
 		if (!active || !step) return;
 		const onKeyDown = (event) => {
-			if (event.key === "Escape") { event.preventDefault(); skip(); }
-			else if (event.key === "ArrowRight") { event.preventDefault(); next(); }
-			else if (event.key === "ArrowLeft" && safeIndex > 0) { event.preventDefault(); previous(); }
+			if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); skip(); }
+			else if (event.key === "ArrowRight") { event.preventDefault(); event.stopImmediatePropagation(); next(); }
+			else if (event.key === "ArrowLeft" && safeIndex > 0) { event.preventDefault(); event.stopImmediatePropagation(); previous(); }
 		};
-		document.addEventListener("keydown", onKeyDown, true);
-		return () => document.removeEventListener("keydown", onKeyDown, true);
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
 	}, [active, step, safeIndex, next, previous, skip]);
 
 	useEffect(() => {
