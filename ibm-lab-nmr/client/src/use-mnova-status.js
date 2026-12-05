@@ -1,0 +1,49 @@
+import { useCallback, useEffect, useState } from "react";
+import { MNOVA_STATUS_URL, mnovaUiState } from "./mnova-state.js";
+
+async function readStatus(deep, signal) {
+	const url = deep ? `${MNOVA_STATUS_URL}?deep=1` : MNOVA_STATUS_URL;
+	const response = await fetch(url, { cache: "no-store", signal });
+	const data = await response.json().catch(() => null);
+	if (!response.ok) throw new Error(data?.error || `检测接口返回 ${response.status}`);
+	return data;
+}
+
+/** 进入面板自动检测；deep=true 执行一次 mnova_status 与 probe_runtime 检查。 */
+export function useMnovaStatus() {
+	const [report, setReport] = useState(null);
+	const [error, setError] = useState("");
+	const [loading, setLoading] = useState(true);
+	const [testing, setTesting] = useState(false);
+
+	const run = useCallback(async (deep = false) => {
+		deep ? setTesting(true) : setLoading(true);
+		setError("");
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), deep ? 45000 : 20000);
+		try {
+			setReport(await readStatus(deep, controller.signal));
+		} catch (reason) {
+			setError(reason?.name === "AbortError" ? "Mnova 状态检测超时" : reason.message);
+		} finally {
+			clearTimeout(timer);
+			setLoading(false);
+			setTesting(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		void run(false);
+	}, [run]);
+
+	const state = mnovaUiState(report, error);
+	return {
+		...state,
+		report,
+		error,
+		loading,
+		testing,
+		refresh: () => run(false),
+		testBridge: () => run(true)
+	};
+}

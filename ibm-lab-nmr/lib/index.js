@@ -57,18 +57,21 @@ export async function apply(ctx, config = {}) {
 		{ LabNmrStore },
 		{ LabNmrService },
 		{ LabNmrTasksService },
+		{ LabNmrEnvironmentService },
 		{ LabNmrCharacterizationCompat },
 		{ LabNmrAnalysisCompat }
 	] = await Promise.all([
 		import("./store.js"),
 		import("./nmr.js"),
 		import("./tasks.js"),
+		import("./mnova-status.js"),
 		import("./characterization-compat.js"),
 		import("./analysis-compat.js")
 	]);
 	ctx.plugin(LabNmrStore, config);
 	ctx.plugin(LabNmrService, config);
 	ctx.plugin(LabNmrTasksService, config);
+	ctx.plugin(LabNmrEnvironmentService, config);
 	ctx.plugin(LabNmrCharacterizationCompat, config);
 	ctx.plugin(LabNmrAnalysisCompat, config);
 }
