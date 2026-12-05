@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import io
 import json
+import re
 import secrets
 import sys
 import threading
@@ -60,6 +61,21 @@ def _b64decode(text):
 
 def _clean(value):
     return " ".join(str(value if value is not None else "").split())
+
+
+USED_MARK = re.compile(r"^(?:[√✓✔☑]|true|是|1)$", re.IGNORECASE)
+USED_TEXT = re.compile(r"(?:已?用完|没了|没有了|耗尽|缺货)")
+
+
+def _used_text(value, allow_boolean=False):
+    text = _clean(value)
+    if not text:
+        return False
+    if "未用完" in text or "没用完" in text:
+        return False
+    if USED_TEXT.search(text):
+        return True
+    return bool(allow_boolean and USED_MARK.match(text))
 
 
 def _norm_email(value):
@@ -121,6 +137,13 @@ class Config:
         except (TypeError, ValueError) as error:
             raise ConfigError("rateLimitPerMinute 必须是整数") from error
         self.rate_limit = max(5, min(6000, self.rate_limit))
+
+        try:
+            self.low_stock_threshold = float(raw.get("lowStockThreshold", 1))
+        except (TypeError, ValueError) as error:
+            raise ConfigError("lowStockThreshold 必须是数字") from error
+        if not 0 <= self.low_stock_threshold <= 1000000:
+            raise ConfigError("lowStockThreshold 超出范围")
 
         self.allow_origins = raw.get("allowOrigins") or ["*"]
         if not isinstance(self.allow_origins, list) or not all(isinstance(item, str) for item in self.allow_origins):
@@ -216,8 +239,9 @@ class AllowList:
 
 
 class Inventory:
-    def __init__(self, path):
+    def __init__(self, path, low_stock_threshold=1):
         self.path = Path(path)
+        self.low_stock_threshold = float(low_stock_threshold)
         self._lock = threading.Lock()
         self._stamp = None
         self._records = []
@@ -283,6 +307,7 @@ class Inventory:
             stable_key = "cloud:" + digest
         location = _pick(values, LOCATION_KEYS)
         status = _pick(values, STATUS_KEYS)
+        stock_level, stock_value, stock_unit = self._stock_level(values)
         badges = [{"label": "CAS", "value": cas}] if cas else []
         fields = [{"label": label, "value": value} for label, value in values.items()]
         return {
@@ -297,9 +322,48 @@ class Inventory:
             "badges": badges,
             "location": location,
             "statusText": status,
+            "stockLevel": stock_level,
+            "stockValue": stock_value,
+            "stockUnit": stock_unit,
             "fields": fields,
             "values": values,
         }
+
+    def _stock_level(self, values):
+        stock_keys = ("数量", "库存", "库存数量", "余量", "剩余", "存量", "qty", "quantity", "stock", "remain", "count")
+        status_keys = ("状态", "用完", "used", "status")
+        candidates = []
+        seen = set()
+        for key, value in values.items():
+            label = _clean(key)
+            if label in seen:
+                continue
+            seen.add(label)
+            if any(token.lower() in label.lower() for token in stock_keys + status_keys):
+                text = _clean(value)
+                if text:
+                    allow_boolean = ("用完" in label) or ("used" in label.lower())
+                    candidates.append((text, allow_boolean))
+        for text, allow_boolean in candidates:
+            if _used_text(text, allow_boolean):
+                return "empty", 0, ""
+        for text, _allow_boolean in candidates:
+            match = re.search(r"(-?\d+(?:\.\d+)?)", text.replace(",", ""))
+            if not match:
+                continue
+            number = float(match.group(1))
+            unit_match = re.search(
+                r"(瓶|盒|支|包|管|袋|个|桶|罐|片|板|块|套|卷|毫升|升|mL|ml|L|kg|g|mg|μg|ug|µL|uL|μL|次)",
+                text,
+                re.IGNORECASE,
+            )
+            unit = unit_match.group(1) if unit_match else ""
+            if number <= 0:
+                return "empty", number, unit
+            if number <= self.low_stock_threshold:
+                return "low", number, unit
+            return "normal", number, unit
+        return "unknown", None, ""
 
     def _build_filters(self, records):
         labels = []
@@ -419,7 +483,7 @@ class Service:
     def __init__(self, config):
         self.config = config
         self.allowlist = AllowList(config.allowlist_file)
-        self.inventory = Inventory(config.inventory_file)
+        self.inventory = Inventory(config.inventory_file, config.low_stock_threshold)
         self.limiter = RateLimiter(config.rate_limit)
 
     def issue_token(self, member):
@@ -499,9 +563,12 @@ class Service:
         filters_in = raw_filters if isinstance(raw_filters, dict) else {}
         raw_ids = request.get("ids")
         id_set = {_clean(item) for item in raw_ids} if isinstance(raw_ids, list) else None
+        stock_filter = _clean(request.get("stockLevel")).lower()
 
         def matches_filters(record):
             if id_set is not None and record["id"] not in id_set and record["stableKey"] not in id_set:
+                return False
+            if stock_filter and record.get("stockLevel") != stock_filter:
                 return False
             if query:
                 haystack = " ".join(record["values"].values()).lower()
