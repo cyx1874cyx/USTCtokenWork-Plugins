@@ -36,6 +36,16 @@ test("7 个前端模块可加载并保留原导出", async () => {
 	assert.equal(typeof live.parsePlotCsv, "function");
 	assert.equal(typeof live.previewDomain, "function");
 	assert.equal(typeof live.LivePlotPreview, "function");
+	assert.equal(typeof live.clearPlotCsvCache, "function");
+
+	const progress = await import("../client/src/plot-progress-view.js");
+	assert.equal(typeof progress.PlotStageProgress, "function");
+	assert.equal(typeof progress.createPollingPlotProgressSource, "function");
+
+	const startup = await import("../client/src/plot-startup-diagnostics.js");
+	assert.equal(typeof startup.PlottingStartupCheck, "function");
+	assert.equal(typeof startup.loadPlotStartupDiagnostics, "function");
+	assert.equal(typeof startup.normalizeStartupDiagnostics, "function");
 
 	const scene = await import("../client/src/plot-native-scene.js");
 	assert.equal(typeof scene.originHitGeometry, "function");
@@ -47,6 +57,11 @@ test("7 个前端模块可加载并保留原导出", async () => {
 	assert.ok(css.plottingCss.includes(".ib-plotting"));
 	assert.ok(css.plottingCss.includes(".ib-plot-editor"));
 	assert.ok(css.plottingCss.includes(".ib-plot-origin-connection"));
+
+	const progressCss = await import("../client/src/plot-progress.css.js");
+	assert.equal(typeof progressCss.plotProgressCss, "string");
+	assert.ok(progressCss.plotProgressCss.includes(".ib-plot-progress-card"));
+	assert.ok(progressCss.plotProgressCss.includes(".ib-plot-startup-check"));
 });
 
 test("客户端入口注册工作台、课题面板与样式", async () => {
@@ -68,9 +83,11 @@ test("客户端入口注册工作台、课题面板与样式", async () => {
 	});
 	for (const effect of effects) effect.fn();
 
-	assert.equal(calls.styles.length, 1);
+	assert.equal(calls.styles.length, 2);
 	assert.equal(calls.styles[0].id, "ib-plotting-plugin-styles");
 	assert.ok(calls.styles[0].css.includes(".ib-plotting"));
+	assert.equal(calls.styles[1].id, "ib-plotting-progress-styles");
+	assert.ok(calls.styles[1].css.includes(".ib-plot-progress-card"));
 
 	assert.equal(calls.projectPanels.length, 1);
 	assert.equal(calls.projectPanels[0].id, "plotting");
@@ -98,7 +115,9 @@ test("迁移组件不再引用母包客户端内部文件", () => {
 		"client/src/plot-image-editor.js",
 		"client/src/plot-layout-editor.js",
 		"client/src/plot-live-preview.js",
-		"client/src/plot-native-scene.js"
+		"client/src/plot-native-scene.js",
+		"client/src/plot-progress-view.js",
+		"client/src/plot-startup-diagnostics.js"
 	]) {
 		const text = source(relative);
 		assert.equal(text.includes("dsh-lab-agent/client-sdk"), true, `${relative} 应使用 client-sdk`);
