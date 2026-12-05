@@ -14,11 +14,12 @@ function text(value) {
 	return String(value ?? "").trim();
 }
 
-function isUsedText(value) {
+function isUsedText(value, allowBooleanMark = false) {
 	const raw = text(value);
 	if (!raw) return false;
 	if (/未用完|没用完/.test(raw)) return false;
-	return USED_MARK.test(raw) || USED_TEXT.test(raw);
+	if (USED_TEXT.test(raw)) return true;
+	return allowBooleanMark && USED_MARK.test(raw);
 }
 
 function findPair(record, pattern) {
@@ -58,7 +59,11 @@ export function adaptGenericReagentRecord(record) {
 	const location = text(record.location) || fieldValue(record, /^(?:位置|存放位置|存储位置|储存位置|库位)$/);
 	const statusText = text(record.statusText) || fieldValue(record, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/);
 	const quantity = text(record.quantity) || statusText;
-	const used = record.used === true || isUsedText(statusText) || Object.entries(values).some(([label, value]) => /用完|库存|余量|状态/.test(label) && isUsedText(value));
+	// 布尔式标记只用于明确的“用完/used”列；数量/库存列里的数字 1 不算用完。
+	const used = record.used === true || isUsedText(statusText, false) || Object.entries(values).some(([label, value]) => {
+		if (!/(?:用完|used|库存|数量|余量|剩余|存量|状态)/i.test(label)) return false;
+		return isUsedText(value, /用完|used/i.test(label));
+	});
 	const casAsDate = record.casAsDate === true || hasDateNote(record, /^CAS(?:号)?$/i);
 	const kind = text(record.kind) || text(record.sourceId) || "";
 	return {

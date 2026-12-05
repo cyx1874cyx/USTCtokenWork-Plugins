@@ -67,13 +67,15 @@ USED_MARK = re.compile(r"^(?:[√✓✔☑]|true|是|1)$", re.IGNORECASE)
 USED_TEXT = re.compile(r"(?:已?用完|没了|没有了|耗尽|缺货)")
 
 
-def _used_text(value):
+def _used_text(value, allow_boolean=False):
     text = _clean(value)
     if not text:
         return False
     if "未用完" in text or "没用完" in text:
         return False
-    return bool(USED_MARK.match(text) or USED_TEXT.search(text))
+    if USED_TEXT.search(text):
+        return True
+    return bool(allow_boolean and USED_MARK.match(text))
 
 
 def _norm_email(value):
@@ -340,11 +342,12 @@ class Inventory:
             if any(token.lower() in label.lower() for token in stock_keys + status_keys):
                 text = _clean(value)
                 if text:
-                    candidates.append(text)
-        for text in candidates:
-            if _used_text(text):
+                    allow_boolean = ("用完" in label) or ("used" in label.lower())
+                    candidates.append((text, allow_boolean))
+        for text, allow_boolean in candidates:
+            if _used_text(text, allow_boolean):
                 return "empty", 0, ""
-        for text in candidates:
+        for text, _allow_boolean in candidates:
             match = re.search(r"(-?\d+(?:\.\d+)?)", text.replace(",", ""))
             if not match:
                 continue

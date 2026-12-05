@@ -25,6 +25,25 @@ test("通用试剂记录可投影为旧面板字段", () => {
 	assert.equal(record.location, "防爆柜-1层");
 	assert.equal(record.quantity, "3 瓶");
 	assert.equal(record.used, false);
+
+	const numericStock = adaptGenericReagentRecord({
+		id: "s2",
+		sourceId: "chemical",
+		title: "乙醇",
+		statusText: "1",
+		fields: [],
+		values: { 库存: "1" }
+	});
+	assert.equal(numericStock.used, false);
+	const explicitUsed = adaptGenericReagentRecord({
+		id: "s3",
+		sourceId: "chemical",
+		title: "乙醇",
+		statusText: "1",
+		fields: [],
+		values: { 已用完: "1" }
+	});
+	assert.equal(explicitUsed.used, true);
 });
 
 test("通用结果补齐旧面板的 counts、locations 与用完状态", () => {
