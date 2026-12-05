@@ -69,4 +69,22 @@ export const reagentsCss = `
 .ib-overlay .ib-reagent-protocol-box{padding:12px 14px;border-radius:8px;background:var(--ib-row-alt);border:1px solid var(--ib-hair);font-size:12px}
 .ib-overlay .ib-reagent-protocol-box pre{margin:8px 0 0;white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;line-height:1.5;color:var(--ib-soft)}
 @container(max-width:760px){.ib-overlay .ib-reagent-row{grid-template-columns:minmax(0,1fr) auto;gap:10px}.ib-overlay .ib-reagent-main{grid-column:1/3}.ib-overlay .ib-reagent-row-actions{grid-column:2}}
+.ib-overlay .ib-reagent-progress{width:100%;max-width:360px;height:5px;border-radius:999px;background:var(--ib-line);overflow:hidden;margin-top:2px}
+.ib-overlay .ib-reagent-progress span{display:block;height:100%;border-radius:inherit;background:var(--ib-accent);transition:width .25s ease}
+.ib-overlay .ib-reagent-exploring-steps span[data-active=true]{color:var(--ib-accent-ink);font-weight:600}
+.ib-overlay .ib-reagent-inline-warning{font-size:12px;color:#9a5b00;background:#fff4d6;border:1px solid #f0d28a;border-radius:6px;padding:4px 8px;margin-top:4px;line-height:1.45}
+.ib-overlay .ib-reagent-detail dl>div[data-warning=true]{background:#fff8e6}
+.ib-overlay .ib-reagent-detail dl>div[data-warning=true] dd small{color:#9a5b00}
+.ib-overlay .ib-reagent-stock-badge{display:inline-flex;width:max-content;padding:1px 7px;border-radius:999px;border:1px solid var(--ib-hair);background:var(--ib-row-alt);color:var(--ib-soft);font-size:12px;line-height:1.5}
+.ib-overlay .ib-reagent-stock-badge[data-level=low]{color:#9a5b00;background:#fff4d6;border-color:#f0d28a}
+.ib-overlay .ib-reagent-stock-badge[data-level=empty]{color:#a12626;background:#ffe9e9;border-color:#f2bcbc}
+.ib-overlay .ib-reagent-stock-badge[data-level=normal]{color:#0f766e;background:#e7f8f1;border-color:#b7e5d7}
+.ib-overlay .ib-reagent-mapping{width:min(860px,100%)}
+.ib-overlay .ib-reagent-mapping-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.ib-overlay .ib-reagent-mapping-field{display:grid;gap:6px;font-size:14px;min-width:0;margin:0;padding:0;border:0}
+.ib-overlay .ib-reagent-mapping-field>span,.ib-overlay .ib-reagent-mapping-field>legend{padding:0;color:var(--ib-soft);font:inherit;font-size:13px}
+.ib-overlay .ib-reagent-mapping-field select{min-height:38px;border:1px solid var(--ib-line);border-radius:8px;background:var(--ib-bg);color:var(--ib-text);padding:6px 9px;font:inherit;min-width:0}
+.ib-overlay .ib-reagent-mapping-options{display:flex;flex-wrap:wrap;gap:6px 12px;max-height:132px;overflow:auto;padding:8px;border:1px solid var(--ib-hair);border-radius:8px;background:var(--ib-row-alt)}
+.ib-overlay .ib-reagent-mapping-options label{display:flex;align-items:center;gap:5px;font-size:13px;min-width:calc(50% - 8px);overflow-wrap:anywhere}
+@container(max-width:760px){.ib-overlay .ib-reagent-mapping-grid{grid-template-columns:minmax(0,1fr)}}
 `;

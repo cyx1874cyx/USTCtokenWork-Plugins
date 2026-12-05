@@ -12,6 +12,7 @@ const USTC_PROFILE_ID = "ustc";
 const USTC_USERINFO_URL = "https://id.ustc.edu.cn/oidc/userinfo";
 const USERINFO_CACHE_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_USERINFO_TIMEOUT_MS = 4000;
+const LEGACY_SOURCE_LABELS = Object.freeze({ chemical: "化学试剂", biological: "生物试剂", cells: "细胞" });
 
 function sanitizeFileName(rawName, fallbackId) {
 	const base = basename(String(rawName || "")).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim();
@@ -97,6 +98,8 @@ export class ReagentsBackend {
 		this._userinfoTimeoutMs = Math.max(50, Math.min(15000, Number(config?.userinfoTimeoutMs) || DEFAULT_USERINFO_TIMEOUT_MS));
 		this._userinfoCache = null;
 		this._accountEpoch = 0;
+		const threshold = Number(config?.lowStockThreshold);
+		this._lowStockThreshold = Number.isFinite(threshold) && threshold >= 0 ? threshold : 1;
 
 		if (typeof ctx?.on === "function") {
 			const off = ctx.on("oidc/accounts-changed", event => {
@@ -118,14 +121,20 @@ export class ReagentsBackend {
 
 	catalog() {
 		if (!this._catalog) {
-			this._catalog = new GenericReagentCatalog(this.rootDir(), { explorer: this._explorer });
+			this._catalog = new GenericReagentCatalog(this.rootDir(), {
+				explorer: this._explorer,
+				lowStockThreshold: this._lowStockThreshold
+			});
 		}
 		return this._catalog;
 	}
 
 	cloud() {
 		if (!this._cloud) {
-			this._cloud = new LabCloudProvider(this.rootDir(), { fetchImpl: this._fetchImpl });
+			this._cloud = new LabCloudProvider(this.rootDir(), {
+				fetchImpl: this._fetchImpl,
+				lowStockThreshold: this._lowStockThreshold
+			});
 		}
 		return this._cloud;
 	}
@@ -272,6 +281,9 @@ export class ReagentsBackend {
 		if (op === "explore_schema") {
 			return cleanJson(await this.catalog().exploreSchema(this.ctx, request.sourceId || request.id));
 		}
+		if (op === "update_schema") {
+			return cleanJson(await this.catalog().updateSchema(request.sourceId || request.id, request.schema));
+		}
 		if (op === "remove_source") {
 			return cleanJson(await this.catalog().removeSource(request.sourceId || request.id));
 		}
@@ -303,7 +315,7 @@ export class ReagentsBackend {
 			try {
 				return cleanJson(await this.catalog().addOrUpdateSource({
 					id,
-					label: label || basename(fileName, ".xlsx"),
+					label: label || LEGACY_SOURCE_LABELS[id] || basename(fileName, ".xlsx"),
 					path: savedPath
 				}));
 			} catch (error) {

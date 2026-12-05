@@ -108,19 +108,32 @@ export async function parseGenericWorkbook(buffer, { id, label, fileName }) {
 			}
 			return { row: Number(row["@_r"]) || index + 1, cells };
 		}).filter(row => row.cells.length);
-		if (!rows.length) continue;
+		if (!rows.length) {
+			warnings.push(`${title}：工作表为空，已跳过`);
+			continue;
+		}
 
 		const headerAt = pickHeaderRow(rows);
 		const headerMap = new Map();
 		const seenNames = new Map();
+		const missingHeaderColumns = new Set();
 		for (const cell of rows[headerAt].cells) {
 			const base = cell.value || `第 ${cell.column + 1} 列`;
 			const seen = (seenNames.get(base) || 0) + 1;
 			seenNames.set(base, seen);
 			const headerName = seen > 1 ? `${base} (${seen})` : base;
+			if (seen > 1) warnings.push(`${title}：表头「${base}」重复，已重命名为「${headerName}」`);
 			headerMap.set(cell.column, headerName);
 			addCol(headerName);
 		}
+		const headerTextCount = rows[headerAt].cells.filter(cell => !isNumericLike(cell.value) && !cell.date).length;
+		if (rows[headerAt].cells.length < 2 || headerTextCount === 0) {
+			warnings.push(`${title}：第 ${rows[headerAt].row} 行表头字段不足，已按现有单元格推断列名`);
+		}
+		const casColumns = new Set([...headerMap.entries()]
+			.filter(([, name]) => /^CAS(?:号)?$/i.test(name))
+			.map(([column]) => column));
+		let casDateCells = 0;
 
 		let count = 0;
 		let section = "";
@@ -138,7 +151,12 @@ export async function parseGenericWorkbook(buffer, { id, label, fileName }) {
 					headerName = `第 ${cell.column + 1} 列`;
 					headerMap.set(cell.column, headerName);
 					addCol(headerName);
+					if (!missingHeaderColumns.has(cell.column)) {
+						missingHeaderColumns.add(cell.column);
+						warnings.push(`${title}：第 ${cell.column + 1} 列缺少表头，已按「${headerName}」处理`);
+					}
 				}
+				if (cell.date && casColumns.has(cell.column)) casDateCells += 1;
 				values[headerName] = cell.value;
 				fields.push({ label: headerName, value: cell.value, ...(cell.date ? { note: "源表以日期存储" } : {}) });
 			}
@@ -148,6 +166,7 @@ export async function parseGenericWorkbook(buffer, { id, label, fileName }) {
 				fields.push({ label: "分区", value: section });
 				addCol("分区");
 			}
+			const casAsDate = fields.some(field => /^CAS(?:号)?$/i.test(field.label) && /日期/.test(field.note || ""));
 			records.push({
 				id: `${id}:${title}:${row.row}`,
 				sourceId: id,
@@ -156,11 +175,16 @@ export async function parseGenericWorkbook(buffer, { id, label, fileName }) {
 				sheet: title,
 				row: row.row,
 				values,
-				fields
+				fields,
+				...(casAsDate ? { casAsDate: true } : {})
 			});
 			if (sampleRows.length < 5) sampleRows.push(values);
 			count += 1;
 		}
+		if (casDateCells > 0) {
+			warnings.push(`${title}：CAS 列有 ${casDateCells} 个单元格被 Excel 识别为日期，原始 CAS 文本可能已丢失`);
+		}
+		if (count === 0) warnings.push(`${title}：表头下没有有效数据行`);
 		sheets.push({ name: title, count, columns: [...headerMap.values()], sampleRows });
 	}
 	if (!records.length) throw new Error("未在 Excel 中找到有效的数据条目");
