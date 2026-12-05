@@ -222,8 +222,9 @@ export function TaskProgressList({
 	notify
 }) {
 	const [busy, setBusy] = useState("");
+	const [expanded, setExpanded] = useState(false);
 	const list = Array.isArray(tasks) ? tasks : [];
-	const visible = list.slice(0, maxVisible);
+	const visible = list.slice(0, expanded ? list.length : maxVisible);
 	const hidden = Math.max(0, list.length - visible.length);
 
 	const run = async (task, action, handler) => {
@@ -273,7 +274,11 @@ export function TaskProgressList({
 			];
 			return h(TaskRow, { key: task.id, task, now, actions });
 		})),
-		hidden > 0 ? h("div", { className: "ib-task-progress-more" }, `另有 ${hidden} 个任务…`) : null
+		hidden > 0 || (expanded && list.length > maxVisible)
+			? h("div", { className: "ib-task-progress-more" },
+				h("button", { type: "button", className: "ib-task-progress-btn", onClick: () => setExpanded((value) => !value) }, expanded ? "收起任务" : `展开全部（另有 ${hidden} 个）`)
+			)
+			: null
 	);
 }
 
