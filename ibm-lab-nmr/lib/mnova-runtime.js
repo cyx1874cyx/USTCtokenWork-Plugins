@@ -26,7 +26,7 @@ export const MNOVA_TOOLS = Object.freeze([
 ]);
 
 const MNOVA_IMPORT = "import mnova_mcp, sys; print(sys.executable)";
-const SYNTHETIC_IMPORT = "import numpy, scipy, matplotlib; print(sys.executable)";
+const SYNTHETIC_IMPORT = "import sys, numpy, scipy, matplotlib; print(sys.executable)";
 
 function probePython(command, code, { timeoutMs = 20000 } = {}) {
 	return new Promise((resolve) => {

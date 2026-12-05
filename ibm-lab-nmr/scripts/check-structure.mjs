@@ -117,6 +117,7 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		if (typeof manifest.scripts?.[script] !== "string") fail(`package.json 缺少 scripts.${script}`);
 	}
 	if (!Array.isArray(manifest.files) || !manifest.files.includes("lib")) fail("files 必须包含 lib");
+	if (!manifest.files?.includes("src")) fail("files 必须包含 src（lib 运行时依赖 src/）");
 	if (!manifest.files?.includes("vendor/mnova-mcp")) fail("files 必须包含 vendor/mnova-mcp（发布前物化）");
 	if (!manifest.files?.includes("vendor/mnova-mcp.lock.json")) fail("files 必须包含 vendor/mnova-mcp.lock.json");
 
