@@ -188,8 +188,8 @@ function injectStyle(id, css) {
 }
 
 // client/src/reagents-panel.js
-var import_react9 = require("react");
-var import_react_dom2 = require("react-dom");
+var import_react10 = require("react");
+var import_react_dom3 = require("react-dom");
 
 // client/src/reagents-helpers.js
 var FAVORITES_PREFIX = "ibm-lab:reagents-favorites:";
@@ -261,6 +261,433 @@ function formatSourceTime(value) {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("zh-CN", { hour12: false });
 }
 
+// client/src/reagents-onboarding-guide.js
+var import_react9 = require("react");
+var import_react_dom2 = require("react-dom");
+
+// client/src/reagents-onboarding-state.js
+var REAGENTS_ONBOARDING_STORAGE_KEY = "ibm-reagents-onboarding:v1";
+var MEMORY_STATE_KEY = Symbol.for("ibm.lab.reagents:onboarding-state");
+var DIRTY_STORAGES_KEY = Symbol.for("ibm.lab.reagents:onboarding-dirty-storages");
+var REAGENTS_ONBOARDING_STAGE = Object.freeze({
+  id: "main",
+  badge: "试剂管理指引",
+  steps: Object.freeze([
+    Object.freeze({
+      id: "import",
+      target: '[data-reagents-guide="import"]',
+      fallbackTarget: '[data-reagents-guide="empty-import"]',
+      title: "导入任意 Excel 清单",
+      body: "拖入或点击导入任意结构的 .xlsx 文件。无需固定表头或化学/生物/细胞分类，系统会先启发式解析，再交由 Agent 优化字段卡片。",
+      placement: "bottom"
+    }),
+    Object.freeze({
+      id: "cloud",
+      target: '[data-reagents-guide="cloud"]',
+      fallbackTarget: '[data-reagents-guide="sources"]',
+      title: "实验室云端库存",
+      body: "在词元工坊登录科大账号后，会自动匹配实验室成员权限，并按原始 Excel 文件展示云端清单；未匹配时请先登录账号。",
+      placement: "bottom"
+    }),
+    Object.freeze({
+      id: "sources",
+      target: '[data-reagents-guide="sources"]',
+      fallbackTarget: '[data-reagents-guide="search"]',
+      title: "按文件来源切换清单",
+      body: "每个本地文件或云端文件都是一个独立来源；选择「全部清单」可跨文件检索，修改原 Excel 保存后会自动同步。",
+      placement: "bottom"
+    }),
+    Object.freeze({
+      id: "search",
+      target: '[data-reagents-guide="search"]',
+      fallbackTarget: '[data-reagents-guide="sources"]',
+      title: "关键词检索任意单元格",
+      body: "输入名称、CAS、货号、品牌、存放位置或任意单元格文本即可检索；支持所有关键词同时命中，并按标题/标识匹配度排序。",
+      placement: "bottom"
+    }),
+    Object.freeze({
+      id: "filters",
+      target: '[data-reagents-guide="filters"]',
+      fallbackTarget: '[data-reagents-guide="search"]',
+      title: "库存状态与字段筛选",
+      body: "可按低库存、已用完、有库存、未识别筛选，也可使用解析出的分类/位置下拉框；筛选与关键词可以叠加。",
+      placement: "bottom"
+    }),
+    Object.freeze({
+      id: "favorites",
+      target: '[data-reagents-guide="favorites"]',
+      fallbackTarget: '[data-reagents-guide="sources"]',
+      title: "收藏本课题常用试剂",
+      body: "点击条目左侧星标即可收藏到当前课题；收藏按内容稳定键保存，Excel 增删行或盘点更新库存后仍能命中。",
+      placement: "bottom"
+    }),
+    Object.freeze({
+      id: "mapping",
+      target: '[data-reagents-guide="mapping"]',
+      fallbackTarget: '[data-reagents-guide="search"]',
+      title: "Agent 与手动字段映射",
+      body: "导入后会自动调用 Agent 优化主标题、标签、位置与筛选项；也可点击「字段映射」手动指定列名，保存后立即生效。",
+      placement: "bottom"
+    })
+  ])
+});
+function normalizeState(raw) {
+  return { main: raw?.main === true };
+}
+function resolveStorage(storage) {
+  if (storage !== void 0) return storage;
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+function dirtyStorages() {
+  if (!(globalThis[DIRTY_STORAGES_KEY] instanceof WeakSet)) {
+    globalThis[DIRTY_STORAGES_KEY] = /* @__PURE__ */ new WeakSet();
+  }
+  return globalThis[DIRTY_STORAGES_KEY];
+}
+function readMemoryState() {
+  return normalizeState(globalThis[MEMORY_STATE_KEY]);
+}
+function writeMemoryState(state2) {
+  globalThis[MEMORY_STATE_KEY] = normalizeState(state2);
+}
+function readReagentsOnboardingState(storage) {
+  const store2 = resolveStorage(storage);
+  if (store2 && !dirtyStorages().has(store2)) {
+    try {
+      const raw = store2.getItem(REAGENTS_ONBOARDING_STORAGE_KEY);
+      if (raw) {
+        const parsed = normalizeState(JSON.parse(raw));
+        writeMemoryState(parsed);
+        return parsed;
+      }
+    } catch {
+    }
+  }
+  return readMemoryState();
+}
+function writeReagentsOnboardingState(nextState, storage) {
+  const normalized = normalizeState(nextState);
+  writeMemoryState(normalized);
+  const store2 = resolveStorage(storage);
+  if (store2) {
+    try {
+      store2.setItem(REAGENTS_ONBOARDING_STORAGE_KEY, JSON.stringify(normalized));
+      dirtyStorages().delete(store2);
+    } catch {
+      dirtyStorages().add(store2);
+    }
+  }
+  return normalized;
+}
+function markReagentsOnboardingDone(storage) {
+  return writeReagentsOnboardingState({ main: true }, storage);
+}
+function shouldAutoStartReagentsGuide(storage) {
+  return readReagentsOnboardingState(storage).main !== true;
+}
+function resolveReagentsVisibleSteps(isTargetVisible) {
+  const steps = REAGENTS_ONBOARDING_STAGE.steps;
+  if (typeof isTargetVisible !== "function") return [...steps];
+  const visible = steps.filter(
+    (step) => isTargetVisible(step.target) || (step.fallbackTarget ? isTargetVisible(step.fallbackTarget) : false)
+  );
+  return visible.length > 0 ? visible : [...steps];
+}
+function computeReagentsPopoverLayout(targetRect, viewport, popover, preferred = "bottom") {
+  const vw = Math.max(320, Number(viewport?.width) || 1280);
+  const vh = Math.max(240, Number(viewport?.height) || 800);
+  const pw = Math.min(vw - 24, Math.max(220, Number(popover?.width) || 340));
+  const ph = Math.min(vh - 24, Math.max(140, Number(popover?.height) || 220));
+  const margin = 16;
+  const gap = 14;
+  if (!targetRect || targetRect.width <= 0 || targetRect.height <= 0) {
+    return {
+      top: Math.round(Math.max(margin, (vh - ph) / 2)),
+      left: Math.round(Math.max(margin, (vw - pw) / 2)),
+      placement: "center"
+    };
+  }
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const rectRight = targetRect.left + targetRect.width;
+  const rectBottom = targetRect.top + targetRect.height;
+  const candidates = {
+    bottom: {
+      fits: rectBottom + gap + ph + margin <= vh,
+      top: rectBottom + gap,
+      left: targetRect.left + (targetRect.width - pw) / 2
+    },
+    top: {
+      fits: targetRect.top - gap - ph - margin >= 0,
+      top: targetRect.top - gap - ph,
+      left: targetRect.left + (targetRect.width - pw) / 2
+    },
+    right: {
+      fits: rectRight + gap + pw + margin <= vw,
+      top: targetRect.top + (targetRect.height - ph) / 2,
+      left: rectRight + gap
+    },
+    left: {
+      fits: targetRect.left - gap - pw - margin >= 0,
+      top: targetRect.top + (targetRect.height - ph) / 2,
+      left: targetRect.left - gap - pw
+    }
+  };
+  const order = [preferred, "bottom", "top", "right", "left"].filter(
+    (item, index, list) => item in candidates && list.indexOf(item) === index
+  );
+  const chosen = order.find((key2) => candidates[key2].fits) ?? order[0];
+  const pos = candidates[chosen];
+  return {
+    top: Math.round(clamp(pos.top, margin, Math.max(margin, vh - ph - margin))),
+    left: Math.round(clamp(pos.left, margin, Math.max(margin, vw - pw - margin))),
+    placement: chosen
+  };
+}
+
+// client/src/reagents-onboarding-guide.js
+function findVisibleElement(selector, root) {
+  const scope = root && typeof root.querySelector === "function" ? root : document;
+  if (!selector || typeof scope?.querySelector !== "function") return null;
+  const element = scope.querySelector(selector) || (scope !== document && typeof document?.querySelector === "function" ? document.querySelector(selector) : null);
+  if (!element || typeof element.getBoundingClientRect !== "function") return null;
+  const style = typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+  if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return null;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return element;
+}
+function measureStepRect(step, root) {
+  if (!step) return null;
+  const element = findVisibleElement(step.target, root) || (step.fallbackTarget ? findVisibleElement(step.fallbackTarget, root) : null);
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  const pad = 6;
+  return {
+    element,
+    rect: {
+      top: Math.max(4, rect.top - pad),
+      left: Math.max(4, rect.left - pad),
+      width: rect.width + pad * 2,
+      height: rect.height + pad * 2
+    }
+  };
+}
+function ReagentsOnboardingGuide({ active, onFinish, onSkip, scopeRef = null }) {
+  const [index, setIndex] = (0, import_react9.useState)(0);
+  const [targetRect, setTargetRect] = (0, import_react9.useState)(null);
+  const [popoverSize, setPopoverSize] = (0, import_react9.useState)({ width: 368, height: 220 });
+  const [viewport, setViewport] = (0, import_react9.useState)(() => ({
+    width: typeof window !== "undefined" ? window.innerWidth : 1280,
+    height: typeof window !== "undefined" ? window.innerHeight : 800
+  }));
+  const cardRef = (0, import_react9.useRef)(null);
+  const [steps, setSteps] = (0, import_react9.useState)([]);
+  const recomputeSteps = (0, import_react9.useCallback)(() => {
+    if (!active) {
+      setSteps((prev) => prev.length ? [] : prev);
+      return;
+    }
+    const root = scopeRef?.current ?? null;
+    const next = resolveReagentsVisibleSteps((selector) => Boolean(findVisibleElement(selector, root)));
+    setSteps((prev) => {
+      const same = prev.length === next.length && prev.every((item, idx) => item.id === next[idx].id);
+      return same ? prev : next;
+    });
+  }, [active, scopeRef]);
+  (0, import_react9.useEffect)(() => {
+    recomputeSteps();
+    if (!active) return void 0;
+    const root = scopeRef?.current ?? null;
+    if (!root || typeof MutationObserver === "undefined") return void 0;
+    let raf = 0;
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(recomputeSteps);
+    });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-reagents-guide", "hidden", "style", "class"]
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
+  }, [active, recomputeSteps, scopeRef]);
+  (0, import_react9.useEffect)(() => {
+    if (active) setIndex(0);
+  }, [active]);
+  const safeIndex = Math.min(index, Math.max(0, steps.length - 1));
+  const step = steps[safeIndex] ?? null;
+  const syncPosition = (0, import_react9.useCallback)((shouldScroll = false) => {
+    if (!active || !step) return;
+    const root = scopeRef?.current ?? null;
+    const measured = measureStepRect(step, root);
+    if (shouldScroll && measured?.element && typeof measured.element.scrollIntoView === "function") {
+      try {
+        measured.element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      } catch {
+        measured.element.scrollIntoView();
+      }
+    }
+    const after = shouldScroll ? measureStepRect(step, root) : measured;
+    setTargetRect(after ? after.rect : null);
+    if (typeof window !== "undefined") {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    }
+    if (cardRef.current) {
+      const box = cardRef.current.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) setPopoverSize({ width: box.width, height: box.height });
+    }
+  }, [active, step, scopeRef]);
+  (0, import_react9.useEffect)(() => {
+    if (!active || !step) return void 0;
+    syncPosition(true);
+    let raf = 0;
+    const schedule = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => syncPosition(false));
+    };
+    const settle = setTimeout(() => syncPosition(false), 260);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(settle);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+    };
+  }, [active, step, syncPosition]);
+  const handleNext = (0, import_react9.useCallback)(() => {
+    if (safeIndex + 1 >= steps.length) {
+      onFinish?.();
+      return;
+    }
+    setIndex((prev) => Math.min(steps.length - 1, prev + 1));
+  }, [safeIndex, steps.length, onFinish]);
+  const handlePrev = (0, import_react9.useCallback)(() => {
+    setIndex((prev) => Math.max(0, prev - 1));
+  }, []);
+  const handleSkip = (0, import_react9.useCallback)(() => {
+    onSkip?.();
+  }, [onSkip]);
+  (0, import_react9.useEffect)(() => {
+    if (!active || !step) return void 0;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation?.();
+        handleSkip();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        handleNext();
+      } else if (event.key === "ArrowLeft" && safeIndex > 0) {
+        event.preventDefault();
+        handlePrev();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [active, step, safeIndex, handleNext, handlePrev, handleSkip]);
+  if (!active || !step || typeof document === "undefined") return null;
+  const layout = computeReagentsPopoverLayout(targetRect, viewport, popoverSize, step.placement);
+  const isLast = safeIndex + 1 >= steps.length;
+  const layer = h(
+    "div",
+    {
+      className: "ib-reagents-guide-layer",
+      "data-reagents-onboarding": REAGENTS_ONBOARDING_STAGE.id,
+      "data-reagents-onboarding-step": step.id,
+      onClick: (event) => {
+        if (event.target === event.currentTarget) handleSkip();
+      }
+    },
+    targetRect ? h("div", {
+      className: "ib-reagents-guide-spotlight",
+      "aria-hidden": true,
+      style: {
+        top: `${targetRect.top}px`,
+        left: `${targetRect.left}px`,
+        width: `${targetRect.width}px`,
+        height: `${targetRect.height}px`
+      }
+    }) : h("div", { className: "ib-reagents-guide-backdrop", "aria-hidden": true }),
+    h(
+      "section",
+      {
+        ref: cardRef,
+        className: "ib-reagents-guide-card",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": `${REAGENTS_ONBOARDING_STAGE.badge}：${step.title}`,
+        "data-placement": layout.placement,
+        style: { top: `${layout.top}px`, left: `${layout.left}px` }
+      },
+      h(
+        "div",
+        { className: "ib-reagents-guide-head" },
+        h("span", { className: "ib-reagents-guide-badge" }, REAGENTS_ONBOARDING_STAGE.badge),
+        h(
+          "div",
+          { className: "ib-reagents-guide-head-right" },
+          h("span", { className: "ib-reagents-guide-count" }, `${safeIndex + 1} / ${steps.length}`),
+          h("button", {
+            type: "button",
+            className: "ib-reagents-guide-close",
+            title: "关闭指引",
+            "aria-label": "关闭指引",
+            onClick: handleSkip
+          }, "×")
+        )
+      ),
+      h("h3", { className: "ib-reagents-guide-title" }, step.title),
+      h("p", { className: "ib-reagents-guide-body" }, step.body),
+      h(
+        "div",
+        { className: "ib-reagents-guide-dots", "aria-hidden": true },
+        steps.map((item, idx) => h("span", {
+          key: item.id,
+          className: "ib-reagents-guide-dot",
+          "data-active": idx === safeIndex ? "true" : void 0
+        }))
+      ),
+      h(
+        "div",
+        { className: "ib-reagents-guide-foot" },
+        h("button", {
+          type: "button",
+          className: "ib-reagents-guide-skip",
+          "data-reagents-onboarding-skip": true,
+          onClick: handleSkip
+        }, "跳过指引"),
+        h(
+          "div",
+          { className: "ib-reagents-guide-actions" },
+          safeIndex > 0 ? h("button", {
+            type: "button",
+            className: "ib-reagents-guide-btn",
+            "data-reagents-onboarding-prev": true,
+            onClick: handlePrev
+          }, "上一步") : null,
+          h("button", {
+            type: "button",
+            className: "ib-reagents-guide-btn",
+            "data-primary": "true",
+            "data-reagents-onboarding-next": true,
+            onClick: handleNext
+          }, isLast ? "完成" : "下一步")
+        )
+      )
+    )
+  );
+  return (0, import_react_dom2.createPortal)(layer, document.body);
+}
+
 // client/src/reagents-panel.js
 var CLOUD_SOURCE_ID = "lab-cloud";
 var SEARCH_DEBOUNCE_MS = 280;
@@ -330,7 +757,7 @@ function cloudIcon() {
 function ReagentMappingDialog({ source, onClose, onSave, saving, error }) {
   const columns = Array.isArray(source?.columns) ? source.columns : [];
   const initial = source?.schema || {};
-  const [draft, setDraft] = (0, import_react9.useState)(() => ({
+  const [draft, setDraft] = (0, import_react10.useState)(() => ({
     titleColumn: initial.titleColumn || "",
     subtitleColumn: initial.subtitleColumn || "",
     badgeColumns: [...initial.badgeColumns || []],
@@ -338,7 +765,7 @@ function ReagentMappingDialog({ source, onClose, onSave, saving, error }) {
     statusColumn: initial.statusColumn || "",
     filterColumns: [...initial.filterColumns || []]
   }));
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     setDraft({
       titleColumn: initial.titleColumn || "",
       subtitleColumn: initial.subtitleColumn || "",
@@ -386,7 +813,7 @@ function ReagentMappingDialog({ source, onClose, onSave, saving, error }) {
       ))
     )
   );
-  return (0, import_react_dom2.createPortal)(h(
+  return (0, import_react_dom3.createPortal)(h(
     "div",
     {
       className: "ib-overlay ib-reagent-modal",
@@ -431,8 +858,8 @@ function ReagentMappingDialog({ source, onClose, onSave, saving, error }) {
   ), document.body);
 }
 function useTokenWorksIdentity(ctx) {
-  const [identity, setIdentity] = (0, import_react9.useState)({ userName: "", userId: "", email: "", loaded: false });
-  (0, import_react9.useEffect)(() => {
+  const [identity, setIdentity] = (0, import_react10.useState)({ userName: "", userId: "", email: "", loaded: false });
+  (0, import_react10.useEffect)(() => {
     let alive = true;
     let timer = 0;
     let missingAttempts = 0;
@@ -480,49 +907,51 @@ function useTokenWorksIdentity(ctx) {
 function ReagentPanel({ call, project, ctx }) {
   const projectId = project?.id || "_lab";
   const identity = useTokenWorksIdentity(ctx);
+  const panelRef = (0, import_react10.useRef)(null);
+  const [guideOpen, setGuideOpen] = (0, import_react10.useState)(() => shouldAutoStartReagentsGuide());
   const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
   const [sourceId, setSourceId] = useProjectViewValue("_lab", "reagents-source", "all");
-  const [filters, setFilters] = (0, import_react9.useState)({});
-  const [stockLevel, setStockLevel] = (0, import_react9.useState)("all");
-  const [onlyFavorites, setOnlyFavorites] = (0, import_react9.useState)(false);
-  const [favorites, setFavorites] = (0, import_react9.useState)(() => loadFavoriteReagentIds(projectId));
-  const [offset, setOffset] = (0, import_react9.useState)(0);
-  const [data, setData] = (0, import_react9.useState)(null);
-  const [loading, setLoading] = (0, import_react9.useState)(true);
-  const [error, setError] = (0, import_react9.useState)("");
-  const [revision, setRevision] = (0, import_react9.useState)(0);
-  const [selected, setSelected] = (0, import_react9.useState)(null);
-  const [copiedId, setCopiedId] = (0, import_react9.useState)("");
-  const [dragging, setDragging] = (0, import_react9.useState)(false);
-  const [exploringOverlay, setExploringOverlay] = (0, import_react9.useState)(null);
-  const [agentExploringId, setAgentExploringId] = (0, import_react9.useState)("");
-  const [agentNotice, setAgentNotice] = (0, import_react9.useState)("");
-  const [mappingOpen, setMappingOpen] = (0, import_react9.useState)(false);
-  const [mappingSaving, setMappingSaving] = (0, import_react9.useState)(false);
-  const [mappingError, setMappingError] = (0, import_react9.useState)("");
-  const [cloudStatus, setCloudStatus] = (0, import_react9.useState)(null);
-  const [cloudData, setCloudData] = (0, import_react9.useState)(null);
-  const [cloudLoading, setCloudLoading] = (0, import_react9.useState)(false);
-  const [cloudAuthChecking, setCloudAuthChecking] = (0, import_react9.useState)(false);
+  const [filters, setFilters] = (0, import_react10.useState)({});
+  const [stockLevel, setStockLevel] = (0, import_react10.useState)("all");
+  const [onlyFavorites, setOnlyFavorites] = (0, import_react10.useState)(false);
+  const [favorites, setFavorites] = (0, import_react10.useState)(() => loadFavoriteReagentIds(projectId));
+  const [offset, setOffset] = (0, import_react10.useState)(0);
+  const [data, setData] = (0, import_react10.useState)(null);
+  const [loading, setLoading] = (0, import_react10.useState)(true);
+  const [error, setError] = (0, import_react10.useState)("");
+  const [revision, setRevision] = (0, import_react10.useState)(0);
+  const [selected, setSelected] = (0, import_react10.useState)(null);
+  const [copiedId, setCopiedId] = (0, import_react10.useState)("");
+  const [dragging, setDragging] = (0, import_react10.useState)(false);
+  const [exploringOverlay, setExploringOverlay] = (0, import_react10.useState)(null);
+  const [agentExploringId, setAgentExploringId] = (0, import_react10.useState)("");
+  const [agentNotice, setAgentNotice] = (0, import_react10.useState)("");
+  const [mappingOpen, setMappingOpen] = (0, import_react10.useState)(false);
+  const [mappingSaving, setMappingSaving] = (0, import_react10.useState)(false);
+  const [mappingError, setMappingError] = (0, import_react10.useState)("");
+  const [cloudStatus, setCloudStatus] = (0, import_react10.useState)(null);
+  const [cloudData, setCloudData] = (0, import_react10.useState)(null);
+  const [cloudLoading, setCloudLoading] = (0, import_react10.useState)(false);
+  const [cloudAuthChecking, setCloudAuthChecking] = (0, import_react10.useState)(false);
   const isCloudActive = isCloudSourceId(sourceId) && cloudStatus?.matched === true;
   const cloudResolved = identity.loaded && cloudStatus !== null;
   const localSourceId = isCloudSourceId(sourceId) ? "all" : sourceId;
-  const cloudAutoSelected = (0, import_react9.useRef)(false);
-  const force = (0, import_react9.useRef)(false);
-  const copyTimer = (0, import_react9.useRef)(0);
-  (0, import_react9.useEffect)(() => {
+  const cloudAutoSelected = (0, import_react10.useRef)(false);
+  const force = (0, import_react10.useRef)(false);
+  const copyTimer = (0, import_react10.useRef)(0);
+  (0, import_react10.useEffect)(() => {
     setFavorites(loadFavoriteReagentIds(projectId));
   }, [projectId]);
-  (0, import_react9.useEffect)(() => () => {
+  (0, import_react10.useEffect)(() => () => {
     if (copyTimer.current) clearTimeout(copyTimer.current);
   }, []);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     setCloudData(null);
     setCloudStatus(null);
     cloudAutoSelected.current = false;
     setSelected((current) => isCloudSourceId(current?.sourceId) ? null : current);
   }, [identity.userName, identity.userId, identity.email]);
-  const refreshCloudStatus = (0, import_react9.useCallback)(async (forceCheck = false) => {
+  const refreshCloudStatus = (0, import_react10.useCallback)(async (forceCheck = false) => {
     try {
       const result = await call("reagents_search", {
         request: {
@@ -549,11 +978,11 @@ function ReagentPanel({ call, project, ctx }) {
       return failure;
     }
   }, [call, identity.userName, identity.userId, identity.email, setSourceId]);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!identity.loaded) return;
     void refreshCloudStatus(false);
   }, [identity.loaded, identity.userName, refreshCloudStatus]);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!cloudStatus?.matched) {
       cloudAutoSelected.current = false;
       return;
@@ -565,7 +994,7 @@ function ReagentPanel({ call, project, ctx }) {
     setFilters({});
     setOffset(0);
   }, [cloudStatus?.matched, sourceId, setSourceId]);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!isCloudActive) return;
     const files = cloudData?.sources;
     if (!Array.isArray(files) || files.length === 0) return;
@@ -574,14 +1003,14 @@ function ReagentPanel({ call, project, ctx }) {
     setFilters({});
     setOffset(0);
   }, [isCloudActive, sourceId, cloudData?.sources, setSourceId]);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!identity.loaded || !cloudStatus?.error) return void 0;
     const timer = setInterval(() => void refreshCloudStatus(true), 3e4);
     return () => clearInterval(timer);
   }, [identity.loaded, cloudStatus?.error, refreshCloudStatus]);
   const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
   const filtersKey = JSON.stringify(filters);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     let active = true;
     let sequence = 0;
     const load2 = async () => {
@@ -615,7 +1044,7 @@ function ReagentPanel({ call, project, ctx }) {
       clearInterval(timer);
     };
   }, [call, isCloudActive, localSourceId, query, filtersKey, stockLevel, offset, onlyFavorites, favoriteIdsKey, revision]);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!isCloudActive) return void 0;
     let active = true;
     let sequence = 0;
@@ -657,7 +1086,7 @@ function ReagentPanel({ call, project, ctx }) {
       clearTimeout(initial);
     };
   }, [call, isCloudActive, sourceId, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, stockLevel, offset, onlyFavorites, favoriteIdsKey, revision]);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!selected) return void 0;
     const onEscape = (event) => {
       if (event.key === "Escape") setSelected(null);
@@ -780,6 +1209,10 @@ function ReagentPanel({ call, project, ctx }) {
       setError(reason?.message || String(reason));
     }
   };
+  const finishGuide = (0, import_react10.useCallback)(() => {
+    markReagentsOnboardingDone();
+    setGuideOpen(false);
+  }, []);
   const handleSaveMapping = async (draft) => {
     const source = activeSource;
     if (!source) {
@@ -878,6 +1311,7 @@ function ReagentPanel({ call, project, ctx }) {
   return h(
     "section",
     {
+      ref: panelRef,
       className: `ib-reagents${dragging ? " is-dragging" : ""}`,
       "aria-label": "试剂管理",
       ...dropHandlers
@@ -897,14 +1331,21 @@ function ReagentPanel({ call, project, ctx }) {
           type: "button",
           className: "ib-btn",
           "data-primary": true,
+          "data-reagents-guide": "import",
           onClick: () => void handlePickAndImport()
         }, "导入 Excel 清单 (.xlsx)"),
         h("button", {
           type: "button",
           className: "ib-btn ib-reagent-cloud-import",
+          "data-reagents-guide": "cloud",
           disabled: cloudAuthChecking,
           onClick: () => void handleCloudImport()
-        }, cloudAuthChecking ? "校验中…" : "从云端导入")
+        }, cloudAuthChecking ? "校验中…" : "从云端导入"),
+        h("button", {
+          type: "button",
+          className: "ib-act",
+          onClick: () => setGuideOpen(true)
+        }, "查看指引")
       ),
       h("small", null, "支持同时导入多份表格；修改原 Excel 保存后自动同步")
     ) : h(
@@ -916,7 +1357,7 @@ function ReagentPanel({ call, project, ctx }) {
         { className: "ib-reagent-search" },
         h(
           "div",
-          { className: "ib-reagent-search-line" },
+          { className: "ib-reagent-search-line", "data-reagents-guide": "search" },
           h("input", {
             id: "ib-reagent-query",
             type: "search",
@@ -928,16 +1369,17 @@ function ReagentPanel({ call, project, ctx }) {
             }
           }),
           h("button", { type: "button", className: "ib-act", onClick: () => void handlePickAndImport() }, "+ 导入清单"),
-          h("button", { type: "button", className: "ib-act", disabled: currentLoading, onClick: triggerRefresh }, currentLoading ? "同步中…" : "刷新")
+          h("button", { type: "button", className: "ib-act", disabled: currentLoading, onClick: triggerRefresh }, currentLoading ? "同步中…" : "刷新"),
+          h("button", { type: "button", className: "ib-act", onClick: () => setGuideOpen(true) }, "指引")
         )
       ),
       // 文件来源胶囊：本地清单文件 + 已认证的实验室云端清单
       h(
         "div",
-        { className: "ib-reagent-filters" },
+        { className: "ib-reagent-filters", "data-reagents-guide": "filters" },
         h(
           "div",
-          { className: "ib-reagent-kinds", role: "group", "aria-label": "清单筛选" },
+          { className: "ib-reagent-kinds", role: "group", "aria-label": "清单筛选", "data-reagents-guide": "sources" },
           localSources.length ? h("button", {
             type: "button",
             className: "ib-act",
@@ -987,6 +1429,7 @@ function ReagentPanel({ call, project, ctx }) {
             type: "button",
             className: "ib-act ib-reagent-fav-filter",
             "aria-pressed": onlyFavorites,
+            "data-reagents-guide": "favorites",
             onClick: () => {
               setOnlyFavorites((old) => !old);
               setOffset(0);
@@ -1147,7 +1590,7 @@ function ReagentPanel({ call, project, ctx }) {
       ) : null
     ),
     // 详情弹窗
-    selected ? (0, import_react_dom2.createPortal)(
+    selected ? (0, import_react_dom3.createPortal)(
       h(
         "div",
         { className: "ib-overlay ib-reagent-modal", onClick: (event) => {
@@ -1194,7 +1637,13 @@ function ReagentPanel({ call, project, ctx }) {
       onSave: handleSaveMapping,
       saving: mappingSaving,
       error: mappingError
-    }) : null
+    }) : null,
+    h(ReagentsOnboardingGuide, {
+      active: guideOpen,
+      onFinish: finishGuide,
+      onSkip: finishGuide,
+      scopeRef: panelRef
+    })
   );
 }
 
@@ -1290,10 +1739,39 @@ var reagentsCss = `
 @container(max-width:760px){.ib-overlay .ib-reagent-mapping-grid{grid-template-columns:minmax(0,1fr)}}
 `;
 
+// client/src/reagents-onboarding.css.js
+var reagentsOnboardingCss = `
+.ib-reagents-guide-layer{position:fixed;inset:0;z-index:2147483100;pointer-events:auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif}
+.ib-reagents-guide-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.56);transition:opacity .2s ease}
+.ib-reagents-guide-spotlight{position:fixed;border-radius:10px;border:2px solid var(--ib-accent,#0f9d76);box-shadow:0 0 0 9999px rgba(15,23,42,.56),0 0 0 4px color-mix(in srgb,var(--ib-accent,#0f9d76) 28%,transparent);pointer-events:none;transition:top .22s ease,left .22s ease,width .22s ease,height .22s ease}
+.ib-reagents-guide-card{position:fixed;width:min(404px,calc(100vw - 32px));border:1px solid var(--ib-line,#d8e4e0);border-radius:14px;background:var(--ib-bg,#ffffff);color:var(--ib-text,#0f172a);padding:16px 18px 15px;box-sizing:border-box;box-shadow:0 22px 56px rgba(15,23,42,.28);transition:top .22s ease,left .22s ease}
+.ib-reagents-guide-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.ib-reagents-guide-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--ib-accent-soft,#e7f8f1);color:var(--ib-accent-ink,#0f766e);font-size:12px;font-weight:650;line-height:1.3}
+.ib-reagents-guide-head-right{display:flex;align-items:center;gap:8px;flex:none}
+.ib-reagents-guide-count{font-size:12px;color:var(--ib-soft,#64748b);font-variant-numeric:tabular-nums}
+.ib-reagents-guide-close{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--ib-hair,var(--ib-line,#e2e8f0));border-radius:8px;background:transparent;color:var(--ib-soft,#64748b);cursor:pointer;font-size:15px;line-height:1;padding:0}
+.ib-reagents-guide-close:hover{background:var(--ib-hover,rgba(15,23,42,.05));color:var(--ib-text,#0f172a)}
+.ib-reagents-guide-title{margin:0 0 7px;font-size:17px;font-weight:700;line-height:1.35;color:var(--ib-text,#0f172a)}
+.ib-reagents-guide-body{margin:0;font-size:13.5px;line-height:1.68;color:var(--ib-soft,#475569)}
+.ib-reagents-guide-dots{display:flex;align-items:center;gap:6px;margin:14px 0 12px}
+.ib-reagents-guide-dot{width:7px;height:7px;border-radius:999px;background:var(--ib-line,#cbd5e1);transition:width .18s ease,background .18s ease}
+.ib-reagents-guide-dot[data-active=true]{width:20px;background:var(--ib-accent,#0f9d76)}
+.ib-reagents-guide-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ib-reagents-guide-skip{border:0;background:none;color:var(--ib-soft,#64748b);font:inherit;font-size:13px;cursor:pointer;padding:6px 4px}
+.ib-reagents-guide-skip:hover{color:var(--ib-text,#0f172a)}
+.ib-reagents-guide-actions{display:flex;align-items:center;gap:8px}
+.ib-reagents-guide-btn{border:1px solid var(--ib-line,#cbd5e1);border-radius:9px;background:var(--ib-panel,#f8fafc);color:var(--ib-text,#0f172a);font:inherit;font-size:13px;font-weight:550;padding:7px 13px;cursor:pointer;white-space:nowrap}
+.ib-reagents-guide-btn:hover:not(:disabled){border-color:var(--ib-accent,#0f9d76);color:var(--ib-accent-ink,#0f766e)}
+.ib-reagents-guide-btn[data-primary=true]{border-color:var(--ib-fill,var(--ib-accent,#0f9d76));background:var(--ib-fill,var(--ib-accent,#0f9d76));color:var(--ib-fill-ink,#fff);font-weight:650}
+.ib-reagents-guide-btn[data-primary=true]:hover:not(:disabled){background:var(--ib-fill-hover,var(--ib-accent-ink,#0f766e));color:var(--ib-fill-ink,#fff)}
+@media (prefers-reduced-motion:reduce){.ib-reagents-guide-backdrop,.ib-reagents-guide-spotlight,.ib-reagents-guide-card,.ib-reagents-guide-dot{transition:none}}
+`;
+
 // client/src/entry.js
 var inject = [];
 function apply(ctx) {
   ctx.effect(() => injectStyle("ib-reagents-plugin-styles", reagentsCss), "reagents.css");
+  ctx.effect(() => injectStyle("ib-reagents-onboarding-styles", reagentsOnboardingCss), "reagents.onboarding.css");
   ctx.effect(() => registerWorkbenchModule({
     id: "reagents",
     pluginId: "reagents",
