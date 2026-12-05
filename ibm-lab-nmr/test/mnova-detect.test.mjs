@@ -91,6 +91,19 @@ test("缺合成桥时降为 partial，但 Mnova 仍可用", () => {
 	assert.ok(codes.includes("synthetic-bridge-missing"));
 });
 
+test("深度自检失败会显式进入 partial 并列出错误", () => {
+	const report = buildMnovaReport({
+		platform: "win32",
+		mnova: { installed: true, path: "C:/MestReNova.exe" },
+		bridge: { available: true, probeRuntime: false, syntheticBridge: true, error: "mnova_status 超时" }
+	});
+	assert.equal(report.level, "partial");
+	assert.equal(report.capabilities.openMnova, true);
+	assert.equal(report.capabilities.simulationLabel, true);
+	assert.ok(report.issues.some((item) => item.code === "bridge-test-failed" && item.message.includes("mnova_status 超时")));
+	assert.ok(report.guidance.some((line) => line.includes("mnova_status")));
+});
+
 test("缺 Mnova/桥接时降级，但保留已有数据与模拟设置", () => {
 	const report = buildMnovaReport({
 		platform: "win32",

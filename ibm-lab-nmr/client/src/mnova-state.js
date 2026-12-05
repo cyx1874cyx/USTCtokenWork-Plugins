@@ -42,7 +42,8 @@ export function mnovaUiState(report, error = "") {
 	const capabilities = report.capabilities ?? {};
 	const ready = capabilities.openMnova === true;
 	const synthetic = report.bridge?.syntheticBridge === true;
-	const level = ready ? (synthetic ? "ready" : "partial") : "degraded";
+	const bridgeError = report.bridge?.available === true && report.bridge?.error ? String(report.bridge.error) : "";
+	const level = ready ? (bridgeError || !synthetic ? "partial" : "ready") : "degraded";
 	const version = report.mnova?.version ? ` · ${report.mnova.version}` : "";
 	return {
 		phase: level,
@@ -51,10 +52,14 @@ export function mnovaUiState(report, error = "") {
 		canSimulationLabel: ready && synthetic,
 		level,
 		banner: ready
-			? synthetic ? `Mnova 已就绪${version}` : `Mnova 可用${version}；模拟谱自动标峰受限`
+			? bridgeError
+				? `Mnova 可用${version}；桥接自检失败`
+				: synthetic ? `Mnova 已就绪${version}` : `Mnova 可用${version}；模拟谱自动标峰受限`
 			: "未检测到 Mnova 或 Python 桥接，当前为只读/预览模式",
 		detail: ready
-			? "Mnova 处理、标峰、打开 .mnova 可用。"
+			? bridgeError
+				? `${bridgeError}；仍可尝试已有操作，失败时按定位指引修复。`
+				: "Mnova 处理、标峰、打开 .mnova 可用。"
 			: "已有核磁条目、结构、报告与模拟谱记录仍可查看；安装 Mnova 和 mnova_mcp 后点击「重新检测」。",
 		issues: Array.isArray(report.issues) ? report.issues : [],
 		guidance: Array.isArray(report.guidance) ? report.guidance : [],

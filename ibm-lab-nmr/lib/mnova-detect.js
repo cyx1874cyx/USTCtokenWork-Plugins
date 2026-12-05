@@ -86,6 +86,10 @@ export function buildMnovaReport({ platform = process.platform, mnova = {}, brid
 	if (!bridgeAvailable) {
 		issues.push(issue("bridge-missing", "error", "未找到可导入 mnova_mcp 的 Python。"));
 		guidance.push("确认 Python 3.11/3.12 已安装 mnova-mcp，并在启动宿主的环境中设置 MNOVA_MCP_WORKSPACE / 项目工作区；点击「测试桥接」可查看探测细节。");
+	} else if (bridge.error) {
+		// 浅检测能 import 但深度自检失败时必须显式展示，不能继续只报「Mnova 可用」。
+		issues.push(issue("bridge-test-failed", "error", `桥接深度测试失败：${bridge.error}`));
+		guidance.push("检查 mnova_mcp 版本与 Mnova 安装是否匹配，或在本机终端执行 mnova_status 查看完整错误；修复后点击「重新检测」。");
 	}
 	if (bridgeAvailable && bridge.probeRuntime === false) {
 		issues.push(issue("probe-runtime-missing", "warning", "mnova-mcp 0.3.1 未提供 runner.probe_runtime，当前使用只读兼容层（status + 数据集解析）。"));
@@ -96,7 +100,7 @@ export function buildMnovaReport({ platform = process.platform, mnova = {}, brid
 	guidance.push("没有 Mnova 时仍可查看已有核磁条目、结构、报告与模拟谱记录；模拟设置可打开，但生成合成 FID、标峰和打开 .mnova 需要 Mnova。");
 	if (!ready) guidance.push("修复后点击「重新检测」；仍失败可先打开「测试桥接」记录具体错误。");
 
-	const level = !ready ? "degraded" : syntheticBridge ? "ready" : "partial";
+	const level = !ready ? "degraded" : (bridge.error || !syntheticBridge) ? "partial" : "ready";
 	return {
 		ok: true,
 		schema: MNOVA_STATUS_SCHEMA,

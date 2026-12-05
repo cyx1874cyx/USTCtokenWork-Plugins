@@ -60,6 +60,16 @@ test("degraded 禁用 Mnova 动作但保留已有数据说明", () => {
 	assert.equal(mnovaActionDisabled(state, "openMnova"), true);
 });
 
+test("深度自检失败展示错误但仍允许尝试 Mnova 动作", () => {
+	const source = report("ready", {}, { bridge: { available: true, syntheticBridge: true, error: "mnova_status 超时" } });
+	const state = mnovaUiState(source);
+	assert.equal(state.phase, "partial");
+	assert.equal(state.canUseMnova, true);
+	assert.match(state.banner, /桥接自检失败/);
+	assert.match(state.detail, /mnova_status 超时/);
+	assert.equal(mnovaActionDisabled(state, "openMnova"), false);
+});
+
 test("检测失败按 unknown 处理，不禁用现有操作", () => {
 	const loading = mnovaUiState(null);
 	assert.equal(loading.phase, "loading");
