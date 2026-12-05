@@ -50294,7 +50294,7 @@ function DatabaseRow({ id, name, value, status, call, projectId, onChange, onSav
     )
   );
 }
-var BATCH_HINT_CSS = `.ib-capture-failures{margin-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:#a33;word-break:break-word}
+var BATCH_HINT_CSS = `.ib-capture-failures{margin-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--ib-danger,#a33);word-break:break-word}
 .ib-capture-failure{line-height:1.4}
 .ib-capture-recent{margin-top:4px;font-size:11px;opacity:.8;word-break:break-word}`;
 function LitPanel({ projectId, searches, reports, bundles, presentations, call, notify, onRequestArtifact, onOpenConversation, onChanged, headerTarget = null, onHideChat = null, onShowChat = null, onStartSearchChat = null, onStartReviewChat = null, searchRevision, active = true }) {
