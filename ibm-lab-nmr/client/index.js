@@ -2406,14 +2406,14 @@ __export(entry_exports, {
 });
 module.exports = __toCommonJS(entry_exports);
 
-// ../dsh-lab-agent/client/src/h.js
+// node_modules/dsh-lab-agent/client/src/h.js
 var import_react = __toESM(require("react"), 1);
 var h = import_react.default.createElement;
 
-// ../dsh-lab-agent/client/src/project-view-state.js
+// node_modules/dsh-lab-agent/client/src/project-view-state.js
 var import_react2 = require("react");
 
-// ../dsh-lab-agent/client/src/plugin-switches.js
+// node_modules/dsh-lab-agent/client/src/plugin-switches.js
 var STORAGE_KEY = "ibm-lab:plugin-soft";
 function load() {
   try {
@@ -2425,10 +2425,10 @@ function load() {
 }
 var state = load();
 
-// ../dsh-lab-agent/client/src/module-registry.js
+// node_modules/dsh-lab-agent/client/src/module-registry.js
 var REGISTRY_KEY = Symbol.for("ibm.lab.workbench");
 
-// ../dsh-lab-agent/client/src/panel-registry.js
+// node_modules/dsh-lab-agent/client/src/panel-registry.js
 var REGISTRY_KEY2 = Symbol.for("ibm.lab.project-panels");
 function store() {
   const existing = globalThis[REGISTRY_KEY2];
@@ -2453,13 +2453,13 @@ function registerProjectPanel(panel) {
   };
 }
 
-// ../dsh-lab-agent/client/src/mode.js
+// node_modules/dsh-lab-agent/client/src/mode.js
 var STATE_KEY = Symbol.for("ibm.lab:mode-state");
 
-// ../dsh-lab-agent/client/src/components-core.js
+// node_modules/dsh-lab-agent/client/src/components-core.js
 var import_react3 = __toESM(require("react"), 1);
 
-// ../dsh-lab-agent/client/src/constants.js
+// node_modules/dsh-lab-agent/client/src/constants.js
 var KETCHER_URL = "/api/lab-ketcher/index.html";
 var KETCHER_STAGE_LOADING_MS = 25e3;
 var KETCHER_STAGE_EXPORT_MS = 3e4;
@@ -2468,7 +2468,7 @@ var KETCHER_RENDER_PROTOCOL = 1;
 var KETCHER_DEFAULT_THEME = "#ffffff";
 var normName = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
-// ../dsh-lab-agent/client/src/ketcher.js
+// node_modules/dsh-lab-agent/client/src/ketcher.js
 function ketcherCacheKey(smiles, { width = 560, height = 420, theme = KETCHER_DEFAULT_THEME, format = "png", natural = false } = {}) {
   const sizeKey = natural ? "natural" : `${Number(width) || 560}x${Number(height) || 420}`;
   return `v${KETCHER_RENDER_PROTOCOL}|${normName(smiles)}|${sizeKey}|${String(theme ?? KETCHER_DEFAULT_THEME).replace(/\s+/g, "").toLowerCase() || "w"}|${format === "svg" ? "svg" : "png"}`;
@@ -2585,7 +2585,7 @@ function ketcherRenderSmiles(smiles, { width = 560, height = 420, theme = KETCHE
   });
 }
 
-// ../dsh-lab-agent/client/src/desktop-client.js
+// node_modules/dsh-lab-agent/client/src/desktop-client.js
 var key = Symbol.for("ibm.lab.desktop-client");
 function host() {
   return globalThis[key];
@@ -2599,7 +2599,7 @@ async function nativeArtifact(action, input) {
   return await host().call("desktop_artifact", { request: { action, ...input } });
 }
 
-// ../dsh-lab-agent/client/src/components-core.js
+// node_modules/dsh-lab-agent/client/src/components-core.js
 function KetcherEditorModal({ entry, onSave, onCancel }) {
   const iframeRef = (0, import_react3.useRef)(null);
   const [status, setStatus] = (0, import_react3.useState)("loading");
@@ -2673,7 +2673,7 @@ function KetcherEditorModal({ entry, onSave, onCancel }) {
   );
 }
 
-// ../dsh-lab-agent/client/src/components-templates.js
+// node_modules/dsh-lab-agent/client/src/components-templates.js
 var import_react4 = require("react");
 function SpinSvg({ width = 14, height = 14 }) {
   return h(
@@ -2684,12 +2684,12 @@ function SpinSvg({ width = 14, height = 14 }) {
   );
 }
 
-// ../dsh-lab-agent/client/src/reading-action-icons.js
+// node_modules/dsh-lab-agent/client/src/reading-action-icons.js
 var icon = (...children) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, ...children);
 var ReadingNoteSvg = () => icon(h("path", { d: "M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9M7 7h4M7 11h2M7 15h2M13 15l1-4 6-6a1.4 1.4 0 0 1 2 2l-6 6-3 2ZM18 7l2 2" }));
 var ConversationSvg = () => icon(h("path", { d: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-3 2 2-6a8.5 8.5 0 1 1 18-4.5ZM7 10h9M7 14h6" }));
 
-// ../dsh-lab-agent/client/src/entry-conversation.js
+// node_modules/dsh-lab-agent/client/src/entry-conversation.js
 var import_react5 = require("react");
 function EntryConversationButton({ sessionId, onOpen, notify }) {
   const [busy, setBusy] = (0, import_react5.useState)(false), lock = (0, import_react5.useRef)(false);
@@ -2710,7 +2710,7 @@ function EntryConversationButton({ sessionId, onOpen, notify }) {
   return h("button", { className: "ib-icon-btn", "data-kind": "conversation", "data-ready": sessionId ? "true" : "false", "aria-label": "打开科研助手对话", "aria-busy": busy, disabled: busy || !sessionId || !onOpen, title: !sessionId ? "此条目尚未绑定科研助手对话" : busy ? "正在打开对话…" : "打开此条目绑定的科研助手对话", onClick: open }, h(ConversationSvg, null));
 }
 
-// ../dsh-lab-agent/client/src/reading-context-menu.js
+// node_modules/dsh-lab-agent/client/src/reading-context-menu.js
 var import_react6 = require("react");
 var import_react_dom = require("react-dom");
 function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, extraItems, label = "精读条目操作" }) {
@@ -2767,19 +2767,19 @@ function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, e
   ), document.body);
 }
 
-// ../dsh-lab-agent/client/src/reading-interactions.js
+// node_modules/dsh-lab-agent/client/src/reading-interactions.js
 var import_react7 = require("react");
 
-// ../dsh-lab-agent/client/src/reading-link-upload.js
+// node_modules/dsh-lab-agent/client/src/reading-link-upload.js
 var import_react8 = require("react");
 
-// ../dsh-lab-agent/client/src/reader-host.js
+// node_modules/dsh-lab-agent/client/src/reader-host.js
 var HOST_KEY = Symbol.for("ibm.lab.reader-host");
 
-// ../dsh-lab-agent/client/src/subagent-host.js
+// node_modules/dsh-lab-agent/client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
 
-// ../dsh-lab-agent/client/src/file-encoding.js
+// node_modules/dsh-lab-agent/client/src/file-encoding.js
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -2794,7 +2794,7 @@ function fileToBase64(file) {
   });
 }
 
-// ../dsh-lab-agent/client/src/sdk.js
+// node_modules/dsh-lab-agent/client/src/sdk.js
 function injectStyle(id, css) {
   if (typeof document === "undefined" || document.head === void 0) return () => {
   };
@@ -3391,10 +3391,13 @@ function nucleusLabel(nucleus) {
 function defaultFrequency(nucleus) {
   return DEFAULT_FREQUENCY_MHZ[normalizeNucleus(nucleus)];
 }
+var SOLVENT_LOOKUP = new Map(
+  Object.entries(SOLVENT_LABELS).map(([key2, label]) => [key2.toLowerCase().replace(/\s+/g, " "), label])
+);
 function formatSolvent(solvent) {
   const value = String(solvent ?? "").trim().replace(/\s+/g, " ");
   if (!value) return "";
-  return SOLVENT_LABELS[value] || value;
+  return SOLVENT_LOOKUP.get(value.toLowerCase().replace(/\s+/g, " ")) || value;
 }
 function normalizeMultiplicity(value) {
   if (value === void 0 || value === null) return "";
@@ -3406,9 +3409,12 @@ function formatShift(value, nucleus) {
   const ppm = finite(value, "化学位移");
   return nucleus === "13C" ? ppm.toFixed(1) : ppm.toFixed(2);
 }
-function formatFrequency(value) {
+function formatFrequency(value, nucleus) {
   const mhz = finite(value, "谱仪频率");
   if (mhz <= 0 || mhz > 2e3) throw new Error("谱仪频率必须在 0–2000 MHz 之间");
+  if (nucleus === "13C") return String(Math.round(mhz));
+  const rounded = Math.round(mhz);
+  if (Math.abs(mhz - rounded) < 0.25) return String(rounded);
   return Number.isInteger(mhz) ? String(mhz) : mhz.toFixed(1).replace(/0$/, "");
 }
 function formatIntegral(value, unit = "H") {
@@ -3466,7 +3472,7 @@ function formatJournal({ nucleus = "1H", solvent, frequencyMHz, peaks, order = "
   const normalizedPeaks = sortJournalPeaks(peaks.map(normalizeJournalPeak), order);
   const frequency = frequencyMHz === void 0 || frequencyMHz === null || frequencyMHz === "" ? defaultFrequency(normalizedNucleus) : frequencyMHz;
   const solventText = formatSolvent(solvent);
-  const header = `${nucleusLabel(normalizedNucleus)} NMR (${formatFrequency(frequency)} MHz${solventText ? `, ${solventText}` : ""}) δ `;
+  const header = `${nucleusLabel(normalizedNucleus)} NMR (${formatFrequency(frequency, normalizedNucleus)} MHz${solventText ? `, ${solventText}` : ""}) δ `;
   const body = normalizedPeaks.map((peak) => peakText(peak, normalizedNucleus, include13CDetails)).join(", ");
   return `${header}${body}.`;
 }

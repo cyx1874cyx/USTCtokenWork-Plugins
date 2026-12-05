@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { taskSchema } from "../src/task-schema.js";
+import { taskPrompt, taskSchema } from "../src/task-schema.js";
 import { journalDataFromSimulation, normalizeJournalData } from "../lib/journal.js";
 
 function baseTask() {
@@ -81,4 +81,10 @@ test("模拟谱结果登记为 simulation 峰表并保留 dd 的两个 J", () =>
 	assert.equal(data.peaks.length, 2);
 	assert.deepEqual(data.peaks[1].jHz, [8.1, 1.9]);
 	assert.equal(data.peaks[0].integral, 2);
+});
+
+test("任务提示要求 journalData.integral 使用氢原子数而非 Mnova 归一化面积", () => {
+	const prompt = taskPrompt({ ...baseTask(), status: "queued", inputPath: "fid", structurePath: "ethanol.mol" });
+	assert.match(prompt, /integral 使用结构对应的氢原子数 nH/);
+	assert.match(prompt, /不是 Mnova 归一化面积/);
 });

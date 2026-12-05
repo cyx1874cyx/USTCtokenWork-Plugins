@@ -40,6 +40,9 @@ test("多重度别名、多个 J、溶剂下标与频率格式", () => {
 	assert.equal(normalizeMultiplicity("broad singlet"), "br s");
 	assert.equal(normalizeMultiplicity("dd"), "dd");
 	assert.equal(formatSolvent("DMSO-d6"), "DMSO-d₆");
+	assert.equal(formatSolvent("dmso-D6"), "DMSO-d₆");
+	// Varian procpar / Mnova 实测值常为小写，不能退化成 cdcl3。
+	assert.equal(formatSolvent("cdcl3"), "CDCl₃");
 	assert.equal(formatSolvent("unknown-solvent"), "unknown-solvent");
 	assert.equal(normalizeNucleus("13C"), "13C");
 	assert.throws(() => normalizeNucleus("19F"), /仅支持/);
@@ -49,6 +52,15 @@ test("多重度别名、多个 J、溶剂下标与频率格式", () => {
 		peaks: [{ shiftPpm: 7.25, multiplicity: "dd", jHz: [8.1, 1.9], integral: 1 }]
 	});
 	assert.equal(text, "¹H NMR (400.5 MHz) δ 7.25 (dd, J = 8.1, 1.9 Hz, 1H).");
+	// 实测 Larmor 频率不是标称频率：期刊正文应回到 400 / 101。
+	assert.equal(
+		formatJournal({ nucleus: "1H", frequencyMHz: 400.0892201, peaks: [{ shiftPpm: 7.25, integral: 1 }] }),
+		"¹H NMR (400 MHz) δ 7.25 (1H)."
+	);
+	assert.equal(
+		formatJournal({ nucleus: "13C", frequencyMHz: 100.6, peaks: [{ shiftPpm: 49.1 }] }),
+		"¹³C NMR (101 MHz) δ 49.1."
+	);
 });
 
 test("排序、积分与峰表归一化", () => {
