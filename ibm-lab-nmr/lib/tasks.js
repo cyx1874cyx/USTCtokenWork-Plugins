@@ -542,7 +542,12 @@ export class LabNmrTasksService extends Service {
 				parameters: simulationParameters(parameters),
 				history
 			};
-			await this.requireTable().put(taskId, taskSchema.parse({ ...row, simulationJob: job, updatedAt: nowIso() }));
+			await this.requireTable().put(taskId, taskSchema.parse({
+				...row,
+				simulationJob: job,
+				...(row.journalData?.source === "simulation" ? { journalData: undefined } : {}),
+				updatedAt: nowIso()
+			}));
 			return {
 				job,
 				prompt: `请执行核磁模拟任务。先调用 lab_nmr_simulation_structure（projectId=${projectId}，taskId=${taskId}，jobId=${job.id}），读取结构和可区分的原子环境。使用 nmr-analyze-simulate 技能，基于分子结构、化学位移规律、可核实的文献或用户明确提供的峰数据建立峰模型；尽可能覆盖所有符合设置的原子环境，对缺少精确数据的位点给出合理近似，并在 evidence 中说明是估计及其不确定性。不要调用旧自动预测器，不要将估计当作实测或伪造来源。每个可建模环境提供 environmentId、ppm、multiplicity（s/d/t/q/dd/quintet/sextet/septet）、jHz 和 evidence；dd 需额外提供 extraJHz，s 的 jHz 为 0。随后调用 lab_nmr_simulation_run，传入同一 projectId、taskId、jobId 和 peakModel（包含 provenance 与 peaks）。工具负责运行技能脚本生成合成 FID、在 Mnova 标峰并登记。若结构与现有实测谱相同，未经用户明确要求不得用实测峰冒充结构预测。结果标明模拟与峰模型依据；失败时如实报告。`
