@@ -57,7 +57,8 @@ export function adaptGenericReagentRecord(record) {
 	const spec = text(record.spec) || fieldValue(record, /^规格(?:型号)?$/);
 	const brand = text(record.brand) || fieldValue(record, /^(?:品牌|厂家|生产商)$/);
 	const location = text(record.location) || fieldValue(record, /^(?:位置|存放位置|存储位置|储存位置|库位)$/);
-	const statusText = text(record.statusText) || fieldValue(record, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/);
+	// 通用后端的 statusText 可能来自规格等首个匹配列，显式的数量/库存列优先。
+	const statusText = fieldValue(record, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/) || text(record.statusText);
 	const quantity = text(record.quantity) || statusText;
 	// 布尔式标记只用于明确的“用完/used”列；数量/库存列里的数字 1 不算用完。
 	const used = record.used === true || isUsedText(statusText, false) || Object.entries(values).some(([label, value]) => {
