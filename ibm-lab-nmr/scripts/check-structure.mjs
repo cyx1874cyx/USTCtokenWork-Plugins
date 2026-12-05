@@ -26,6 +26,11 @@ export const PACKAGE_ROOT = resolve(here, "..");
 
 export const REQUIRED_EXPORT_KEYS = Object.freeze([
 	".",
+	"./store",
+	"./tasks",
+	"./nmr",
+	"./characterization-compat",
+	"./analysis-compat",
 	"./tools",
 	"./contracts",
 	"./cordis.patch.yml",
@@ -37,7 +42,8 @@ export const REQUIRED_SCRIPTS = Object.freeze([
 	"test",
 	"check:structure",
 	"build:client",
-	"check:client"
+	"check:client",
+	"vendor:mnova"
 ]);
 
 /** D2 必须注册的工具（含当前母包提示词引用但从未注册的两个）。 */
@@ -111,6 +117,9 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		if (typeof manifest.scripts?.[script] !== "string") fail(`package.json 缺少 scripts.${script}`);
 	}
 	if (!Array.isArray(manifest.files) || !manifest.files.includes("lib")) fail("files 必须包含 lib");
+	if (!manifest.files?.includes("src")) fail("files 必须包含 src（lib 运行时依赖 src/）");
+	if (!manifest.files?.includes("vendor/mnova-mcp")) fail("files 必须包含 vendor/mnova-mcp（发布前物化）");
+	if (!manifest.files?.includes("vendor/mnova-mcp.lock.json")) fail("files 必须包含 vendor/mnova-mcp.lock.json");
 
 	// 2. exports 指向真实文件
 	const exportsMap = manifest.exports ?? {};
@@ -154,7 +163,7 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 	} else {
 		const entry = readFileSync(entryPath, "utf8");
 		if (!/export\s+default/.test(entry)) fail("lib/index.js 未导出默认入口");
-		if (!/export\s+function\s+apply/.test(entry)) fail("lib/index.js 未导出 apply");
+		if (!/export\s+(?:async\s+)?function\s+apply/.test(entry)) fail("lib/index.js 未导出 apply");
 	}
 
 	const contractsPath = join(root, "lib", "contracts.js");
@@ -181,6 +190,52 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		for (const tool of REQUIRED_PLANNED_TOOLS) {
 			if (!tools.includes(`"${tool}"`)) fail(`lib/tools.js 的 D2 工具清单缺少 ${tool}`);
 		}
+	}
+
+	// 6b. D2 服务与载荷脚本
+	const serviceChecks = [
+		["lib/store.js", 'name: "lab_nmr"', "存储域必须使用 lab_nmr"],
+		["lib/store.js", "nmr_datasets", "存储域必须包含旧 nmr_datasets 表"],
+		["lib/tasks.js", '"labNmrTasks"', "任务服务名必须是 labNmrTasks"],
+		["lib/characterization-compat.js", '"labCharacterization"', "兼容壳必须提供 labCharacterization"],
+		["lib/analysis-compat.js", '"ibmAnalysis"', "兼容壳必须提供 ibmAnalysis"],
+		["scripts/fetch-mnova-mcp.mjs", "e015c3424e7165dc9aa518d63d8195f643f4f169", "mnova-mcp 必须锁定 0.3.1 的 commit"],
+		["scripts/fetch-mnova-mcp.mjs", '"0.3.1"', "mnova-mcp 版本必须为 0.3.1"]
+	];
+	for (const [relative, marker, message] of serviceChecks) {
+		const file = join(root, relative);
+		if (!existsSync(file)) fail(`缺少 ${relative}`);
+		else if (!readFileSync(file, "utf8").includes(marker)) fail(`${relative}: ${message}`);
+	}
+	if (!existsSync(join(root, "scripts", "runtime", "mnova_job.py"))) fail("缺少 scripts/runtime/mnova_job.py");
+	const vendorLockPath = join(root, "vendor", "mnova-mcp.lock.json");
+	if (!existsSync(vendorLockPath)) {
+		fail("缺少 vendor/mnova-mcp.lock.json（运行 npm run vendor:mnova 生成并提交）");
+	} else {
+		try {
+			const lock = JSON.parse(readFileSync(vendorLockPath, "utf8"));
+			if (lock.pinnedCommit !== "e015c3424e7165dc9aa518d63d8195f643f4f169") fail("vendor lock 的 commit 与固定版本不一致");
+			if (lock.version !== "0.3.1") fail("vendor lock 的版本必须是 0.3.1");
+		} catch (error) {
+			fail(`vendor/mnova-mcp.lock.json 无法解析：${error.message}`);
+		}
+	}
+
+	// 6c. 依赖版本
+	const dependencies = manifest.dependencies ?? {};
+	for (const [name, version] of Object.entries({
+		"indigo-ketcher": "1.46.0",
+		"openchemlib-extended": "6.0.0",
+		"xml2js": "0.6.2"
+	})) {
+		if (dependencies[name] !== version) fail(`dependencies.${name} 必须是 ${version}`);
+	}
+	for (const name of ["zod", "jszip"]) {
+		if (typeof dependencies[name] !== "string") fail(`dependencies.${name} 缺失`);
+	}
+	const peerDependencies = manifest.peerDependencies ?? {};
+	for (const name of ["@deepseek-ai/cordis", "@deepseek-ai/dsh-storage-domain", "@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-typert-protocol", "dsh-lab-agent"]) {
+		if (typeof peerDependencies[name] !== "string") fail(`peerDependencies.${name} 缺失`);
 	}
 
 	// 7. 客户端产物

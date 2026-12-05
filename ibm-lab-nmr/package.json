@@ -7,6 +7,11 @@
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./store": "./lib/store.js",
+    "./tasks": "./lib/tasks.js",
+    "./nmr": "./lib/nmr.js",
+    "./characterization-compat": "./lib/characterization-compat.js",
+    "./analysis-compat": "./lib/analysis-compat.js",
     "./tools": "./lib/tools.js",
     "./contracts": "./lib/contracts.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
@@ -15,10 +20,13 @@
   },
   "files": [
     "lib",
+    "src",
     "client",
     "test",
     "scripts",
     "docs",
+    "vendor/mnova-mcp",
+    "vendor/mnova-mcp.lock.json",
     "cordis.patch.yml",
     "LICENSE"
   ],
@@ -27,11 +35,21 @@
     "check:structure": "node scripts/check-structure.mjs",
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
+    "vendor:mnova": "node scripts/fetch-mnova-mcp.mjs",
     "check": "npm run check:structure && npm run check:client && npm test"
+  },
+  "dependencies": {
+    "indigo-ketcher": "1.46.0",
+    "jszip": "^3.10.1",
+    "openchemlib-extended": "6.0.0",
+    "xml2js": "0.6.2",
+    "zod": "^4.0.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.4",
+    "@deepseek-ai/dsh-storage-domain": "*",
     "@deepseek-ai/dsh-tools": "*",
+    "@deepseek-ai/dsh-typert-protocol": "*",
     "dsh-lab-agent": ">=0.10.0-preview.3 <0.11.0"
   },
   "dsh": {

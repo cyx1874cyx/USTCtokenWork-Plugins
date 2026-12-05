@@ -1,14 +1,10 @@
 /**
- * @ibm-lab/nmr 宿主入口（D1 骨架）。
+ * @ibm-lab/nmr 宿主入口（D2）。
  *
- * D1 只建立独立包与装配形态，不迁移业务实现：
- *   - 不注册 labNmrTasks 服务
- *   - 不注册 characterization_* / lab_nmr_* / mnova_* 工具
- *   - 不注册前端「核磁解析」面板
- *
- * D2 起由本包接管母包 labCharacterization 的 nmr 分支与
- * characterization 面板（override:true）；母包服务与旧导出保留到
- * 0.10.0-preview.6。详见 docs/D1-拆包方案.md。
+ * D2 由本包接管母包 labCharacterization 的 nmr 分支与 characterization 面板
+ * （override:true）：挂载 lab_nmr 存储域、数据集服务、任务服务，以及供母包
+ * remote / artifact-download / featureSnapshot 复用的兼容壳。母包服务与旧导出
+ * 保留到 0.10.0-preview.6。详见 docs/D1-拆包方案.md 与 docs/D2-迁移与验证.md。
  */
 
 export {
@@ -51,11 +47,30 @@ export class LabNmrPlugin {
 }
 
 /**
- * Cordis 入口。D1 不装配任何服务；保留空实现是为了让
- * `cordis.patch.yml` 的 `@ibm-lab/nmr` 行在宿主中可安全解析。
+ * Cordis 入口：D2 起挂载存储域、数据集服务、任务服务与母包兼容壳。
+ *
+ * 动态 import 保证 `npm test` 在没有 DSH 宿主时仍可导入本文件；
+ * 真正的 Service 依赖只在宿主装配时解析。
  */
-export function apply(_ctx, _config) {
-	// D2: ctx.plugin(LabNmrTasksService, config)
+export async function apply(ctx, config = {}) {
+	const [
+		{ LabNmrStore },
+		{ LabNmrService },
+		{ LabNmrTasksService },
+		{ LabNmrCharacterizationCompat },
+		{ LabNmrAnalysisCompat }
+	] = await Promise.all([
+		import("./store.js"),
+		import("./nmr.js"),
+		import("./tasks.js"),
+		import("./characterization-compat.js"),
+		import("./analysis-compat.js")
+	]);
+	ctx.plugin(LabNmrStore, config);
+	ctx.plugin(LabNmrService, config);
+	ctx.plugin(LabNmrTasksService, config);
+	ctx.plugin(LabNmrCharacterizationCompat, config);
+	ctx.plugin(LabNmrAnalysisCompat, config);
 }
 
 export default LabNmrPlugin;
