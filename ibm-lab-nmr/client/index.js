@@ -2810,7 +2810,7 @@ function injectStyle(id, css) {
 }
 
 // client/src/components-nmr.js
-var import_react12 = require("react");
+var import_react13 = require("react");
 var import_react_dom4 = require("react-dom");
 
 // client/src/nmr-input-zone.js
@@ -2967,6 +2967,108 @@ function NmrDeleteDialog({ row, mode, busy, error, onCancel, onDelete }) {
   )), document.body);
 }
 
+// client/src/use-mnova-status.js
+var import_react12 = require("react");
+
+// client/src/mnova-state.js
+var MNOVA_STATUS_URL = "/api/lab-nmr-mnova-status";
+function mnovaUiState(report, error = "") {
+  if (!report) {
+    const unknown = Boolean(error);
+    return {
+      phase: unknown ? "unknown" : "loading",
+      degraded: false,
+      canUseMnova: true,
+      canSimulationLabel: true,
+      level: unknown ? "unknown" : "loading",
+      banner: unknown ? "无法检测本机 Mnova 状态" : "正在检测本机 Mnova…",
+      detail: unknown ? `${error}；仍可尝试打开条目，失败时再按提示处理。` : "只读检测，不会启动 Mnova。",
+      issues: [],
+      guidance: [],
+      report: null
+    };
+  }
+  if (report.ok === false) {
+    return {
+      phase: "unknown",
+      degraded: false,
+      canUseMnova: true,
+      canSimulationLabel: true,
+      level: "unknown",
+      banner: "无法检测本机 Mnova 状态",
+      detail: `${report.error || error || "检测接口返回失败"}；仍可尝试打开条目，失败时再按提示处理。`,
+      issues: [],
+      guidance: [],
+      report
+    };
+  }
+  const capabilities = report.capabilities ?? {};
+  const ready = capabilities.openMnova === true;
+  const synthetic = report.bridge?.syntheticBridge === true;
+  const bridgeError = report.bridge?.available === true && report.bridge?.error ? String(report.bridge.error) : "";
+  const level = ready ? bridgeError || !synthetic ? "partial" : "ready" : "degraded";
+  const version = report.mnova?.version ? ` · ${report.mnova.version}` : "";
+  return {
+    phase: level,
+    degraded: !ready,
+    canUseMnova: ready,
+    canSimulationLabel: ready && synthetic,
+    level,
+    banner: ready ? bridgeError ? `Mnova 可用${version}；桥接自检失败` : synthetic ? `Mnova 已就绪${version}` : `Mnova 可用${version}；模拟谱自动标峰受限` : "未检测到 Mnova 或 Python 桥接，当前为只读/预览模式",
+    detail: ready ? bridgeError ? `${bridgeError}；仍可尝试已有操作，失败时按定位指引修复。` : "Mnova 处理、标峰、打开 .mnova 可用。" : "已有核磁条目、结构、报告与模拟谱记录仍可查看；安装 Mnova 和 mnova_mcp 后点击「重新检测」。",
+    issues: Array.isArray(report.issues) ? report.issues : [],
+    guidance: Array.isArray(report.guidance) ? report.guidance : [],
+    report
+  };
+}
+
+// client/src/use-mnova-status.js
+async function readStatus(deep, force, signal) {
+  const params = [];
+  if (deep) params.push("deep=1");
+  if (force) params.push("force=1");
+  const url = params.length ? `${MNOVA_STATUS_URL}?${params.join("&")}` : MNOVA_STATUS_URL;
+  const response = await fetch(url, { cache: "no-store", signal });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.error || `检测接口返回 ${response.status}`);
+  return data;
+}
+function useMnovaStatus() {
+  const [report, setReport] = (0, import_react12.useState)(null);
+  const [error, setError] = (0, import_react12.useState)("");
+  const [loading, setLoading] = (0, import_react12.useState)(true);
+  const [testing, setTesting] = (0, import_react12.useState)(false);
+  const run = (0, import_react12.useCallback)(async (deep = false, force = false) => {
+    deep ? setTesting(true) : setLoading(true);
+    setError("");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), deep ? 45e3 : 2e4);
+    try {
+      setReport(await readStatus(deep, force, controller.signal));
+    } catch (reason) {
+      setReport(null);
+      setError(reason?.name === "AbortError" ? "Mnova 状态检测超时" : reason.message);
+    } finally {
+      clearTimeout(timer);
+      setLoading(false);
+      setTesting(false);
+    }
+  }, []);
+  (0, import_react12.useEffect)(() => {
+    void run(false);
+  }, [run]);
+  const state2 = mnovaUiState(report, error);
+  return {
+    ...state2,
+    report,
+    error,
+    loading,
+    testing,
+    refresh: () => run(false, true),
+    testBridge: () => run(true, true)
+  };
+}
+
 // client/src/components-nmr.js
 var dataDrag = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
 var artifactUrl = (projectId, row, slot) => `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=${slot}`;
@@ -2977,8 +3079,8 @@ var miniIcon = (kind) => h(
   kind === "simulation" ? h("path", { d: "M3 19h18M5 17h3l2-9 2 9h2l1-5 1 5h3M17 3v4M15 5h4" }) : kind === "structure" ? h("path", { d: "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 3 5 3v6l-5 3-5-3V9l5-3Z" }) : kind === "folder" ? h("path", { d: "M3 7V5h6l2 2h10v12H3V7Zm0 3h18" }) : h("path", { d: kind === "raw" ? "M3 4v16h18M6 15h3l2-8 3 10 2-6h4" : "M3 4v16h18M6 15h3l2-8 3 10 2-6h4M15 4l2 2 4-4" })
 );
 function NmrStructure({ row, projectId, call, large = false }) {
-  const [preview, setPreview] = (0, import_react12.useState)({ loading: true });
-  (0, import_react12.useEffect)(() => {
+  const [preview, setPreview] = (0, import_react13.useState)({ loading: true });
+  (0, import_react13.useEffect)(() => {
     let alive = true;
     setPreview({ loading: true });
     const work = async () => {
@@ -3000,19 +3102,20 @@ function NmrStructure({ row, projectId, call, large = false }) {
   return h("div", { className: "ib-nmr-molecule", "data-large": large || void 0, "data-state": preview.loading ? "loading" : preview.image ? "loaded" : "missing" }, preview.image ? h("img", { src: preview.image, alt: row.compound?.name || row.title || "输入结构式" }) : preview.loading ? h(SpinSvg, null) : h("span", null, preview.message));
 }
 function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows = [] }) {
-  const [simulation, setSimulation] = (0, import_react12.useState)(false);
-  const [deleteRow, setDeleteRow] = (0, import_react12.useState)(null);
-  const [deleteMode, setDeleteMode] = (0, import_react12.useState)("all");
-  const [tasks, setTasks] = (0, import_react12.useState)([]), [error, setError] = (0, import_react12.useState)(""), [notice, setNotice] = (0, import_react12.useState)(""), [loading, setLoading] = (0, import_react12.useState)(true);
-  const [form, setForm] = (0, import_react12.useState)(null), [preview, setPreview] = (0, import_react12.useState)(null), [drawing, setDrawing] = (0, import_react12.useState)(false), [busy, setBusy] = (0, import_react12.useState)(false), [dragging, setDragging] = (0, import_react12.useState)(false), [menu, setMenu] = (0, import_react12.useState)(null);
-  const lock = (0, import_react12.useRef)(false), dragDepth = (0, import_react12.useRef)(0);
-  const closeMenu = (0, import_react12.useCallback)(() => setMenu(null), []);
-  const refresh = (0, import_react12.useCallback)(async () => {
+  const mnova = useMnovaStatus();
+  const [simulation, setSimulation] = (0, import_react13.useState)(false);
+  const [deleteRow, setDeleteRow] = (0, import_react13.useState)(null);
+  const [deleteMode, setDeleteMode] = (0, import_react13.useState)("all");
+  const [tasks, setTasks] = (0, import_react13.useState)([]), [error, setError] = (0, import_react13.useState)(""), [notice, setNotice] = (0, import_react13.useState)(""), [loading, setLoading] = (0, import_react13.useState)(true);
+  const [form, setForm] = (0, import_react13.useState)(null), [preview, setPreview] = (0, import_react13.useState)(null), [drawing, setDrawing] = (0, import_react13.useState)(false), [busy, setBusy] = (0, import_react13.useState)(false), [dragging, setDragging] = (0, import_react13.useState)(false), [menu, setMenu] = (0, import_react13.useState)(null);
+  const lock = (0, import_react13.useRef)(false), dragDepth = (0, import_react13.useRef)(0);
+  const closeMenu = (0, import_react13.useCallback)(() => setMenu(null), []);
+  const refresh = (0, import_react13.useCallback)(async () => {
     const result = await call("characterization_list", { request: { projectId } });
     setTasks((result.tasks || []).filter((row) => row.kind === "nmr"));
     setLoading(false);
   }, [call, projectId]);
-  (0, import_react12.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     let alive = true, timer;
     const poll = async () => {
       try {
@@ -3036,7 +3139,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       clearTimeout(timer);
     };
   }, [projectId, call]);
-  (0, import_react12.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     setForm(null);
     setPreview(null);
     setMenu(null);
@@ -3066,6 +3169,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
   const newForm = (row) => ({ id: row?.id || "nmr-" + crypto.randomUUID(), existing: !!row, dataFile: null, structureFile: null, title: row?.compound?.name || row?.title || "", inputPath: row?.inputPath || "", structurePath: row?.structurePath || "", compoundName: row?.compound?.name || "", smiles: row?.compound?.smiles || "", formula: row?.compound?.formula || "", casNumber: row?.compound?.casNumber || "", nucleus: row?.nucleus || "1H", deuteratedSolvent: row?.deuteratedSolvent || "", instructions: row?.instructions || "按输入结构完成 Mnova 核磁标峰，保存标峰后的可编辑核磁文件与分析报告。" });
   const save = async (value) => call("characterization_nmr_save", { request: { projectId, taskId: value.id, title: value.title || value.compoundName, inputPath: value.inputPath || void 0, structurePath: value.structurePath || void 0, compound: { name: value.compoundName || value.title, smiles: value.smiles, formula: value.formula, casNumber: value.casNumber }, nucleus: value.nucleus, deuteratedSolvent: value.deuteratedSolvent, instructions: value.instructions } });
   const start = async (row) => {
+    if (!mnova.canUseMnova) throw Error("未检测到 Mnova 或 Python 桥接；请先按面板提示安装/配置，再开始分析");
     const result = await call("characterization_nmr_start", { request: { projectId, taskId: row.id } });
     await refresh();
     try {
@@ -3078,6 +3182,10 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
   };
   const startSimulation = async (row, parameters) => {
     setSimulation(false);
+    if (!mnova.canUseMnova) {
+      setError("当前未检测到 Mnova：模拟设置可调整，但生成合成 FID 与自动标峰需要 Mnova。");
+      return;
+    }
     await run(async () => {
       const result = await call("characterization_nmr_simulation_start", { request: { projectId, taskId: row.id, parameters } });
       await refresh();
@@ -3130,6 +3238,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
   });
   const selectedName = (file, path) => file?.name || path?.split(/[\\/]/).at(-1) || "";
   const openMnova = (row, slot) => run(async () => {
+    if (!mnova.canUseMnova) throw Error("未检测到 Mnova 或 Python 桥接；请先按面板提示安装/配置");
     const result = await nativeArtifact("openMnova", { url: artifactUrl(projectId, row, slot) });
     if (!result) throw Error("请在 iBM Lab 桌面版中使用 Mnova 打开核磁文件");
     setNotice("已在 Mnova 中打开" + (slot === "raw" ? "输入核磁文件" : "标峰后的核磁文件"));
@@ -3200,6 +3309,21 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       }
     },
     h("div", { className: "ib-group-head" }, h("h3", null, "核磁解析"), h("button", { className: "ib-act", disabled: busy, onClick: () => setForm(newForm()) }, "+ 新建条目"), h("span", { className: "ib-group-count" }, `${rows.length} 条`)),
+    h(
+      "div",
+      { className: "ib-nmr-mnova-status", "data-state": mnova.phase, "data-ibm-nmr-mnova-status": true, role: "status" },
+      h("span", { className: "ib-nmr-mnova-dot", "aria-hidden": true }),
+      h("div", { className: "ib-nmr-mnova-copy" }, h("b", null, mnova.banner), h("span", null, mnova.detail)),
+      h("button", { className: "ib-act", type: "button", disabled: mnova.testing, onClick: () => void mnova.testBridge() }, mnova.testing ? "测试中…" : "测试桥接"),
+      h("button", { className: "ib-act", type: "button", disabled: mnova.loading, onClick: () => void mnova.refresh() }, mnova.loading ? "检测中…" : "重新检测"),
+      mnova.issues.length || mnova.guidance.length ? h(
+        "details",
+        { className: "ib-nmr-mnova-help" },
+        h("summary", null, `定位与已知限制${mnova.issues.length ? `（${mnova.issues.length}）` : ""}`),
+        mnova.issues.length ? h("ul", null, mnova.issues.map((item) => h("li", { key: item.code, "data-severity": item.severity }, item.message))) : null,
+        mnova.guidance.length ? h("ol", null, mnova.guidance.map((line, index) => h("li", { key: index }, line))) : null
+      ) : null
+    ),
     simulation ? h(NmrSimulationSettings, { key: simulation.id, row: simulation, onClose: () => setSimulation(false), onGenerate: (parameters) => void startSimulation(simulation, parameters) }) : null,
     deleteRow ? h(NmrDeleteDialog, { row: deleteRow, mode: deleteMode, busy, error, onCancel: () => {
       setDeleteRow(null);
@@ -3239,8 +3363,8 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
         ["draft", "failed", "queued", "running"].includes(row.status) ? h("button", {
           className: "ib-nmr-analysis",
           "data-active": ["queued", "running"].includes(row.status) ? "true" : "false",
-          disabled: busy,
-          title: ["queued", "running"].includes(row.status) ? "单击终止分析" : "开始分析",
+          disabled: busy || !["queued", "running"].includes(row.status) && !mnova.canUseMnova,
+          title: ["queued", "running"].includes(row.status) ? "单击终止分析" : mnova.canUseMnova ? "开始分析" : "未检测到 Mnova，无法开始分析",
           onClick: () => void run(async () => {
             if (["queued", "running"].includes(row.status)) {
               await call("characterization_nmr_cancel", { request: { projectId, taskId: row.id, attempt: row.attempt } });
@@ -3257,10 +3381,10 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       h(
         "div",
         { className: "ib-nmr-actions" },
-        iconButton(["queued", "running"].includes(row.simulationJob?.status) ? "模拟中" : "模拟谱 · Mnova", ["queued", "running"].includes(row.simulationJob?.status) ? h(SpinSvg, null) : miniIcon("simulation"), !!row.simulationArtifact, () => row.simulationArtifact ? void openMnova(row, "simulation") : setSimulation(row), !row.structurePath && !row.compound?.smiles || ["queued", "running"].includes(row.simulationJob?.status)),
+        iconButton(["queued", "running"].includes(row.simulationJob?.status) ? "模拟中" : "模拟谱 · Mnova", ["queued", "running"].includes(row.simulationJob?.status) ? h(SpinSvg, null) : miniIcon("simulation"), !!row.simulationArtifact, () => row.simulationArtifact ? void openMnova(row, "simulation") : setSimulation(row), !row.structurePath && !row.compound?.smiles || ["queued", "running"].includes(row.simulationJob?.status) || !!row.simulationArtifact && !mnova.canUseMnova),
         iconButton("输入结构式", miniIcon("structure"), !!row.structurePath || !!row.compound?.smiles, () => openStructure(row)),
-        iconButton("核磁原始文件 · Mnova", miniIcon("raw"), !!row.inputPath || !!row.fidPath, () => row.inputPath || row.fidPath ? void openMnova(row, "raw") : setForm(newForm(row))),
-        iconButton("标峰后核磁文件 · Mnova", miniIcon("spectrum"), !!row.artifacts?.spectrum, () => void openMnova(row, "spectrum"), !row.artifacts?.spectrum),
+        iconButton("核磁原始文件 · Mnova", miniIcon("raw"), !!row.inputPath || !!row.fidPath, () => row.inputPath || row.fidPath ? void openMnova(row, "raw") : setForm(newForm(row)), (!!row.inputPath || !!row.fidPath) && !mnova.canUseMnova),
+        iconButton("标峰后核磁文件 · Mnova", miniIcon("spectrum"), !!row.artifacts?.spectrum, () => void openMnova(row, "spectrum"), !row.artifacts?.spectrum || !mnova.canUseMnova),
         iconButton("标峰报告 · 软件内预览", h(ReadingNoteSvg, null), !!row.artifacts?.report, () => setPreview({ row, kind: "report" }), !row.artifacts?.report),
         iconButton("打开条目文件夹", miniIcon("folder"), true, () => void openFolder(row)),
         h(EntryConversationButton, { sessionId: row.sessionId || row.conversationSessionId, onOpen: onOpenConversation, notify: setError })
@@ -3386,6 +3510,22 @@ var nmrCss = `
 @container(max-width:650px){.ib-overlay .ib-nmr-entry{grid-template-columns:130px minmax(0,1fr);gap:12px}.ib-overlay .ib-nmr-actions{grid-column:2}.ib-overlay .ib-nmr-molecule{grid-row:span 2}}
 @container(max-width:380px){.ib-overlay .ib-nmr-entry{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-actions{grid-column:1}.ib-overlay .ib-nmr-molecule{grid-row:auto}}
 @media(max-width:600px){.ib-overlay .ib-nmr-form .ib-form-grid,.ib-overlay .ib-nmr-input-zones{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-input-pick{min-height:165px}}
+.ib-nmr-mnova-status{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border:1px solid var(--ib-hair);border-radius:10px;background:var(--ib-soft,#f7f9fc)}
+.ib-nmr-mnova-dot{width:9px;height:9px;border-radius:50%;background:#94a3b8;margin-top:6px;flex:none}
+.ib-nmr-mnova-status[data-state=ready] .ib-nmr-mnova-dot{background:#16a34a}
+.ib-nmr-mnova-status[data-state=partial] .ib-nmr-mnova-dot{background:#d97706}
+.ib-nmr-mnova-status[data-state=degraded] .ib-nmr-mnova-dot{background:#dc2626}
+.ib-nmr-mnova-status[data-state=loading] .ib-nmr-mnova-dot{background:#2563eb}
+.ib-nmr-mnova-copy{display:flex;flex-direction:column;gap:2px;min-width:200px;flex:1}
+.ib-nmr-mnova-copy b{font-size:13px}
+.ib-nmr-mnova-copy span{font-size:12px;line-height:1.5;color:var(--ib-muted,#64748b)}
+.ib-nmr-mnova-status .ib-act{flex:none}
+.ib-nmr-mnova-help{flex-basis:100%;font-size:12px;color:var(--ib-muted,#64748b)}
+.ib-nmr-mnova-help summary{cursor:pointer;color:var(--ib-text,#172b42)}
+.ib-nmr-mnova-help ul,.ib-nmr-mnova-help ol{margin:6px 0 0 18px;padding:0}
+.ib-nmr-mnova-help li+li{margin-top:4px}
+.ib-nmr-mnova-help li[data-severity=error]{color:#b91c1c}
+.ib-nmr-mnova-help li[data-severity=warning]{color:#92400e}
 `;
 
 // client/src/entry.js
