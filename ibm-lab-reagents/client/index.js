@@ -35,11 +35,11 @@ __export(entry_exports, {
 });
 module.exports = __toCommonJS(entry_exports);
 
-// ../dsh-lab-agent/client/src/h.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/h.js
 var import_react = __toESM(require("react"), 1);
 var h = import_react.default.createElement;
 
-// ../dsh-lab-agent/client/src/project-view-state.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/project-view-state.js
 var import_react2 = require("react");
 var cache = /* @__PURE__ */ new Map();
 var viewKey = (projectId, field) => `ib-project-view:${encodeURIComponent(projectId)}:${field}`;
@@ -77,7 +77,7 @@ function useProjectViewValue(projectId, field, fallback) {
   return [value, update];
 }
 
-// ../dsh-lab-agent/client/src/plugin-switches.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/plugin-switches.js
 var STORAGE_KEY = "ibm-lab:plugin-soft";
 function load() {
   try {
@@ -89,7 +89,7 @@ function load() {
 }
 var state = load();
 
-// ../dsh-lab-agent/client/src/module-registry.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/module-registry.js
 var REGISTRY_KEY = Symbol.for("ibm.lab.workbench");
 function store() {
   const existing = globalThis[REGISTRY_KEY];
@@ -123,41 +123,41 @@ function registerWorkbenchModule(module2) {
   };
 }
 
-// ../dsh-lab-agent/client/src/panel-registry.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/panel-registry.js
 var REGISTRY_KEY2 = Symbol.for("ibm.lab.project-panels");
 
-// ../dsh-lab-agent/client/src/mode.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/mode.js
 var STATE_KEY = Symbol.for("ibm.lab:mode-state");
 
-// ../dsh-lab-agent/client/src/components-core.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/components-core.js
 var import_react3 = __toESM(require("react"), 1);
 
-// ../dsh-lab-agent/client/src/desktop-client.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/desktop-client.js
 var key = Symbol.for("ibm.lab.desktop-client");
 
-// ../dsh-lab-agent/client/src/components-templates.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/components-templates.js
 var import_react4 = require("react");
 
-// ../dsh-lab-agent/client/src/entry-conversation.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/entry-conversation.js
 var import_react5 = require("react");
 
-// ../dsh-lab-agent/client/src/reading-context-menu.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/reading-context-menu.js
 var import_react6 = require("react");
 var import_react_dom = require("react-dom");
 
-// ../dsh-lab-agent/client/src/reading-interactions.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/reading-interactions.js
 var import_react7 = require("react");
 
-// ../dsh-lab-agent/client/src/reading-link-upload.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/reading-link-upload.js
 var import_react8 = require("react");
 
-// ../dsh-lab-agent/client/src/reader-host.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/reader-host.js
 var HOST_KEY = Symbol.for("ibm.lab.reader-host");
 
-// ../dsh-lab-agent/client/src/subagent-host.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
 
-// ../dsh-lab-agent/client/src/file-encoding.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/file-encoding.js
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -172,7 +172,7 @@ function fileToBase64(file) {
   });
 }
 
-// ../dsh-lab-agent/client/src/sdk.js
+// ../../tokenUSTC/dsh-lab-agent/client/src/sdk.js
 function injectStyle(id, css) {
   if (typeof document === "undefined" || document.head === void 0) return () => {
   };
