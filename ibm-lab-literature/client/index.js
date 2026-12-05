@@ -51387,8 +51387,8 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
         return;
       case "prepare-paper": {
         const bundle = bundles.find((row) => row.id === task.refs?.bundleId);
-        if (!bundle?.sourceMapPath && !bundle?.pdfPath) throw new Error("文献源文件缺失，无法重新解析");
-        await call("tasks_bundle_create", { request: { fields: { projectId, bundleId: bundle.id, sourceMapPath: bundle.sourceMapPath, pdfPath: bundle.sourceMapPath ? void 0 : bundle.pdfPath, title: bundle.title, doi: bundle.doi, journal: bundle.journal } } });
+        if (!bundle?.pdfPath) throw new Error("该文献缺少可重试的 PDF 源文件");
+        await call("tasks_bundle_create", { request: { fields: { projectId, bundleId: bundle.id, pdfPath: bundle.pdfPath, siPath: bundle.siPath, title: bundle.title, doi: bundle.doi, journal: bundle.journal } } });
         notify?.("已重新开始解析文献");
         return;
       }
