@@ -126,17 +126,21 @@ export function validateSchema(candidate, columns = [], fallback) {
 
 	const badgeColumns = validList(candidate.badgeColumns, 3, exclude);
 	const filterColumns = validList(candidate.filterColumns, 2, new Set([titleColumn]));
+	const manual = candidate.mode === "manual";
+	// 手动映射里显式清空 badge/filter 数组是用户意图；Agent 缺字段时才回退启发式默认值。
+	const explicitBadges = manual && Array.isArray(candidate.badgeColumns);
+	const explicitFilters = manual && Array.isArray(candidate.filterColumns);
 	return {
-		mode: candidate.mode === "agent" ? "agent" : base.mode,
+		mode: candidate.mode === "agent" || manual ? candidate.mode : base.mode,
 		summary: typeof candidate.summary === "string" && candidate.summary.trim()
 			? candidate.summary.trim().slice(0, 120)
 			: base.summary,
 		titleColumn,
 		subtitleColumn: subtitleColumn === titleColumn ? "" : subtitleColumn,
-		badgeColumns: badgeColumns.length ? badgeColumns : base.badgeColumns,
+		badgeColumns: explicitBadges ? badgeColumns : (badgeColumns.length ? badgeColumns : base.badgeColumns),
 		locationColumn: locationColumn === titleColumn ? "" : locationColumn,
 		statusColumn: statusColumn === titleColumn ? "" : statusColumn,
-		filterColumns: filterColumns.length ? filterColumns : base.filterColumns
+		filterColumns: explicitFilters ? filterColumns : (filterColumns.length ? filterColumns : base.filterColumns)
 	};
 }
 
@@ -408,7 +412,8 @@ export class GenericReagentCatalog {
 			fileName: basename(filePath),
 			count: loaded.records.length,
 			columns: loaded.columns,
-			schema: loaded.schema
+			schema: loaded.schema,
+			warnings: loaded.warnings || []
 		};
 	}
 
@@ -453,6 +458,10 @@ export class GenericReagentCatalog {
 				// 清单已被移除或替换，丢弃过期的探索结果，不写回配置。
 				return { sourceId: id, schema: loaded.schema, upgraded: false, reason: "source-changed" };
 			}
+			if (current.schemaUpdatedAt !== snapshot.schemaUpdatedAt) {
+				// 探索期间用户已手动保存字段映射，Agent 结果不得覆盖更新的手动 schema。
+				return { sourceId: id, schema: current.schema || loaded.schema, upgraded: false, reason: "schema-changed" };
+			}
 			const cached = this.cache.get(id);
 			if (cached) cached.schema = validated;
 			await this.saveSources(latest.map(item => (item.id === id
@@ -464,6 +473,28 @@ export class GenericReagentCatalog {
 				upgraded: result.upgraded === true,
 				reason: result.reason || "ok"
 			};
+		});
+	}
+
+	/** 保存用户在界面上手动选择的字段映射；列名必须来自当前工作表。 */
+	async updateSchema(id, candidate) {
+		return this.#withLock(async () => {
+			const sources = await this.loadSources();
+			const source = sources.find(item => item.id === id);
+			if (!source) throw new Error("未找到指定清单");
+			const loaded = await this.readSource(source, false);
+			const validated = validateSchema(
+				{ ...(candidate || {}), mode: candidate?.mode === "agent" ? "agent" : "manual" },
+				loaded.columns,
+				loaded.heuristicSchema
+			);
+			const nextSources = sources.map(item => (item.id === id
+				? { ...item, schema: validated, schemaFingerprint: loaded.columnsFingerprint, schemaUpdatedAt: new Date().toISOString() }
+				: item));
+			await this.saveSources(nextSources);
+			const cached = this.cache.get(id);
+			if (cached) cached.schema = validated;
+			return { sourceId: id, schema: validated, updated: true, reason: "manual" };
 		});
 	}
 

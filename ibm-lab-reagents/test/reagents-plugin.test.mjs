@@ -19,6 +19,40 @@ import { LabCloudProvider, validateCloudEndpoint } from "../lib/lab-cloud-provid
 import { ReagentsBackend } from "../lib/service.js";
 import { createReagentSearchToolDefinition, formatReagentSearchSummary } from "../lib/tool-core.js";
 
+async function createCasDateWorkbookBuffer() {
+	const zip = new JSZip();
+	zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="CAS表" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`);
+	zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>`);
+	zip.file("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs>
+</styleSheet>`);
+	zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1">
+      <c r="A1" t="inlineStr"><is><t>名称</t></is></c>
+      <c r="B1" t="inlineStr"><is><t>CAS</t></is></c>
+    </row>
+    <row r="2">
+      <c r="A2" t="inlineStr"><is><t>乙醇</t></is></c>
+      <c r="B2" s="1"><v>20000</v></c>
+    </row>
+    <row r="3">
+      <c r="A3" t="inlineStr"><is><t>甲醇</t></is></c>
+      <c r="B3" t="inlineStr"><is><t>67-56-1</t></is></c>
+    </row>
+  </sheetData>
+</worksheet>`);
+	return zip.generateAsync({ type: "nodebuffer" });
+}
+
 async function createCustomWorkbookBuffer(extraTopRow = false) {
 	const zip = new JSZip();
 	zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?>
@@ -167,6 +201,20 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(explored.schema.mode, "agent");
 		assert.match(explored.schema.summary, /蛋白样品/);
 
+		const manual = await service.search({
+			op: "update_schema",
+			sourceId: imported.sourceId,
+			schema: {
+				titleColumn: imported.columns[1],
+				badgeColumns: [imported.columns[0]],
+				locationColumn: imported.columns[3],
+				statusColumn: imported.columns[4],
+				filterColumns: [imported.columns[2]]
+			}
+		});
+		assert.equal(manual.updated, true);
+		assert.equal(manual.schema.mode, "manual");
+
 		const all = await service.search({});
 		assert.equal(all.total, 2);
 		assert.equal(all.records[0].title, "重组蛋白 A");
@@ -201,6 +249,16 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(afterShift.records[0].title, "重组蛋白 A");
 		assert.equal(afterShift.records[0].row, 3);
 
+		const cleared = await service.search({
+			op: "update_schema",
+			sourceId: imported.sourceId,
+			schema: { titleColumn: imported.columns[1], badgeColumns: [], filterColumns: [] }
+		});
+		assert.deepEqual(cleared.schema.badgeColumns, []);
+		assert.deepEqual(cleared.schema.filterColumns, []);
+		const afterClear = await service.search({ sourceId: imported.sourceId });
+		assert.deepEqual(afterClear.availableFilters, []);
+
 		const opened = await service.openSource({ id: imported.sourceId });
 		assert.deepEqual(opened, { opened: true, path: xlsxPath });
 		assert.deepEqual(openedPaths, [xlsxPath]);
@@ -214,6 +272,57 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(removed.removed, true);
 		const empty = await service.search({});
 		assert.equal(empty.total, 0);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("解析诊断会标记 CAS 日期并返回 warnings", async () => {
+	const parsed = await parseGenericWorkbook(await createCasDateWorkbookBuffer(), {
+		id: "cas-date",
+		label: "CAS 表",
+		fileName: "cas-date.xlsx"
+	});
+	assert.equal(parsed.records[0].title, undefined);
+	assert.equal(parsed.records[0].values["CAS"], "1954-10-03");
+	assert.equal(parsed.records[0].casAsDate, true);
+	assert.equal(parsed.records[1].casAsDate, undefined);
+	assert.match(parsed.warnings.join("\n"), /CAS 列有 1 个单元格被 Excel 识别为日期/);
+});
+
+test("Agent 探索期间保存的手动映射不会被过期结果覆盖", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-schema-race-"));
+	try {
+		const xlsxPath = join(dir, "race.xlsx");
+		writeFileSync(xlsxPath, await createCustomWorkbookBuffer(false));
+		let imported;
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			explorer: async () => {
+				await service.search({
+					op: "update_schema",
+					sourceId: imported.sourceId,
+					schema: { titleColumn: imported.columns[1], badgeColumns: [], filterColumns: [] }
+				});
+				return {
+					upgraded: true,
+					reason: "ok",
+					schema: {
+						mode: "agent",
+						titleColumn: imported.columns[0],
+						badgeColumns: [imported.columns[0]],
+						filterColumns: [imported.columns[2]]
+					}
+				};
+			}
+		});
+		imported = await service.chooseSource({ path: xlsxPath });
+		const explored = await service.search({ op: "explore_schema", sourceId: imported.sourceId });
+		assert.equal(explored.upgraded, false);
+		assert.equal(explored.reason, "schema-changed");
+		const latest = await service.search({ sourceId: imported.sourceId });
+		assert.equal(latest.sources[0].schema.mode, "manual");
+		assert.deepEqual(latest.sources[0].schema.badgeColumns, []);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

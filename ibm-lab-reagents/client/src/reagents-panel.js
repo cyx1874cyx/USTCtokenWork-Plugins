@@ -11,6 +11,7 @@ import {
 } from "./reagents-helpers.js";
 
 const CLOUD_SOURCE_ID = "lab-cloud";
+const SEARCH_DEBOUNCE_MS = 280;
 
 function isCloudSourceId(value) {
 	const id = String(value ?? "");
@@ -68,6 +69,81 @@ function cloudIcon() {
 		strokeLinecap: "round",
 		strokeLinejoin: "round"
 	}));
+}
+
+function ReagentMappingDialog({ source, onClose, onSave, saving, error }) {
+	const columns = Array.isArray(source?.columns) ? source.columns : [];
+	const initial = source?.schema || {};
+	const [draft, setDraft] = useState(() => ({
+		titleColumn: initial.titleColumn || "",
+		subtitleColumn: initial.subtitleColumn || "",
+		badgeColumns: [...(initial.badgeColumns || [])],
+		locationColumn: initial.locationColumn || "",
+		statusColumn: initial.statusColumn || "",
+		filterColumns: [...(initial.filterColumns || [])]
+	}));
+
+	useEffect(() => {
+		setDraft({
+			titleColumn: initial.titleColumn || "",
+			subtitleColumn: initial.subtitleColumn || "",
+			badgeColumns: [...(initial.badgeColumns || [])],
+			locationColumn: initial.locationColumn || "",
+			statusColumn: initial.statusColumn || "",
+			filterColumns: [...(initial.filterColumns || [])]
+		});
+	}, [source?.id, initial.titleColumn, initial.subtitleColumn, initial.locationColumn, initial.statusColumn, (initial.badgeColumns || []).join("\u001f"), (initial.filterColumns || []).join("\u001f")]);
+
+	const setSingle = (key, value) => setDraft(old => ({ ...old, [key]: value }));
+	const toggleMulti = (key, value, max) => setDraft(old => {
+		const list = old[key] || [];
+		if (list.includes(value)) return { ...old, [key]: list.filter(item => item !== value) };
+		if (list.length >= max) return old;
+		return { ...old, [key]: [...list, value] };
+	});
+	const singleField = (label, key) => h("label", { className: "ib-reagent-mapping-field" },
+		h("span", null, label),
+		h("select", { value: draft[key] || "", onChange: event => setSingle(key, event.target.value) },
+			h("option", { value: "" }, "不设置"),
+			columns.map(column => h("option", { key: column, value: column }, column))));
+	const multiField = (label, key, max) => h("fieldset", { className: "ib-reagent-mapping-field" },
+		h("legend", null, `${label}（最多 ${max} 个）`),
+		h("div", { className: "ib-reagent-mapping-options" },
+			columns.map(column => h("label", { key: column },
+				h("input", {
+					type: "checkbox",
+					checked: (draft[key] || []).includes(column),
+					disabled: !(draft[key] || []).includes(column) && (draft[key] || []).length >= max,
+					onChange: () => toggleMulti(key, column, max)
+				}),
+				h("span", null, column)))));
+
+	return createPortal(h("div", {
+		className: "ib-overlay ib-reagent-modal",
+		onClick: event => { if (event.target === event.currentTarget) onClose(); }
+	},
+		h("section", { className: "ib-reagent-detail ib-reagent-mapping", role: "dialog", "aria-modal": true, "aria-label": "试剂字段映射" },
+			h("header", null,
+				h("h2", null, "调整字段映射"),
+				h("button", { type: "button", className: "ib-act", autoFocus: true, onClick: onClose }, "关闭")),
+			h("p", null, `清单：${source?.label || source?.fileName || "当前清单"}。所有列名来自当前工作表，保存后立即生效。`),
+			error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
+			h("div", { className: "ib-reagent-mapping-grid" },
+				singleField("主标题（必填）", "titleColumn"),
+				singleField("副标题", "subtitleColumn"),
+				singleField("存放位置", "locationColumn"),
+				singleField("库存/状态", "statusColumn"),
+				multiField("标签列", "badgeColumns", 3),
+				multiField("筛选列", "filterColumns", 2)),
+			h("footer", null,
+				h("button", { type: "button", className: "ib-act", onClick: onClose, disabled: saving }, "取消"),
+				h("button", {
+					type: "button",
+					className: "ib-btn",
+					"data-primary": true,
+					disabled: saving || !draft.titleColumn,
+					onClick: () => onSave({ ...draft, mode: "manual" })
+				}, saving ? "保存中…" : "保存映射")))), document.body);
 }
 
 function useTokenWorksIdentity(ctx) {
@@ -136,6 +212,9 @@ export function ReagentPanel({ call, project, ctx }) {
 	const [exploringOverlay, setExploringOverlay] = useState(null); // { fileName, stage }
 	const [agentExploringId, setAgentExploringId] = useState("");
 	const [agentNotice, setAgentNotice] = useState("");
+	const [mappingOpen, setMappingOpen] = useState(false);
+	const [mappingSaving, setMappingSaving] = useState(false);
+	const [mappingError, setMappingError] = useState("");
 
 	// 实验室云端库存状态
 	const [cloudStatus, setCloudStatus] = useState(null);
@@ -265,7 +344,8 @@ export function ReagentPanel({ call, project, ctx }) {
 				if (active && id === sequence) setLoading(false);
 			}
 		};
-		const initial = setTimeout(load, 120);
+		// 280ms 防抖：连续输入时先取消上一轮定时器，再用 sequence 丢弃过期响应。
+		const initial = setTimeout(load, SEARCH_DEBOUNCE_MS);
 		const timer = setInterval(load, 25000);
 		return () => {
 			active = false;
@@ -310,7 +390,7 @@ export function ReagentPanel({ call, project, ctx }) {
 				if (active && id === sequence) setCloudLoading(false);
 			}
 		};
-		const initial = setTimeout(loadCloud, 120);
+		const initial = setTimeout(loadCloud, SEARCH_DEBOUNCE_MS);
 		return () => { active = false; clearTimeout(initial); };
 	}, [call, isCloudActive, sourceId, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
 
@@ -356,23 +436,27 @@ export function ReagentPanel({ call, project, ctx }) {
 			return;
 		}
 		setError("");
-		setExploringOverlay({ fileName: file.name, stage: "正在解析 Excel 工作表与列结构…" });
+		setExploringOverlay({ fileName: file.name, stage: "正在读取 Excel 文件并上传清单…", step: 0 });
 		try {
 			const hostPath = globalThis.__DSH_HOST_PATHS__?.pathFor?.(file) ?? null;
 			let imported;
 			if (hostPath) {
+				setExploringOverlay({ fileName: file.name, stage: "正在解析工作表、表头与列结构…", step: 1 });
 				imported = await call("reagents_choose_source", { request: { id: replaceId, path: hostPath } });
 			} else {
 				const contentBase64 = await fileToBase64(file);
+				setExploringOverlay({ fileName: file.name, stage: "正在上传并解析工作表、表头与列结构…", step: 1 });
 				imported = await call("reagents_choose_source", { request: { id: replaceId, fileName: file.name, contentBase64 } });
 			}
 			if (imported?.cancelled) {
 				setExploringOverlay(null);
 				return;
 			}
+			const warningCount = Array.isArray(imported.warnings) ? imported.warnings.length : 0;
 			setExploringOverlay({
 				fileName: file.name,
-				stage: `已提取 ${imported.count} 条记录，Agent 正在探索最优条目展示…`
+				stage: `已提取 ${imported.count} 条记录${warningCount ? `，发现 ${warningCount} 条解析提示` : ""}，正在准备检索视图…`,
+				step: 2
 			});
 			setSourceId(imported.sourceId || "all");
 			setFilters({});
@@ -446,6 +530,29 @@ export function ReagentPanel({ call, project, ctx }) {
 		}
 	};
 
+	const handleSaveMapping = async draft => {
+		const source = activeSource;
+		if (!source) {
+			setMappingError("当前没有可映射的清单");
+			return;
+		}
+		setMappingSaving(true);
+		setMappingError("");
+		try {
+			await call("reagents_search", { request: { op: "update_schema", sourceId: source.id, schema: draft } });
+			setMappingOpen(false);
+			// 新映射可能移除了某个筛选列；清空旧筛选，避免下拉消失后仍残留隐藏谓词。
+			setFilters({});
+			setOffset(0);
+			setAgentNotice(`已保存「${source.label || source.fileName}」的手动字段映射`);
+			setRevision(old => old + 1);
+		} catch (reason) {
+			setMappingError(reason?.message || String(reason));
+		} finally {
+			setMappingSaving(false);
+		}
+	};
+
 	const handleToggleFavorite = (key, legacyKey) => {
 		setFavorites(current => {
 			let next;
@@ -495,16 +602,19 @@ export function ReagentPanel({ call, project, ctx }) {
 
 	// 全屏状态 1：Agent 正在探索条目
 	if (exploringOverlay) {
+		const activeStep = Number(exploringOverlay.step) || 0;
 		return h("section", { className: "ib-reagents ib-reagent-fullscreen", "aria-label": "试剂管理" },
 			h("div", { className: "ib-reagent-exploring-card", role: "status", "aria-live": "polite" },
 				h("div", { className: "ib-reagent-spinner", "aria-hidden": true }),
-				h("h2", null, "Agent 正在探索条目…"),
+				h("h2", null, "正在导入并探索条目…"),
 				h("p", { className: "ib-reagent-exploring-file" }, exploringOverlay.fileName),
 				h("p", { className: "ib-reagent-exploring-stage" }, exploringOverlay.stage),
+				h("div", { className: "ib-reagent-progress", "aria-hidden": true },
+					h("span", { style: { width: `${Math.min(100, 34 + activeStep * 33)}%` } })),
 				h("div", { className: "ib-reagent-exploring-steps" },
-					h("span", null, "1. 通用解析全部工作表"),
-					h("span", null, "2. 启发式秒开条目列表"),
-					h("span", null, "3. Agent 智能优化字段卡片"))));
+					h("span", { "data-active": activeStep >= 0 ? "true" : undefined }, "1. 读取并通用解析全部工作表"),
+					h("span", { "data-active": activeStep >= 1 ? "true" : undefined }, "2. 生成启发式条目与检索视图"),
+					h("span", { "data-active": activeStep >= 2 ? "true" : undefined }, "3. Agent 优化字段卡片"))));
 	}
 
 	return h("section", {
@@ -599,7 +709,7 @@ export function ReagentPanel({ call, project, ctx }) {
 						filterDef.options.map(option => h("option", { key: option, value: option }, option)))))),
 
 			// Agent 探索提示条 / 选中清单操作条
-			!isCloudActive && (agentNotice || activeSource) ? h("div", { className: "ib-reagent-agent-bar" },
+			!isCloudActive && (agentNotice || activeSource) ? h("div", { className: "ib-reagent-agent-bar", "data-reagents-guide": "mapping" },
 				h("div", { className: "ib-reagent-agent-info" },
 					h("span", { className: "ib-reagent-schema-pill", "data-mode": activeSource?.schema?.mode || "heuristic" },
 						agentExploringId ? "Agent 探索中…" : activeSource?.schema?.mode === "agent" ? "Agent 智能映射" : "启发式映射"),
@@ -611,6 +721,12 @@ export function ReagentPanel({ call, project, ctx }) {
 						disabled: Boolean(agentExploringId),
 						onClick: () => void runAgentExplore(activeSource.id, activeSource.label)
 					}, agentExploringId === activeSource.id ? "识别中…" : "重新识别"),
+					h("button", {
+						type: "button",
+						className: "ib-act",
+						disabled: Boolean(agentExploringId),
+						onClick: () => { setMappingError(""); setMappingOpen(true); }
+					}, "字段映射"),
 					h("button", { type: "button", className: "ib-act", onClick: () => void handleOpenSource(activeSource.id) }, "打开原表"),
 					h("button", { type: "button", className: "ib-act", onClick: () => void handleRemoveSource(activeSource.id) }, "移除")) : null) : null,
 
@@ -640,6 +756,7 @@ export function ReagentPanel({ call, project, ctx }) {
 							row.subtitle ? h("div", { className: "ib-reagent-subtitle" }, row.subtitle) : null,
 							(row.badges || []).length ? h("div", { className: "ib-reagent-identifiers" },
 								row.badges.map((badge, idx) => h("span", { key: idx }, badge.label ? `${badge.label}：${badge.value}` : badge.value))) : null,
+							row.casAsDate ? h("div", { className: "ib-reagent-inline-warning" }, "CAS 列在 Excel 中被存为日期，原始文本可能已丢失") : null,
 							h("small", null, `${row.sourceLabel}${row.fileName && row.fileName !== row.sourceLabel ? ` · ${row.fileName}` : ""} · ${row.sheet} · 第 ${row.row} 行`)),
 						h("div", { className: "ib-reagent-place" },
 							row.location ? h("small", null, "位置") : null,
@@ -670,9 +787,11 @@ export function ReagentPanel({ call, project, ctx }) {
 						h("h2", null, selected.title),
 						h("button", { className: "ib-act", autoFocus: true, onClick: () => setSelected(null) }, "关闭")),
 					h("p", null, `${selected.sourceLabel} / ${selected.fileName} / ${selected.sheet} / 第 ${selected.row} 行`),
+					selected.casAsDate ? h("div", { className: "ib-reagent-source-warning", role: "status" },
+						"检测到 CAS 列被 Excel 存为日期，原始 CAS 文本可能已丢失。请核对原表，并在 Excel 中将该列设为文本后重新保存/导入。") : null,
 					h("dl", null,
 						(selected.fields || []).map((field, index) =>
-							h("div", { key: index },
+							h("div", { key: index, "data-warning": /日期/.test(field.note || "") ? "true" : undefined },
 								h("dt", null, field.label),
 								h("dd", null, field.value, field.note ? h("small", null, field.note) : null)))),
 					h("footer", null,
@@ -680,5 +799,12 @@ export function ReagentPanel({ call, project, ctx }) {
 						selected.sourceId && !isCloudSourceId(selected.sourceId)
 							? h("button", { className: "ib-act", type: "button", onClick: () => void handleOpenSource(selected.sourceId) }, "打开原始清单")
 							: null))),
-			document.body) : null);
+			document.body) : null,
+		mappingOpen && activeSource ? h(ReagentMappingDialog, {
+			source: activeSource,
+			onClose: () => setMappingOpen(false),
+			onSave: handleSaveMapping,
+			saving: mappingSaving,
+			error: mappingError
+		}) : null);
 }
