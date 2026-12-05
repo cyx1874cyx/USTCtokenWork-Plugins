@@ -88,6 +88,11 @@ test("summarizeCaptureQueue reports total progress, expiry and recent archive", 
 	assert.equal(queue.recent[0].title, "Paper C");
 	assert.equal(queue.items.length, 2);
 
+	const allFailed = summarizeCaptureQueue([
+		{ task: { id: "x1", status: "failed", error: "无权限", createdAt: "2026-01-01T00:50:00.000Z", updatedAt: "2026-01-01T00:59:00.000Z" }, view: { phase: "failed" } }
+	], now);
+	assert.equal(allFailed.state, "failed");
+
 	const task = projectCaptureQueue(queue, "p1", now);
 	assert.equal(task.kind, "capture-queue");
 	assert.equal(task.progress.completed, 1);

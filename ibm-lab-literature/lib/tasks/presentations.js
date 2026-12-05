@@ -116,15 +116,17 @@ export const presentationsMethods = {
 		const report = this.table("reports").get(reportId);
 		if (report === undefined) throw new Error(`reading report '${reportId}' not found`);
 		// Agent 开始取模板契约时即进入“组织汇报”阶段，避免长时间显示“等待制作 PPT”。
-		for (const row of this.listPresentationRuns(projectId)) {
-			if (row.reportId !== reportId || row.status !== "pending" || row.taskProgress?.state === "running") continue;
-			const organizing = { ...row };
+		const pendingRun = this.listPresentationRuns(projectId)
+			.filter((row) => row.reportId === reportId && row.status === "pending")
+			.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+		if (pendingRun && pendingRun.taskProgress?.state !== "running") {
+			const organizing = { ...pendingRun };
 			stampTaskProgress(organizing, {
 				state: "running",
 				phase: "organize",
 				stage: { key: "organize", label: "正在组织汇报内容" }
 			}, new Date().toISOString());
-			await this.table("presentations").put(row.id, organizing);
+			await this.table("presentations").put(pendingRun.id, organizing);
 		}
 		const template = await this.requireService('labTemplates').resolve(templateId, templateVersion);
 		if (template === undefined) throw new Error(`template '${templateId}'@${templateVersion} not found`);

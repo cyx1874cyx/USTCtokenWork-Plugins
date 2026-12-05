@@ -184,8 +184,14 @@ export function projectPdfIntake(bundle, now = Date.now()) {
 	const stageLabel = intake.stage || INTAKE_STAGE_LABELS[intake.status] || "文献识别";
 	const startedAt = intake.startedAt ?? (intake.status === "running" ? intake.updatedAt : undefined) ?? intake.createdAt;
 	const phase = inferPdfIntakePhase(intake);
-	const batch = intake.batch && typeof intake.batch === "object"
-		? { id: intake.batch.id, total: Number(intake.batch.total) || undefined, index: Number(intake.batch.index) || undefined }
+	const batchTotal = Number(intake.batch?.total);
+	const batchIndex = Number(intake.batch?.index);
+	const batch = intake.batch?.id
+		? {
+			id: intake.batch.id,
+			...(Number.isInteger(batchTotal) ? { total: batchTotal } : {}),
+			...(Number.isInteger(batchIndex) ? { index: batchIndex } : {})
+		}
 		: undefined;
 	return createTaskProgress({
 		id: `pdf-intake:${bundle.id}`,

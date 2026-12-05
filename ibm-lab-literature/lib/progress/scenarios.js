@@ -157,6 +157,14 @@ const STEP_KIND_LABELS = Object.freeze({
 	checkpoint: "保存检查点"
 });
 
+const STEP_STATUS_LABELS = Object.freeze({
+	pending: "待执行",
+	running: "执行中",
+	succeeded: "已完成",
+	failed: "失败",
+	blocked: "被阻塞"
+});
+
 function timeOf(value) {
 	const parsed = Date.parse(String(value ?? ""));
 	return Number.isFinite(parsed) ? parsed : 0;
@@ -206,7 +214,7 @@ export function subagentsFromReview(raw, reviewId, { limit = 6 } = {}) {
 				attempt: run.attempt,
 				stepKind: step?.kind,
 				stepLabel: STEP_KIND_LABELS[step?.kind] ?? step?.kind,
-				stepStatus: step?.status,
+				stepStatus: STEP_STATUS_LABELS[step?.status] ?? step?.status,
 				sessionId: run.sessionId ?? undefined,
 				lastProgressAt: run.lastProgressAt ?? run.updatedAt,
 				error: run.error?.message ?? undefined
@@ -248,7 +256,7 @@ export function summarizeCaptureQueue(rows, now = Date.now(), { recentMs = 30 * 
 	});
 	const active = entries.filter((entry) => !entry.terminal);
 	const recent = entries
-		.filter((entry) => entry.terminal && now - timeOf(entry.updatedAt) <= recentMs)
+		.filter((entry) => entry.terminal && (entry.succeeded || entry.failed) && now - timeOf(entry.updatedAt) <= recentMs)
 		.sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt));
 	if (!active.length && !recent.length) return null;
 	const completed = recent.filter((entry) => entry.succeeded).length;
@@ -256,7 +264,7 @@ export function summarizeCaptureQueue(rows, now = Date.now(), { recentMs = 30 * 
 	const total = active.length + completed + failed;
 	const expiries = active.map((entry) => timeOf(entry.expiresAt)).filter((value) => value > now);
 	const allWaiting = active.length > 0 && active.every((entry) => ["waiting-login", "verification", "verification-required"].includes(entry.phase));
-	const state = active.length ? (allWaiting ? "waiting" : "running") : completed || failed ? "succeeded" : "queued";
+	const state = active.length ? (allWaiting ? "waiting" : "running") : completed ? "succeeded" : "failed";
 	const stageLabel = active.length
 		? `队列 ${active.length} 个进行中${completed ? `，已完成 ${completed}` : ""}`
 		: failed ? `队列结束：成功 ${completed}，失败 ${failed}` : `队列结束：已完成 ${completed}`;

@@ -21,14 +21,14 @@ test("pdf intake exposes batch position and archive timeline", () => {
 			status: "running",
 			stage: "正在识别文献信息",
 			phase: "metadata",
-			batch: { id: "batch-1", total: 4, index: 1 },
+			batch: { id: "batch-1", total: 4, index: 0 },
 			startedAt: at(4_000, now),
 			updatedAt: at(1_000, now)
 		}
 	}, now);
 	assert.equal(running.meta.batch.id, "batch-1");
 	assert.equal(running.meta.batch.total, 4);
-	assert.equal(running.meta.batch.index, 1);
+	assert.equal(running.meta.batch.index, 0);
 	assert.deepEqual(running.meta.timeline.map((row) => row.status), ["done", "done", "active", "pending"]);
 
 	const completed = projectPdfIntake({
