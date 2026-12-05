@@ -292,6 +292,7 @@ function TaskRow({ task, now, actions }) {
 			)
 			: null,
 		waiting ? h("div", { className: "ib-task-progress-wait" }, h("span", null, "等待："), h("span", null, waiting)) : null,
+		task.meta?.previewError ? h("div", { className: "ib-task-progress-wait", title: task.meta.previewError }, h("span", null, "Office 预览失败："), h("span", null, task.meta.previewError)) : null,
 		error ? h("div", { className: "ib-task-progress-error", title: task.error?.code ?? "" }, h("span", null, "失败原因："), h("span", null, error)) : null,
 		actions ? h("div", { className: "ib-task-progress-actions" }, actions) : null
 	);
