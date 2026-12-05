@@ -1,0 +1,7 @@
+# @ibm-lab/plotting 0.1.0 — E3 前端迁移
+#
+# 服务、工具、Origin MCP 与客户端面板已迁入本包，但实际 Cordis 挂载点等 A4/A5 定稿。
+# 本阶段仍只挂空插件，避免与母插件现有绑定重复注册。
+- insert:
+    - id: lab-plotting
+      name: '@ibm-lab/plotting'
