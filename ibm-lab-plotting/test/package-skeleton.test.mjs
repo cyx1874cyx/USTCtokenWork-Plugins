@@ -27,6 +27,7 @@ const SELF_SPECIFIERS = [
 	`${PACKAGE_NAME}/plot/presets`,
 	`${PACKAGE_NAME}/plot/export`,
 	`${PACKAGE_NAME}/plot/artifacts`,
+	`${PACKAGE_NAME}/plot/onboarding`,
 	`${PACKAGE_NAME}/plot-runtime-progress`,
 	`${PACKAGE_NAME}/origin-mcp`,
 	`${PACKAGE_NAME}/origin-diagnostics`,
@@ -82,8 +83,11 @@ test("导出目标与构建入口文件存在", () => {
 		"./src/plot/presets.js",
 		"./src/plot/export.js",
 		"./src/plot/artifacts.js",
+		"./src/plot/onboarding.js",
 		"./client/src/plot-output-panel.js",
 		"./client/src/plot-output.css.js",
+		"./client/src/plot-guide.js",
+		"./client/src/plot-guide.css.js",
 		"./client/src/plot-progress-view.js",
 		"./client/src/plot-startup-diagnostics.js",
 		"./cordis.patch.yml",
@@ -113,18 +117,19 @@ test("客户端产物符合单文件注册契约", () => {
 	assert.ok(bundle.includes("exports.inject = inject"));
 });
 
-test("包入口已切换到 E6 模板与产物阶段", async () => {
+test("包入口已切换到 E7 新手指引阶段", async () => {
 	const entry = await import("../lib/index.js");
 	assert.equal(entry.name, "lab-plotting");
 	assert.deepEqual(entry.inject, []);
 	assert.equal(typeof entry.apply, "function");
-	assert.equal(entry.PLOTTING_PACKAGE.stage, "E6-templates-artifacts");
+	assert.equal(entry.PLOTTING_PACKAGE.stage, "E7-onboarding-guide");
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/origin-diagnostics"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/progress"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot-runtime-progress"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/presets"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/export"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/artifacts"));
+	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/onboarding"));
 
 	assert.match(source("./lib/plot-records.js"), /class LabPlotRecordsService/);
 	assert.match(source("./lib/plot-workspace.js"), /plotWorkspaceMethods/);
@@ -143,11 +148,13 @@ test("包入口已切换到 E6 模板与产物阶段", async () => {
 	assert.match(source("./src/plot/presets.js"), /JOURNAL_PRESETS/);
 	assert.match(source("./src/plot/export.js"), /validateExportSettings/);
 	assert.match(source("./src/plot/artifacts.js"), /buildArtifactIndex/);
+	assert.match(source("./src/plot/onboarding.js"), /PLOT_GUIDE_STAGES/);
 	assert.match(source("./lib/plot-workspace.js"), /plotArtifactIndex/);
 	assert.match(source("./client/src/components-plotting.js"), /export function PlottingPanel/);
 	assert.match(source("./client/src/components-plotting.js"), /PlotStageProgress/);
 	assert.match(source("./client/src/plot-startup-diagnostics.js"), /startOriginDiagnostics/);
 	assert.match(source("./client/src/plot-output-panel.js"), /PlotOutputPanel/);
+	assert.match(source("./client/src/plot-guide.js"), /PlotGuide/);
 	assert.match(source("./client/src/entry.js"), /registerWorkbenchModule/);
 });
 

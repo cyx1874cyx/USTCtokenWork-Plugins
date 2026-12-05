@@ -133,7 +133,7 @@ function originLabel(report) {
  * 嵌入式启动提示。失败只显示建议，不阻断页面；`load` 与 `call` 都可替换，
  * 便于后续接入宿主事件总线或不同诊断通道。
  */
-export function PlottingStartupCheck({ call, projectId, load = loadPlotStartupDiagnostics, onOpenDiagnostics = null, onRetry = null }) {
+export function PlottingStartupCheck({ call, projectId, load = loadPlotStartupDiagnostics, onOpenDiagnostics = null, onRetry = null, guideTarget = null }) {
 	const [state, setState] = useState({ pending: true, report: null });
 	const [dismissed, setDismissed] = useState(false);
 	const request = useRef(0);
@@ -149,7 +149,7 @@ export function PlottingStartupCheck({ call, projectId, load = loadPlotStartupDi
 	if (dismissed) return null;
 	const report = state.report;
 	if (state.pending && !report) {
-		return h('div', { className: 'ib-plot-startup-check', 'data-status': 'pending', role: 'status' },
+		return h('div', { className: 'ib-plot-startup-check', 'data-status': 'pending', role: 'status', 'data-plot-guide': guideTarget || undefined },
 			h('span', { className: 'ib-plot-startup-icon', 'aria-hidden': true }, '…'),
 			h('div', { className: 'ib-plot-startup-body' }, h('strong', null, '正在检查 Origin 与 MCP 环境'), h('p', null, '检测在后台进行，不会启动 Origin，也不会阻塞绘图操作。')));
 	}
@@ -157,7 +157,7 @@ export function PlottingStartupCheck({ call, projectId, load = loadPlotStartupDi
 	const status = report.status ?? 'unknown';
 	const label = STATUS_TEXT[status] ?? status;
 	const details = originLabel(report);
-	return h('div', { className: 'ib-plot-startup-check', 'data-status': status, role: 'status', 'aria-live': 'polite' },
+	return h('div', { className: 'ib-plot-startup-check', 'data-status': status, role: 'status', 'aria-live': 'polite', 'data-plot-guide': guideTarget || undefined },
 		h('span', { className: 'ib-plot-startup-icon', 'aria-hidden': true }, status === 'ready' ? '✓' : status === 'degraded' ? '!' : '×'),
 		h('div', { className: 'ib-plot-startup-body' },
 			h('strong', null, `Origin / MCP：${label}`),

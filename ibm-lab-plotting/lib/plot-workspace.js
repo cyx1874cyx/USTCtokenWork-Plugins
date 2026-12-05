@@ -118,6 +118,11 @@ export const plotWorkspaceMethods={
   const progress=createPlotRuntimeProgress({action:status==='analyzing'?'inspect':'prepare',jobId:token,projectId,recordId:id});
   this.plotProgressState??=new Map();
   this.plotProgressState.set(id,progress.snapshot());
+  progress.subscribe(event=>{
+   const current=this.plotProgressState?.get(id);
+   if(current&&current.jobId!==event.jobId)return;
+   this.plotProgressState?.set(id,event);
+  });
   const record=await this.plotStore(id,{...fields,workingPreview:undefined,status,stage:status==='analyzing'?'正在识别数据':status==='saving'?'正在回写并保存 Origin 工程':'Origin 正在绘制预览',error:undefined,operation:token,revision});
   const controller=new AbortController();
   const job=Promise.resolve().then(()=>work(controller.signal,progress)).then(result=>{
@@ -233,6 +238,11 @@ export const plotWorkspaceMethods={
       if(dataOrigin&&digest(await readFile(await this.plotSafePath(work.projectId,dataOrigin.path)))!==dataOrigin.sha256)throw Error('Origin 数据工程已在外部修改');
       const progress=createPlotRuntimeProgress({action:'render',jobId:renderId,projectId:work.projectId,recordId:work.id});
       state.progress=progress;this.plotProgressState??=new Map();this.plotProgressState.set(work.id,progress.snapshot());
+      progress.subscribe(event=>{
+       const current=this.plotProgressState?.get(work.id);
+       if(current&&current.jobId!==event.jobId)return;
+       this.plotProgressState?.set(work.id,event);
+      });
       const result=await this.ctx.get('ibmRuntime').plot(work.projectId,'render',{path:source,output,spec:work.spec,tier:'preview',...(dataOrigin?{dataOrigin:dataOrigin.path}:{})},{signal:state.controller.signal,onProgress:preview=>progress.preview(preview)});
       if(state.token!==work.token||state.controller.signal.aborted)continue;
       const path=await this.plotSafePath(work.projectId,join(output,'quick.png')),image=await readFile(path);

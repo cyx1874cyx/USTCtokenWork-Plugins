@@ -61,6 +61,9 @@ test("7 个前端模块可加载并保留原导出", async () => {
 	const output = await import("../client/src/plot-output-panel.js");
 	assert.equal(typeof output.PlotOutputPanel, "function");
 
+	const guide = await import("../client/src/plot-guide.js");
+	assert.equal(typeof guide.PlotGuide, "function");
+
 	const progressCss = await import("../client/src/plot-progress.css.js");
 	assert.equal(typeof progressCss.plotProgressCss, "string");
 	assert.ok(progressCss.plotProgressCss.includes(".ib-plot-progress-card"));
@@ -70,6 +73,11 @@ test("7 个前端模块可加载并保留原导出", async () => {
 	assert.equal(typeof outputCss.plotOutputCss, "string");
 	assert.ok(outputCss.plotOutputCss.includes(".ib-plot-preset"));
 	assert.ok(outputCss.plotOutputCss.includes(".ib-plot-artifact-file"));
+
+	const guideCss = await import("../client/src/plot-guide.css.js");
+	assert.equal(typeof guideCss.plotGuideCss, "string");
+	assert.ok(guideCss.plotGuideCss.includes(".ib-plot-guide-layer"));
+	assert.ok(guideCss.plotGuideCss.includes(".ib-plot-guide-spotlight"));
 });
 
 test("客户端入口注册工作台、课题面板与样式", async () => {
@@ -91,13 +99,15 @@ test("客户端入口注册工作台、课题面板与样式", async () => {
 	});
 	for (const effect of effects) effect.fn();
 
-	assert.equal(calls.styles.length, 3);
+	assert.equal(calls.styles.length, 4);
 	assert.equal(calls.styles[0].id, "ib-plotting-plugin-styles");
 	assert.ok(calls.styles[0].css.includes(".ib-plotting"));
 	assert.equal(calls.styles[1].id, "ib-plotting-progress-styles");
 	assert.ok(calls.styles[1].css.includes(".ib-plot-progress-card"));
 	assert.equal(calls.styles[2].id, "ib-plotting-output-styles");
 	assert.ok(calls.styles[2].css.includes(".ib-plot-preset"));
+	assert.equal(calls.styles[3].id, "ib-plotting-guide-styles");
+	assert.ok(calls.styles[3].css.includes(".ib-plot-guide-layer"));
 
 	assert.equal(calls.projectPanels.length, 1);
 	assert.equal(calls.projectPanels[0].id, "plotting");
@@ -128,7 +138,8 @@ test("迁移组件不再引用母包客户端内部文件", () => {
 		"client/src/plot-native-scene.js",
 		"client/src/plot-progress-view.js",
 		"client/src/plot-startup-diagnostics.js",
-		"client/src/plot-output-panel.js"
+		"client/src/plot-output-panel.js",
+		"client/src/plot-guide.js"
 	]) {
 		const text = source(relative);
 		assert.equal(text.includes("dsh-lab-agent/client-sdk"), true, `${relative} 应使用 client-sdk`);

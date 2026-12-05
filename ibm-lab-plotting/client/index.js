@@ -409,8 +409,8 @@ function injectStyle(id, css) {
 }
 
 // client/src/components-plotting.js
-var import_react17 = require("react");
-var import_react_dom3 = require("react-dom");
+var import_react18 = require("react");
+var import_react_dom4 = require("react-dom");
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -1126,8 +1126,8 @@ function cleanRegex(source) {
   const end = source.endsWith("$") ? source.length - 1 : source.length;
   return source.slice(start, end);
 }
-function floatSafeRemainder(val, step) {
-  const ratio = val / step;
+function floatSafeRemainder(val, step2) {
+  const ratio = val / step2;
   const roundedRatio = Math.round(ratio);
   const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(ratio), 1);
   if (Math.abs(ratio - roundedRatio) < tolerance)
@@ -20359,7 +20359,7 @@ var input2 = (label2, value, onChange, disabled, props = {}) => h("label", null,
 var select = (label2, value, options, onChange, disabled) => h("label", null, label2, h("select", { value, disabled, onChange: (e) => onChange(e.target.value) }, ...options.map(([id, text]) => h("option", { key: id, value: id }, text))));
 var check2 = (label2, value, onChange, disabled) => h("label", { className: "ib-plot-check" }, h("input", { type: "checkbox", checked: value, disabled, onChange: (e) => onChange(e.target.checked) }), label2);
 var action = (label2, onClick, disabled) => h("button", { type: "button", className: "ib-btn", onClick, disabled }, label2);
-var num = (label2, value, onChange, disabled, min, max, step = 1) => input2(label2, value, onChange, disabled, { type: "number", min, max, step });
+var num = (label2, value, onChange, disabled, min, max, step2 = 1) => input2(label2, value, onChange, disabled, { type: "number", min, max, step: step2 });
 function BufferedEditorProperties({ spec, change, ...props }) {
   const [draft, setDraft] = (0, import_react9.useState)(spec), draftRef = (0, import_react9.useRef)(spec), pending = (0, import_react9.useRef)({}), root = (0, import_react9.useRef)(null), composing = (0, import_react9.useRef)(false);
   const [validationError, setValidationError] = (0, import_react9.useState)("");
@@ -20437,7 +20437,7 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       select("坐标尺度", settings.scale, [["linear", "线性"], ["log10", "对数（10）"]], (scale) => patch({ scale }), disabled),
       num("最小值（留空自动）", settings.min, (min) => patch({ min }), disabled, void 0, void 0, "any"),
       num("最大值（留空自动）", settings.max, (max) => patch({ max }), disabled, void 0, void 0, "any"),
-      num("主刻度间隔（留空自动）", settings.step, (step) => patch({ step }), disabled, 0, void 0, "any"),
+      num("主刻度间隔（留空自动）", settings.step, (step2) => patch({ step: step2 }), disabled, 0, void 0, "any"),
       num("次刻度数", settings.minorTicks ?? 3, (minorTicks) => patch({ minorTicks }), disabled, 0, 20),
       select("刻度方向", settings.ticks || "in", [["none", "隐藏"], ["in", "向内"], ["out", "向外"], ["both", "双向"]], (ticks2) => patch({ ticks: ticks2 }), disabled),
       select("网格", settings.grid || "none", [["none", "隐藏"], ["major", "主网格"], ["both", "主 / 次网格"]], (grid) => patch({ grid }), disabled),
@@ -20584,8 +20584,8 @@ function loadPlotCsv(url2) {
   });
   return task;
 }
-var ticks = (a, b, step) => {
-  const d = step > 0 ? step : (b - a) / 5, out = [];
+var ticks = (a, b, step2) => {
+  const d = step2 > 0 ? step2 : (b - a) / 5, out = [];
   for (let v = Math.ceil(a / d) * d; v <= b + d * 1e-3 && out.length < 100; v += d) out.push(v);
   return out;
 };
@@ -21130,7 +21130,7 @@ function originLabel(report) {
   if (!product && !bridge) return "";
   return [product ? `Origin ${product}` : "Origin", bridge ? `MCP ${BRIDGE_TEXT[bridge] ?? bridge}` : ""].filter(Boolean).join(" · ");
 }
-function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDiagnostics, onOpenDiagnostics = null, onRetry = null }) {
+function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDiagnostics, onOpenDiagnostics = null, onRetry = null, guideTarget = null }) {
   const [state2, setState] = (0, import_react12.useState)({ pending: true, report: null });
   const [dismissed, setDismissed] = (0, import_react12.useState)(false);
   const request = (0, import_react12.useRef)(0);
@@ -21154,7 +21154,7 @@ function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDi
   if (state2.pending && !report) {
     return h(
       "div",
-      { className: "ib-plot-startup-check", "data-status": "pending", role: "status" },
+      { className: "ib-plot-startup-check", "data-status": "pending", role: "status", "data-plot-guide": guideTarget || void 0 },
       h("span", { className: "ib-plot-startup-icon", "aria-hidden": true }, "…"),
       h("div", { className: "ib-plot-startup-body" }, h("strong", null, "正在检查 Origin 与 MCP 环境"), h("p", null, "检测在后台进行，不会启动 Origin，也不会阻塞绘图操作。"))
     );
@@ -21165,7 +21165,7 @@ function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDi
   const details = originLabel(report);
   return h(
     "div",
-    { className: "ib-plot-startup-check", "data-status": status, role: "status", "aria-live": "polite" },
+    { className: "ib-plot-startup-check", "data-status": status, role: "status", "aria-live": "polite", "data-plot-guide": guideTarget || void 0 },
     h("span", { className: "ib-plot-startup-icon", "aria-hidden": true }, status === "ready" ? "✓" : status === "degraded" ? "!" : "×"),
     h(
       "div",
@@ -21487,7 +21487,7 @@ var imageArtifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&
 var equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var clamp2 = (n, a, b) => Math.max(a, Math.min(b, n));
 var button = (label2, onClick, disabled = false, props = {}) => h("button", { type: "button", className: "ib-btn", onClick, disabled, ...props }, label2);
-function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
+function ImageEntryEditor({ row, projectId, call, onOpenGuide = null, onSaved, onClose }) {
   const image = row.image, [spec, setSpec] = (0, import_react14.useState)(image.spec), [history, setHistory] = (0, import_react14.useState)([]), [future, setFuture] = (0, import_react14.useState)([]), [cropping, setCropping] = (0, import_react14.useState)(false), [busy, setBusy] = (0, import_react14.useState)(false), [error62, setError] = (0, import_react14.useState)(""), [source, setSource] = (0, import_react14.useState)(null), [loadKey, setLoadKey] = (0, import_react14.useState)(0);
   const canvas = (0, import_react14.useRef)(null), stage = (0, import_react14.useRef)(null), cropStage = (0, import_react14.useRef)(null), drag = (0, import_react14.useRef)(null), specRef = (0, import_react14.useRef)(spec), saving = (0, import_react14.useRef)(false), [stageSize, setStageSize] = (0, import_react14.useState)({ width: 600, height: 400 });
   specRef.current = spec;
@@ -21645,10 +21645,10 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
       setHistory((old) => [...old, spec]);
       setSpec(future[0]);
       setFuture((old) => old.slice(1));
-    }, busy || !future.length), button(cropping ? "完成裁剪" : "裁剪", () => setCropping((v) => !v), busy || !source, { "aria-pressed": cropping }), button("向左旋转 90°", () => {
+    }, busy || !future.length), button(cropping ? "完成裁剪" : "裁剪", () => setCropping((v) => !v), busy || !source, { "aria-pressed": cropping, "data-plot-guide": "image-crop" }), button("向左旋转 90°", () => {
       setCropping(false);
       edit({ rotation: (spec.rotation + 270) % 360 });
-    }, busy), button("向右旋转 90°", () => {
+    }, busy, { "data-plot-guide": "image-transform" }), button("向右旋转 90°", () => {
       setCropping(false);
       edit({ rotation: (spec.rotation + 90) % 360 });
     }, busy), button("水平翻转", () => {
@@ -21660,7 +21660,7 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     }, busy, { "aria-pressed": spec[verticalKey] }), button("恢复原图", () => {
       edit(imageEditSchema.parse({}));
       setCropping(false);
-    }, busy)),
+    }, busy), button("指引", () => onOpenGuide?.("image"), busy)),
     image.warning ? h("p", { className: "ib-plot-native-warning" }, image.warning) : null,
     h(
       "div",
@@ -21679,7 +21679,7 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     }, busy) : null, button("下载当前已保存图片", () => {
       setError("");
       void downloadVerifiedBinary(imageArtifact(projectId, row, "image-export"), { silentCancel: true }).catch((e) => setError(e.message));
-    }, busy), button(busy ? "正在保存…" : "保存图片", () => void save(), busy || !source || !valid, { "data-primary": true }))
+    }, busy), button(busy ? "正在保存…" : "保存图片", () => void save(), busy || !source || !valid, { "data-primary": true, "data-plot-guide": "image-save" }))
   ));
 }
 
@@ -22322,6 +22322,8 @@ function PlotOutputPanel({
   onApplyPreset = null,
   onClose,
   onNotice = null,
+  onRequestGuide = null,
+  onOpenGuide = null,
   urlFor = null,
   allowTemplates = true,
   allowExport = true,
@@ -22340,6 +22342,9 @@ function PlotOutputPanel({
   const settings = exportSettings ? normalizeExportSettings(exportSettings, { kind: actualKind }) : localSettings;
   const validation = (0, import_react15.useMemo)(() => validateExportSettings(settings, { kind: actualKind }), [settings.dpi, settings.formats.join(","), actualKind]);
   const index2 = (0, import_react15.useMemo)(() => buildArtifactIndex(row, { urlFor }), [row, urlFor]);
+  (0, import_react15.useEffect)(() => {
+    onRequestGuide?.("output");
+  }, [onRequestGuide]);
   (0, import_react15.useEffect)(() => {
     const escape = (event) => {
       if (event.key !== "Escape") return;
@@ -22423,9 +22428,9 @@ function PlotOutputPanel({
         "header",
         { className: "ib-plot-wizard-head" },
         h("div", null, h("b", null, "模板 · 导出 · 产物"), h("small", null, `${index2.title || row?.topic || "科研绘图"} · ${index2.current ? "已有版本" : "尚未生成产物"}`)),
-        button2("关闭", onClose)
+        h("div", { className: "ib-plot-output-head-actions" }, button2("指引", () => onOpenGuide?.("output")), button2("关闭", onClose))
       ),
-      h("nav", { className: "ib-plot-output-tabs", "aria-label": "绘图输出设置" }, ...tabs.map(([id, label2]) => h("button", { key: id, type: "button", "data-active": tab === id, onClick: () => setTab(id) }, label2))),
+      h("nav", { className: "ib-plot-output-tabs", "aria-label": "绘图输出设置" }, ...tabs.map(([id, label2]) => h("button", { key: id, type: "button", "data-active": tab === id, "data-plot-guide": `output-tab-${id}`, onClick: () => setTab(id) }, label2))),
       error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null,
       tab === "presets" ? h(
         "div",
@@ -22486,7 +22491,7 @@ var uid = () => crypto.randomUUID();
 var limit = (v, a, b) => Math.max(a, Math.min(b, v));
 var button3 = (text, action2, disabled = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: action2, disabled, ...extra }, text);
 var layoutArtifact = (projectId, row, slot, asset) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}${asset ? "&asset=" + encodeURIComponent(asset) : ""}&v=${encodeURIComponent(row.layout?.saved.preview.sha256 || row.image?.saved.preview.sha256 || row.workflow?.saved?.preview.sha256 || row.workflow?.draft?.preview.sha256 || "")}`;
-var num2 = (label2, value, change, min = 0, max = 600, step = 0.1) => h("label", null, label2, h("input", { type: "number", value: Number.isFinite(value) ? Math.round(value * 100) / 100 : "", min, max, step, onChange: (e) => {
+var num2 = (label2, value, change, min = 0, max = 600, step2 = 0.1) => h("label", null, label2, h("input", { type: "number", value: Number.isFinite(value) ? Math.round(value * 100) / 100 : "", min, max, step: step2, onChange: (e) => {
   const v = e.currentTarget.valueAsNumber;
   if (Number.isFinite(v)) change(limit(v, min, max));
 } }));
@@ -22533,7 +22538,7 @@ function PanelImage({ object: o, asset, source }) {
     h("svg", { x: -cw / 2, y: -ch / 2, width: cw, height: ch, viewBox: `${c.x * asset.width} ${c.y * asset.height} ${c.w * asset.width} ${c.h * asset.height}`, preserveAspectRatio: "none", overflow: "hidden" }, h("image", { href: source, x: 0, y: 0, width: asset.width, height: asset.height, preserveAspectRatio: "none" }))
   );
 }
-function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
+function LayoutEditor({ row, rows, projectId, call, onRequestGuide = null, onOpenGuide = null, onSaved, onClose }) {
   const draftKey = "ibm-layout-draft:" + projectId + ":" + row.id;
   const [doc, setDoc] = (0, import_react16.useState)(() => {
     try {
@@ -22835,12 +22840,12 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
       { className: "ib-plot-wizard ib-layout-editor", role: "dialog", "aria-modal": true, "aria-label": "多图排版编辑器" },
       h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("input", { "aria-label": "版面名称", value: name, onChange: (e) => setName(e.target.value), disabled: busy }), h("small", null, `${doc.page.w} × ${doc.page.h} mm · ${doc.objects.filter((o) => o.type === "panel").length} 张图片${dirty ? " · 未保存" : ""}`)), button3("关闭", close, busy)),
       busy && row.plotProgress ? h("div", { style: { padding: "0 18px 8px" } }, h(PlotStageProgress, { progress: row.plotProgress })) : null,
-      h("div", { className: "ib-plot-canvas-toolbar" }, button3("撤销", undo, busy || !history.length), button3("重做", redo, busy || !future.length), button3("画布设置", () => setSelected([]), busy), button3("添加图片", () => setAdding(true), busy), ...["text", "arrow", "rect", "scale"].map((type) => button3({ text: "＋文字", arrow: "＋箭头", rect: "＋矩形", scale: "＋比例尺" }[type], () => annotate(type), busy)), button3("全选", () => setSelected(doc.objects.map((o) => o.id)), busy), button3("产物与版本", () => setOutputOpen(true), busy), select2("缩放", String(zoom), [["0", "适合画布"], ["1", "100%"], ["1.5", "150%"], ["2", "200%"]], (v) => setZoom(Number(v)))),
+      h("div", { className: "ib-plot-canvas-toolbar" }, button3("撤销", undo, busy || !history.length), button3("重做", redo, busy || !future.length), button3("画布设置", () => setSelected([]), busy), button3("添加图片", () => setAdding(true), busy), ...["text", "arrow", "rect", "scale"].map((type) => button3({ text: "＋文字", arrow: "＋箭头", rect: "＋矩形", scale: "＋比例尺" }[type], () => annotate(type), busy)), button3("全选", () => setSelected(doc.objects.map((o) => o.id)), busy), button3("产物与版本", () => setOutputOpen(true), busy), button3("指引", () => onOpenGuide?.("layout"), busy), select2("缩放", String(zoom), [["0", "适合画布"], ["1", "100%"], ["1.5", "150%"], ["2", "200%"]], (v) => setZoom(Number(v)))),
       h(
         "div",
         { className: "ib-layout-body" },
-        h("aside", { className: "ib-layout-library" }, h("b", null, "版面素材"), ...row.layout.assets.map((a) => h("button", { key: a.id, type: "button", className: "ib-layout-asset", onClick: () => insert(a), disabled: busy, title: "添加一份到版面" }, h("img", { src: layoutArtifact(projectId, row, "layout-asset", a.id), alt: a.title }), h("span", null, a.title))), h("b", null, "图层"), ...doc.objects.map((o, index2) => h("button", { key: o.id, type: "button", className: "ib-layout-layer", "data-selected": selected.includes(o.id), onClick: () => setSelected(expandSelection(doc, [o.id])) }, o.type === "panel" ? panelLabel(doc.objects.slice(0, index2).filter((v) => v.type === "panel").length) + " " + assets.get(o.assetId)?.title : o.text || { arrow: "箭头", rect: "矩形", scale: "比例尺" }[o.type], o.locked ? " 🔒" : ""))),
-        h("div", { className: "ib-layout-stage", ref: stage }, h(
+        h("aside", { className: "ib-layout-library", "data-plot-guide": "layout-assets" }, h("b", null, "版面素材"), ...row.layout.assets.map((a) => h("button", { key: a.id, type: "button", className: "ib-layout-asset", onClick: () => insert(a), disabled: busy, title: "添加一份到版面" }, h("img", { src: layoutArtifact(projectId, row, "layout-asset", a.id), alt: a.title }), h("span", null, a.title))), h("b", null, "图层"), ...doc.objects.map((o, index2) => h("button", { key: o.id, type: "button", className: "ib-layout-layer", "data-selected": selected.includes(o.id), onClick: () => setSelected(expandSelection(doc, [o.id])) }, o.type === "panel" ? panelLabel(doc.objects.slice(0, index2).filter((v) => v.type === "panel").length) + " " + assets.get(o.assetId)?.title : o.text || { arrow: "箭头", rect: "矩形", scale: "比例尺" }[o.type], o.locked ? " 🔒" : ""))),
+        h("div", { className: "ib-layout-stage", "data-plot-guide": "layout-page", ref: stage }, h(
           "svg",
           { className: "ib-layout-page", ref: svg, viewBox: `0 0 ${doc.page.w} ${doc.page.h}`, width: pageWidth, height: pageWidth * doc.page.h / doc.page.w, onPointerDown: (e) => start(e, null), onPointerMove: move, onPointerUp: end, onPointerCancel: end, "aria-label": "毫米排版画布" },
           h("defs", null, h("pattern", { id: "layout-grid-" + row.id, width: doc.page.grid, height: doc.page.grid, patternUnits: "userSpaceOnUse" }, h("path", { d: `M ${doc.page.grid} 0 L 0 0 0 ${doc.page.grid}`, fill: "none", stroke: "#bdd8d0", strokeWidth: 0.08 })), h("marker", { id: "layout-arrow-" + row.id, markerWidth: 8, markerHeight: 8, refX: 7, refY: 4, orient: "auto", markerUnits: "strokeWidth" }, h("path", { d: "M0,0 L8,4 L0,8 Z", fill: "context-stroke" }))),
@@ -22938,17 +22943,347 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
         row.layout.history.length ? select2("历史版本", historyIndex, [["", "选择历史版面"], ...row.layout.history.map((v, i) => [String(i), new Date(v.savedAt).toLocaleString()])], setHistoryIndex) : null,
         row.layout.history.length ? button3("恢复历史原图", () => void restore(), busy || historyIndex === "") : null,
         select2("导出分辨率", String(dpi), [["150", "150 dpi"], ["300", "300 dpi"], ["600", "600 dpi"]], (v) => setDpi(Number(v))),
-        button3("下载 PNG", () => void download("layout-png"), busy),
+        button3("下载 PNG", () => void download("layout-png"), busy, false, { "data-plot-guide": "layout-export" }),
         button3("下载 PDF", () => void download("pdf"), busy),
         button3("下载 TIFF", () => void download("layout-tiff"), busy),
         button3(busy ? "正在保存…" : "保存版面", () => void save().catch(() => {
-        }), busy || !!over.length, { "data-primary": true }),
+        }), busy || !!over.length, { "data-primary": true, "data-plot-guide": "layout-save" }),
         dirty ? h("small", null, "导出会先保存当前修改。") : null
       )
     ),
     adding ? (0, import_react_dom2.createPortal)(h(LayoutPicker, { rows, projectId, adding: true, exclude: row.id, onClose: () => setAdding(false), onChoose: (ids) => save(ids) }), document.body) : null,
-    outputOpen ? h(PlotOutputPanel, { row, projectId, kind: "layout", allowTemplates: false, allowExport: false, initialTab: "artifacts", onClose: () => setOutputOpen(false), onNotice: setNotice, urlFor: (file5) => file5.current && file5.downloadSlot ? layoutArtifact(projectId, row, file5.downloadSlot) : null }) : null
+    outputOpen ? h(PlotOutputPanel, { row, projectId, kind: "layout", allowTemplates: false, allowExport: false, initialTab: "artifacts", onRequestGuide, onOpenGuide, onClose: () => setOutputOpen(false), onNotice: setNotice, urlFor: (file5) => file5.current && file5.downloadSlot ? layoutArtifact(projectId, row, file5.downloadSlot) : null }) : null
   );
+}
+
+// client/src/plot-guide.js
+var import_react17 = require("react");
+var import_react_dom3 = require("react-dom");
+
+// src/plot/onboarding.js
+var PLOT_GUIDE_VERSION = 1;
+var PLOT_GUIDE_STORAGE_KEY = "ibm-plot-guide:v1";
+var step = (id, target, title, body, placement = "bottom", fallbackTarget = null) => Object.freeze({ id, target, fallbackTarget, title, body, placement });
+var PLOT_GUIDE_STAGES = Object.freeze({
+  panel: Object.freeze({
+    id: "panel",
+    badge: "新手指引 · 科研绘图",
+    steps: Object.freeze([
+      step("panel-new", '[data-plot-guide="panel-new"]', "从数据或图片开始", "导入 CSV/Excel 生成 Origin 图，或直接拖入 PNG/JPEG/TIFF 等图片进入裁剪编辑。每个文件会生成独立条目，原文件保留。", "bottom", '[data-plot-guide="panel-empty"]'),
+      step("panel-layout", '[data-plot-guide="panel-layout"]', "组合多面板图", "多面板排版可以把已有 Origin 图、导入图片和组合版面放进同一页，统一设置分辨率、参考线和标注。", "bottom"),
+      step("panel-origin", '[data-plot-guide="panel-origin"]', "Origin 环境状态", "绘图最终由本机 Origin 渲染。这里显示桥接连接状态；未连接时先打开 Origin 2025b 并启动 GUI 桥接，再重新检查。", "bottom"),
+      step("panel-startup", '[data-plot-guide="panel-startup"]', "启动自检与修复建议", "启动检测会检查 Origin、Python 与 MCP 桥接，失败只给建议、不阻塞操作。环境未就绪时仍可导入数据并准备图样。", "bottom")
+    ])
+  }),
+  wizard: Object.freeze({
+    id: "wizard",
+    badge: "新手指引 · 绘图向导",
+    steps: Object.freeze([
+      step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步完成一张图", "向导按「导入数据与推荐 → 选择图样式 → 编辑画布与保存」组织流程，已完成的步骤可以随时点回查看。", "bottom"),
+      step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "工作表、表头行和绘图目的会影响列类型识别。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
+      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可编辑的 Origin 初稿", "确认图型与数据列映射后生成初稿。AI 推荐只影响排序，不会限制可选图型，也不会自动做平滑、拟合或统计检验。", "top")
+    ])
+  }),
+  canvas: Object.freeze({
+    id: "canvas",
+    badge: "新手指引 · 画布与预览",
+    steps: Object.freeze([
+      step("canvas-preview", '[data-plot-guide="canvas-preview"]', "草图与 Origin 图的边界", "编辑时先用浏览器内草图即时反馈；Origin 快速图返回后会自动替换。草图只用于排版和样式微调，不替代最终渲染与像素验收。", "bottom"),
+      step("canvas-origin", '[data-plot-guide="canvas-origin"]', "Origin 连接与重试", "这里显示 Origin 桥接状态。若预览失败，可先重试预览；仍失败时确认 Origin 已打开、桥接服务已启动，再刷新图片。", "bottom"),
+      step("canvas-output", '[data-plot-guide="canvas-output"]', "模板、导出与产物", "「模板与产物」提供期刊尺寸/字体预设、DPI 与格式校验，以及当前和历史版本的定位。导出设置只记录生成偏好，不会重写已有文件。", "bottom"),
+      step("canvas-save", '[data-plot-guide="canvas-save"]', "保存 Origin 工程", "保存会把当前设计写入 .opju 工程并留档 JSON 与图像产物。文字重叠或裁切检测未通过时不会替换正式工程。", "top")
+    ])
+  }),
+  output: Object.freeze({
+    id: "output",
+    badge: "新手指引 · 模板与产物",
+    steps: Object.freeze([
+      step("output-presets", '[data-plot-guide="output-tab-presets"]', "按期刊套用模板", "单栏/双栏模板会调整画布尺寸、边距、字体字号和导出偏好，不改变数据列、图型、坐标轴或标注。边距用 pageFit 近似。", "bottom"),
+      step("output-export", '[data-plot-guide="output-tab-export"]', "导出格式与限制", "DPI 支持 150/300/600。SVG 保留矢量，TIFF 必须位图渲染且当前只由多面板版面生成；下载只使用已经生成的版本。", "bottom"),
+      step("output-artifacts", '[data-plot-guide="output-tab-artifacts"]', "定位版本与工程文件", "当前版本可直接下载；历史版本保留时间、路径和校验信息，可通过桌面宿主在资源管理器中定位。没有桌面能力时会降级为复制路径或下载当前版本。", "bottom")
+    ])
+  }),
+  layout: Object.freeze({
+    id: "layout",
+    badge: "新手指引 · 多面板版面",
+    steps: Object.freeze([
+      step("layout-assets", '[data-plot-guide="layout-assets"]', "素材与图层", "左侧列出可复用的成图和图层。点击素材添加一份到版面，重叠时可从图层列表精确选中。", "right"),
+      step("layout-page", '[data-plot-guide="layout-page"]', "毫米画布与对齐", "画布按毫米定位，支持网格、参考线、吸附、缩放和对齐。拖动选框可框选多个对象，Shift 可追加选择。", "left"),
+      step("layout-export", '[data-plot-guide="layout-export"]', "分辨率与导出", "导出前会先保存当前修改。PNG/PDF/TIFF 按所选 150/300/600 dpi 生成；已有版本不会被静默重写。", "top"),
+      step("layout-save", '[data-plot-guide="layout-save"]', "保存并留档", "保存会写入版面文档与全部导出产物，并把上一版加入历史。对象超出页面时不能保存。", "top")
+    ])
+  }),
+  image: Object.freeze({
+    id: "image",
+    badge: "新手指引 · 图片编辑",
+    steps: Object.freeze([
+      step("image-crop", '[data-plot-guide="image-crop"]', "裁剪原始图片", "进入裁剪后在原图上拖动选框或四角手柄。裁剪区域以原图像素记录，不会改写原始文件。", "bottom"),
+      step("image-transform", '[data-plot-guide="image-transform"]', "旋转与翻转", "旋转按 90° 递增，翻转方向会随旋转自动映射。编辑结果另存为 PNG，原始图片仍可随时下载。", "bottom"),
+      step("image-save", '[data-plot-guide="image-save"]', "保存并下载", "保存会递增图片版本并保留旧版本；下载使用当前已保存的导出图，未保存的修改不会出现在文件中。", "top")
+    ])
+  })
+});
+var STAGE_IDS = Object.keys(PLOT_GUIDE_STAGES);
+var memoryState = null;
+function defaultState() {
+  return { version: PLOT_GUIDE_VERSION, completed: {} };
+}
+function normalizeState(raw) {
+  if (!raw || raw.version !== PLOT_GUIDE_VERSION || !raw.completed || typeof raw.completed !== "object") return defaultState();
+  const completed = {};
+  for (const id of STAGE_IDS) if (raw.completed[id] === true) completed[id] = true;
+  return { version: PLOT_GUIDE_VERSION, completed };
+}
+function resolveStorage(storage) {
+  if (storage !== void 0) return storage;
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+function readPlotGuideState(storage) {
+  const store3 = resolveStorage(storage);
+  if (store3) {
+    try {
+      const raw = store3.getItem(PLOT_GUIDE_STORAGE_KEY);
+      if (raw) {
+        memoryState = normalizeState(JSON.parse(raw));
+        return memoryState;
+      }
+    } catch {
+    }
+  }
+  return memoryState ?? defaultState();
+}
+function writePlotGuideState(state2, storage) {
+  const normalized = normalizeState(state2);
+  memoryState = normalized;
+  const store3 = resolveStorage(storage);
+  if (store3) {
+    try {
+      store3.setItem(PLOT_GUIDE_STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+    }
+  }
+  return normalized;
+}
+function markPlotGuideDone(stage, storage) {
+  const current = readPlotGuideState(storage);
+  if (!STAGE_IDS.includes(stage)) return current;
+  return writePlotGuideState({ ...current, completed: { ...current.completed, [stage]: true } }, storage);
+}
+function shouldAutoStartPlotGuide(stage, storage) {
+  if (!STAGE_IDS.includes(stage)) return false;
+  return readPlotGuideState(storage).completed[stage] !== true;
+}
+function resolvePlotGuideSteps(stage, isVisible) {
+  const config2 = PLOT_GUIDE_STAGES[stage];
+  if (!config2) return [];
+  if (typeof isVisible !== "function") return [...config2.steps];
+  const visible = config2.steps.filter((item) => isVisible(item.target) || (item.fallbackTarget ? isVisible(item.fallbackTarget) : false));
+  return visible.length ? visible : [...config2.steps];
+}
+function computePlotGuideLayout(targetRect, viewport, popover, preferred = "bottom") {
+  const vw = Math.max(320, Number(viewport?.width) || 1280);
+  const vh = Math.max(240, Number(viewport?.height) || 800);
+  const pw = Math.min(vw - 24, Math.max(220, Number(popover?.width) || 340));
+  const ph = Math.min(vh - 24, Math.max(140, Number(popover?.height) || 220));
+  const margin = 16;
+  const gap = 14;
+  if (!targetRect || targetRect.width <= 0 || targetRect.height <= 0) {
+    return { top: Math.round(Math.max(margin, (vh - ph) / 2)), left: Math.round(Math.max(margin, (vw - pw) / 2)), placement: "center" };
+  }
+  const clamp3 = (value, min, max) => Math.max(min, Math.min(max, value));
+  const right = targetRect.left + targetRect.width;
+  const bottom = targetRect.top + targetRect.height;
+  const candidates = {
+    bottom: { fits: bottom + gap + ph + margin <= vh, top: bottom + gap, left: targetRect.left + (targetRect.width - pw) / 2 },
+    top: { fits: targetRect.top - gap - ph - margin >= 0, top: targetRect.top - gap - ph, left: targetRect.left + (targetRect.width - pw) / 2 },
+    right: { fits: right + gap + pw + margin <= vw, top: targetRect.top + (targetRect.height - ph) / 2, left: right + gap },
+    left: { fits: targetRect.left - gap - pw - margin >= 0, top: targetRect.top + (targetRect.height - ph) / 2, left: targetRect.left - gap - pw }
+  };
+  const order = [preferred, "bottom", "top", "right", "left"].filter((item, index2, list) => item in candidates && list.indexOf(item) === index2);
+  const chosen = order.find((key2) => candidates[key2].fits) ?? order[0];
+  const pos = candidates[chosen];
+  return {
+    top: Math.round(clamp3(pos.top, margin, Math.max(margin, vh - ph - margin))),
+    left: Math.round(clamp3(pos.left, margin, Math.max(margin, vw - pw - margin))),
+    placement: chosen
+  };
+}
+
+// client/src/plot-guide.js
+function findVisibleElement(selector) {
+  if (!selector || typeof document?.querySelector !== "function") return null;
+  const element = document.querySelector(selector);
+  if (!element || typeof element.getBoundingClientRect !== "function") return null;
+  const style = typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+  if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return null;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return element;
+}
+function measureStep(step2) {
+  const element = findVisibleElement(step2?.target) || (step2?.fallbackTarget ? findVisibleElement(step2.fallbackTarget) : null);
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  const pad = 6;
+  return {
+    element,
+    rect: { top: Math.max(4, rect.top - pad), left: Math.max(4, rect.left - pad), width: rect.width + pad * 2, height: rect.height + pad * 2 }
+  };
+}
+function PlotGuide({ context, active, onFinish, onSkip }) {
+  const stageConfig = context ? PLOT_GUIDE_STAGES[context] : null;
+  const [index2, setIndex] = (0, import_react17.useState)(0);
+  const [tick, setTick] = (0, import_react17.useState)(0);
+  const [targetRect, setTargetRect] = (0, import_react17.useState)(null);
+  const [viewport, setViewport] = (0, import_react17.useState)(() => ({ width: typeof window === "undefined" ? 1280 : window.innerWidth, height: typeof window === "undefined" ? 800 : window.innerHeight }));
+  const [popoverSize, setPopoverSize] = (0, import_react17.useState)({ width: 368, height: 220 });
+  const cardRef = (0, import_react17.useRef)(null);
+  (0, import_react17.useEffect)(() => {
+    if (active) setIndex(0);
+  }, [active, context]);
+  (0, import_react17.useEffect)(() => {
+    if (!active) return;
+    const first = setTimeout(() => setTick((value) => value + 1), 120);
+    const second = setTimeout(() => setTick((value) => value + 1), 520);
+    return () => {
+      clearTimeout(first);
+      clearTimeout(second);
+    };
+  }, [active, context]);
+  const steps = (0, import_react17.useMemo)(
+    () => active && stageConfig ? resolvePlotGuideSteps(context, (selector) => Boolean(findVisibleElement(selector))) : [],
+    [active, context, stageConfig, tick]
+  );
+  const safeIndex = Math.min(index2, Math.max(0, steps.length - 1));
+  const step2 = steps[safeIndex] ?? null;
+  const syncPosition = (0, import_react17.useCallback)((shouldScroll = false) => {
+    if (!active || !step2) return;
+    const measured = measureStep(step2);
+    if (shouldScroll && measured?.element && typeof measured.element.scrollIntoView === "function") {
+      try {
+        measured.element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      } catch {
+        measured.element.scrollIntoView();
+      }
+    }
+    const after = shouldScroll ? measureStep(step2) : measured;
+    setTargetRect(after ? after.rect : null);
+    if (typeof window !== "undefined") setViewport({ width: window.innerWidth, height: window.innerHeight });
+    if (cardRef.current) {
+      const box = cardRef.current.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) setPopoverSize({ width: box.width, height: box.height });
+    }
+  }, [active, step2]);
+  (0, import_react17.useEffect)(() => {
+    if (!active || !step2) return;
+    syncPosition(true);
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => syncPosition(false));
+    };
+    const settle2 = setTimeout(() => syncPosition(false), 260);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(settle2);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+    };
+  }, [active, step2, syncPosition]);
+  const finish = (0, import_react17.useCallback)(() => {
+    onFinish?.(context);
+  }, [onFinish, context]);
+  const skip = (0, import_react17.useCallback)(() => {
+    onSkip?.(context);
+  }, [onSkip, context]);
+  const next = (0, import_react17.useCallback)(() => {
+    if (safeIndex + 1 >= steps.length) finish();
+    else setIndex((value) => Math.min(steps.length - 1, value + 1));
+  }, [finish, safeIndex, steps.length]);
+  const previous = (0, import_react17.useCallback)(() => setIndex((value) => Math.max(0, value - 1)), []);
+  (0, import_react17.useEffect)(() => {
+    if (!active || !step2) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        skip();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        next();
+      } else if (event.key === "ArrowLeft" && safeIndex > 0) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        previous();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [active, step2, safeIndex, next, previous, skip]);
+  (0, import_react17.useEffect)(() => {
+    if (active && cardRef.current && typeof cardRef.current.focus === "function") cardRef.current.focus({ preventScroll: true });
+  }, [active, safeIndex]);
+  if (!active || !stageConfig || !step2 || typeof document === "undefined") return null;
+  const layout = computePlotGuideLayout(targetRect, viewport, popoverSize, step2.placement);
+  const isLast = safeIndex + 1 >= steps.length;
+  const node2 = h(
+    "div",
+    {
+      className: "ib-plot-guide-layer",
+      "data-plot-guide-context": context,
+      "data-plot-guide-step": step2.id,
+      onClick: (event) => {
+        if (event.target === event.currentTarget) skip();
+      }
+    },
+    targetRect ? h("div", { className: "ib-plot-guide-spotlight", "aria-hidden": true, style: { top: `${targetRect.top}px`, left: `${targetRect.left}px`, width: `${targetRect.width}px`, height: `${targetRect.height}px` } }) : h("div", { className: "ib-plot-guide-backdrop", "aria-hidden": true }),
+    h(
+      "section",
+      {
+        ref: cardRef,
+        className: "ib-plot-guide-card",
+        role: "dialog",
+        "aria-modal": "true",
+        tabIndex: -1,
+        "aria-label": `${stageConfig.badge}：${step2.title}`,
+        "data-placement": layout.placement,
+        style: { top: `${layout.top}px`, left: `${layout.left}px` }
+      },
+      h(
+        "div",
+        { className: "ib-plot-guide-head" },
+        h("span", { className: "ib-plot-guide-badge" }, stageConfig.badge),
+        h(
+          "div",
+          { className: "ib-plot-guide-head-right" },
+          h("span", { className: "ib-plot-guide-count" }, `${safeIndex + 1} / ${steps.length}`),
+          h("button", { type: "button", className: "ib-plot-guide-close", title: "关闭指引", "aria-label": "关闭指引", onClick: skip }, "×")
+        )
+      ),
+      h("h3", { className: "ib-plot-guide-title" }, step2.title),
+      h("p", { className: "ib-plot-guide-body" }, step2.body),
+      h("div", { className: "ib-plot-guide-dots", "aria-hidden": true }, ...steps.map((item, idx) => h("span", { key: item.id, className: "ib-plot-guide-dot", "data-active": idx === safeIndex ? "true" : void 0 }))),
+      h(
+        "div",
+        { className: "ib-plot-guide-foot" },
+        h("button", { type: "button", className: "ib-plot-guide-skip", onClick: skip }, "跳过指引"),
+        h(
+          "div",
+          { className: "ib-plot-guide-actions" },
+          safeIndex > 0 ? h("button", { type: "button", className: "ib-plot-guide-btn", onClick: previous }, "上一步") : null,
+          h("button", { type: "button", className: "ib-plot-guide-btn", "data-primary": "true", onClick: next }, isLast ? "完成" : "下一步")
+        )
+      )
+    )
+  );
+  return (0, import_react_dom3.createPortal)(node2, document.body);
 }
 
 // src/plot/preview.js
@@ -22982,9 +23317,9 @@ function ChartGlyph({ kind }) {
     kind === "box" ? [23, 42, 61].map((x, i) => h("g", { key: i }, h("path", { d: `M${x} 12v36m-5-36h10m-10 36h10` }), h("rect", { x: x - 6, y: 22 + i * 2, width: 12, height: 15, fill: "var(--ib-panel)" }), h("path", { d: `M${x - 6} 29h12` }))) : null
   );
 }
-function OriginConnection({ projectId, call }) {
-  const [status, setStatus] = (0, import_react17.useState)(null), [checking, setChecking] = (0, import_react17.useState)(false), [details, setDetails] = (0, import_react17.useState)(false), probe = (0, import_react17.useRef)(null);
-  (0, import_react17.useEffect)(() => {
+function OriginConnection({ projectId, call, guideTarget = null }) {
+  const [status, setStatus] = (0, import_react18.useState)(null), [checking, setChecking] = (0, import_react18.useState)(false), [details, setDetails] = (0, import_react18.useState)(false), probe = (0, import_react18.useRef)(null);
+  (0, import_react18.useEffect)(() => {
     let alive = true, timer, pending = false;
     const check4 = async (force = false) => {
       if (pending) return;
@@ -23016,7 +23351,7 @@ function OriginConnection({ projectId, call }) {
   const label2 = !status ? "检查中" : status.connected ? "已连接" : status.busy ? "忙碌，等待响应" : "未连接";
   return h(
     "div",
-    { className: "ib-plot-origin-connection", "data-connected": status?.connected, "aria-label": "Origin 连接状态" },
+    { className: "ib-plot-origin-connection", "data-connected": status?.connected, "data-plot-guide": guideTarget || void 0, "aria-label": "Origin 连接状态" },
     button4("Origin " + label2, () => setDetails((v) => !v), false, false, { "aria-expanded": details, title: "Origin 连接诊断，每 5 秒检查" }),
     details ? h(
       "div",
@@ -23032,24 +23367,44 @@ function OriginConnection({ projectId, call }) {
   );
 }
 function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null, progressAdapter = null }) {
-  const [rows, setRows] = (0, import_react17.useState)([]), [legacy, setLegacy] = (0, import_react17.useState)([]), [loading, setLoading] = (0, import_react17.useState)(true), [error62, setError] = (0, import_react17.useState)(""), [notice, setNotice] = (0, import_react17.useState)("");
-  const [layoutPicker, setLayoutPicker] = (0, import_react17.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react17.useState)(false), [openId, setOpenId] = (0, import_react17.useState)(null), [previewId, setPreviewId] = (0, import_react17.useState)(null), [newPlot, setNewPlot] = (0, import_react17.useState)(false), [uploading, setUploading] = (0, import_react17.useState)(false), [drag, setDrag] = (0, import_react17.useState)(false);
-  const [entryMenu, setEntryMenu] = (0, import_react17.useState)(null), deleteLock = (0, import_react17.useRef)(false);
-  (0, import_react17.useEffect)(() => {
+  const [rows, setRows] = (0, import_react18.useState)([]), [legacy, setLegacy] = (0, import_react18.useState)([]), [loading, setLoading] = (0, import_react18.useState)(true), [error62, setError] = (0, import_react18.useState)(""), [notice, setNotice] = (0, import_react18.useState)("");
+  const [layoutPicker, setLayoutPicker] = (0, import_react18.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react18.useState)(false), [openId, setOpenId] = (0, import_react18.useState)(null), [previewId, setPreviewId] = (0, import_react18.useState)(null), [newPlot, setNewPlot] = (0, import_react18.useState)(false), [uploading, setUploading] = (0, import_react18.useState)(false), [drag, setDrag] = (0, import_react18.useState)(false);
+  const [entryMenu, setEntryMenu] = (0, import_react18.useState)(null), deleteLock = (0, import_react18.useRef)(false);
+  const [activeGuide, setActiveGuide] = (0, import_react18.useState)(null), guideSeen = (0, import_react18.useRef)(/* @__PURE__ */ new Set()), activeGuideRef = (0, import_react18.useRef)(null);
+  activeGuideRef.current = activeGuide;
+  const openGuide = (0, import_react18.useCallback)((context) => {
+    if (!context) return;
+    guideSeen.current.add(context);
+    setActiveGuide(context);
+  }, []);
+  const requestGuide = (0, import_react18.useCallback)((context) => {
+    if (!context || activeGuideRef.current) return;
+    if (guideSeen.current.has(context) || !shouldAutoStartPlotGuide(context)) return;
+    guideSeen.current.add(context);
+    setTimeout(() => {
+      if (!activeGuideRef.current) setActiveGuide(context);
+    }, 220);
+  }, []);
+  const finishGuide = (0, import_react18.useCallback)(() => {
+    const context = activeGuideRef.current;
+    if (context) markPlotGuideDone(context);
+    setActiveGuide(null);
+  }, []);
+  (0, import_react18.useEffect)(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
   }, [notice]);
-  const fileInput = (0, import_react17.useRef)(null), uploadLock = (0, import_react17.useRef)(false), depth = (0, import_react17.useRef)(0), finalizing = (0, import_react17.useRef)(null), projectRef = (0, import_react17.useRef)(projectId);
+  const fileInput = (0, import_react18.useRef)(null), uploadLock = (0, import_react18.useRef)(false), depth = (0, import_react18.useRef)(0), finalizing = (0, import_react18.useRef)(null), projectRef = (0, import_react18.useRef)(projectId);
   projectRef.current = projectId;
-  const refresh = (0, import_react17.useCallback)(async () => {
+  const refresh = (0, import_react18.useCallback)(async () => {
     const [plots, tasks] = await Promise.all([call("plot_records_list", { request: { projectId } }), call("characterization_list", { request: { projectId } })]);
     if (projectRef.current !== projectId) return;
     setRows(plots.records || []);
     setLegacy((tasks.tasks || []).filter((row) => row.kind === "plot" && !(plots.records || []).some((item) => item.id === row.id)));
     setLoading(false);
   }, [call, projectId]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     let alive = true, timer;
     const poll = async () => {
       try {
@@ -23069,7 +23424,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       clearTimeout(timer);
     };
   }, [refresh]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     setRows([]);
     setLegacy([]);
     setLoading(true);
@@ -23082,8 +23437,10 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setError("");
     setNotice("");
     finalizing.current = null;
+    setActiveGuide(null);
+    guideSeen.current = /* @__PURE__ */ new Set();
   }, [projectId]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const pending = finalizing.current;
     if (!pending) return;
     const row = rows.find((row2) => row2.id === pending.id);
@@ -23202,6 +23559,25 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   const list = [...rows, ...legacy].sort((a, b) => (b.layout?.savedAt || b.image?.savedAt || b.workflow?.savedAt || b.createdAt || "").localeCompare(a.layout?.savedAt || a.image?.savedAt || a.workflow?.savedAt || a.createdAt || ""));
   const progressFor = (row) => typeof progressAdapter === "function" ? progressAdapter({ row, projectId, call }) : row.workflow?.plotProgress ?? row.plotProgress ?? null;
   const current = rows.find((row) => row.id === openId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+  const guideContext = current ? current.layout ? "layout" : current.image ? "image" : "wizard" : !loading && !newPlot && !layoutPicker && !previewId ? "panel" : null;
+  (0, import_react18.useEffect)(() => {
+    if (!guideContext || activeGuide) return;
+    if (guideSeen.current.has(guideContext)) return;
+    if (!shouldAutoStartPlotGuide(guideContext)) {
+      guideSeen.current.add(guideContext);
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!activeGuideRef.current) {
+        guideSeen.current.add(guideContext);
+        setActiveGuide(guideContext);
+      }
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [guideContext, activeGuide, loading]);
+  (0, import_react18.useEffect)(() => {
+    if (activeGuide === "panel" && (current || newPlot || layoutPicker || previewId)) setActiveGuide(null);
+  }, [activeGuide, current, newPlot, layoutPicker, previewId]);
   const createLayout = async (ids, name) => {
     const result = await call("plot_layout_create", { request: { projectId, ids, name } });
     if (!result.record?.layout) throw Error("未返回有效版面");
@@ -23209,10 +23585,10 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setLayoutPicker(false);
     setOpenId(result.record.id);
   };
-  const actions = h("span", { className: "ib-plot-main-actions" }, h(OriginConnection, { projectId, call }), button4("多面板排版", () => setLayoutPicker(true), uploading), button4(uploading ? "正在导入…" : "＋ 新建绘图", () => {
+  const actions = h("span", { className: "ib-plot-main-actions" }, h(OriginConnection, { projectId, call, guideTarget: "panel-origin" }), button4("指引", () => openGuide(guideContext || "panel")), button4("多面板排版", () => setLayoutPicker(true), uploading, false, { "data-plot-guide": "panel-layout" }), button4(uploading ? "正在导入…" : "＋ 新建绘图", () => {
     setError("");
     setNewPlot(true);
-  }, uploading, true));
+  }, uploading, true, { "data-plot-guide": "panel-new" }));
   return h(
     "section",
     {
@@ -23251,8 +23627,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
         void upload(Array.from(e.dataTransfer.files || []));
       }
     },
-    headerTarget ? (0, import_react_dom3.createPortal)(actions, headerTarget) : h("div", { className: "ib-plot-toolbar" }, h("div", null, h("h2", null, "科研绘图"), h("p", null, "导入数据生成 Origin 图，或拖入图片进行裁剪、旋转与归档。")), actions),
-    h(PlottingStartupCheck, { call, projectId }),
+    headerTarget ? (0, import_react_dom4.createPortal)(actions, headerTarget) : h("div", { className: "ib-plot-toolbar" }, h("div", null, h("h2", null, "科研绘图"), h("p", null, "导入数据生成 Origin 图，或拖入图片进行裁剪、旋转与归档。")), actions),
+    h(PlottingStartupCheck, { call, projectId, guideTarget: "panel-startup" }),
     error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
     notice ? h("p", { className: "ib-plot-notice", role: "status" }, notice) : null,
     h("input", { ref: fileInput, type: "file", hidden: true, multiple: true, accept: ".csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif", onChange: (e) => {
@@ -23260,7 +23636,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       e.target.value = "";
       if (files.length) void upload(files);
     } }),
-    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h("div", { className: "ib-plot-list" }, ...list.map((row) => {
+    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h("div", { className: "ib-plot-list" }, ...list.map((row) => {
       const w = row.workflow, processing = busyStatus.has(w?.status), saved = !!w?.saved, stageProgress = progressFor(row), showStage = !!stageProgress && (processing || stageProgress.status === "running" || stageProgress.status === "failed" || typeof stageProgress.read === "function");
       const legacyUrl = `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
       return h(
@@ -23294,26 +23670,27 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     })),
     entryMenu ? h(ReadingContextMenu, { menu: entryMenu, label: "绘图条目操作", onClose: () => setEntryMenu(null), onDelete: (ids) => void remove(ids) }) : null,
     drag ? h("div", { className: "ib-plot-drop-hint" }, "松开以导入文件并创建条目") : null,
-    newPlot ? (0, import_react_dom3.createPortal)(h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-import", role: "dialog", "aria-modal": true, "aria-label": "新建绘图" }, h("header", null, h("h3", null, "新建绘图"), button4("关闭", () => setNewPlot(false), uploading)), h("ol", { className: "ib-plot-import-steps" }, h("li", null, "1  导入数据或图片"), h("li", null, "2  数据选图 / 图片编辑"), h("li", null, "3  调整图片 · 保存与导出")), h("button", { className: "ib-plot-upload-zone", disabled: uploading, onClick: () => fileInput.current?.click() }, h(ChartGlyph, { kind: "line_symbol" }), h("strong", null, uploading ? "正在导入文件…" : "拖入数据文件，或点击选择"), h("span", null, "CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB")), error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null, h("p", { className: "ib-muted" }, "数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。"))), document.body) : null,
-    previewId && rows.some((row) => row.id === previewId) ? (0, import_react_dom3.createPortal)(h(PlotImagePreview, { row: rows.find((row) => row.id === previewId), projectId, onClose: () => setPreviewId(null), onEdit: () => {
+    newPlot ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-import", role: "dialog", "aria-modal": true, "aria-label": "新建绘图" }, h("header", null, h("h3", null, "新建绘图"), button4("关闭", () => setNewPlot(false), uploading)), h("ol", { className: "ib-plot-import-steps" }, h("li", null, "1  导入数据或图片"), h("li", null, "2  数据选图 / 图片编辑"), h("li", null, "3  调整图片 · 保存与导出")), h("button", { className: "ib-plot-upload-zone", disabled: uploading, onClick: () => fileInput.current?.click() }, h(ChartGlyph, { kind: "line_symbol" }), h("strong", null, uploading ? "正在导入文件…" : "拖入数据文件，或点击选择"), h("span", null, "CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB")), error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null, h("p", { className: "ib-muted" }, "数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。"))), document.body) : null,
+    previewId && rows.some((row) => row.id === previewId) ? (0, import_react_dom4.createPortal)(h(PlotImagePreview, { row: rows.find((row) => row.id === previewId), projectId, onClose: () => setPreviewId(null), onEdit: () => {
       setPreviewId(null);
       setLayoutOnly(false);
       setOpenId(previewId);
     } }), document.body) : null,
-    layoutPicker ? (0, import_react_dom3.createPortal)(h(LayoutPicker, { rows, projectId, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
-    current ? (0, import_react_dom3.createPortal)(current.layout ? h(LayoutEditor, { key: projectId + current.id, row: current, rows, projectId, call, onClose: () => setOpenId(null), onSaved: (record2) => setRows((old) => old.map((item) => item.id === record2.id ? record2 : item)) }) : current.image ? h(ImageEntryEditor, { key: projectId + current.id, row: current, projectId, call, onClose: () => setOpenId(null), onSaved: (record2) => {
+    layoutPicker ? (0, import_react_dom4.createPortal)(h(LayoutPicker, { rows, projectId, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
+    current ? (0, import_react_dom4.createPortal)(current.layout ? h(LayoutEditor, { key: projectId + current.id, row: current, rows, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => setRows((old) => old.map((item) => item.id === record2.id ? record2 : item)) }) : current.image ? h(ImageEntryEditor, { key: projectId + current.id, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => {
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
       setOpenId(null);
       setNotice("图片已保存。");
-    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onAutoLayout: (spec) => autoLayout(current, spec), onClose: () => {
+    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onAutoLayout: (spec) => autoLayout(current, spec), onClose: () => {
       setOpenId(null);
       setLayoutOnly(false);
-    }, onRefresh: refresh, onRender: (spec) => queue(current.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(current.id, spec, true, localPreviewBase64, confirmRefinement) }), document.body) : null
+    }, onRefresh: refresh, onRender: (spec) => queue(current.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(current.id, spec, true, localPreviewBase64, confirmRefinement) }), document.body) : null,
+    h(PlotGuide, { context: activeGuide, active: !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
   );
 }
 function PlotImagePreview({ row, projectId, onClose, onEdit }) {
-  const [error62, setError] = (0, import_react17.useState)("");
-  (0, import_react17.useEffect)(() => {
+  const [error62, setError] = (0, import_react18.useState)("");
+  (0, import_react18.useEffect)(() => {
     const key2 = (e) => {
       if (e.key === "Escape") onClose();
     };
@@ -23328,22 +23705,22 @@ function PlotImagePreview({ row, projectId, onClose, onEdit }) {
   }, change: () => {
   }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit, false, true))));
 }
-function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, onClose, onRefresh, onRender, onSave }) {
+function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onClose, onRefresh, onRender, onSave }) {
   const w = row.workflow, profile = w.profile, busy = busyStatus.has(w.status);
-  const [step, setStep] = (0, import_react17.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react17.useState)(null), [sheet, setSheet] = (0, import_react17.useState)(w.sheet || ""), [header, setHeader] = (0, import_react17.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react17.useState)(""), [error62, setError] = (0, import_react17.useState)(""), [submitting, setSubmitting] = (0, import_react17.useState)(false);
-  const [topic, setTopic] = (0, import_react17.useState)(row.topic);
-  (0, import_react17.useEffect)(() => {
+  const [step2, setStep] = (0, import_react18.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [sheet, setSheet] = (0, import_react18.useState)(w.sheet || ""), [header, setHeader] = (0, import_react18.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react18.useState)(""), [error62, setError] = (0, import_react18.useState)(""), [submitting, setSubmitting] = (0, import_react18.useState)(false);
+  const [topic, setTopic] = (0, import_react18.useState)(row.topic);
+  (0, import_react18.useEffect)(() => {
     if (w.spec) setStep(3);
     else if (profile) setStep(w.status === "inspected" ? 1 : 2);
   }, [w.spec?.kind, profile?.normalizedPath, w.status === "inspected"]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (profile) setSheet(profile.sheet);
   }, [profile?.sheet]);
   const choices = profile ? manualChartChoices(profile, w.recommendations) : [], recommendationsKey = JSON.stringify(choices);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     setSelected(choices[0] ? { ...choices[0] } : null);
   }, [recommendationsKey]);
-  const lock = (0, import_react17.useRef)(false);
+  const lock = (0, import_react18.useRef)(false);
   const run = async (work) => {
     if (lock.current) return;
     lock.current = true;
@@ -23376,9 +23753,9 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     } else await onRender(defaultSpec(selected));
     setStep(3);
   });
-  const closeRef = (0, import_react17.useRef)(onClose);
+  const closeRef = (0, import_react18.useRef)(onClose);
   closeRef.current = onClose;
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const escape = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -23392,7 +23769,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     "section",
     { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "科研绘图向导" },
     h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button4(busy ? "稍后查看" : "关闭", onClose)),
-    !layoutOnly ? h("nav", { className: "ib-plot-steps", "aria-label": "绘图步骤" }, ...["导入数据与推荐", "选择图样式", "编辑画布与保存"].map((label2, i) => h("button", { key: i, "data-active": step === i + 1, disabled: i === 2 && !w.spec, onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
+    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["导入数据与推荐", "选择图样式", "编辑画布与保存"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: i === 2 && !w.spec, onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
     w.recommendationWarning ? h("div", { className: "ib-plot-native-warning", role: "status" }, w.recommendationWarning) : null,
     error62 || w.error ? h("div", { className: "ib-error", role: "alert" }, error62 || w.error) : null,
     busy ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), w.stage, w.status === "recommending" ? button4("跳过 AI，手动选图", () => void run(async () => {
@@ -23401,9 +23778,9 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       setStep(2);
     }), submitting) : null) : null,
     busy && w.plotProgress ? h("div", { style: { padding: "0 22px 10px" } }, h(PlotStageProgress, { progress: w.plotProgress })) : null,
-    step === 1 ? h(
+    step2 === 1 ? h(
       "div",
-      { className: "ib-plot-data" },
+      { className: "ib-plot-data", "data-plot-guide": "wizard-data" },
       h("h3", null, "原始数据"),
       h("div", { className: "ib-plot-data-file" }, h("b", null, w.raw.fileName), h("span", null, (w.raw.byteLength / 1024).toFixed(1) + " KB"), button4("下载原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })))),
       h(
@@ -23417,15 +23794,15 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       profile ? h(DataProfile, { profile }) : null,
       h("footer", null, button4("预览所选数据", () => recommend(true), disabled || !!w.draft), button4("AI 推荐（可选）", () => recommend(false), disabled || !!w.draft || !choices.length || sheet !== profile?.sheet || Number(header) - 1 !== w.headerRow), button4("查看图样式", () => setStep(2), disabled || !choices.length || sheet !== profile?.sheet || Number(header) - 1 !== w.headerRow, true))
     ) : null,
-    step === 2 ? h(
+    step2 === 2 ? h(
       "div",
-      { className: "ib-plot-choose" },
+      { className: "ib-plot-choose", "data-plot-guide": "wizard-choose" },
       h("div", { className: "ib-plot-choose-head" }, h("h3", null, "全部适用图型（AI 仅作排序参考）"), h("p", null, profile ? `${profile.rows} 行 · ${profile.columns.length} 列 · ${profile.sheet}，${w.recommendationSource === "ai" ? "AI 排序供参考，全部适用图型均可选择" : "可直接手动选择，无需 AI"}` : "正在读取数据结构…")),
       choices.length ? h("div", { className: "ib-plot-recommendations" }, ...choices.map((choice, i) => h("button", { key: choice.kind, className: "ib-plot-choice", "data-selected": selected?.kind === choice.kind, disabled, onClick: () => setSelected({ ...choice }), "aria-pressed": selected?.kind === choice.kind }, h("span", { className: "ib-plot-rank" }, String(i + 1).padStart(2, "0")), h(ChartGlyph, { kind: choice.kind }), h("div", null, h("b", null, chartName(choice.kind)), w.recommendations.some((c) => c.kind === choice.kind) && w.recommendationSource === "ai" ? h("em", null, "AI 推荐") : null, h("p", null, choice.reason)), h("small", null, "样式示意")))) : !busy ? h("div", { className: "ib-plot-empty" }, h("p", null, "未找到适用图型，请返回检查工作表、表头和数值列。")) : null,
       selected && profile ? h("div", { className: "ib-plot-mapping" }, h("h4", null, "确认数据列"), h(ColumnMapping, { profile, spec: selected, disabled, onChange: (patch) => setSelected((old) => ({ ...old, ...patch })) }), h("p", { className: "ib-muted" }, "保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。")) : null,
-      h("footer", null, button4("返回数据", () => setStep(1)), button4(w.draft ? "使用此样式设计" : "生成 Origin 初稿", begin, disabled || !selected, true))
+      h("footer", null, button4("返回数据", () => setStep(1)), button4(w.draft ? "使用此样式设计" : "生成 Origin 初稿", begin, disabled || !selected, true, { "data-plot-guide": "wizard-begin" }))
     ) : null,
-    step === 3 ? h(PlotCanvas, { row, layoutOnly, projectId, call, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
+    step2 === 3 ? h(PlotCanvas, { row, layoutOnly, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
       await call("plot_workspace_restore", { request: { projectId, id: row.id, index: index2, mode, revision: w.revision } });
       await onRefresh();
     }), onDiscard: () => run(async () => {
@@ -23457,22 +23834,22 @@ function ColumnMapping({ profile, spec, onChange, disabled }) {
     }, disabled || index2 === spec.yCols.length - 1)))) : null
   );
 }
-function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, onRender, onSave, onDiscard, onRestore, disabled, renderDisabled }) {
+function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onRender, onSave, onDiscard, onRestore, disabled, renderDisabled }) {
   const w = row.workflow;
   const draftKey = "ibm-plot-local:" + projectId + ":" + row.id;
-  const [spec, setSpec] = (0, import_react17.useState)(() => {
+  const [spec, setSpec] = (0, import_react18.useState)(() => {
     try {
       const local = JSON.parse(localStorage.getItem(draftKey) || "null");
       if (local?.revision === w.revision) return plotSpecSchema.parse(local.spec);
     } catch {
     }
     return plotSpecSchema.parse(w.spec || w.savedSpec || { kind: "line", xCol: 0, yCols: [1] });
-  }), [selected, setSelected] = (0, import_react17.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react17.useState)(0), [history, setHistory] = (0, import_react17.useState)([]), [future, setFuture] = (0, import_react17.useState)([]), [error62, setError] = (0, import_react17.useState)("");
-  const viewport = (0, import_react17.useRef)(null), [imageRatio] = (0, import_react17.useState)(1), [fitWidth, setFitWidth] = (0, import_react17.useState)(450);
-  const [autoBusy, setAutoBusy] = (0, import_react17.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react17.useState)(false), editLock = (0, import_react17.useRef)(false), expectedPreview = (0, import_react17.useRef)(null);
-  const [outputOpen, setOutputOpen] = (0, import_react17.useState)(false), [outputNotice, setOutputNotice] = (0, import_react17.useState)("");
+  }), [selected, setSelected] = (0, import_react18.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react18.useState)(0), [history, setHistory] = (0, import_react18.useState)([]), [future, setFuture] = (0, import_react18.useState)([]), [error62, setError] = (0, import_react18.useState)("");
+  const viewport = (0, import_react18.useRef)(null), [imageRatio] = (0, import_react18.useState)(1), [fitWidth, setFitWidth] = (0, import_react18.useState)(450);
+  const [autoBusy, setAutoBusy] = (0, import_react18.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react18.useState)(false), editLock = (0, import_react18.useRef)(false), expectedPreview = (0, import_react18.useRef)(null);
+  const [outputOpen, setOutputOpen] = (0, import_react18.useState)(false), [outputNotice, setOutputNotice] = (0, import_react18.useState)("");
   const exportKey = "ibm-plot-export:" + projectId + ":" + row.id;
-  const [exportSettings, setExportSettings] = (0, import_react17.useState)(() => {
+  const [exportSettings, setExportSettings] = (0, import_react18.useState)(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(exportKey) || "null");
       if (stored) return normalizeExportSettings(stored, { kind: "figure" });
@@ -23480,12 +23857,15 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     }
     return defaultExportSettings("figure");
   });
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     try {
       localStorage.setItem(exportKey, JSON.stringify(exportSettings));
     } catch {
     }
   }, [exportKey, exportSettings]);
+  (0, import_react18.useEffect)(() => {
+    onRequestGuide?.("canvas");
+  }, [onRequestGuide]);
   disabled = disabled || autoBusy;
   renderDisabled = renderDisabled || autoBusy;
   const lockPreview = () => {
@@ -23502,8 +23882,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     expectedPreview.current = null;
     setPreviewBusy(false);
   };
-  const [version2, setVersion] = (0, import_react17.useState)(""), [specHash, setSpecHash] = (0, import_react17.useState)(null), [nativePixels, setNativePixels] = (0, import_react17.useState)(false), [imageWidth, setImageWidth] = (0, import_react17.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react17.useState)(0);
-  const previewRequest = (0, import_react17.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react17.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react17.useState)(null), currentHash = (0, import_react17.useRef)(null);
+  const [version2, setVersion] = (0, import_react18.useState)(""), [specHash, setSpecHash] = (0, import_react18.useState)(null), [nativePixels, setNativePixels] = (0, import_react18.useState)(false), [imageWidth, setImageWidth] = (0, import_react18.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react18.useState)(0);
+  const previewRequest = (0, import_react18.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react18.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react18.useState)(null), currentHash = (0, import_react18.useRef)(null);
   currentHash.current = specHash;
   let specText;
   try {
@@ -23511,7 +23891,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
   } catch {
     specText = JSON.stringify(spec);
   }
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     let active = true;
     setSpecHash(null);
     if (globalThis.crypto?.subtle) void crypto.subtle.digest("SHA-256", new TextEncoder().encode(specText)).then((bytes) => {
@@ -23521,7 +23901,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       active = false;
     };
   }, [specText]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const request = previewRequest.current;
     if (!request.edited || !specHash || w.pendingRefinement || w.status === "saving" || request.lastHash === specHash) return;
     const timer = setTimeout(() => {
@@ -23557,7 +23937,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     }, 120);
     return () => clearTimeout(timer);
   }, [call, projectId, row.id, specText, specHash, w.pendingRefinement, w.status, retryPreview]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const node2 = viewport.current;
     if (!node2) return;
     const fit = () => setFitWidth(Math.max(100, Math.min(node2.clientWidth - 40, (node2.clientHeight - 56) * imageRatio)));
@@ -23566,9 +23946,9 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     observer.observe(node2);
     return () => observer.disconnect();
   }, [imageRatio]);
-  const baseline = (0, import_react17.useRef)(w.revision), serverSpec = (0, import_react17.useRef)(w.spec), specRef = (0, import_react17.useRef)(spec);
+  const baseline = (0, import_react18.useRef)(w.revision), serverSpec = (0, import_react18.useRef)(w.spec), specRef = (0, import_react18.useRef)(spec);
   specRef.current = spec;
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (baseline.current !== w.revision || !same2(serverSpec.current, w.spec)) {
       baseline.current = w.revision;
       serverSpec.current = w.spec;
@@ -23584,7 +23964,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       }
     }
   }, [w.revision, w.spec]);
-  (0, import_react17.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     try {
       if (same2(spec, w.spec)) localStorage.removeItem(draftKey);
       else localStorage.setItem(draftKey, JSON.stringify({ revision: w.revision, spec }));
@@ -23624,7 +24004,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     h(
       "div",
       { className: "ib-plot-canvas-toolbar" },
-      h(OriginConnection, { projectId, call }),
+      h(OriginConnection, { projectId, call, guideTarget: "canvas-origin" }),
       button4("撤销", () => {
         lockPreview();
         previewRequest.current.edited = true;
@@ -23644,7 +24024,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       w.history?.length ? button4("恢复原图", () => onRestore(Number(version2), "original"), renderDisabled || version2 === "") : null,
       w.history?.length ? button4("按旧配置重绘", () => onRestore(Number(version2), "redraw"), renderDisabled || version2 === "") : null,
       h("label", null, "缩放 ", h("select", { "aria-label": "画布缩放", value: zoom, onChange: (e) => setZoom(Number(e.target.value)) }, h("option", { value: 0 }, "适合画布"), ...[75, 100, 125, 150, 200].map((value) => h("option", { key: value, value }, value + "%")))),
-      h("span", { className: "ib-plot-render-state" }, previewBusy ? "旧图待更新，可继续编辑…" : progress ? "Origin 正在生成图片" : fresh || currentQuick ? "Origin 图片已更新" : "旧图待更新"),
+      h("span", { className: "ib-plot-render-state", "data-plot-guide": "canvas-preview" }, previewBusy ? "旧图待更新，可继续编辑…" : progress ? "Origin 正在生成图片" : fresh || currentQuick ? "Origin 图片已更新" : "旧图待更新"),
       button4("原始像素", () => setNativePixels((value) => !value), !image && !quick),
       button4("刷新图片", () => execute(false), renderDisabled, true),
       button4(autoBusy ? "Auto…" : "Auto", async () => {
@@ -23657,7 +24037,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
           setAutoBusy(false);
         }
       }, renderDisabled || !!w.pendingRefinement || !image, false, { title: "按课题组作图规范自动排版现有元素" }),
-      button4("模板与产物", () => setOutputOpen(true), disabled)
+      button4("模板与产物", () => setOutputOpen(true), disabled, false, { "data-plot-guide": "canvas-output" }),
+      button4("指引", () => onOpenGuide?.("canvas"))
     ),
     nativePixels ? h("p", { className: "ib-muted" }, "按图片像素宽度显示；浏览器缩放和设备像素比可能影响屏幕截图，逐像素验证应比较导出文件。") : null,
     error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null,
@@ -23695,8 +24076,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
         h(BufferedEditorProperties, { selected, spec, change, profile: w.profile, disabled, scene: image?.scene, onSelect: setSelected })
       )
     ),
-    h("footer", { className: "ib-plot-editor-foot" }, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true)),
-    outputOpen ? h(PlotOutputPanel, { row, projectId, kind: "figure", spec, exportSettings, onExportSettingsChange: setExportSettings, onApplyPreset: applyOutputPreset, onClose: () => setOutputOpen(false), onNotice: setOutputNotice, urlFor: (file5) => file5.current && file5.downloadSlot ? artifact(projectId, row, file5.downloadSlot) : null }) : null
+    h("footer", { className: "ib-plot-editor-foot" }, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true, { "data-plot-guide": "canvas-save" }) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true, { "data-plot-guide": "canvas-save" })),
+    outputOpen ? h(PlotOutputPanel, { row, projectId, kind: "figure", spec, exportSettings, onExportSettingsChange: setExportSettings, onApplyPreset: applyOutputPreset, onRequestGuide, onOpenGuide, onClose: () => setOutputOpen(false), onNotice: setOutputNotice, urlFor: (file5) => file5.current && file5.downloadSlot ? artifact(projectId, row, file5.downloadSlot) : null }) : null
   );
 }
 
@@ -23780,6 +24161,7 @@ var plotProgressCss = `
 // client/src/plot-output.css.js
 var plotOutputCss = `
 .ib-plot-output{width:min(1050px,100%);height:min(820px,100%)}
+.ib-plot-output-head-actions{display:flex;gap:8px;flex:none}
 .ib-plot-output-tabs{display:flex;gap:6px;padding:10px 22px;border-bottom:1px solid var(--ib-line);flex:none;flex-wrap:wrap}
 .ib-plot-output-tabs button{border:1px solid transparent;background:transparent;color:var(--ib-muted);padding:7px 12px;border-radius:7px;font:inherit;font-size:13px;cursor:pointer}
 .ib-plot-output-tabs button[data-active]{border-color:var(--ib-line);background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}
@@ -23830,6 +24212,33 @@ var plotOutputCss = `
 @media(max-width:700px){.ib-plot-output{width:100%;height:100%;border-radius:0}.ib-plot-output-body{padding:12px}.ib-plot-preset-grid,.ib-plot-export-formats{grid-template-columns:1fr}.ib-plot-artifact-file{grid-template-columns:50px minmax(0,1fr);align-items:start}.ib-plot-artifact-actions{grid-column:1/-1;justify-content:flex-start}.ib-plot-output-tabs{padding:8px}}
 `;
 
+// client/src/plot-guide.css.js
+var plotGuideCss = `
+.ib-plot-guide-layer{position:fixed;inset:0;z-index:10030;pointer-events:auto;font-family:inherit;color:var(--ib-text,#0f172a)}
+.ib-plot-guide-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.56)}
+.ib-plot-guide-spotlight{position:fixed;border-radius:12px;border:2px solid var(--ib-accent,#248464);box-shadow:0 0 0 9999px rgba(15,23,42,.56),0 0 0 4px color-mix(in srgb,var(--ib-accent,#248464) 28%,transparent);pointer-events:none;transition:top .22s ease,left .22s ease,width .22s ease,height .22s ease}
+.ib-plot-guide-card{position:fixed;width:min(368px,calc(100vw - 32px));box-sizing:border-box;border:1px solid var(--ib-line,#d8e4e0);border-radius:14px;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);padding:16px 18px 15px;box-shadow:0 22px 56px rgba(15,23,42,.28);outline:none;transition:top .22s ease,left .22s ease}
+.ib-plot-guide-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.ib-plot-guide-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--ib-accent-soft,#e7f8f1);color:var(--ib-accent-ink,#155a42);font-size:12px;font-weight:650;line-height:1.3}
+.ib-plot-guide-head-right{display:flex;align-items:center;gap:8px;flex:none}
+.ib-plot-guide-count{font-size:12px;color:var(--ib-muted,#64748b);font-variant-numeric:tabular-nums}
+.ib-plot-guide-close{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--ib-line,#d8e4e0);border-radius:8px;background:transparent;color:var(--ib-muted,#64748b);cursor:pointer;font-size:15px;line-height:1;padding:0}
+.ib-plot-guide-close:hover{background:var(--ib-panel2,rgba(15,23,42,.05));color:var(--ib-text,#0f172a)}
+.ib-plot-guide-title{margin:0 0 7px;font-size:17px;font-weight:700;line-height:1.35}
+.ib-plot-guide-body{margin:0;font-size:13px;line-height:1.75;color:var(--ib-muted,#475569)}
+.ib-plot-guide-dots{display:flex;gap:5px;margin:13px 0 12px}
+.ib-plot-guide-dot{width:6px;height:6px;border-radius:50%;background:var(--ib-line,#cbd5e1)}
+.ib-plot-guide-dot[data-active=true]{background:var(--ib-accent,#248464);width:16px;border-radius:99px}
+.ib-plot-guide-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.ib-plot-guide-skip{border:0;background:transparent;color:var(--ib-muted,#64748b);font:inherit;font-size:12px;cursor:pointer;padding:5px 0;text-decoration:underline;text-underline-offset:3px}
+.ib-plot-guide-actions{display:flex;gap:7px}
+.ib-plot-guide-btn{border:1px solid var(--ib-line,#d8e4e0);border-radius:7px;background:var(--ib-panel,#fff);color:var(--ib-text,#0f172a);font:inherit;font-size:12px;padding:6px 11px;cursor:pointer}
+.ib-plot-guide-btn[data-primary=true]{background:var(--ib-fill,var(--ib-accent,#248464));border-color:transparent;color:var(--ib-fill-ink,#fff)}
+.ib-plot-guide-btn:focus-visible,.ib-plot-guide-close:focus-visible,.ib-plot-guide-skip:focus-visible{outline:2px solid var(--ib-accent,#248464);outline-offset:2px}
+@media(max-width:520px){.ib-plot-guide-card{padding:14px 14px 12px}.ib-plot-guide-title{font-size:16px}.ib-plot-guide-body{font-size:12.5px}}
+@media(prefers-reduced-motion:reduce){.ib-plot-guide-spotlight,.ib-plot-guide-card{transition:none}}
+`;
+
 // client/src/entry.js
 var inject = [];
 function PlottingWorkbenchSeat() {
@@ -23839,6 +24248,7 @@ function apply(ctx) {
   ctx.effect(() => injectStyle("ib-plotting-plugin-styles", plottingCss), "plotting.css");
   ctx.effect(() => injectStyle("ib-plotting-progress-styles", plotProgressCss), "plotting.progress.css");
   ctx.effect(() => injectStyle("ib-plotting-output-styles", plotOutputCss), "plotting.output.css");
+  ctx.effect(() => injectStyle("ib-plotting-guide-styles", plotGuideCss), "plotting.guide.css");
   ctx.effect(() => registerProjectPanel({
     id: "plotting",
     pluginId: "plotting",

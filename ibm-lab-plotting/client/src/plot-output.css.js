@@ -1,5 +1,6 @@
 export const plotOutputCss=`
 .ib-plot-output{width:min(1050px,100%);height:min(820px,100%)}
+.ib-plot-output-head-actions{display:flex;gap:8px;flex:none}
 .ib-plot-output-tabs{display:flex;gap:6px;padding:10px 22px;border-bottom:1px solid var(--ib-line);flex:none;flex-wrap:wrap}
 .ib-plot-output-tabs button{border:1px solid transparent;background:transparent;color:var(--ib-muted);padding:7px 12px;border-radius:7px;font:inherit;font-size:13px;cursor:pointer}
 .ib-plot-output-tabs button[data-active]{border-color:var(--ib-line);background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}

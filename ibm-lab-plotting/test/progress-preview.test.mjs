@@ -222,7 +222,11 @@ test("plotQueue 在任务开始/成功/失败时写入稳定进度快照", async
 	const started = await plotWorkspaceMethods.plotQueue.call(success, "project-1", "plot-1", "analyzing", async (_signal, progress) => {
 		assert.equal(progress.snapshot().status, "running");
 		progress.start("parse", "读取数据");
+		assert.equal(success.plotProgressState.get("plot-1").stage, "parse");
+		progress.update("parse", { progress: 0.5, message: "读取一半" });
+		assert.equal(success.plotProgressState.get("plot-1").stages[0].progress, 0.5);
 		progress.done("parse", "读取完成");
+		assert.equal(success.plotProgressState.get("plot-1").stages[0].status, "done");
 	});
 	assert.equal(started.record.id, "plot-1");
 	await success.plotJobs.get("plot-1").job;
