@@ -10,6 +10,8 @@
     "./store": "./lib/store.js",
     "./tasks": "./lib/tasks.js",
     "./nmr": "./lib/nmr.js",
+    "./mnova-detect": "./lib/mnova-detect.js",
+    "./mnova-status": "./lib/mnova-status.js",
     "./characterization-compat": "./lib/characterization-compat.js",
     "./analysis-compat": "./lib/analysis-compat.js",
     "./tools": "./lib/tools.js",

@@ -72,4 +72,20 @@ export const nmrCss=`
 @container(max-width:650px){.ib-overlay .ib-nmr-entry{grid-template-columns:130px minmax(0,1fr);gap:12px}.ib-overlay .ib-nmr-actions{grid-column:2}.ib-overlay .ib-nmr-molecule{grid-row:span 2}}
 @container(max-width:380px){.ib-overlay .ib-nmr-entry{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-actions{grid-column:1}.ib-overlay .ib-nmr-molecule{grid-row:auto}}
 @media(max-width:600px){.ib-overlay .ib-nmr-form .ib-form-grid,.ib-overlay .ib-nmr-input-zones{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-input-pick{min-height:165px}}
+.ib-nmr-mnova-status{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border:1px solid var(--ib-hair);border-radius:10px;background:var(--ib-soft,#f7f9fc)}
+.ib-nmr-mnova-dot{width:9px;height:9px;border-radius:50%;background:#94a3b8;margin-top:6px;flex:none}
+.ib-nmr-mnova-status[data-state=ready] .ib-nmr-mnova-dot{background:#16a34a}
+.ib-nmr-mnova-status[data-state=partial] .ib-nmr-mnova-dot{background:#d97706}
+.ib-nmr-mnova-status[data-state=degraded] .ib-nmr-mnova-dot{background:#dc2626}
+.ib-nmr-mnova-status[data-state=loading] .ib-nmr-mnova-dot{background:#2563eb}
+.ib-nmr-mnova-copy{display:flex;flex-direction:column;gap:2px;min-width:200px;flex:1}
+.ib-nmr-mnova-copy b{font-size:13px}
+.ib-nmr-mnova-copy span{font-size:12px;line-height:1.5;color:var(--ib-muted,#64748b)}
+.ib-nmr-mnova-status .ib-act{flex:none}
+.ib-nmr-mnova-help{flex-basis:100%;font-size:12px;color:var(--ib-muted,#64748b)}
+.ib-nmr-mnova-help summary{cursor:pointer;color:var(--ib-text,#172b42)}
+.ib-nmr-mnova-help ul,.ib-nmr-mnova-help ol{margin:6px 0 0 18px;padding:0}
+.ib-nmr-mnova-help li+li{margin-top:4px}
+.ib-nmr-mnova-help li[data-severity=error]{color:#b91c1c}
+.ib-nmr-mnova-help li[data-severity=warning]{color:#92400e}
 `;
