@@ -1,6 +1,6 @@
 {
   "name": "@ibm-lab/reagents",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "iBM Lab 试剂管理子插件：Excel 试剂清单解析、检索、常用收藏与科研助手查询。",
   "private": true,
   "type": "module",
