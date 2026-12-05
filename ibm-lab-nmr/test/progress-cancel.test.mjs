@@ -67,6 +67,12 @@ test("只取消分析时保留模拟谱继续运行", () => {
 	assert.ok(!plan.kinds.includes("simulation"));
 });
 
+test("未知取消范围不降级为同时取消", () => {
+	const plan = nmrCancelPlan({ status: "running", attempt: 1, simulationJob: { id: "job-1", status: "running", parameters: {} } }, undefined, { scope: "everything" });
+	assert.equal(plan.active, false);
+	assert.equal(plan.invalid, true);
+});
+
 test("模拟 jobId 不匹配时拒绝取消", () => {
 	const plan = nmrCancelPlan({
 		status: "completed",

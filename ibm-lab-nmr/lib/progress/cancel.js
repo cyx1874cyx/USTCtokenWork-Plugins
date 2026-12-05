@@ -11,22 +11,26 @@ export const TASK_PROGRESS_KINDS = Object.freeze(["import", "preflight", "proces
 export const SIMULATION_PROGRESS_KINDS = Object.freeze(["simulation"]);
 
 function normalizeScope(scope) {
+	if (scope === undefined || scope === null || scope === "") return undefined;
 	if (scope === "nmr-task" || scope === "task") return "task";
 	if (scope === "nmr-simulation" || scope === "simulation") return "simulation";
-	return undefined;
+	return "invalid";
 }
 
 export function nmrCancelPlan(row, now = new Date().toISOString(), { scope, jobId } = {}) {
 	const requested = normalizeScope(scope);
+	if (requested === "invalid") {
+		return { active: false, invalid: true, stale: false, taskActive: false, simulationActive: false, patch: {}, kinds: [] };
+	}
 	const taskActive = ["queued", "running"].includes(row?.status);
 	const simulationActive = ["queued", "running"].includes(row?.simulationJob?.status);
 	if (requested === "simulation" && jobId && row?.simulationJob?.id !== jobId) {
-		return { active: false, stale: true, taskActive: false, simulationActive: false, patch: {}, kinds: [] };
+		return { active: false, stale: true, invalid: false, taskActive: false, simulationActive: false, patch: {}, kinds: [] };
 	}
 	const cancelTask = taskActive && requested !== "simulation";
 	const cancelSimulation = simulationActive && requested !== "task";
 	if (!cancelTask && !cancelSimulation) {
-		return { active: false, stale: false, taskActive: false, simulationActive: false, patch: {}, kinds: [] };
+		return { active: false, stale: false, invalid: false, taskActive: false, simulationActive: false, patch: {}, kinds: [] };
 	}
 	const patch = { updatedAt: now };
 	const kinds = [];
@@ -47,6 +51,7 @@ export function nmrCancelPlan(row, now = new Date().toISOString(), { scope, jobI
 	return {
 		active: true,
 		stale: false,
+		invalid: false,
 		taskActive: cancelTask,
 		simulationActive: cancelSimulation,
 		patch,

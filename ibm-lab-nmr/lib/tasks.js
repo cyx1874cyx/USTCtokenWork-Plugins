@@ -254,6 +254,7 @@ export class LabNmrTasksService extends Service {
 			if (row.attempt !== attempt) throw new Error("过期的任务尝试");
 			if (row.kind !== "nmr") throw new Error("该任务不是核磁任务");
 			const plan = nmrCancelPlan(row, nowIso(), options);
+			if (plan.invalid) throw new Error("无效的取消范围");
 			if (plan.stale) throw new Error("模拟任务已过期或不属于当前尝试");
 			if (!plan.active) return row;
 			const progress = this.progressService();
