@@ -50164,6 +50164,13 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   for (const item of (presentations || []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
     if (!(item.reportId in presentationByReport)) presentationByReport[item.reportId] = item;
   }
+  (0, import_react22.useEffect)(() => {
+    const style = document.createElement("style");
+    style.setAttribute("data-ib-task-progress", "");
+    style.textContent = taskProgressCss;
+    document.head.append(style);
+    return () => style.remove();
+  }, []);
   const [busy, setBusy] = (0, import_react22.useState)({});
   const [overview, setOverview] = (0, import_react22.useState)({});
   const [litGuideStage, setLitGuideStage] = (0, import_react22.useState)(null);

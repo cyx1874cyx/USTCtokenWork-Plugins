@@ -16,7 +16,7 @@ import { SearchTasksPanel } from './search-tasks-panel.js';
 import { JournalCover } from './journal-cover.js';
 import { SEARCH_DRAG_TYPE } from './reading-interactions.js';
 import { ReviewPanel, ReviewTabCount } from './review/review-panel.js';
-import { TaskProgressTray } from './progress/task-progress.js';
+import { TaskProgressTray, taskProgressCss } from './progress/task-progress.js';
 import { LitOnboardingGuide } from './lit-onboarding-guide.js';
 import { markLitOnboardingStageDone, shouldAutoStartLitStage } from './lit-onboarding-state.js';
 import {
@@ -127,6 +127,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 			for (const item of (presentations || []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
 				if (!(item.reportId in presentationByReport)) presentationByReport[item.reportId] = item;
 			}
+			useEffect(()=>{const style=document.createElement('style');style.setAttribute('data-ib-task-progress','');style.textContent=taskProgressCss;document.head.append(style);return()=>style.remove();},[]);
 			const [busy, setBusy] = useState({});
 			const [overview, setOverview] = useState({});
 			const [litGuideStage, setLitGuideStage] = useState(null);
