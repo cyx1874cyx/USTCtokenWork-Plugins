@@ -202,9 +202,11 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				}catch(error){if(uploadId)await call('tasks_reading_pdf_upload_abort',{request:{projectId,uploadId}}).catch(()=>{});notify(file.name+'：'+error.message);}finally{setPdfUploads(previous=>previous.filter(row=>row.id!==id));}}
 				if(pdfPicker.current)pdfPicker.current.value='';
 			};
-			const retryIntake=async report=>{
+			const retryIntake=async target=>{
+				const bundleId=typeof target==='string'?target:target?.bundleId;
+				if(!bundleId)return;
 				try{
-					await call('tasks_reading_pdf_retry',{request:{projectId,bundleId:report.bundleId}});
+					await call('tasks_reading_pdf_retry',{request:{projectId,bundleId}});
 					await onChanged?.();
 				}catch(error){notify(error.message);}
 			};
@@ -330,10 +332,11 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 			// 批量入库：同一批次显示已完成/总数与单篇失败原因；全部成功后自动收起。
 			const intakeBatch=(()=>{
 				let latest=null;
-				for(const report of reports){const intake=bundleById[report.bundleId]?.pdfIntake,batch=intake?.batch;if(!batch?.id)continue;const at=Date.parse(batch.at??intake.updatedAt??0)||0;if(!latest||at>latest.at)latest={id:batch.id,total:Number(batch.total)||0,at};}
+				for(const bundle of bundles){const intake=bundle?.pdfIntake,batch=intake?.batch;if(!batch?.id)continue;const at=Date.parse(batch.at??intake.updatedAt??0)||0;if(!latest||at>latest.at)latest={id:batch.id,total:Number(batch.total)||0,at};}
 				if(!latest)return null;
 				const rows=[];
-				for(const report of reports){const bundle=bundleById[report.bundleId],intake=bundle?.pdfIntake;if(intake?.batch?.id!==latest.id)continue;rows.push({id:report.id,name:intake.originalFileName||bundle.title||report.id,status:intake.status,error:intake.error});}
+				// 包含被判定为非论文而删除精读条目的 bundle，失败原因才不会在批量进度里消失。
+				for(const bundle of bundles){const intake=bundle?.pdfIntake;if(intake?.batch?.id!==latest.id)continue;rows.push({id:bundle.id,bundleId:bundle.id,name:intake.originalFileName||bundle.title||bundle.id,status:intake.status,error:intake.error});}
 				const done=rows.filter(row=>row.status==='completed').length;
 				const failed=rows.filter(row=>['failed','rejected'].includes(row.status));
 				const active=rows.filter(row=>['queued','running'].includes(row.status)).length;
@@ -1070,7 +1073,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 						intakeBatch ? h('div', { className: 'ib-capture-hint', 'data-tone': intakeBatch.active || intakeBatch.failed.length ? 'waiting' : 'complete', role: 'status' },
 							h('div', { className: 'ib-capture-head' },
 								h('div', { className: 'ib-capture-label' }, `批量入库：已完成 ${intakeBatch.done}/${intakeBatch.total}${intakeBatch.active ? `，正在识别 ${intakeBatch.active} 篇` : ''}${intakeBatch.failed.length ? `，失败 ${intakeBatch.failed.length} 篇` : ''}`),
-								intakeBatch.failed.length ? h('button', { className: 'ib-capture-stop', onClick: () => intakeBatch.failed.forEach((row) => { const report = reports.find((item) => item.id === row.id); if (report) void retryIntake(report); }) }, '重试失败项') : null),
+								intakeBatch.failed.length ? h('button', { className: 'ib-capture-stop', onClick: () => intakeBatch.failed.forEach((row) => void retryIntake(row.bundleId)) }, '重试失败项') : null),
 							intakeBatch.failed.length ? h('div', { className: 'ib-capture-failures' }, intakeBatch.failed.map((row) => h('div', { key: row.id, className: 'ib-capture-failure' }, `${row.name}：${row.error || (row.status === 'rejected' ? '非论文文件' : '识别失败')}`))) : null) : null,
 						(uploadingRows.length || pendingIntakeReports.length) ? h('div', { className: 'ib-lit-list ib-lit-cards' }, [...uploadingRows.map((row) => h('div', { key: 'upload-' + row.id, className: 'ib-lit-card ib-lit-card-loading', role: 'status', 'aria-busy': 'true' }, h('span', { className: 'ib-lit-loading-spinner' }, h(SpinSvg, null)), h('div', { className: 'ib-lit-card-copy' }, h('b', { className: 'ib-lit-title' }, row.name), h('div', { className: 'ib-lit-meta' }, '正在上传…')))), ...pendingIntakeReports.map((report) => { const bundle = bundleById[report.bundleId] || {}; return h('div', { key: 'intake-' + report.id, className: 'ib-lit-card ib-lit-card-loading', role: 'status', 'aria-busy': 'true' }, h('span', { className: 'ib-lit-loading-spinner' }, h(SpinSvg, null)), h('div', { className: 'ib-lit-card-copy' }, h('b', { className: 'ib-lit-title' }, bundle.pdfIntake?.originalFileName || report.titleZh || bundle.title || report.id), h('div', { className: 'ib-lit-meta' }, (bundle.pdfIntake?.stage || '正在识别文献') + '…'))); })]) : null,
 													h('div', { className: 'ib-lit-list ib-lit-cards', role: 'listbox', 'aria-label': '精读文献条目', 'data-lit-guide': 'catalog-list' }, (readyFilteredReports.length || uploadingRows.length || pendingIntakeReports.length) ? readyFilteredReports.map((report) => {

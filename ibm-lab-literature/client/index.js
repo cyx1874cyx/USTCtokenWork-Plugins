@@ -50414,9 +50414,11 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     }
     if (pdfPicker.current) pdfPicker.current.value = "";
   };
-  const retryIntake = async (report) => {
+  const retryIntake = async (target) => {
+    const bundleId = typeof target === "string" ? target : target?.bundleId;
+    if (!bundleId) return;
     try {
-      await call("tasks_reading_pdf_retry", { request: { projectId, bundleId: report.bundleId } });
+      await call("tasks_reading_pdf_retry", { request: { projectId, bundleId } });
       await onChanged?.();
     } catch (error) {
       notify(error.message);
@@ -50640,18 +50642,18 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const uploadingRows = pdfUploads.filter((row) => !row.bundleId || !reports.some((report) => report.bundleId === row.bundleId));
   const intakeBatch = (() => {
     let latest = null;
-    for (const report of reports) {
-      const intake = bundleById[report.bundleId]?.pdfIntake, batch = intake?.batch;
+    for (const bundle of bundles) {
+      const intake = bundle?.pdfIntake, batch = intake?.batch;
       if (!batch?.id) continue;
       const at = Date.parse(batch.at ?? intake.updatedAt ?? 0) || 0;
       if (!latest || at > latest.at) latest = { id: batch.id, total: Number(batch.total) || 0, at };
     }
     if (!latest) return null;
     const rows = [];
-    for (const report of reports) {
-      const bundle = bundleById[report.bundleId], intake = bundle?.pdfIntake;
+    for (const bundle of bundles) {
+      const intake = bundle?.pdfIntake;
       if (intake?.batch?.id !== latest.id) continue;
-      rows.push({ id: report.id, name: intake.originalFileName || bundle.title || report.id, status: intake.status, error: intake.error });
+      rows.push({ id: bundle.id, bundleId: bundle.id, name: intake.originalFileName || bundle.title || bundle.id, status: intake.status, error: intake.error });
     }
     const done = rows.filter((row) => row.status === "completed").length;
     const failed = rows.filter((row) => ["failed", "rejected"].includes(row.status));
@@ -51781,10 +51783,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
               "div",
               { className: "ib-capture-head" },
               h("div", { className: "ib-capture-label" }, `批量入库：已完成 ${intakeBatch.done}/${intakeBatch.total}${intakeBatch.active ? `，正在识别 ${intakeBatch.active} 篇` : ""}${intakeBatch.failed.length ? `，失败 ${intakeBatch.failed.length} 篇` : ""}`),
-              intakeBatch.failed.length ? h("button", { className: "ib-capture-stop", onClick: () => intakeBatch.failed.forEach((row) => {
-                const report = reports.find((item) => item.id === row.id);
-                if (report) void retryIntake(report);
-              }) }, "重试失败项") : null
+              intakeBatch.failed.length ? h("button", { className: "ib-capture-stop", onClick: () => intakeBatch.failed.forEach((row) => void retryIntake(row.bundleId)) }, "重试失败项") : null
             ),
             intakeBatch.failed.length ? h("div", { className: "ib-capture-failures" }, intakeBatch.failed.map((row) => h("div", { key: row.id, className: "ib-capture-failure" }, `${row.name}：${row.error || (row.status === "rejected" ? "非论文文件" : "识别失败")}`))) : null
           ) : null,
