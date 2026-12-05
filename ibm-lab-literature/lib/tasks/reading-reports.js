@@ -18,6 +18,7 @@ import {validateReadingFolderName} from './organization.js';
 import {publicationCitation,usableShortCitation} from '../literature/citation.js';
 import {orderedReadingReports} from '../literature/reading-order.js';
 import {projectReadingGoal} from 'dsh-lab-agent/goal-profile';
+import {stampTaskProgress} from '../progress/model.js';
 import {canonicalReadingRecord} from './reading-dedup.js';
 
 export const readingReportsMethods = {
@@ -231,6 +232,11 @@ export const readingReportsMethods = {
 			createdAt: pending?.createdAt ?? now,
 			updatedAt: now
 		});
+		stampTaskProgress(report, {
+			state: "queued",
+			stage: { key: "queued", label: "等待精读" },
+			startedAt: pending?.taskProgress?.startedAt
+		}, now);
 		await this.table("reports").put(id, report);
 		return report;
 	},
@@ -252,6 +258,16 @@ export const readingReportsMethods = {
 		if (!bundle) throw new Error(`source bundle '${resolvedBundleId}' not found`);
 		if (bundle.projectId !== projectId) throw new Error(`source bundle '${resolvedBundleId}' belongs to another project`);
 		if (!report) report = this.listReadingReports(projectId).find((row) => row.bundleId === resolvedBundleId && !row.paperCardPath);
+		if (report) {
+			const running = { ...report };
+			stampTaskProgress(running, {
+				state: "running",
+				stage: { key: "collect-inputs", label: "正在准备精读输入" },
+				startedAt: report.taskProgress?.startedAt
+			}, new Date().toISOString());
+			await this.table("reports").put(report.id, running);
+			report = running;
+		}
 
 		let noteTemplateSnapshot = report?.noteTemplateSnapshot;
 		let noteRequirements = report?.noteRequirements;
@@ -419,6 +435,11 @@ export const readingReportsMethods = {
 		const staged = await this.materializeReadingDocx({ ...existing, ...patch }, docxPath);
 		patch.docxPath = staged.docxPath;
 		patch.artifactSha256 = staged.integrity.sha256;
+		stampTaskProgress(patch, {
+			state: "waiting",
+			stage: { key: "human-review", label: "DOCX 已暂存，等待人工审核" },
+			waiting: { reason: "human-review", message: "请逐页检查并确认审核", actionLabel: "去审核" }
+		}, new Date().toISOString());
 		const report = await this.transit("reports", reportId, patch);
 		// DOCX 暂存与人工审核不依赖 PDF；预览失败只记录独立错误，登记结果仍要返回。
 		try{await officePdf(this, 'reports', reportId);}catch(error){
@@ -443,7 +464,13 @@ export const readingReportsMethods = {
 		const report = this.table("reports").get(reportId);
 		if (report === undefined) throw new Error(`reading report '${reportId}' not found`);
 		if (!report.paperCardPath) throw new Error(`reading report '${reportId}' has no paper-card; complete it first`);
-		await this.transit("reports", reportId, { status: "under-review", progress: "running lightweight self-check; human review remains available" });
+		const checking = { status: "under-review", progress: "running lightweight self-check; human review remains available" };
+		stampTaskProgress(checking, {
+			state: "waiting",
+			stage: { key: "self-check", label: "正在自动自查（人工审核仍可进行）" },
+			waiting: { reason: "human-review", message: "产物已暂存，可人工审核", actionLabel: "去审核" }
+		}, new Date().toISOString());
+		await this.transit("reports", reportId, checking);
 		const cardText = await readFile(report.paperCardPath, "utf8");
 		const declaredMode = cardText.match(/locator[ _-]*mode[^\n]*(page-grounded|structure-grounded|source-limited)/i)?.[1]?.toLowerCase();
 		const mode = locatorMode ?? declaredMode ?? report.locatorMode;
@@ -455,21 +482,33 @@ export const readingReportsMethods = {
 				? await this.requireService('ibmDocuments').auditPaperCard({ card: report.paperCardPath, bundle: bundlePath, locatorMode: mode, report: reportOut }, this.executor)
 				: await auditReadingNote({ cardPath: report.paperCardPath, bundlePath, locatorMode: mode, noteRequirements: report.noteRequirements, reportPath: reportOut });
 		} catch (error) {
-			return await this.transit("reports", reportId, {
+			const unavailable = {
 				status: "under-review",
 				progress: "self-check unavailable; awaiting human review",
 				auditReportPath: reportOut,
 				audit: { ok: false, errors: 0, warnings: 1, summary: `自查未完成：${error.message}` },
 				error: undefined
-			});
+			};
+			stampTaskProgress(unavailable, {
+				state: "waiting",
+				stage: { key: "human-review", label: "自查不可用，等待人工审核" },
+				waiting: { reason: "human-review", message: "请人工检查产物", actionLabel: "去审核" }
+			}, new Date().toISOString());
+			return await this.transit("reports", reportId, unavailable);
 		}
-		const next = await this.transit("reports", reportId, {
+		const afterCheck = {
 			status: "under-review",
 			progress: result.ok ? "self-check completed; awaiting human review" : `self-check found ${result.errors} issue(s); awaiting human review`,
 			locatorMode: mode,
 			auditReportPath: reportOut,
 			audit: { ok: result.ok, errors: result.errors, warnings: result.warnings, summary: result.summary }
-		});
+		};
+		stampTaskProgress(afterCheck, {
+			state: "waiting",
+			stage: { key: "human-review", label: result.ok ? "自查完成，等待人工审核" : `自查发现 ${result.errors} 个问题，等待人工审核` },
+			waiting: { reason: "human-review", message: "请逐页检查并确认审核", actionLabel: "去审核" }
+		}, new Date().toISOString());
+		const next = await this.transit("reports", reportId, afterCheck);
 		await this.recordProvenance({
 			projectId: report.projectId,
 			kind: "reading-report",
@@ -491,12 +530,18 @@ export const readingReportsMethods = {
 		if (!["approved", "rejected"].includes(decision)) throw new Error("review decision must be approved or rejected");
 		const staged = await this.materializeReadingDocx(report, report.docxPath);
 		const reviewedAt = new Date().toISOString();
-		return await this.transit("reports", reportId, {
+		const reviewed = {
 			status: decision === "approved" ? "succeeded" : "failed",
 			progress: decision === "approved" ? "human review approved" : "returned for revision",
 			artifactSha256: staged.integrity.sha256,
 			review: { status: decision, note: note?.trim() || undefined, reviewedAt, reviewer, artifactSha256: staged.integrity.sha256 }
+		};
+		stampTaskProgress(reviewed, {
+			state: decision === "approved" ? "succeeded" : "failed",
+			stage: { key: decision === "approved" ? "done" : "failed", label: decision === "approved" ? "精读报告审核通过" : "精读报告已退回" },
+			error: decision === "approved" ? undefined : { code: "review-rejected", message: note?.trim() || "人工审核退回", retryable: true, at: reviewedAt }
 		}, reviewedAt);
+		return await this.transit("reports", reportId, reviewed, reviewedAt);
 	},
 
 

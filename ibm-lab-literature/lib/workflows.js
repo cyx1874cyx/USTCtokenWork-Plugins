@@ -36,6 +36,8 @@ import {pdfIntakeMethods} from './tasks/pdf-intake.js';
 import {readingDedupMethods} from './tasks/reading-dedup.js';
 import {annotationMethods} from './tasks/annotations.js';
 import {ensureDefaultProjectLiteratureSamples} from './sample-entries.js';
+import { ProgressLedger } from './progress/ledger.js';
+import { progressMethods } from './progress/methods.js';
 
 
 export { labTasksDomainSpec } from "dsh-lab-agent/core-domain";
@@ -78,6 +80,8 @@ export class LabLiteratureTasksService extends Service {
 		this.projectsRoot = ctx.ibmCore.projectsRoot;
 		// 课题创建后自动启用的科研 Agent 预设（preset id = preset 目录名）。
 		this.researchPreset = config.researchPreset ?? "lab-research";
+		// B1：项目级任务进度账本（任务行仍是事实来源）。
+		this.progressLedger = new ProgressLedger();
 	}
 
 
@@ -234,6 +238,6 @@ export class LabLiteratureTasksService extends Service {
 
 }
 
-Object.assign(LabLiteratureTasksService.prototype, projectsMethods, literatureMethods, wechatMethods, readingReportsMethods, presentationsMethods, provenanceMethods, stagingMethods, entryAdminMethods, reviewMethods, organizationMethods, readerMethods, pdfIntakeMethods,readingDedupMethods,annotationMethods,literatureReviewMethods);
+Object.assign(LabLiteratureTasksService.prototype, projectsMethods, literatureMethods, wechatMethods, readingReportsMethods, presentationsMethods, provenanceMethods, stagingMethods, entryAdminMethods, reviewMethods, organizationMethods, readerMethods, pdfIntakeMethods,readingDedupMethods,annotationMethods,literatureReviewMethods,progressMethods);
 
 export default LabLiteratureTasksService;

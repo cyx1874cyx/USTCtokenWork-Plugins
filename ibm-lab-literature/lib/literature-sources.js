@@ -553,10 +553,10 @@ export class LabLiteratureSourcesService extends Service {
 		return { connection: this.connectionStatus(source, updated) };
 	}
 
-	listDownloads({ sourceId, limit = 20 } = {}) {
+	listDownloads({ sourceId, projectId, limit = 20 } = {}) {
 		const jobs = [...this.downloadTable.keys()]
 			.map((key) => this.downloadTable.get(key))
-			.filter((job) => job && (!sourceId || job.sourceId === sourceId))
+			.filter((job) => job && (!sourceId || job.sourceId === sourceId) && (!projectId || job.projectId === projectId))
 			.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 			.slice(0, Math.max(1, Math.min(Number(limit) || 20, 100)))
 			.map(({ filePath, ...job }) => ({ ...job, downloadUrl: job.state === "completed" ? `/api/lab-literature-download?id=${encodeURIComponent(job.id)}` : undefined }));
@@ -566,18 +566,28 @@ export class LabLiteratureSourcesService extends Service {
 	async updateDownload(id, patch) {
 		const previous = this.downloadTable.get(id);
 		if (!previous) throw new Error(`全文任务 '${id}' 不存在`);
-		const row = literatureDownloadSchema.parse({ ...previous, ...patch, updatedAt: now() });
+		const timestamp = now();
+		const row = literatureDownloadSchema.parse({
+			...previous,
+			...patch,
+			updatedAt: timestamp,
+			lastProgressAt: timestamp,
+			heartbeatAt: timestamp,
+			startedAt: previous.startedAt ?? (patch.state && !["queued", "cancelled"].includes(patch.state) ? timestamp : undefined),
+			finishedAt: DOWNLOAD_TERMINAL.has(patch.state ?? previous.state) ? (previous.finishedAt ?? timestamp) : undefined
+		});
 		await this.downloadTable.put(id, row);
 		if (row.sourceId) this.statusCache.delete(row.sourceId);
 		return row;
 	}
 
-	async queueDownload({ identifier, sourceId } = {}) {
+	async queueDownload({ identifier, sourceId, projectId } = {}) {
 		const normalized = normalizePaperIdentifier(identifier);
 		if (sourceId) requireLiteratureSource(sourceId);
 		const timestamp = now();
 		const job = literatureDownloadSchema.parse({
 			id: randomUUID(),
+			projectId: projectId ? String(projectId) : undefined,
 			identifier: normalized.identifier,
 			doi: normalized.doi,
 			sourceId,
@@ -585,7 +595,9 @@ export class LabLiteratureSourcesService extends Service {
 			message: "已进入全文获取队列；将先检查开放获取版本",
 			landingUrl: normalized.landingUrl,
 			createdAt: timestamp,
-			updatedAt: timestamp
+			updatedAt: timestamp,
+			lastProgressAt: timestamp,
+			heartbeatAt: timestamp
 		});
 		await this.downloadTable.put(job.id, job);
 		this.downloadQueue.push(job.id);

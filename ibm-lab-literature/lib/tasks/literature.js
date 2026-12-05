@@ -24,6 +24,7 @@ import {
 	readingReportSchema
 } from "dsh-lab-agent/task-models";
 import { cleanStringList, inferredPublicationYear, isPathInside, normalizeJournalShortCitation } from "./shared.js";
+import { stampTaskProgress } from "../progress/model.js";
 
 
 function cleanSearchPaper(record) {
@@ -249,6 +250,11 @@ export const literatureMethods = {
 			createdAt: prior?.createdAt ?? now,
 			updatedAt: now
 		});
+		stampTaskProgress(run, {
+			state: "running",
+			stage: { key: "searching", label: `正在检索 ${selectedSources.join(" / ")}` },
+			startedAt: prior?.taskProgress?.startedAt ?? now
+		}, now);
 		await this.table("searches").put(id, run);
 		try {
 			const results = await this.searchPublications(query, { sources: selectedSources, limit: limit ?? 10, sort: sort ?? "relevance_score", yearFrom, mailto, oaOnly });
@@ -268,17 +274,28 @@ export const literatureMethods = {
 				identifier: queries.length === 1 ? meta.identifier : undefined,
 				updatedAt: new Date().toISOString()
 			});
+			stampTaskProgress(next, {
+				state: "succeeded",
+				stage: { key: "done", label: "检索完成" },
+				error: undefined
+			}, next.updatedAt);
 			await this.table("searches").put(id, next);
 			await this.recordProvenance({ projectId, kind: "search", runId: id, inputs: { queries, sources: next.sources, limit, sort, yearFrom, oaOnly }, model });
 			return next;
 		} catch (error) {
-			await this.table("searches").put(id, literatureSearchRunSchema.parse({
+			const failed = literatureSearchRunSchema.parse({
 				...run,
 				status: prior?.results?.length ? "succeeded" : "failed",
 				error: error.message,
 				progress: prior?.results?.length ? `${prior.results.length} references; latest query failed` : "failed",
 				updatedAt: new Date().toISOString()
-			}));
+			});
+			stampTaskProgress(failed, {
+				state: failed.status === "succeeded" ? "succeeded" : "failed",
+				stage: { key: failed.status === "succeeded" ? "done" : "failed", label: failed.status === "succeeded" ? "检索完成（最近一轮失败）" : "检索失败" },
+				error: { code: "search-failed", message: error.message, retryable: true, at: failed.updatedAt }
+			}, failed.updatedAt);
+			await this.table("searches").put(id, failed);
 			throw error;
 		}
 	},
@@ -621,24 +638,42 @@ export const literatureMethods = {
 		await this.ctx.ibmCore.commitSourceBundle(bundle);
 		let prepared;
 		try {
-			await this.transit("bundles", id, { status: "running", progress: "preparing source bundle" });
+			const preparing = { status: "running", progress: "preparing source bundle" };
+			stampTaskProgress(preparing, {
+				state: "running",
+				stage: { key: "prepare-paper", label: "正在生成文献结构化数据" },
+				startedAt: bundle.taskProgress?.startedAt ?? now
+			}, now);
+			await this.transit("bundles", id, preparing);
 			await mkdir(entryLayout.entryDir, { recursive: true });
 			const output = join(entryLayout.entryDir, `${id}-source_bundle.json`);
 			const sourceMap = await this.executor.preparePaper(inputPath, output, { renderDir });
-			const next = await this.transit("bundles", id, {
+			const succeeded = {
 				status: "succeeded",
 				progress: "source bundle ready",
 				sourceMapPath: output,
 				acquisitionStatus: "ready",
 				locatorMode: sourceMap.locator_mode ?? (sourceMapPath ? "structure-grounded" : "page-grounded")
-			});
+			};
+			stampTaskProgress(succeeded, {
+				state: "succeeded",
+				stage: { key: "done", label: "文献结构化数据就绪" },
+				error: undefined
+			}, new Date().toISOString());
+			const next = await this.transit("bundles", id, succeeded);
 			for (const report of this.listReadingReports(projectId).filter((row) => row.bundleId === id && !row.paperCardPath)) {
 				await this.table("reports").put(report.id, readingReportSchema.parse({ ...report, locatorMode: next.locatorMode, updatedAt: new Date().toISOString() }));
 			}
 			await this.recordProvenance({ projectId, kind: "source-bundle", runId: id, inputs: { input: inputSha256, pdf: pdfSha256, title }, model });
 			prepared = next;
 		} catch (error) {
-			await this.transit("bundles", id, { status: "failed", error: error.message, progress: "failed" });
+			const failed = { status: "failed", error: error.message, progress: "failed" };
+			stampTaskProgress(failed, {
+				state: "failed",
+				stage: { key: "failed", label: "文献结构化数据生成失败" },
+				error: { code: "prepare-paper-failed", message: error.message, retryable: true, at: new Date().toISOString() }
+			}, new Date().toISOString());
+			await this.transit("bundles", id, failed);
 			throw error;
 		}
 		await this.ensureReadingEntry(projectId, id);

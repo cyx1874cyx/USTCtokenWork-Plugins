@@ -124,15 +124,20 @@ export const readerMethods={
   bundle=await this.ensureBundleEntryLayout(bundle);const id=improved?'translation-'+randomUUID():prior?.id??'translation-'+randomUUID(),directory=improved?join(bundle.entryDir,'translations',id):prior?.directory??join(bundle.entryDir,'translations',id);
   await mkdir(directory,{recursive:true});await writeFile(join(directory,'original.pdf'),file.buffer);
   if(improved){await this.translationRead({...request,translationId:prior.id,limit:1});const bytes=await readFile(join(prior.directory,'reader.json'));await atomicJson(join(directory,'draft.json'),{translations:JSON.parse(bytes).translations});}
-  const row={...(improved?{}:prior),id,kind,sourceSha256,directory,status:'queued',stage:'等待 Agent 开始翻译',createdAt:improved?now():prior?.createdAt??now(),updatedAt:now(),error:undefined};
+  const row={...(improved?{}:prior),id,kind,sourceSha256,directory,status:'queued',stage:'等待 Agent 开始翻译',createdAt:improved?now():prior?.createdAt??now(),updatedAt:now(),error:undefined,finishedAt:undefined};
   await this.translationStore(bundle,row);let readyToCompose=false;
   try{const draft=JSON.parse(await readFile(join(directory,'draft.json'),'utf8'));readyToCompose=draft.blocks?.some(translatable)&&draft.blocks.filter(translatable).every(b=>draft.translations?.[b.id]?.zh&&!needsReview(draft,b));}catch{}
   return {translation:publicTranslation(row),reused:false,readyToCompose:Boolean(readyToCompose)};
  });},
  async translationStore(bundle,row){
   if(row.status!=='failed')row={...row,error:undefined,...(row.status==='paused'?{}:{failureKind:undefined})};
+  const at=now();
+  const previous=(bundle.translations??[]).find(x=>x.id===row.id);
+  row={...row,heartbeatAt:at,lastProgressAt:at,startedAt:row.startedAt??previous?.startedAt??(row.status==='running'?at:undefined)};
+  if(['completed','failed','cancelled'].includes(row.status))row.finishedAt=row.finishedAt??at;
+  else row={...row,finishedAt:undefined};
   const fresh=this.table('bundles').get(bundle.id);if(!fresh)throw Error('文献已被删除');
-  await this.table('bundles').put(bundle.id,paperSourceBundleSchema.parse({...fresh,translations:[...(fresh.translations??[]).filter(x=>x.id!==row.id),row],updatedAt:now()}));
+  await this.table('bundles').put(bundle.id,paperSourceBundleSchema.parse({...fresh,translations:[...(fresh.translations??[]).filter(x=>x.id!==row.id),row],updatedAt:at}));
   const status=row.status==='paused'?'waiting':row.status;
   this.ctx.ibmCore.activity.update('translation:'+row.id,{projectId:bundle.projectId,kind:'translation',label:'文献全文翻译',status,stage:row.stage,percent:row.totalBlocks?Math.floor((row.completedBlocks??0)/row.totalBlocks*100):null});
  },
