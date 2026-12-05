@@ -30772,7 +30772,7 @@ function adaptGenericReagentRecord(record2) {
   const spec = text(record2.spec) || fieldValue(record2, /^规格(?:型号)?$/);
   const brand = text(record2.brand) || fieldValue(record2, /^(?:品牌|厂家|生产商)$/);
   const location2 = text(record2.location) || fieldValue(record2, /^(?:位置|存放位置|存储位置|储存位置|库位)$/);
-  const statusText = text(record2.statusText) || fieldValue(record2, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/);
+  const statusText = fieldValue(record2, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/) || text(record2.statusText);
   const quantity = text(record2.quantity) || statusText;
   const used = record2.used === true || isUsedText(statusText, false) || Object.entries(values).some(([label2, value]) => {
     if (!/(?:用完|used|库存|数量|余量|剩余|存量|状态)/i.test(label2)) return false;
