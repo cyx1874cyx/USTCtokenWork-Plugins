@@ -258,7 +258,8 @@ export function summarizeCaptureQueue(rows, now = Date.now(), { recentMs = 30 * 
 	const recent = entries
 		.filter((entry) => entry.terminal && (entry.succeeded || entry.failed) && now - timeOf(entry.updatedAt) <= recentMs)
 		.sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt));
-	if (!active.length && !recent.length) return null;
+	// 单篇任务已经由自己的进度行表达，只有批量（≥2）才额外生成队列汇总。
+	if (active.length + recent.length < 2) return null;
 	const completed = recent.filter((entry) => entry.succeeded).length;
 	const failed = recent.filter((entry) => entry.failed).length;
 	const total = active.length + completed + failed;

@@ -88,8 +88,12 @@ test("summarizeCaptureQueue reports total progress, expiry and recent archive", 
 	assert.equal(queue.recent[0].title, "Paper C");
 	assert.equal(queue.items.length, 2);
 
+	assert.equal(summarizeCaptureQueue([
+		{ task: { id: "x0", status: "failed", error: "无权限", createdAt: "2026-01-01T00:50:00.000Z", updatedAt: "2026-01-01T00:59:00.000Z" }, view: { phase: "failed" } }
+	], now), null, "单篇失败由任务行自己表达");
 	const allFailed = summarizeCaptureQueue([
-		{ task: { id: "x1", status: "failed", error: "无权限", createdAt: "2026-01-01T00:50:00.000Z", updatedAt: "2026-01-01T00:59:00.000Z" }, view: { phase: "failed" } }
+		{ task: { id: "x1", status: "failed", error: "无权限", createdAt: "2026-01-01T00:50:00.000Z", updatedAt: "2026-01-01T00:59:00.000Z" }, view: { phase: "failed" } },
+		{ task: { id: "x2", status: "failed", error: "已过期", createdAt: "2026-01-01T00:51:00.000Z", updatedAt: "2026-01-01T00:58:00.000Z" }, view: { phase: "expired" } }
 	], now);
 	assert.equal(allFailed.state, "failed");
 
