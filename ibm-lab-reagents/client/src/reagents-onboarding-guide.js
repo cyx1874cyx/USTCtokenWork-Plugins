@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { h } from "dsh-lab-agent/client-sdk";
 import {
@@ -47,11 +47,43 @@ export function ReagentsOnboardingGuide({ active, onFinish, onSkip, scopeRef = n
 	}));
 	const cardRef = useRef(null);
 
-	const steps = useMemo(() => {
-		if (!active) return [];
+	// 首次自动启动时，面板 DOM 尚未挂载或仍在加载，渲染期无法判断哪些步骤有目标。
+	// 这里在挂载后计算，并在面板子节点变化（加载态 → 空态/列表）时重新计算。
+	const [steps, setSteps] = useState([]);
+	const recomputeSteps = useCallback(() => {
+		if (!active) {
+			setSteps(prev => (prev.length ? [] : prev));
+			return;
+		}
 		const root = scopeRef?.current ?? null;
-		return resolveReagentsVisibleSteps(selector => Boolean(findVisibleElement(selector, root)));
+		const next = resolveReagentsVisibleSteps(selector => Boolean(findVisibleElement(selector, root)));
+		setSteps(prev => {
+			const same = prev.length === next.length && prev.every((item, idx) => item.id === next[idx].id);
+			return same ? prev : next;
+		});
 	}, [active, scopeRef]);
+
+	useEffect(() => {
+		recomputeSteps();
+		if (!active) return undefined;
+		const root = scopeRef?.current ?? null;
+		if (!root || typeof MutationObserver === "undefined") return undefined;
+		let raf = 0;
+		const observer = new MutationObserver(() => {
+			cancelAnimationFrame(raf);
+			raf = requestAnimationFrame(recomputeSteps);
+		});
+		observer.observe(root, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ["data-reagents-guide", "hidden", "style", "class"]
+		});
+		return () => {
+			cancelAnimationFrame(raf);
+			observer.disconnect();
+		};
+	}, [active, recomputeSteps, scopeRef]);
 
 	useEffect(() => {
 		if (active) setIndex(0);

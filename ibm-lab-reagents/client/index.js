@@ -485,11 +485,40 @@ function ReagentsOnboardingGuide({ active, onFinish, onSkip, scopeRef = null }) 
     height: typeof window !== "undefined" ? window.innerHeight : 800
   }));
   const cardRef = (0, import_react9.useRef)(null);
-  const steps = (0, import_react9.useMemo)(() => {
-    if (!active) return [];
+  const [steps, setSteps] = (0, import_react9.useState)([]);
+  const recomputeSteps = (0, import_react9.useCallback)(() => {
+    if (!active) {
+      setSteps((prev) => prev.length ? [] : prev);
+      return;
+    }
     const root = scopeRef?.current ?? null;
-    return resolveReagentsVisibleSteps((selector) => Boolean(findVisibleElement(selector, root)));
+    const next = resolveReagentsVisibleSteps((selector) => Boolean(findVisibleElement(selector, root)));
+    setSteps((prev) => {
+      const same = prev.length === next.length && prev.every((item, idx) => item.id === next[idx].id);
+      return same ? prev : next;
+    });
   }, [active, scopeRef]);
+  (0, import_react9.useEffect)(() => {
+    recomputeSteps();
+    if (!active) return void 0;
+    const root = scopeRef?.current ?? null;
+    if (!root || typeof MutationObserver === "undefined") return void 0;
+    let raf = 0;
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(recomputeSteps);
+    });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-reagents-guide", "hidden", "style", "class"]
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
+  }, [active, recomputeSteps, scopeRef]);
   (0, import_react9.useEffect)(() => {
     if (active) setIndex(0);
   }, [active]);
