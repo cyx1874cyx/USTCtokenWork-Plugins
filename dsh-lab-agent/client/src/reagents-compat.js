@@ -77,7 +77,7 @@ export function adaptGenericReagentRecord(record) {
 		brand,
 		location,
 		quantity,
-		unit: text(record.unit),
+		unit: text(record.unit) || fieldValue(record, /^(?:单位|计量单位)$/),
 		owner: text(record.owner) || fieldValue(record, /^(?:购买人|负责人)$/),
 		date: text(record.date) || fieldValue(record, /^日期$/),
 		used,
