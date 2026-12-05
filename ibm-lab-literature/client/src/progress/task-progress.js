@@ -176,6 +176,89 @@ function progressSummary(task) {
 	return "";
 }
 
+const TIMELINE_STATUS_LABELS = Object.freeze({
+	done: "已完成",
+	active: "进行中",
+	failed: "失败",
+	skipped: "已跳过",
+	cancelled: "已取消",
+	pending: "待执行"
+});
+
+function countdownText(expiresAt, now) {
+	const expires = timeOf(expiresAt);
+	if (!expires) return "";
+	const left = expires - now;
+	if (left <= 0) return "已过期";
+	const seconds = Math.floor(left / 1000);
+	const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
+	const ss = String(seconds % 60).padStart(2, "0");
+	return `${mm}:${ss}`;
+}
+
+function TaskTimeline({ timeline }) {
+	const phases = Array.isArray(timeline) ? timeline : [];
+	if (!phases.length) return null;
+	return h("div", { className: "ib-task-timeline", role: "list", "aria-label": "任务阶段" },
+		phases.map((phase, index) => h("span", {
+			key: phase.key,
+			className: "ib-task-timeline-chip",
+			"data-status": phase.status,
+			role: "listitem",
+			title: `${phase.label}：${TIMELINE_STATUS_LABELS[phase.status] ?? phase.status}`
+		}, index ? h("i", { "aria-hidden": true }, "›") : null, phase.label))
+	);
+}
+
+function SearchChain({ chain }) {
+	const rows = Array.isArray(chain) ? chain : [];
+	if (!rows.length) return null;
+	return h("div", { className: "ib-task-chain", role: "list", "aria-label": "检索降级链" },
+		rows.map((row) => h("div", { key: row.id, className: "ib-task-chain-row", "data-status": row.status, role: "listitem" },
+			h("span", { className: "ib-task-chain-name" }, row.label),
+			h("span", { className: "ib-task-chain-status" },
+				row.status === "hit"
+					? `命中${Number.isFinite(Number(row.hits)) ? ` ${row.hits} 篇` : ""}${Number.isFinite(Number(row.total)) ? ` · 累计 ${row.total}` : ""}`
+					: row.status === "active" ? "检索中"
+						: row.status === "skipped" ? `跳过：${row.reason ?? row.code ?? "未配置"}`
+							: row.status === "failed" ? `失败：${row.reason ?? row.code ?? ""}`
+								: "待检索")
+		))
+	);
+}
+
+function SubagentList({ agents, now }) {
+	const rows = Array.isArray(agents) ? agents : [];
+	if (!rows.length) return null;
+	return h("div", { className: "ib-task-subagents", role: "list", "aria-label": "并发子智能体" },
+		rows.map((agent) => h("div", { key: agent.id, className: "ib-task-subagent", "data-status": agent.status, role: "listitem" },
+			h("span", { className: "ib-task-subagent-name", title: agent.title }, agent.title),
+			h("span", { className: "ib-task-subagent-step" }, agent.stepLabel ? `${agent.stepLabel} · ${agent.stepStatus ?? ""}`.trim() : agent.status === "failed" ? "执行失败" : "执行中"),
+			agent.error ? h("span", { className: "ib-task-subagent-error", title: agent.error }, agent.error) : null,
+			agent.lastProgressAt ? h("span", { className: "ib-task-subagent-age" }, `${relativeAge(now - (timeOf(agent.lastProgressAt) ?? now))}进展`) : null
+		))
+	);
+}
+
+function QueueDetail({ task, now }) {
+	const items = Array.isArray(task.meta?.items) ? task.meta.items : [];
+	const recent = Array.isArray(task.meta?.recent) ? task.meta.recent : [];
+	const next = task.meta?.nextExpiresAt;
+	return h("div", { className: "ib-task-queue" },
+		items.length ? h("div", { className: "ib-task-queue-items", role: "list", "aria-label": "队列中的捕获任务" },
+			items.map((item) => h("div", { key: item.taskId, className: "ib-task-queue-row", role: "listitem" },
+				h("span", { className: "ib-task-queue-name", title: item.title }, item.title),
+				h("span", null, item.phase === "queued" ? "排队" : item.phase === "waiting-login" ? "待登录" : item.phase === "verification" ? "待人机验证" : item.phase),
+				item.expiresAt ? h("span", { className: "ib-task-queue-expiry" }, `监听 ${countdownText(item.expiresAt, now)}`) : null
+			))) : null,
+		next ? h("div", { className: "ib-task-queue-next" }, `最近一次监听将在 ${countdownText(next, now)} 后过期`) : null,
+		recent.length ? h("div", { className: "ib-task-queue-recent" },
+			h("span", null, "最近归档："),
+			recent.map((item) => h("span", { key: item.taskId, "data-state": item.state, title: item.error ?? "" }, item.title)).reduce((nodes, node) => nodes.length ? [...nodes, "、", node] : [node], []))
+			: null
+	);
+}
+
 function TaskRow({ task, now, actions }) {
 	const state = task.state;
 	const stage = task.stage?.label ?? task.stage?.key ?? "";
@@ -189,6 +272,11 @@ function TaskRow({ task, now, actions }) {
 	const summary = progressSummary(task);
 	const stalled = liveness === "stalled" && ["queued", "running"].includes(state);
 	const metaText = stage || (state === "waiting" ? "等待后续处理" : "正在执行");
+	const batch = task.meta?.batch;
+	const batchText = batch?.total && Number.isInteger(Number(batch.index)) ? `批次 ${Number(batch.index) + 1}/${batch.total}` : "";
+	const roundText = Number.isInteger(Number(task.meta?.round)) ? `第 ${Number(task.meta.round)} 轮` : "";
+	const expiresAt = task.meta?.expiresAt;
+	const listening = expiresAt && !["succeeded", "failed", "cancelled"].includes(state) ? countdownText(expiresAt, now) : "";
 
 	return h("div", { className: "ib-task-progress-item", "data-state": state, "data-liveness": liveness ?? "unknown" },
 		h("div", { className: "ib-task-progress-row" },
@@ -201,14 +289,22 @@ function TaskRow({ task, now, actions }) {
 			h("span", { className: "ib-task-progress-stage", title: metaText }, metaText),
 			h("span", null, elapsedText(task, now)),
 			summary ? h("span", null, summary) : null,
+			batchText ? h("span", null, batchText) : null,
+			roundText ? h("span", null, roundText) : null,
+			listening ? h("span", { title: "文献浏览器监听剩余时间" }, `监听 ${listening}`) : null,
 			state === "running" && !stalled && progressAge > 5000 ? h("span", { title: "最近一次真实进展" }, `${relativeAge(progressAge)}有进展`) : null
 		),
+		h(TaskTimeline, { timeline: task.meta?.timeline }),
+		h(SearchChain, { chain: task.meta?.searchChain }),
+		h(SubagentList, { agents: task.meta?.subagents, now }),
+		task.meta?.queue ? h(QueueDetail, { task, now }) : null,
 		percent !== undefined || indeterminate
 			? h("div", { className: "ib-task-progress-bar", "data-indeterminate": indeterminate ? "true" : "false" },
 				h("i", { style: percent === undefined ? undefined : { width: `${percent}%` } })
 			)
 			: null,
 		waiting ? h("div", { className: "ib-task-progress-wait" }, h("span", null, "等待："), h("span", null, waiting)) : null,
+		task.meta?.previewError ? h("div", { className: "ib-task-progress-wait", title: task.meta.previewError }, h("span", null, "Office 预览失败："), h("span", null, task.meta.previewError)) : null,
 		error ? h("div", { className: "ib-task-progress-error", title: task.error?.code ?? "" }, h("span", null, "失败原因："), h("span", null, error)) : null,
 		actions ? h("div", { className: "ib-task-progress-actions" }, actions) : null
 	);

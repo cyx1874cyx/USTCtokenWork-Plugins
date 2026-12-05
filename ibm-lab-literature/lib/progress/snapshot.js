@@ -11,6 +11,7 @@ import {
 } from "./model.js";
 import {
 	projectCapture,
+	projectCaptureQueue,
 	projectDownload,
 	projectPdfIntake,
 	projectPreparePaper,
@@ -21,6 +22,7 @@ import {
 	projectSearchTask,
 	projectTranslation
 } from "./projections.js";
+import { summarizeCaptureQueue } from "./scenarios.js";
 
 function pushVisible(list, task, now) {
 	if (task && isProgressVisible(task, now)) list.push(task);
@@ -75,10 +77,16 @@ export async function collectProjectTaskProgress(service, projectId, { now = Dat
 
 	try {
 		const capture = service.ctx.get("labCapture");
-		for (const { task, view } of capture?.listTaskViews?.(projectId) ?? []) {
+		const rows = (capture?.listTaskViews?.(projectId) ?? []).map(({ task, view }) => {
 			const bundle = task.bundleId ? bundlesById.get(task.bundleId) : undefined;
-			pushVisible(tasks, projectCapture({ ...task, bundleTitle: bundle?.title }, view, now), now);
+			return { task: { ...task, bundleTitle: bundle?.title }, view };
+		});
+		for (const { task, view } of rows) {
+			pushVisible(tasks, projectCapture(task, view, now), now);
 		}
+		// 队列总进度、下一次监听过期与最近归档：只从同一份任务视图派生，不另建状态。
+		const queue = summarizeCaptureQueue(rows, now);
+		if (queue) pushVisible(tasks, projectCaptureQueue(queue, projectId, now), now);
 	} catch {
 		// 捕获服务未启用时忽略。
 	}

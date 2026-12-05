@@ -49279,6 +49279,33 @@ var taskProgressCss = String.raw`
 .ib-task-progress-btn[data-primary=true]{background:var(--ib-tp-run);border-color:var(--ib-tp-run);color:#fff}
 .ib-task-progress-empty{padding:6px 2px;color:var(--ib-tp-muted);font-size:11px}
 .ib-task-progress-more{padding:2px 2px 0;color:var(--ib-tp-muted);font-size:11px}
+.ib-task-timeline{display:flex;flex-wrap:wrap;align-items:center;gap:2px;font-size:10px;color:var(--ib-tp-muted)}
+.ib-task-timeline-chip{display:inline-flex;align-items:center;gap:2px;border-radius:999px;padding:1px 6px;background:#eef3f0}
+.ib-task-timeline-chip>i{font-style:normal;opacity:.55;margin-right:2px}
+.ib-task-timeline-chip[data-status=done]{color:var(--ib-tp-run)}
+.ib-task-timeline-chip[data-status=active]{color:var(--ib-tp-run);background:#e3f2e9;font-weight:600}
+.ib-task-timeline-chip[data-status=failed]{color:var(--ib-tp-danger);background:#fdeeee}
+.ib-task-timeline-chip[data-status=skipped]{text-decoration:line-through;opacity:.7}
+.ib-task-timeline-chip[data-status=pending]{opacity:.65}
+.ib-task-chain,.ib-task-subagents,.ib-task-queue{display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--ib-tp-muted)}
+.ib-task-chain-row{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-chain-name{flex:0 0 auto;color:var(--ib-tp-ink);font-weight:600}
+.ib-task-chain-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-task-chain-row[data-status=hit] .ib-task-chain-status{color:var(--ib-tp-run)}
+.ib-task-chain-row[data-status=failed] .ib-task-chain-status{color:var(--ib-tp-danger)}
+.ib-task-chain-row[data-status=active] .ib-task-chain-status{color:var(--ib-tp-run)}
+.ib-task-subagent{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-subagent-name{flex:0 1 auto;color:var(--ib-tp-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-task-subagent-step{flex:0 0 auto}
+.ib-task-subagent[data-status=failed] .ib-task-subagent-step{color:var(--ib-tp-danger)}
+.ib-task-subagent-error{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ib-tp-danger)}
+.ib-task-subagent-age{margin-left:auto;flex:0 0 auto}
+.ib-task-queue-row{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-queue-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ib-tp-ink)}
+.ib-task-queue-expiry{flex:0 0 auto;font-variant-numeric:tabular-nums}
+.ib-task-queue-next{color:var(--ib-tp-warn)}
+.ib-task-queue-recent{display:flex;flex-wrap:wrap;gap:2px;line-height:1.5}
+.ib-task-queue-recent span[data-state=failed]{color:var(--ib-tp-danger)}
 @media (max-width:700px){.ib-task-progress[data-variant=panel]{padding:10px}.ib-task-progress-title{white-space:normal}}
 `;
 
@@ -49421,6 +49448,100 @@ function progressSummary(task) {
   if (Number(progress.total) > 0 && Number(progress.completed) >= 0) return `${progress.completed} / ${progress.total}`;
   return "";
 }
+var TIMELINE_STATUS_LABELS = Object.freeze({
+  done: "已完成",
+  active: "进行中",
+  failed: "失败",
+  skipped: "已跳过",
+  cancelled: "已取消",
+  pending: "待执行"
+});
+function countdownText(expiresAt, now) {
+  const expires = timeOf(expiresAt);
+  if (!expires) return "";
+  const left = expires - now;
+  if (left <= 0) return "已过期";
+  const seconds = Math.floor(left / 1e3);
+  const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const ss = String(seconds % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+function TaskTimeline({ timeline }) {
+  const phases = Array.isArray(timeline) ? timeline : [];
+  if (!phases.length) return null;
+  return h(
+    "div",
+    { className: "ib-task-timeline", role: "list", "aria-label": "任务阶段" },
+    phases.map((phase, index) => h("span", {
+      key: phase.key,
+      className: "ib-task-timeline-chip",
+      "data-status": phase.status,
+      role: "listitem",
+      title: `${phase.label}：${TIMELINE_STATUS_LABELS[phase.status] ?? phase.status}`
+    }, index ? h("i", { "aria-hidden": true }, "›") : null, phase.label))
+  );
+}
+function SearchChain({ chain }) {
+  const rows = Array.isArray(chain) ? chain : [];
+  if (!rows.length) return null;
+  return h(
+    "div",
+    { className: "ib-task-chain", role: "list", "aria-label": "检索降级链" },
+    rows.map((row) => h(
+      "div",
+      { key: row.id, className: "ib-task-chain-row", "data-status": row.status, role: "listitem" },
+      h("span", { className: "ib-task-chain-name" }, row.label),
+      h(
+        "span",
+        { className: "ib-task-chain-status" },
+        row.status === "hit" ? `命中${Number.isFinite(Number(row.hits)) ? ` ${row.hits} 篇` : ""}${Number.isFinite(Number(row.total)) ? ` · 累计 ${row.total}` : ""}` : row.status === "active" ? "检索中" : row.status === "skipped" ? `跳过：${row.reason ?? row.code ?? "未配置"}` : row.status === "failed" ? `失败：${row.reason ?? row.code ?? ""}` : "待检索"
+      )
+    ))
+  );
+}
+function SubagentList({ agents, now }) {
+  const rows = Array.isArray(agents) ? agents : [];
+  if (!rows.length) return null;
+  return h(
+    "div",
+    { className: "ib-task-subagents", role: "list", "aria-label": "并发子智能体" },
+    rows.map((agent) => h(
+      "div",
+      { key: agent.id, className: "ib-task-subagent", "data-status": agent.status, role: "listitem" },
+      h("span", { className: "ib-task-subagent-name", title: agent.title }, agent.title),
+      h("span", { className: "ib-task-subagent-step" }, agent.stepLabel ? `${agent.stepLabel} · ${agent.stepStatus ?? ""}`.trim() : agent.status === "failed" ? "执行失败" : "执行中"),
+      agent.error ? h("span", { className: "ib-task-subagent-error", title: agent.error }, agent.error) : null,
+      agent.lastProgressAt ? h("span", { className: "ib-task-subagent-age" }, `${relativeAge(now - (timeOf(agent.lastProgressAt) ?? now))}进展`) : null
+    ))
+  );
+}
+function QueueDetail({ task, now }) {
+  const items = Array.isArray(task.meta?.items) ? task.meta.items : [];
+  const recent = Array.isArray(task.meta?.recent) ? task.meta.recent : [];
+  const next = task.meta?.nextExpiresAt;
+  return h(
+    "div",
+    { className: "ib-task-queue" },
+    items.length ? h(
+      "div",
+      { className: "ib-task-queue-items", role: "list", "aria-label": "队列中的捕获任务" },
+      items.map((item) => h(
+        "div",
+        { key: item.taskId, className: "ib-task-queue-row", role: "listitem" },
+        h("span", { className: "ib-task-queue-name", title: item.title }, item.title),
+        h("span", null, item.phase === "queued" ? "排队" : item.phase === "waiting-login" ? "待登录" : item.phase === "verification" ? "待人机验证" : item.phase),
+        item.expiresAt ? h("span", { className: "ib-task-queue-expiry" }, `监听 ${countdownText(item.expiresAt, now)}`) : null
+      ))
+    ) : null,
+    next ? h("div", { className: "ib-task-queue-next" }, `最近一次监听将在 ${countdownText(next, now)} 后过期`) : null,
+    recent.length ? h(
+      "div",
+      { className: "ib-task-queue-recent" },
+      h("span", null, "最近归档："),
+      recent.map((item) => h("span", { key: item.taskId, "data-state": item.state, title: item.error ?? "" }, item.title)).reduce((nodes, node) => nodes.length ? [...nodes, "、", node] : [node], [])
+    ) : null
+  );
+}
 function TaskRow({ task, now, actions }) {
   const state5 = task.state;
   const stage = task.stage?.label ?? task.stage?.key ?? "";
@@ -49434,6 +49555,11 @@ function TaskRow({ task, now, actions }) {
   const summary = progressSummary(task);
   const stalled = liveness === "stalled" && ["queued", "running"].includes(state5);
   const metaText = stage || (state5 === "waiting" ? "等待后续处理" : "正在执行");
+  const batch = task.meta?.batch;
+  const batchText = batch?.total && Number.isInteger(Number(batch.index)) ? `批次 ${Number(batch.index) + 1}/${batch.total}` : "";
+  const roundText = Number.isInteger(Number(task.meta?.round)) ? `第 ${Number(task.meta.round)} 轮` : "";
+  const expiresAt = task.meta?.expiresAt;
+  const listening = expiresAt && !["succeeded", "failed", "cancelled"].includes(state5) ? countdownText(expiresAt, now) : "";
   return h(
     "div",
     { className: "ib-task-progress-item", "data-state": state5, "data-liveness": liveness ?? "unknown" },
@@ -49451,14 +49577,22 @@ function TaskRow({ task, now, actions }) {
       h("span", { className: "ib-task-progress-stage", title: metaText }, metaText),
       h("span", null, elapsedText(task, now)),
       summary ? h("span", null, summary) : null,
+      batchText ? h("span", null, batchText) : null,
+      roundText ? h("span", null, roundText) : null,
+      listening ? h("span", { title: "文献浏览器监听剩余时间" }, `监听 ${listening}`) : null,
       state5 === "running" && !stalled && progressAge > 5e3 ? h("span", { title: "最近一次真实进展" }, `${relativeAge(progressAge)}有进展`) : null
     ),
+    h(TaskTimeline, { timeline: task.meta?.timeline }),
+    h(SearchChain, { chain: task.meta?.searchChain }),
+    h(SubagentList, { agents: task.meta?.subagents, now }),
+    task.meta?.queue ? h(QueueDetail, { task, now }) : null,
     percent !== void 0 || indeterminate ? h(
       "div",
       { className: "ib-task-progress-bar", "data-indeterminate": indeterminate ? "true" : "false" },
       h("i", { style: percent === void 0 ? void 0 : { width: `${percent}%` } })
     ) : null,
     waiting ? h("div", { className: "ib-task-progress-wait" }, h("span", null, "等待："), h("span", null, waiting)) : null,
+    task.meta?.previewError ? h("div", { className: "ib-task-progress-wait", title: task.meta.previewError }, h("span", null, "Office 预览失败："), h("span", null, task.meta.previewError)) : null,
     error ? h("div", { className: "ib-task-progress-error", title: task.error?.code ?? "" }, h("span", null, "失败原因："), h("span", null, error)) : null,
     actions ? h("div", { className: "ib-task-progress-actions" }, actions) : null
   );
@@ -50169,6 +50303,9 @@ function DatabaseRow({ id, name, value, status, call, projectId, onChange, onSav
     )
   );
 }
+var BATCH_HINT_CSS = `.ib-capture-failures{margin-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--ib-danger,#a33);word-break:break-word}
+.ib-capture-failure{line-height:1.4}
+.ib-capture-recent{margin-top:4px;font-size:11px;opacity:.8;word-break:break-word}`;
 function LitPanel({ projectId, searches, reports, bundles, presentations, call, notify, onRequestArtifact, onOpenConversation, onChanged, headerTarget = null, onHideChat = null, onShowChat = null, onStartSearchChat = null, onStartReviewChat = null, searchRevision, active = true }) {
   const titleByBundle = bundleIndex(bundles);
   const bundleById = bundleRecordIndex(bundles);
@@ -50179,7 +50316,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   (0, import_react22.useEffect)(() => {
     const style = document.createElement("style");
     style.setAttribute("data-ib-task-progress", "");
-    style.textContent = taskProgressCss;
+    style.textContent = taskProgressCss + BATCH_HINT_CSS;
     document.head.append(style);
     return () => style.remove();
   }, []);
@@ -50239,11 +50376,14 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     if (valid.length !== incoming.length) notify("仅支持 PDF、DOCX 文献，其他文件已跳过");
     const queued = valid.map((file) => ({ id: crypto.randomUUID(), file }));
     setPdfUploads((previous) => [...previous, ...queued.map(({ id, file }) => ({ id, name: file.name }))]);
+    const batchId = crypto.randomUUID();
+    let batchIndex = 0;
     for (const { id, file } of queued) {
       let uploadId;
       try {
         const folderId = !["all", "unfiled"].includes(selectedFolder) ? selectedFolder : void 0;
-        const begin = await call("tasks_reading_pdf_upload_begin", { request: { projectId, name: file.name } });
+        const batch = { id: batchId, total: queued.length, index: batchIndex++ };
+        const begin = await call("tasks_reading_pdf_upload_begin", { request: { projectId, name: file.name, batch } });
         uploadId = begin.uploadId;
         const chunkBytes = Math.max(1024 * 1024, Number(begin.chunkBytes) || 4 * 1024 * 1024);
         for (let offset = 0, index = 0; offset < file.size; offset += chunkBytes, index += 1) {
@@ -50273,6 +50413,16 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       }
     }
     if (pdfPicker.current) pdfPicker.current.value = "";
+  };
+  const retryIntake = async (target) => {
+    const bundleId = typeof target === "string" ? target : target?.bundleId;
+    if (!bundleId) return;
+    try {
+      await call("tasks_reading_pdf_retry", { request: { projectId, bundleId } });
+      await onChanged?.();
+    } catch (error) {
+      notify(error.message);
+    }
   };
   const pickLocalFile = (event, bundle, kind) => {
     event.stopPropagation();
@@ -50338,13 +50488,19 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     const taskIds = batchHint?.taskIds;
     if (!taskIds?.length) return void 0;
     let disposed = false, timer;
+    const terminalStatus = /* @__PURE__ */ new Set(["completed", "failed", "expired", "cancelled"]);
+    const terminalPhase = /* @__PURE__ */ new Set(["completed", "failed", "expired", "cancelled", "error", "heartbeat-lost", "orphaned", "window-closed", "stalled", "access-denied", "not-found", "page-error"]);
     const poll = async () => {
       try {
         const result = await call("manual_capture_list", { request: { projectId } });
         if (disposed) return;
         const rows = new Map((result?.tasks ?? []).map((row) => [row.id, row]));
-        const done = taskIds.filter((id) => ["completed", "failed", "expired", "cancelled"].includes(rows.get(id)?.status)).length;
-        setBatchHint((current) => current && current.taskIds === taskIds ? { ...current, completed: done } : current);
+        const mine = taskIds.map((id) => rows.get(id)).filter(Boolean);
+        const done = mine.filter((row) => terminalStatus.has(row.status) || terminalPhase.has(row.view?.phase)).length;
+        const failed = mine.filter((row) => ["failed", "expired"].includes(row.status) || terminalPhase.has(row.view?.phase) && !["completed", "cancelled"].includes(row.view?.phase)).map((row) => ({ taskId: row.id, title: row.bundleTitle || row.fileName || row.id, reason: row.error || row.view?.message || "获取失败" })).slice(0, 5);
+        const recent = mine.filter((row) => row.status === "completed" || row.view?.phase === "completed").map((row) => ({ taskId: row.id, title: row.bundleTitle || row.fileName || row.id })).slice(0, 3);
+        const expiries = mine.filter((row) => !terminalStatus.has(row.status) && !terminalPhase.has(row.view?.phase)).map((row) => Date.parse(row.expiresAt)).filter((value) => Number.isFinite(value) && value > Date.now());
+        setBatchHint((current) => current && current.taskIds === taskIds ? { ...current, completed: done, failed, recent, nextExpiresAt: expiries.length ? new Date(Math.min(...expiries)).toISOString() : void 0 } : current);
         if (done >= taskIds.length) {
           notify(`批量获取结束：${taskIds.length} 篇已处理`);
           void onChanged();
@@ -50361,6 +50517,20 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(timer);
     };
   }, [batchHint?.taskIds, call, onChanged, projectId, notify]);
+  const [hintNow, setHintNow] = (0, import_react22.useState)(Date.now());
+  (0, import_react22.useEffect)(() => {
+    if (!batchHint?.nextExpiresAt) return void 0;
+    const timer = setInterval(() => setHintNow(Date.now()), 1e3);
+    return () => clearInterval(timer);
+  }, [batchHint?.nextExpiresAt]);
+  const hintCountdown = (() => {
+    const expires = Date.parse(batchHint?.nextExpiresAt ?? "");
+    if (!Number.isFinite(expires)) return "";
+    const left = expires - hintNow;
+    if (left <= 0) return "已过期";
+    const seconds = Math.floor(left / 1e3);
+    return String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+  })();
   const pdfDragEvent = (event) => {
     if (!Array.from(event.dataTransfer.types ?? []).includes("Files")) return false;
     event.preventDefault();
@@ -50470,6 +50640,27 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const pendingIntakeReports = filteredReports.filter((report) => ["queued", "running"].includes(bundleById[report.bundleId]?.pdfIntake?.status));
   const readyFilteredReports = filteredReports.filter((report) => !pendingIntakeReports.some((row) => row.id === report.id));
   const uploadingRows = pdfUploads.filter((row) => !row.bundleId || !reports.some((report) => report.bundleId === row.bundleId));
+  const intakeBatch = (() => {
+    let latest = null;
+    for (const bundle of bundles) {
+      const intake = bundle?.pdfIntake, batch = intake?.batch;
+      if (!batch?.id) continue;
+      const at = Date.parse(batch.at ?? intake.updatedAt ?? 0) || 0;
+      if (!latest || at > latest.at) latest = { id: batch.id, total: Number(batch.total) || 0, at };
+    }
+    if (!latest) return null;
+    const rows = [];
+    for (const bundle of bundles) {
+      const intake = bundle?.pdfIntake;
+      if (intake?.batch?.id !== latest.id) continue;
+      rows.push({ id: bundle.id, bundleId: bundle.id, name: intake.originalFileName || bundle.title || bundle.id, status: intake.status, error: intake.error });
+    }
+    const done = rows.filter((row) => row.status === "completed").length;
+    const failed = rows.filter((row) => ["failed", "rejected"].includes(row.status));
+    const active2 = rows.filter((row) => ["queued", "running"].includes(row.status)).length;
+    if (!active2 && (!failed.length || Date.now() - latest.at > 2 * 60 * 60 * 1e3)) return null;
+    return { id: latest.id, total: latest.total, done, failed, active: active2 };
+  })();
   const readingInteraction = useReadingInteractions2({ projectId, reports: readingReports, visibleReports: filteredReports, bundles: bundleById, root: literatureRoot, call, notify, onChanged, onContextMenu: setEntryMenu, setFolder: setSelectedFolder, onLocate: (report) => {
     if (report) setLocateRequest({ bundleId: report.bundleId, nonce: crypto.randomUUID() });
   } });
@@ -51579,9 +51770,22 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
             h(
               "div",
               { className: "ib-capture-head" },
-              h("div", { className: "ib-capture-label" }, `批量获取正文：已完成 ${batchHint.completed}/${batchHint.total}（点击扩展图标可查看队列并跳过无法获取的文献）`),
+              h("div", { className: "ib-capture-label" }, `批量获取正文：已完成 ${batchHint.completed}/${batchHint.total}${batchHint.nextExpiresAt ? ` · 监听剩余 ${hintCountdown}` : ""}${batchHint.failed?.length ? ` · 失败 ${batchHint.failed.length}` : ""}（点击扩展图标可查看队列并跳过无法获取的文献）`),
               h("button", { className: "ib-capture-stop", onClick: () => setBatchHint(null) }, "关闭提示")
-            )
+            ),
+            batchHint.failed?.length ? h("div", { className: "ib-capture-failures" }, batchHint.failed.map((row) => h("div", { key: row.taskId, className: "ib-capture-failure" }, `${row.title}：${row.reason}`))) : null,
+            batchHint.recent?.length ? h("div", { className: "ib-capture-recent" }, "最近归档：" + batchHint.recent.map((row) => row.title).join("、")) : null
+          ) : null,
+          intakeBatch ? h(
+            "div",
+            { className: "ib-capture-hint", "data-tone": intakeBatch.active || intakeBatch.failed.length ? "waiting" : "complete", role: "status" },
+            h(
+              "div",
+              { className: "ib-capture-head" },
+              h("div", { className: "ib-capture-label" }, `批量入库：已完成 ${intakeBatch.done}/${intakeBatch.total}${intakeBatch.active ? `，正在识别 ${intakeBatch.active} 篇` : ""}${intakeBatch.failed.length ? `，失败 ${intakeBatch.failed.length} 篇` : ""}`),
+              intakeBatch.failed.length ? h("button", { className: "ib-capture-stop", onClick: () => intakeBatch.failed.forEach((row) => void retryIntake(row.bundleId)) }, "重试失败项") : null
+            ),
+            intakeBatch.failed.length ? h("div", { className: "ib-capture-failures" }, intakeBatch.failed.map((row) => h("div", { key: row.id, className: "ib-capture-failure" }, `${row.name}：${row.error || (row.status === "rejected" ? "非论文文件" : "识别失败")}`))) : null
           ) : null,
           uploadingRows.length || pendingIntakeReports.length ? h("div", { className: "ib-lit-list ib-lit-cards" }, [...uploadingRows.map((row) => h("div", { key: "upload-" + row.id, className: "ib-lit-card ib-lit-card-loading", role: "status", "aria-busy": "true" }, h("span", { className: "ib-lit-loading-spinner" }, h(SpinSvg, null)), h("div", { className: "ib-lit-card-copy" }, h("b", { className: "ib-lit-title" }, row.name), h("div", { className: "ib-lit-meta" }, "正在上传…")))), ...pendingIntakeReports.map((report) => {
             const bundle = bundleById[report.bundleId] || {};
