@@ -30734,11 +30734,12 @@ var USED_TEXT = /(?:已?用完|没了|没有了|耗尽|缺货)/;
 function text(value) {
   return String(value ?? "").trim();
 }
-function isUsedText(value) {
+function isUsedText(value, allowBooleanMark = false) {
   const raw = text(value);
   if (!raw) return false;
   if (/未用完|没用完/.test(raw)) return false;
-  return USED_MARK.test(raw) || USED_TEXT.test(raw);
+  if (USED_TEXT.test(raw)) return true;
+  return allowBooleanMark && USED_MARK.test(raw);
 }
 function findPair(record2, pattern) {
   const values = record2?.values && typeof record2.values === "object" ? record2.values : {};
@@ -30773,7 +30774,10 @@ function adaptGenericReagentRecord(record2) {
   const location2 = text(record2.location) || fieldValue(record2, /^(?:位置|存放位置|存储位置|储存位置|库位)$/);
   const statusText = text(record2.statusText) || fieldValue(record2, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/);
   const quantity = text(record2.quantity) || statusText;
-  const used = record2.used === true || isUsedText(statusText) || Object.entries(values).some(([label2, value]) => /用完|库存|余量|状态/.test(label2) && isUsedText(value));
+  const used = record2.used === true || isUsedText(statusText, false) || Object.entries(values).some(([label2, value]) => {
+    if (!/(?:用完|used|库存|数量|余量|剩余|存量|状态)/i.test(label2)) return false;
+    return isUsedText(value, /用完|used/i.test(label2));
+  });
   const casAsDate = record2.casAsDate === true || hasDateNote(record2, /^CAS(?:号)?$/i);
   const kind = text(record2.kind) || text(record2.sourceId) || "";
   return {

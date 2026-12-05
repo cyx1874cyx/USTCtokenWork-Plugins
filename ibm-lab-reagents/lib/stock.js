@@ -7,11 +7,12 @@ const UNIT = /(瓶|盒|支|包|管|袋|个|桶|罐|片|板|块|套|卷|毫升|�
 const STOCK_KEY = /(?:数量|库存|余量|剩余|存量|qty|quantity|stock|remain|count)/i;
 const STATUS_KEY = /(?:状态|用完|used|status)/i;
 
-export function isUsedText(value) {
+export function isUsedText(value, allowBooleanMark = false) {
 	const raw = String(value ?? "").trim();
 	if (!raw) return false;
 	if (/未用完|没用完/.test(raw)) return false;
-	return USED_MARK.test(raw) || USED_TEXT.test(raw);
+	if (USED_TEXT.test(raw)) return true;
+	return allowBooleanMark && USED_MARK.test(raw);
 }
 
 export function parseQuantity(value) {
@@ -27,12 +28,21 @@ export function parseQuantity(value) {
 
 function candidateTexts(values, statusText, statusColumn) {
 	const list = [];
-	if (statusText) list.push(statusText);
-	if (statusColumn && values?.[statusColumn]) list.push(values[statusColumn]);
+	const push = (value, allowBoolean) => {
+		const raw = String(value ?? "").trim();
+		if (raw) list.push({ text: raw, allowBoolean });
+	};
+	if (statusText) push(statusText, /用完|used/i.test(String(statusColumn || "")));
+	if (statusColumn && values?.[statusColumn]) push(values[statusColumn], /用完|used/i.test(String(statusColumn)));
 	for (const [label, value] of Object.entries(values || {})) {
-		if (STOCK_KEY.test(label) || STATUS_KEY.test(label)) list.push(value);
+		if (STOCK_KEY.test(label) || STATUS_KEY.test(label)) push(value, /用完|used/i.test(label));
 	}
-	return [...new Set(list.map(item => String(item ?? "").trim()).filter(Boolean))];
+	const seen = new Set();
+	return list.filter(item => {
+		if (seen.has(item.text)) return false;
+		seen.add(item.text);
+		return true;
+	});
 }
 
 /**
@@ -45,11 +55,11 @@ function candidateTexts(values, statusText, statusColumn) {
 export function classifyStock({ statusText = "", values = {}, statusColumn = "", threshold = 1 } = {}) {
 	const limit = Number.isFinite(Number(threshold)) && Number(threshold) >= 0 ? Number(threshold) : 1;
 	const texts = candidateTexts(values, statusText, statusColumn);
-	for (const text of texts) {
-		if (isUsedText(text)) return { level: "empty", value: 0, unit: "" };
+	for (const item of texts) {
+		if (isUsedText(item.text, item.allowBoolean)) return { level: "empty", value: 0, unit: "" };
 	}
-	for (const text of texts) {
-		const parsed = parseQuantity(text);
+	for (const item of texts) {
+		const parsed = parseQuantity(item.text);
 		if (!parsed) continue;
 		if (parsed.value <= 0) return { level: "empty", value: parsed.value, unit: parsed.unit };
 		if (parsed.value <= limit) return { level: "low", value: parsed.value, unit: parsed.unit };
