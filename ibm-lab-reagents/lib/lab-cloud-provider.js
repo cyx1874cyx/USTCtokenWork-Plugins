@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { request as httpsRequest } from "node:https";
 import { join } from "node:path";
 import { checkServerIdentity } from "node:tls";
+import { classifyStock } from "./stock.js";
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const MATCH_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -64,7 +65,7 @@ export function validateCloudEndpoint(rawUrl) {
 	return value;
 }
 
-function normalizeCloudRecord(row, index) {
+function normalizeCloudRecord(row, index, lowStockThreshold = 1) {
 	const values = row?.values && typeof row.values === "object" ? row.values : {};
 	const fields = Array.isArray(row?.fields)
 		? row.fields.map(field => ({ label: String(field?.label ?? ""), value: String(field?.value ?? ""), ...(field?.note ? { note: String(field.note) } : {}) }))
@@ -73,6 +74,8 @@ function normalizeCloudRecord(row, index) {
 		? row.badges.map(b => (typeof b === "string" ? { label: "", value: b } : { label: String(b?.label ?? ""), value: String(b?.value ?? "") })).filter(b => b.value)
 		: [];
 	const id = String(row?.id ?? `cloud-${index + 1}`);
+	const statusText = String(row?.statusText || row?.status || row?.quantity || "");
+	const stock = classifyStock({ statusText, values, threshold: lowStockThreshold });
 	return {
 		id,
 		stableKey: String(row?.stableKey || `cloud:${id}`),
@@ -85,7 +88,10 @@ function normalizeCloudRecord(row, index) {
 		subtitle: String(row?.subtitle || ""),
 		badges,
 		location: String(row?.location || ""),
-		statusText: String(row?.statusText || row?.status || row?.quantity || ""),
+		statusText,
+		stockLevel: String(row?.stockLevel || stock.level),
+		stockValue: row?.stockValue !== undefined ? row.stockValue : stock.value,
+		stockUnit: String(row?.stockUnit || stock.unit || ""),
 		fields,
 		values
 	};
@@ -158,10 +164,13 @@ function normalizeCloudSource(item) {
 }
 
 export class LabCloudProvider {
-	constructor(root, { fetchImpl = fetch, directRequest } = {}) {
+	constructor(root, { fetchImpl = fetch, directRequest, lowStockThreshold = 1 } = {}) {
 		this.root = root;
 		this.configPath = join(root, "cloud-config.json");
 		this.fetchImpl = fetchImpl;
+		this.lowStockThreshold = Number.isFinite(Number(lowStockThreshold)) && Number(lowStockThreshold) >= 0
+			? Number(lowStockThreshold)
+			: 1;
 		this.directRequest = typeof directRequest === "function" ? directRequest : requestViaDirectIp;
 		this.allowDirectFallback = typeof directRequest === "function" || fetchImpl === globalThis.fetch;
 		this.preferDirect = false;
@@ -326,7 +335,7 @@ export class LabCloudProvider {
 		}
 	}
 
-	async search({ userName, sub, userId, email, affiliation, query = "", sourceId = "", filters = {}, offset = 0, limit = 50, ids } = {}) {
+	async search({ userName, sub, userId, email, affiliation, query = "", sourceId = "", filters = {}, stockLevel = "", offset = 0, limit = 50, ids } = {}) {
 		const startVersion = this._configVersion;
 		const auth = await this.matchUser({ userName, sub, userId, email, affiliation });
 		if (!auth.configured) throw new Error("尚未配置实验室云端库存服务器地址");
@@ -356,6 +365,7 @@ export class LabCloudProvider {
 				query: String(query || "").slice(0, 300),
 				sourceId: String(sourceId || "").trim() || undefined,
 				filters: filters && typeof filters === "object" ? filters : {},
+				stockLevel: String(stockLevel || "").trim() || undefined,
 				ids: Array.isArray(ids) ? ids : undefined,
 				offset: Math.max(0, Math.floor(Number(offset) || 0)),
 				limit: Math.max(1, Math.min(100, Number(limit) || 50))
@@ -366,7 +376,14 @@ export class LabCloudProvider {
 			throw new Error(`实验室云端库存检索失败：HTTP ${response.status}`);
 		}
 		const payload = await response.json();
-		const records = Array.isArray(payload?.records) ? payload.records.map(normalizeCloudRecord) : [];
+		const rawRecords = Array.isArray(payload?.records) ? payload.records : [];
+		const requestedStock = String(stockLevel || "").trim();
+		// 旧版服务端不会识别 stockLevel：记录里也没有 stockLevel 字段。此时必须显式提示，
+		// 不能返回未筛选的结果，否则“低库存”等筛选会展示正常/用尽条目。
+		if (requestedStock && rawRecords.length > 0 && rawRecords.every(row => !row || row.stockLevel === undefined || row.stockLevel === null || row.stockLevel === "")) {
+			throw new Error("当前实验室库存服务器版本不支持库存状态筛选，请升级服务器后重试");
+		}
+		const records = rawRecords.map((row, index) => normalizeCloudRecord(row, index, this.lowStockThreshold));
 		return {
 			mode: "cloud",
 			labName: String(payload?.labName || auth.labName),
