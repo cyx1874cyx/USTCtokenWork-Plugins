@@ -195,7 +195,13 @@ export const pdfIntakeMethods = {
  async pdfIntakeStore(bundleId, patch) {
   const bundle = this.table('bundles').get(bundleId);
   if (!bundle?.pdfIntake) throw Error('文献导入任务不存在');
-  const next = paperSourceBundleSchema.parse({ ...bundle, pdfIntake: { ...bundle.pdfIntake, ...patch, updatedAt: stamp() }, updatedAt: stamp() });
+  const at = stamp();
+  const previous = bundle.pdfIntake;
+  const pdfIntake = { ...previous, ...patch, updatedAt: at, lastProgressAt: at, heartbeatAt: at };
+  if (!pdfIntake.startedAt && pdfIntake.status === 'running') pdfIntake.startedAt = at;
+  if (patch.status && ['queued', 'running'].includes(patch.status)) pdfIntake.finishedAt = undefined;
+  if (['completed', 'failed', 'rejected'].includes(pdfIntake.status) && !pdfIntake.finishedAt) pdfIntake.finishedAt = at;
+  const next = paperSourceBundleSchema.parse({ ...bundle, pdfIntake, updatedAt: at });
   await this.ctx.ibmCore.commitSourceBundle(next);
   this.ctx.ibmCore.activity.update('pdf-intake:' + bundleId, { projectId: bundle.projectId, kind: 'reading', label: '文献信息识别', status: next.pdfIntake.status, stage: next.pdfIntake.stage, percent: null });
   return this.table('bundles').get(bundleId);

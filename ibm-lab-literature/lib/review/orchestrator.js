@@ -98,6 +98,17 @@ function touchProgress(...rows) {
 	return at;
 }
 
+/** B1：综述任务行的心跳；终态同时记 finishedAt。 */
+function touchReview(review, terminalState) {
+	if (!review) return;
+	const at = new Date().toISOString();
+	review.startedAt ??= at;
+	review.lastProgressAt = at;
+	review.heartbeatAt = at;
+	if (["completed", "cancelled", "failed"].includes(terminalState)) review.finishedAt = at;
+	return at;
+}
+
 function latestRunOf(raw, workPackageId) {
 	return Object.values(raw.workerRuns)
 		.filter(run => run.workPackageId === workPackageId)
@@ -213,6 +224,7 @@ export const reviewOrchestratorMethods = {
 			review.runStatus = "running";
 			review.phase = activeWorkPackages(raw, reviewId).length > 0 ? "searching" : "planning";
 			review.blockedReason = null;
+			touchReview(review);
 			if (requestId) review.startRequestId = requestId;
 			bumpRevision(review);
 			return { reviewId, runStatus: review.runStatus, phase: review.phase, revision: review.revision, idempotent: false };
@@ -233,6 +245,7 @@ export const reviewOrchestratorMethods = {
 				throw new ReviewError("INVALID_ARGUMENT", `当前状态 '${review.runStatus}' 不可暂停`);
 			}
 			review.runStatus = "paused";
+			touchReview(review);
 			const pausedWorkPackageIds = [];
 			for (const wp of activeWorkPackages(raw, reviewId)) {
 				if (wp.status !== "running") continue;
@@ -273,6 +286,7 @@ export const reviewOrchestratorMethods = {
 			const previous = review.runStatus;
 			review.runStatus = "running";
 			review.blockedReason = null;
+			touchReview(review);
 			const reclaimedRunIds = [];
 			for (const wp of activeWorkPackages(raw, reviewId)) {
 				if (wp.status !== "paused") continue;
@@ -315,6 +329,7 @@ export const reviewOrchestratorMethods = {
 			if (["completed"].includes(review.runStatus)) throw new ReviewError("INVALID_ARGUMENT", "综述已完成，不可取消");
 			review.runStatus = "cancelled";
 			review.blockedReason = null;
+			touchReview(review, "cancelled");
 			bumpRevision(review);
 			const runIds = [];
 			for (const wp of activeWorkPackages(raw, reviewId)) {
@@ -428,6 +443,7 @@ export const reviewOrchestratorMethods = {
 				// Keep its checkpoint, but never register incomplete research as a completed output.
 				run.status = "waiting_material";
 				touchProgress(run, wp);
+				touchReview(review);
 				bumpRevision(run);
 				const pendingStep = run.stepId ? raw.steps[run.stepId] : null;
 				if (pendingStep) { pendingStep.status = "waiting_material"; pendingStep.checkpoint = outputs.checkpoint ?? { summary }; bumpRevision(pendingStep); }
@@ -439,6 +455,7 @@ export const reviewOrchestratorMethods = {
 			run.status = "succeeded";
 			run.usage = outputs.usage ?? run.usage ?? null;
 			touchProgress(run, wp);
+			touchReview(review);
 			bumpRevision(run);
 			const step = run.stepId ? raw.steps[run.stepId] : Object.values(raw.steps).find(s => s.workPackageId === run.workPackageId && s.attempt === run.attempt);
 			if (step) {

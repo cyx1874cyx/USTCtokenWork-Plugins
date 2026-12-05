@@ -44314,6 +44314,8 @@ var withRequest = [
   "literature_download_retry",
   "literature_downloads",
   "literature_status",
+  "literature_task_progress",
+  "literature_task_progress_watch",
   "literature_verify",
   "literature_workspace",
   "manual_capture_browser",
@@ -44496,7 +44498,7 @@ function buildDescriptors() {
 }
 
 // client/src/project-panel.js
-var import_react22 = require("react");
+var import_react23 = require("react");
 
 // client/src/reading-action-icons.js
 var icon = (...children) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, ...children);
@@ -44832,7 +44834,7 @@ function useReadingInteractions2({ projectId, reports, visibleReports, bundles, 
 }
 
 // client/src/lit-panel.js
-var import_react21 = __toESM(require("react"), 1);
+var import_react22 = __toESM(require("react"), 1);
 var import_react_dom3 = require("react-dom");
 
 // client/src/search-tasks-panel.js
@@ -49238,8 +49240,312 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
   });
 }
 
-// client/src/lit-onboarding-guide.js
+// client/src/progress/task-progress.js
 var import_react20 = require("react");
+
+// client/src/progress/task-progress.css.js
+var taskProgressCss = String.raw`
+.ib-task-progress{--ib-tp-line:var(--ib-hair,#e3e8e5);--ib-tp-ink:var(--ib-ink,#123c33);--ib-tp-muted:var(--ib-muted,#6f7f79);--ib-tp-bg:var(--ib-bg,#fff);--ib-tp-soft:var(--ib-soft,#f5f8f6);--ib-tp-run:#2f7a4f;--ib-tp-warn:#946a16;--ib-tp-danger:#a33;--ib-tp-queued:#6f7f79;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--ib-tp-ink)}
+.ib-task-progress[data-variant=tray]{gap:6px;padding:8px 10px;border:1px solid var(--ib-tp-line);border-radius:10px;background:var(--ib-tp-bg)}
+.ib-task-progress[data-variant=panel]{padding:12px 14px;border:1px solid var(--ib-tp-line);border-radius:12px;background:var(--ib-tp-bg)}
+.ib-task-progress-head{display:flex;align-items:center;gap:8px;font-weight:600;font-size:12px}
+.ib-task-progress-head small{margin-left:auto;font-weight:400;color:var(--ib-tp-muted);font-size:11px}
+.ib-task-progress-list{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ib-task-progress-item{display:flex;flex-direction:column;gap:5px;padding:7px 8px;border:1px solid var(--ib-tp-line);border-radius:9px;background:var(--ib-tp-soft);min-width:0}
+.ib-task-progress-item[data-state=failed]{border-color:color-mix(in srgb,var(--ib-tp-danger) 30%,var(--ib-tp-line))}
+.ib-task-progress-item[data-liveness=stalled]{border-color:color-mix(in srgb,var(--ib-tp-warn) 45%,var(--ib-tp-line))}
+.ib-task-progress-row{display:flex;align-items:center;gap:6px;min-width:0}
+.ib-task-progress-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.ib-task-progress-kind{flex:0 0 auto;color:var(--ib-tp-muted);font-size:10px;border:1px solid var(--ib-tp-line);border-radius:999px;padding:1px 6px}
+.ib-task-progress-chip{flex:0 0 auto;font-size:10px;border-radius:999px;padding:1px 7px;background:#eef3f0;color:var(--ib-tp-muted)}
+.ib-task-progress-chip[data-tone=run]{background:#e9f5ee;color:var(--ib-tp-run)}
+.ib-task-progress-chip[data-tone=warn]{background:#fbf1dd;color:var(--ib-tp-warn)}
+.ib-task-progress-chip[data-tone=danger]{background:#fdeeee;color:var(--ib-tp-danger)}
+.ib-task-progress-chip[data-tone=ok]{background:#e9f5ee;color:var(--ib-tp-run)}
+.ib-task-progress-meta{display:flex;align-items:center;gap:8px;color:var(--ib-tp-muted);font-size:11px;min-width:0}
+.ib-task-progress-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-task-progress-stage{flex:1;min-width:0;color:var(--ib-tp-ink)}
+.ib-task-progress-bar{height:4px;border-radius:999px;background:#e4eae6;overflow:hidden;position:relative}
+.ib-task-progress-bar>i{display:block;height:100%;background:var(--ib-tp-run);border-radius:999px;transition:width .3s ease}
+.ib-task-progress-bar[data-indeterminate=true]>i{width:38%;animation:ib-tp-indeterminate 1.2s ease-in-out infinite}
+@keyframes ib-tp-indeterminate{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+.ib-task-progress-wait,.ib-task-progress-error{display:flex;gap:6px;align-items:flex-start;font-size:11px;line-height:1.4}
+.ib-task-progress-wait{color:var(--ib-tp-warn)}
+.ib-task-progress-error{color:var(--ib-tp-danger);word-break:break-word}
+.ib-task-progress-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ib-task-progress-btn{appearance:none;border:1px solid var(--ib-tp-line);background:var(--ib-tp-bg);color:var(--ib-tp-ink);border-radius:7px;padding:2px 8px;font-size:11px;line-height:18px;cursor:pointer}
+.ib-task-progress-btn:hover{background:var(--ib-tp-soft)}
+.ib-task-progress-btn:disabled{opacity:.55;cursor:default}
+.ib-task-progress-btn[data-primary=true]{background:var(--ib-tp-run);border-color:var(--ib-tp-run);color:#fff}
+.ib-task-progress-empty{padding:6px 2px;color:var(--ib-tp-muted);font-size:11px}
+.ib-task-progress-more{padding:2px 2px 0;color:var(--ib-tp-muted);font-size:11px}
+@media (max-width:700px){.ib-task-progress[data-variant=panel]{padding:10px}.ib-task-progress-title{white-space:normal}}
+`;
+
+// client/src/progress/task-progress.js
+var DEFAULT_MIN_VISIBLE_MS = 2e3;
+var SUCCEEDED_VISIBLE_MS = 10 * 60 * 1e3;
+var CANCELLED_VISIBLE_MS = 5 * 60 * 1e3;
+var FAILED_VISIBLE_MS = 24 * 60 * 60 * 1e3;
+var TASK_STATE_LABELS = Object.freeze({
+  queued: "排队中",
+  running: "执行中",
+  waiting: "等待用户介入",
+  succeeded: "已完成",
+  failed: "失败",
+  cancelled: "已取消"
+});
+var STATE_TONES2 = Object.freeze({
+  queued: "muted",
+  running: "run",
+  waiting: "warn",
+  succeeded: "ok",
+  failed: "danger",
+  cancelled: "muted"
+});
+function taskStateLabel(state5) {
+  return TASK_STATE_LABELS[state5] ?? "处理中";
+}
+function taskStateTone(state5) {
+  return STATE_TONES2[state5] ?? "muted";
+}
+function timeOf(value) {
+  if (!value) return void 0;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : void 0;
+}
+function formatDuration(ms) {
+  const seconds = Math.max(0, Math.round((Number(ms) || 0) / 1e3));
+  if (seconds < 60) return `${seconds} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return seconds % 60 ? `${minutes} 分 ${seconds % 60} 秒` : `${minutes} 分`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 ? `${hours} 小时 ${minutes % 60} 分` : `${hours} 小时`;
+}
+function formatBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  if (value < 1024) return `${value} B`;
+  if (value < 1048576) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1073741824) return `${(value / 1048576).toFixed(1)} MB`;
+  return `${(value / 1073741824).toFixed(2)} GB`;
+}
+function relativeAge(ms) {
+  const value = Math.max(0, Number(ms) || 0);
+  if (value < 5e3) return "刚刚";
+  if (value < 6e4) return `${Math.floor(value / 1e3)} 秒前`;
+  if (value < 36e5) return `${Math.floor(value / 6e4)} 分钟前`;
+  return `${Math.floor(value / 36e5)} 小时前`;
+}
+function taskIsVisible(task, now = Date.now(), minVisibleMs = DEFAULT_MIN_VISIBLE_MS) {
+  if (!task?.state) return false;
+  const started = timeOf(task.startedAt ?? task.updatedAt) ?? now;
+  const finished = timeOf(task.finishedAt ?? task.updatedAt) ?? now;
+  if (["queued", "running", "waiting"].includes(task.state)) return now - started >= minVisibleMs;
+  if (task.state === "succeeded") return now - started >= minVisibleMs && now - finished <= SUCCEEDED_VISIBLE_MS;
+  if (task.state === "failed") return now - finished <= FAILED_VISIBLE_MS;
+  if (task.state === "cancelled") return now - finished <= CANCELLED_VISIBLE_MS;
+  return false;
+}
+function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, minVisibleMs = DEFAULT_MIN_VISIBLE_MS } = {}) {
+  const [snapshot, setSnapshot] = (0, import_react20.useState)({ tasks: [], revision: null, error: "" });
+  const [now, setNow] = (0, import_react20.useState)(() => Date.now());
+  const alive = (0, import_react20.useRef)(true);
+  const sequence = (0, import_react20.useRef)(0);
+  const refresh = (0, import_react20.useCallback)(async () => {
+    if (!projectId || !call) return null;
+    const current = ++sequence.current;
+    try {
+      const result = await call("literature_task_progress", { projectId });
+      if (!alive.current || current !== sequence.current) return null;
+      const next = {
+        tasks: Array.isArray(result?.tasks) ? result.tasks : [],
+        revision: result?.revision ?? null,
+        error: ""
+      };
+      setSnapshot(next);
+      return next;
+    } catch (error) {
+      if (alive.current && current === sequence.current) setSnapshot((previous) => ({ ...previous, error: error?.message ?? String(error) }));
+      return null;
+    }
+  }, [projectId, call]);
+  (0, import_react20.useEffect)(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  (0, import_react20.useEffect)(() => {
+    sequence.current += 1;
+    setSnapshot({ tasks: [], revision: null, error: "" });
+  }, [projectId]);
+  (0, import_react20.useEffect)(() => {
+    if (!projectId || !call || !active) return void 0;
+    let cancelled = false;
+    let timer;
+    const run = async () => {
+      await refresh();
+      if (!cancelled) timer = setTimeout(run, intervalMs);
+    };
+    run();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [projectId, call, active, intervalMs, refresh]);
+  (0, import_react20.useEffect)(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1e3);
+    return () => clearInterval(timer);
+  }, []);
+  const tasks = (0, import_react20.useMemo)(() => snapshot.tasks.filter((task) => taskIsVisible(task, now, minVisibleMs)), [snapshot.tasks, now, minVisibleMs]);
+  return { tasks, allTasks: snapshot.tasks, revision: snapshot.revision, error: snapshot.error, now, refresh };
+}
+function elapsedText(task, now) {
+  const started = timeOf(task.startedAt ?? task.updatedAt);
+  if (!started) return "";
+  const terminal = ["succeeded", "failed", "cancelled"].includes(task.state);
+  const finished = terminal ? timeOf(task.finishedAt ?? task.updatedAt) : now;
+  const elapsed = Math.max(0, (finished ?? now) - started);
+  if (task.state === "queued") return `已排队 ${formatDuration(elapsed)}`;
+  if (task.state === "waiting") return `已等待 ${formatDuration(elapsed)}`;
+  if (task.state === "running") return `已执行 ${formatDuration(elapsed)}`;
+  return `耗时 ${formatDuration(elapsed)}`;
+}
+function progressSummary(task) {
+  const progress = task.progress ?? {};
+  if (Number.isFinite(Number(progress.percent))) return `进度 ${Math.round(Number(progress.percent))}%`;
+  if (progress.unit === "byte" && Number(progress.completed) > 0) {
+    return `${formatBytes(progress.completed)}${Number(progress.total) > 0 ? ` / ${formatBytes(progress.total)}` : ""}`;
+  }
+  if (Number(progress.total) > 0 && Number(progress.completed) >= 0) return `${progress.completed} / ${progress.total}`;
+  return "";
+}
+function TaskRow({ task, now, actions }) {
+  const state5 = task.state;
+  const stage = task.stage?.label ?? task.stage?.key ?? "";
+  const percent = Number.isFinite(Number(task.progress?.percent)) ? Math.max(0, Math.min(100, Number(task.progress.percent))) : void 0;
+  const indeterminate = state5 === "running" && percent === void 0;
+  const liveness = task.liveness?.state;
+  const heartbeatAge = now - (timeOf(task.heartbeatAt ?? task.lastProgressAt ?? task.updatedAt) ?? now);
+  const progressAge = now - (timeOf(task.lastProgressAt ?? task.updatedAt) ?? now);
+  const waiting = task.waiting?.message;
+  const error = task.error?.message;
+  const summary = progressSummary(task);
+  const stalled = liveness === "stalled" && ["queued", "running"].includes(state5);
+  const metaText = stage || (state5 === "waiting" ? "等待后续处理" : "正在执行");
+  return h(
+    "div",
+    { className: "ib-task-progress-item", "data-state": state5, "data-liveness": liveness ?? "unknown" },
+    h(
+      "div",
+      { className: "ib-task-progress-row" },
+      h("span", { className: "ib-task-progress-kind" }, task.subtitle ?? task.kind ?? "任务"),
+      h("span", { className: "ib-task-progress-title", title: task.title }, task.title || task.id),
+      h("span", { className: "ib-task-progress-chip", "data-tone": taskStateTone(state5) }, taskStateLabel(state5)),
+      stalled ? h("span", { className: "ib-task-progress-chip", "data-tone": "warn", title: `最近一次心跳/进展在 ${relativeAge(heartbeatAge)}` }, "疑似卡死") : null
+    ),
+    h(
+      "div",
+      { className: "ib-task-progress-meta" },
+      h("span", { className: "ib-task-progress-stage", title: metaText }, metaText),
+      h("span", null, elapsedText(task, now)),
+      summary ? h("span", null, summary) : null,
+      state5 === "running" && !stalled && progressAge > 5e3 ? h("span", { title: "最近一次真实进展" }, `${relativeAge(progressAge)}有进展`) : null
+    ),
+    percent !== void 0 || indeterminate ? h(
+      "div",
+      { className: "ib-task-progress-bar", "data-indeterminate": indeterminate ? "true" : "false" },
+      h("i", { style: percent === void 0 ? void 0 : { width: `${percent}%` } })
+    ) : null,
+    waiting ? h("div", { className: "ib-task-progress-wait" }, h("span", null, "等待："), h("span", null, waiting)) : null,
+    error ? h("div", { className: "ib-task-progress-error", title: task.error?.code ?? "" }, h("span", null, "失败原因："), h("span", null, error)) : null,
+    actions ? h("div", { className: "ib-task-progress-actions" }, actions) : null
+  );
+}
+function TaskProgressList({
+  tasks = [],
+  now = Date.now(),
+  variant = "panel",
+  title = "任务进度",
+  emptyText = "暂无可显示的任务",
+  maxVisible = 6,
+  error = "",
+  onOpenSession,
+  onRetry,
+  onCancel,
+  onOpenTask,
+  onRefresh,
+  notify
+}) {
+  const [busy, setBusy] = (0, import_react20.useState)("");
+  const [expanded, setExpanded] = (0, import_react20.useState)(false);
+  const list = Array.isArray(tasks) ? tasks : [];
+  const visible = list.slice(0, expanded ? list.length : maxVisible);
+  const hidden = Math.max(0, list.length - visible.length);
+  const run = async (task, action, handler) => {
+    if (!handler || busy) return;
+    const key2 = `${task.id}:${action}`;
+    setBusy(key2);
+    try {
+      await handler(task);
+      await onRefresh?.();
+    } catch (failure) {
+      notify?.(failure?.message ?? String(failure));
+    } finally {
+      setBusy("");
+    }
+  };
+  if (!visible.length && !error) return null;
+  return h(
+    "div",
+    { className: "ib-task-progress", "data-variant": variant },
+    title !== null ? h(
+      "div",
+      { className: "ib-task-progress-head" },
+      h("span", null, title),
+      h("small", null, error ? "进度同步失败" : `${list.length} 个任务`)
+    ) : null,
+    error && !visible.length ? h("div", { className: "ib-task-progress-empty" }, error) : null,
+    h("div", { className: "ib-task-progress-list" }, visible.map((task) => {
+      const sessionId = task.actions?.openSession && task.session?.role !== "background" ? task.session?.id : null;
+      const disabled = Boolean(busy);
+      const actions = [
+        sessionId && onOpenSession ? h(EntryConversationButton2, {
+          key: "session",
+          sessionId,
+          onOpen: () => onOpenSession?.(task),
+          notify
+        }) : null,
+        task.actions?.openTask && onOpenTask ? h("button", { key: "open", type: "button", className: "ib-task-progress-btn", disabled, onClick: () => run(task, "open", onOpenTask) }, "查看") : null,
+        task.actions?.retry && onRetry ? h("button", { key: "retry", type: "button", className: "ib-task-progress-btn", "data-primary": "true", disabled, onClick: () => run(task, "retry", onRetry) }, busy === `${task.id}:retry` ? "重试中…" : "重试") : null,
+        task.actions?.cancel && onCancel ? h("button", { key: "cancel", type: "button", className: "ib-task-progress-btn", disabled, onClick: () => run(task, "cancel", onCancel) }, "取消") : null,
+        task.session?.role === "background" && task.refs?.bundleId ? h("span", { key: "background", className: "ib-task-progress-chip" }, "后台任务") : null
+      ];
+      return h(TaskRow, { key: task.id, task, now, actions });
+    })),
+    hidden > 0 || expanded && list.length > maxVisible ? h(
+      "div",
+      { className: "ib-task-progress-more" },
+      h("button", { type: "button", className: "ib-task-progress-btn", onClick: () => setExpanded((value) => !value) }, expanded ? "收起任务" : `展开全部（另有 ${hidden} 个）`)
+    ) : null
+  );
+}
+function TaskProgressTray({ projectId, call, active = true, intervalMs = 2500, minVisibleMs = DEFAULT_MIN_VISIBLE_MS, maxVisible = 3, ...rest }) {
+  const progress = useTaskProgress({ projectId, call, active, intervalMs, minVisibleMs });
+  return h(TaskProgressList, {
+    ...rest,
+    tasks: progress.tasks,
+    now: progress.now,
+    error: progress.error,
+    variant: "tray",
+    maxVisible,
+    onRefresh: progress.refresh
+  });
+}
+
+// client/src/lit-onboarding-guide.js
+var import_react21 = require("react");
 
 // client/src/lit-onboarding-state.js
 var LIT_ONBOARDING_STORAGE_KEY = "ib-lit-onboarding:v1";
@@ -49543,25 +49849,25 @@ function measureStepRect(step, root) {
 }
 function LitOnboardingGuide({ stage, active, onFinish, onSkip, scopeRef = null }) {
   const stageConfig = stage ? LIT_ONBOARDING_STAGES[stage] : null;
-  const [index, setIndex] = (0, import_react20.useState)(0);
-  const [targetRect, setTargetRect] = (0, import_react20.useState)(null);
-  const [popoverSize, setPopoverSize] = (0, import_react20.useState)({ width: 368, height: 220 });
-  const [viewport, setViewport] = (0, import_react20.useState)(() => ({
+  const [index, setIndex] = (0, import_react21.useState)(0);
+  const [targetRect, setTargetRect] = (0, import_react21.useState)(null);
+  const [popoverSize, setPopoverSize] = (0, import_react21.useState)({ width: 368, height: 220 });
+  const [viewport, setViewport] = (0, import_react21.useState)(() => ({
     width: typeof window !== "undefined" ? window.innerWidth : 1280,
     height: typeof window !== "undefined" ? window.innerHeight : 800
   }));
-  const cardRef = (0, import_react20.useRef)(null);
-  const steps = (0, import_react20.useMemo)(() => {
+  const cardRef = (0, import_react21.useRef)(null);
+  const steps = (0, import_react21.useMemo)(() => {
     if (!active || !stageConfig) return [];
     const root = scopeRef?.current ?? null;
     return resolveLitVisibleSteps(stage, (selector) => Boolean(findVisibleElement(selector, root)));
   }, [active, stage, stageConfig, scopeRef]);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     if (active) setIndex(0);
   }, [active, stage]);
   const safeIndex = Math.min(index, Math.max(0, steps.length - 1));
   const step = steps[safeIndex] ?? null;
-  const syncPosition = (0, import_react20.useCallback)((shouldScroll = false) => {
+  const syncPosition = (0, import_react21.useCallback)((shouldScroll = false) => {
     if (!active || !step) return;
     const root = scopeRef?.current ?? null;
     const measured = measureStepRect(step, root);
@@ -49584,7 +49890,7 @@ function LitOnboardingGuide({ stage, active, onFinish, onSkip, scopeRef = null }
       }
     }
   }, [active, step, scopeRef]);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     if (!active || !step) return;
     syncPosition(true);
     let raf = 0;
@@ -49602,20 +49908,20 @@ function LitOnboardingGuide({ stage, active, onFinish, onSkip, scopeRef = null }
       window.removeEventListener("scroll", schedule, true);
     };
   }, [active, step, syncPosition]);
-  const handleNext = (0, import_react20.useCallback)(() => {
+  const handleNext = (0, import_react21.useCallback)(() => {
     if (safeIndex + 1 >= steps.length) {
       onFinish?.(stage);
       return;
     }
     setIndex((prev) => Math.min(steps.length - 1, prev + 1));
   }, [safeIndex, steps.length, onFinish, stage]);
-  const handlePrev = (0, import_react20.useCallback)(() => {
+  const handlePrev = (0, import_react21.useCallback)(() => {
     setIndex((prev) => Math.max(0, prev - 1));
   }, []);
-  const handleSkip = (0, import_react20.useCallback)(() => {
+  const handleSkip = (0, import_react21.useCallback)(() => {
     onSkip?.(stage);
   }, [onSkip, stage]);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     if (!active || !step) return;
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
@@ -49755,7 +50061,7 @@ var bridgeFailureNotice = (bridge) => {
   return reason ? `浏览器捕获自动注册失败：${reason}；请检查安全软件是否拦截注册表写入` : "浏览器捕获未能自动启用，请重启应用后重试";
 };
 function NonPaperNotice({ notice, onDismiss }) {
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     const timer = setTimeout(() => onDismiss(notice.id), 3e3);
     return () => clearTimeout(timer);
   }, [notice.id, onDismiss]);
@@ -49790,9 +50096,9 @@ function JournalMetricTiles({ journal, call }) {
       return void 0;
     }
   };
-  const [data, setData] = (0, import_react21.useState)(readStored2);
-  const [loading2, setLoading] = (0, import_react21.useState)(false);
-  const load2 = (0, import_react21.useCallback)(async (force = false) => {
+  const [data, setData] = (0, import_react22.useState)(readStored2);
+  const [loading2, setLoading] = (0, import_react22.useState)(false);
+  const load2 = (0, import_react22.useCallback)(async (force = false) => {
     if (!journal) {
       setData(null);
       return;
@@ -49814,7 +50120,7 @@ function JournalMetricTiles({ journal, call }) {
       setLoading(false);
     }
   }, [journal, call, storageKey]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     const stored = readStored2();
     if (stored) {
       setData(stored);
@@ -49870,40 +50176,47 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   for (const item of (presentations || []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
     if (!(item.reportId in presentationByReport)) presentationByReport[item.reportId] = item;
   }
-  const [busy, setBusy] = (0, import_react21.useState)({});
-  const [overview, setOverview] = (0, import_react21.useState)({});
-  const [litGuideStage, setLitGuideStage] = (0, import_react21.useState)(null);
+  (0, import_react22.useEffect)(() => {
+    const style = document.createElement("style");
+    style.setAttribute("data-ib-task-progress", "");
+    style.textContent = taskProgressCss;
+    document.head.append(style);
+    return () => style.remove();
+  }, []);
+  const [busy, setBusy] = (0, import_react22.useState)({});
+  const [overview, setOverview] = (0, import_react22.useState)({});
+  const [litGuideStage, setLitGuideStage] = (0, import_react22.useState)(null);
   const [expandedSearch, setExpandedSearch] = useProjectViewValue(projectId, "expanded-search", "");
-  const [folders, setFolders] = (0, import_react21.useState)([]), [selectedFolder, setSelectedFolder] = useProjectViewValue(projectId, "reading-folder", "all"), [importingRis, setImportingRis] = (0, import_react21.useState)(false);
-  const [foldersLoaded, setFoldersLoaded] = (0, import_react21.useState)(false);
-  const literatureRoot = (0, import_react21.useRef)(null);
-  const [entryMenu, setEntryMenu] = (0, import_react21.useState)(null);
-  const closeEntryMenu = (0, import_react21.useCallback)(() => setEntryMenu(null), []);
-  (0, import_react21.useEffect)(() => setEntryMenu(null), [projectId, selectedFolder]);
-  (0, import_react21.useEffect)(() => {
+  const [folders, setFolders] = (0, import_react22.useState)([]), [selectedFolder, setSelectedFolder] = useProjectViewValue(projectId, "reading-folder", "all"), [importingRis, setImportingRis] = (0, import_react22.useState)(false);
+  const [foldersLoaded, setFoldersLoaded] = (0, import_react22.useState)(false);
+  const literatureRoot = (0, import_react22.useRef)(null);
+  const [entryMenu, setEntryMenu] = (0, import_react22.useState)(null);
+  const closeEntryMenu = (0, import_react22.useCallback)(() => setEntryMenu(null), []);
+  (0, import_react22.useEffect)(() => setEntryMenu(null), [projectId, selectedFolder]);
+  (0, import_react22.useEffect)(() => {
     setEntryMenu((menu) => menu && menu.reportIds.some((id) => !reports.some((report) => report.id === id)) ? null : menu);
   }, [reports]);
   useProjectViewScroll(literatureRoot, projectId, selectedFolder, foldersLoaded);
-  const risPicker = (0, import_react21.useRef)(null), risDragDepth = (0, import_react21.useRef)(0);
-  const [risDragging, setRisDragging] = (0, import_react21.useState)(false);
-  const pdfPicker = (0, import_react21.useRef)(null), attachPicker = (0, import_react21.useRef)(null), dragDepth = (0, import_react21.useRef)(0);
-  const [attachTarget, setAttachTarget] = (0, import_react21.useState)(null);
-  const [attaching, setAttaching] = (0, import_react21.useState)(false);
-  const [batchHint, setBatchHint] = (0, import_react21.useState)(null);
-  const [pdfUploads, setPdfUploads] = (0, import_react21.useState)([]), [pdfDragging, setPdfDragging] = (0, import_react21.useState)(false);
-  const [rejectionNotices, setRejectionNotices] = (0, import_react21.useState)([]);
-  const seenRejections = (0, import_react21.useRef)(new Set(bundles.filter((row) => row.pdfIntake?.status === "rejected").map((row) => row.id + ":" + row.pdfIntake.updatedAt)));
-  const dismissRejection = (0, import_react21.useCallback)((id) => setRejectionNotices((previous) => previous.filter((row) => row.id !== id)), []);
-  const showRejection = (0, import_react21.useCallback)((bundle) => {
+  const risPicker = (0, import_react22.useRef)(null), risDragDepth = (0, import_react22.useRef)(0);
+  const [risDragging, setRisDragging] = (0, import_react22.useState)(false);
+  const pdfPicker = (0, import_react22.useRef)(null), attachPicker = (0, import_react22.useRef)(null), dragDepth = (0, import_react22.useRef)(0);
+  const [attachTarget, setAttachTarget] = (0, import_react22.useState)(null);
+  const [attaching, setAttaching] = (0, import_react22.useState)(false);
+  const [batchHint, setBatchHint] = (0, import_react22.useState)(null);
+  const [pdfUploads, setPdfUploads] = (0, import_react22.useState)([]), [pdfDragging, setPdfDragging] = (0, import_react22.useState)(false);
+  const [rejectionNotices, setRejectionNotices] = (0, import_react22.useState)([]);
+  const seenRejections = (0, import_react22.useRef)(new Set(bundles.filter((row) => row.pdfIntake?.status === "rejected").map((row) => row.id + ":" + row.pdfIntake.updatedAt)));
+  const dismissRejection = (0, import_react22.useCallback)((id) => setRejectionNotices((previous) => previous.filter((row) => row.id !== id)), []);
+  const showRejection = (0, import_react22.useCallback)((bundle) => {
     seenRejections.current.add(bundle.id + ":" + bundle.pdfIntake.updatedAt);
     setRejectionNotices((previous) => [...previous, { id: crypto.randomUUID(), name: bundle.pdfIntake.originalFileName, reason: bundle.pdfIntake.error }]);
   }, []);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     for (const bundle of bundles) if (bundle.pdfIntake?.status === "rejected" && !seenRejections.current.has(bundle.id + ":" + bundle.pdfIntake.updatedAt)) showRejection(bundle);
   }, [bundles, showRejection]);
-  const [locateRequest, setLocateRequest] = (0, import_react21.useState)(null);
+  const [locateRequest, setLocateRequest] = (0, import_react22.useState)(null);
   const canLocate = !!locateRequest && reports.some((report) => report.bundleId === locateRequest.bundleId);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!locateRequest || !canLocate) return void 0;
     let timer, node;
     const frame = requestAnimationFrame(() => {
@@ -50021,7 +50334,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     }
   };
   const batchCaptureReports = (reportIds) => startBatchCapture((reportIds ?? []).map((id) => reports.find((report) => report.id === id)?.bundleId));
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     const taskIds = batchHint?.taskIds;
     if (!taskIds?.length) return void 0;
     let disposed = false, timer;
@@ -50054,28 +50367,28 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     event.stopPropagation();
     return true;
   };
-  const [folderEditor, setFolderEditor] = (0, import_react21.useState)(null);
-  const [folderGroups, setFolderGroups] = (0, import_react21.useState)([]), [openFolderGroups, setOpenFolderGroups] = (0, import_react21.useState)([]);
-  const loadFolders = (0, import_react21.useCallback)(() => call("tasks_reading_folders", { request: { projectId } }).then((result) => {
+  const [folderEditor, setFolderEditor] = (0, import_react22.useState)(null);
+  const [folderGroups, setFolderGroups] = (0, import_react22.useState)([]), [openFolderGroups, setOpenFolderGroups] = (0, import_react22.useState)([]);
+  const loadFolders = (0, import_react22.useCallback)(() => call("tasks_reading_folders", { request: { projectId } }).then((result) => {
     setFolders(result.folders ?? []);
     setFoldersLoaded(true);
   }).catch((error) => notify(error.message)), [call, projectId, notify]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     void loadFolders();
   }, [projectId, reports, searchRevision, loadFolders]);
-  const loadFolderGroups = (0, import_react21.useCallback)(() => call("review_grouping", { request: { projectId } }).then((result) => setFolderGroups(result?.groups || [])).catch(() => setFolderGroups([])), [call, projectId]);
-  (0, import_react21.useEffect)(() => {
+  const loadFolderGroups = (0, import_react22.useCallback)(() => call("review_grouping", { request: { projectId } }).then((result) => setFolderGroups(result?.groups || [])).catch(() => setFolderGroups([])), [call, projectId]);
+  (0, import_react22.useEffect)(() => {
     void loadFolderGroups();
   }, [projectId, reports, searchRevision, loadFolderGroups]);
-  const revealedFolder = (0, import_react21.useRef)("");
-  (0, import_react21.useEffect)(() => {
+  const revealedFolder = (0, import_react22.useRef)("");
+  (0, import_react22.useEffect)(() => {
     if (!selectedFolder || revealedFolder.current === selectedFolder) return;
     const group = folderGroups.find((row) => (row.folderIds || []).includes(selectedFolder));
     if (!group) return;
     revealedFolder.current = selectedFolder;
     setOpenFolderGroups((old) => old.includes(group.reviewId) ? old : [...old, group.reviewId]);
   }, [selectedFolder, folderGroups]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (foldersLoaded && selectedFolder !== "all" && selectedFolder !== "unfiled" && !folders.some((folder) => folder.id === selectedFolder)) setSelectedFolder("unfiled");
   }, [foldersLoaded, folders, selectedFolder, setSelectedFolder]);
   const folderAction = async (action, request) => {
@@ -50190,14 +50503,14 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     }
     return nodes;
   };
-  const [machineReviews, setMachineReviews] = (0, import_react21.useState)({});
-  const [preview, setPreview] = (0, import_react21.useState)(null);
-  const [litTab, setActiveLitTab] = (0, import_react21.useState)("reading");
-  const [detailLang, setDetailLang] = (0, import_react21.useState)("zh");
-  const [searchTaskCount, setSearchTaskCount] = (0, import_react21.useState)(0);
-  const [searchDropActive, setSearchDropActive] = (0, import_react21.useState)(false);
-  const searchDragStart = (0, import_react21.useRef)(null);
-  (0, import_react21.useEffect)(() => {
+  const [machineReviews, setMachineReviews] = (0, import_react22.useState)({});
+  const [preview, setPreview] = (0, import_react22.useState)(null);
+  const [litTab, setActiveLitTab] = (0, import_react22.useState)("reading");
+  const [detailLang, setDetailLang] = (0, import_react22.useState)("zh");
+  const [searchTaskCount, setSearchTaskCount] = (0, import_react22.useState)(0);
+  const [searchDropActive, setSearchDropActive] = (0, import_react22.useState)(false);
+  const searchDragStart = (0, import_react22.useRef)(null);
+  (0, import_react22.useEffect)(() => {
     const reset = () => {
       searchDragStart.current = null;
       setSearchDropActive(false);
@@ -50228,7 +50541,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     if (startX >= mid) return true;
     return startX - event.clientX >= rect.width * 0.1;
   };
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (litTab !== "search") return void 0;
     const onOver = (event) => {
       if (!isSearchDrag(event) || !searchDropArmed(event)) return;
@@ -50273,66 +50586,66 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       }
     })();
   };
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!projectId) return void 0;
     void call("search_tasks_list", { request: { projectId } }).then((result) => setSearchTaskCount((result?.tasks || []).length)).catch(() => {
     });
     return void 0;
   }, [projectId, call]);
-  const [databaseOpen, setDatabaseOpen] = (0, import_react21.useState)(false);
-  const [databaseKey, setDatabaseKey] = (0, import_react21.useState)("");
-  const [databaseWosKey, setDatabaseWosKey] = (0, import_react21.useState)("");
-  const [databaseWosBusy, setDatabaseWosBusy] = (0, import_react21.useState)("");
-  const [databaseWosMessage, setDatabaseWosMessage] = (0, import_react21.useState)("");
-  const [databaseKeys, setDatabaseKeys] = (0, import_react21.useState)({});
-  const [databaseStatus, setDatabaseStatus] = (0, import_react21.useState)({});
-  const [databaseTesting, setDatabaseTesting] = (0, import_react21.useState)(false);
-  const [databaseBusy, setDatabaseBusy] = (0, import_react21.useState)("");
-  const [databaseMessage, setDatabaseMessage] = (0, import_react21.useState)("");
-  const [publicSources, setPublicSources] = (0, import_react21.useState)([{ id: "openalex", ok: true, message: "公开库 · 无需 Key" }, { id: "crossref", ok: true, message: "公开库 · 无需 Key" }, { id: "pubmed", ok: true, message: "公开库 · 无需 Key" }, { id: "arxiv", ok: true, message: "公开库 · 无需 Key" }]);
-  const [selectedReportId, setSelectedReportId] = (0, import_react21.useState)(() => {
+  const [databaseOpen, setDatabaseOpen] = (0, import_react22.useState)(false);
+  const [databaseKey, setDatabaseKey] = (0, import_react22.useState)("");
+  const [databaseWosKey, setDatabaseWosKey] = (0, import_react22.useState)("");
+  const [databaseWosBusy, setDatabaseWosBusy] = (0, import_react22.useState)("");
+  const [databaseWosMessage, setDatabaseWosMessage] = (0, import_react22.useState)("");
+  const [databaseKeys, setDatabaseKeys] = (0, import_react22.useState)({});
+  const [databaseStatus, setDatabaseStatus] = (0, import_react22.useState)({});
+  const [databaseTesting, setDatabaseTesting] = (0, import_react22.useState)(false);
+  const [databaseBusy, setDatabaseBusy] = (0, import_react22.useState)("");
+  const [databaseMessage, setDatabaseMessage] = (0, import_react22.useState)("");
+  const [publicSources, setPublicSources] = (0, import_react22.useState)([{ id: "openalex", ok: true, message: "公开库 · 无需 Key" }, { id: "crossref", ok: true, message: "公开库 · 无需 Key" }, { id: "pubmed", ok: true, message: "公开库 · 无需 Key" }, { id: "arxiv", ok: true, message: "公开库 · 无需 Key" }]);
+  const [selectedReportId, setSelectedReportId] = (0, import_react22.useState)(() => {
     try {
       return localStorage.getItem("ib-lit-selected:" + projectId) || "";
     } catch {
       return "";
     }
   });
-  const [watchReading, setWatchReading] = (0, import_react21.useState)(false);
-  const [watchPpt, setWatchPpt] = (0, import_react21.useState)(false);
-  (0, import_react21.useEffect)(() => {
+  const [watchReading, setWatchReading] = (0, import_react22.useState)(false);
+  const [watchPpt, setWatchPpt] = (0, import_react22.useState)(false);
+  (0, import_react22.useEffect)(() => {
     if (litTab === "search") onShowChat?.();
   }, [litTab]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     try {
       if (selectedReportId) localStorage.setItem("ib-lit-selected:" + projectId, selectedReportId);
       else localStorage.removeItem("ib-lit-selected:" + projectId);
     } catch {
     }
   }, [selectedReportId, projectId]);
-  const [metricsByJournal, setMetricsByJournal] = (0, import_react21.useState)({});
-  const metricsRequested = (0, import_react21.useRef)(/* @__PURE__ */ new Set());
-  const [folderMenu, setFolderMenu] = (0, import_react21.useState)(null);
-  const [uploadMenuOpen, setUploadMenuOpen] = (0, import_react21.useState)(false);
-  const [linkOpen, setLinkOpen] = (0, import_react21.useState)(false);
-  const [linkUrl, setLinkUrl] = (0, import_react21.useState)("");
-  const [linkBusy, setLinkBusy] = (0, import_react21.useState)(false);
-  const [linkError, setLinkError] = (0, import_react21.useState)("");
-  (0, import_react21.useEffect)(() => {
+  const [metricsByJournal, setMetricsByJournal] = (0, import_react22.useState)({});
+  const metricsRequested = (0, import_react22.useRef)(/* @__PURE__ */ new Set());
+  const [folderMenu, setFolderMenu] = (0, import_react22.useState)(null);
+  const [uploadMenuOpen, setUploadMenuOpen] = (0, import_react22.useState)(false);
+  const [linkOpen, setLinkOpen] = (0, import_react22.useState)(false);
+  const [linkUrl, setLinkUrl] = (0, import_react22.useState)("");
+  const [linkBusy, setLinkBusy] = (0, import_react22.useState)(false);
+  const [linkError, setLinkError] = (0, import_react22.useState)("");
+  (0, import_react22.useEffect)(() => {
     if (!uploadMenuOpen) return void 0;
     const close = () => setUploadMenuOpen(false);
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [uploadMenuOpen]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!folderMenu) return void 0;
     const close = () => setFolderMenu(null);
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [folderMenu]);
-  const [templatesOpen, setTemplatesOpen] = (0, import_react21.useState)(false);
-  const [noteTemplates, setNoteTemplates] = (0, import_react21.useState)([]);
+  const [templatesOpen, setTemplatesOpen] = (0, import_react22.useState)(false);
+  const [noteTemplates, setNoteTemplates] = (0, import_react22.useState)([]);
   const [noteTemplateId, setNoteTemplateId] = useProjectViewValue(projectId, "reading-template", "");
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     let alive = true;
     void call("note_templates_list", { request: { kind: "note" } }).then((result) => {
       if (alive) setNoteTemplates(result.templates ?? []);
@@ -50342,7 +50655,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       alive = false;
     };
   }, [call]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!templatesOpen) return void 0;
     const onKey = (event) => {
       if (event.key === "Escape") setTemplatesOpen(false);
@@ -50350,12 +50663,12 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [templatesOpen]);
-  const [reviewVisible, setReviewVisible] = (0, import_react21.useState)(false);
-  const [approval, setApproval] = (0, import_react21.useState)(null);
-  const [captureHint, setCaptureHint] = (0, import_react21.useState)(null);
-  const [captureStopping, setCaptureStopping] = (0, import_react21.useState)(false);
-  const [opening, setOpening] = (0, import_react21.useState)({});
-  (0, import_react21.useEffect)(() => {
+  const [reviewVisible, setReviewVisible] = (0, import_react22.useState)(false);
+  const [approval, setApproval] = (0, import_react22.useState)(null);
+  const [captureHint, setCaptureHint] = (0, import_react22.useState)(null);
+  const [captureStopping, setCaptureStopping] = (0, import_react22.useState)(false);
+  const [opening, setOpening] = (0, import_react22.useState)({});
+  (0, import_react22.useEffect)(() => {
     const taskId = captureHint?.taskId;
     if (!taskId) return void 0;
     let disposed = false;
@@ -50645,7 +50958,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const shortOf = (report) => citationOf(report)?.text || usableShortCitation(report.shortCitation) || titleByBundle[report.bundleId] || report.titleZh || `精读报告 ${report.id.slice(0, 12)}`;
   const shortNode = (report) => {
     const citation = citationOf(report);
-    return citation ? h(import_react21.default.Fragment, null, h("i", null, citation.journal), citation.suffix) : shortOf(report);
+    return citation ? h(import_react22.default.Fragment, null, h("i", null, citation.journal), citation.suffix) : shortOf(report);
   };
   const zhOf = (report) => report.titleZh || shortOf(report);
   const paperCitation = (paper) => {
@@ -50702,7 +51015,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       "section",
       { className: "ib-approval-card", role: approval.stage === "approved" ? "status" : "alertdialog", "aria-label": approval.stage === "approved" ? "审核通过" : "审核通过二次确认" },
       approval.stage === "approved" ? h(
-        import_react21.default.Fragment,
+        import_react22.default.Fragment,
         null,
         h("div", { className: "ib-approval-ok" }, h("strong", null, "审核通过"), h("span", null, `${preview?.kind === "ppt" ? "PPTX" : "DOCX"} 已开放下载；你也可以关闭此页面后继续在预览窗口下载。`)),
         h(
@@ -50712,7 +51025,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           h("button", { className: "ib-preview-btn", "data-primary": true, disabled: busy[preview?.kind === "ppt" ? `ppt:${preview?.report.id}` : `rep:${preview?.report.id}`], onClick: () => void downloadPreviewArtifact() }, preview?.kind === "ppt" ? "下载PPT" : "下载DOCX")
         )
       ) : h(
-        import_react21.default.Fragment,
+        import_react22.default.Fragment,
         null,
         h("h3", null, "审核通过前请确认自查提醒"),
         h("p", null, "自动自查仅供参考，不构成通过门限。请结合上方实际分页预览人工判断；点击确认后将锁定当前文件版本并开放下载。"),
@@ -50727,7 +51040,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     )
   ) : null;
   const previewNode = preview ? h(
-    import_react21.default.Fragment,
+    import_react22.default.Fragment,
     null,
     h("div", { className: "ib-preview-backdrop", onClick: closePreview }),
     h(
@@ -50773,7 +51086,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const selectedPresentation = selectedReport ? presentationByReport[selectedReport.id] : null;
   const selectedReadingDone = Boolean(selectedReport?.docxPath);
   const selectedPptDone = Boolean(selectedPresentation?.pptxPath);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!watchReading) return void 0;
     const timer = setInterval(() => onChanged?.(), 8e3);
     const stop = setTimeout(() => setWatchReading(false), 10 * 60 * 1e3);
@@ -50782,7 +51095,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(stop);
     };
   }, [watchReading, onChanged]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!watchPpt) return void 0;
     const timer = setInterval(() => onChanged?.(), 8e3);
     const stop = setTimeout(() => setWatchPpt(false), 10 * 60 * 1e3);
@@ -50791,7 +51104,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(stop);
     };
   }, [watchPpt, onChanged]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!active || !showDetail || !selectedTranslationBusy || !onChanged) return void 0;
     let disposed = false;
     const poll = async () => {
@@ -50808,10 +51121,10 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(timer);
     };
   }, [active, showDetail, selectedReportId, selectedTranslationBusy, selectedTranslation?.id, onChanged]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (selectedReadingDone) setWatchReading(false);
   }, [selectedReadingDone]);
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (selectedPptDone) setWatchPpt(false);
   }, [selectedPptDone]);
   const startReadingNote = () => {
@@ -50989,7 +51302,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   ) : null;
   const tabGuideStage = litTab === "search" ? "search" : litTab === "review" ? "review" : "catalog";
   const litGuideBlocked = !active || templatesOpen || databaseOpen || linkOpen || uploadMenuOpen;
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (litGuideStage && litGuideStage !== tabGuideStage) {
       setLitGuideStage(null);
       return void 0;
@@ -51007,7 +51320,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     timer = setTimeout(attempt, 260);
     return () => clearTimeout(timer);
   }, [litGuideBlocked, litGuideStage, tabGuideStage]);
-  const finishLitGuide = (0, import_react21.useCallback)((stage) => {
+  const finishLitGuide = (0, import_react22.useCallback)((stage) => {
     markLitOnboardingStageDone(stage || tabGuideStage);
     setLitGuideStage(null);
   }, [tabGuideStage]);
@@ -51053,8 +51366,110 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const openEntryConversation = (sessionId, entryIdentity) => {
     Promise.resolve(onOpenConversation?.(sessionId, entryIdentity, { reveal: false })).catch((reason) => notify?.("无法切换科研助手对话：" + (reason?.message ?? reason)));
   };
+  const openProgressSession = (task) => {
+    const identity = task?.kind === "reading-report" && task.refs?.reportId ? { kind: "reading", reportId: task.refs.reportId, bundleId: task.refs.bundleId } : null;
+    Promise.resolve(onOpenConversation?.(task?.session?.id, identity, { reveal: true })).catch((reason) => notify?.("无法定位科研助手会话：" + (reason?.message ?? reason)));
+  };
+  const openProgressTask = (task) => {
+    if (!task) return;
+    if (["reading-report", "presentation"].includes(task.kind) && task.refs?.reportId) {
+      setActiveLitTab("reading");
+      setSelectedReportId(task.refs.reportId);
+      return;
+    }
+    if (task.kind === "review") {
+      setActiveLitTab("review");
+      return;
+    }
+    if (task.kind === "search" || task.kind === "search-task") {
+      setActiveLitTab("search");
+      return;
+    }
+    if (task.kind === "translation" && task.refs?.bundleId) {
+      void openReader({ projectId, bundleId: task.refs.bundleId, kind: task.refs.kind === "si" ? "si" : "pdf", mode: "zh" }).catch((reason) => notify?.("无法打开译文：" + (reason?.message ?? reason)));
+      return;
+    }
+    notify?.("该任务暂不支持在文献面板内打开");
+  };
+  const retryProgressTask = async (task) => {
+    switch (task.kind) {
+      case "pdf-intake":
+        await call("tasks_reading_pdf_retry", { request: { projectId, bundleId: task.refs?.bundleId } });
+        notify?.("已重新触发文献识别");
+        return;
+      case "prepare-paper": {
+        const bundle = bundles.find((row) => row.id === task.refs?.bundleId);
+        if (!bundle?.pdfPath) throw new Error("该文献缺少可重试的 PDF 源文件");
+        await call("tasks_bundle_create", { request: { fields: { projectId, bundleId: bundle.id, pdfPath: bundle.pdfPath, siPath: bundle.siPath, title: bundle.title, doi: bundle.doi, journal: bundle.journal } } });
+        notify?.("已重新开始解析文献");
+        return;
+      }
+      case "translation": {
+        const req = { projectId, bundleId: task.refs?.bundleId, kind: task.refs?.kind === "si" ? "si" : "pdf" };
+        const result = await call("tasks_translation_create", { request: req });
+        const translation = result?.translation;
+        if (!translation?.id) throw new Error("翻译任务未能重新建立");
+        if (translation.status === "completed") {
+          notify?.("翻译已完成");
+          return;
+        }
+        if (result.readyToCompose) {
+          await call("tasks_translation_finish", { request: { ...req, translationId: translation.id } });
+          notify?.("已重新完成译文合成");
+          return;
+        }
+        if (result.reused) {
+          notify?.("翻译任务已在进行");
+          return;
+        }
+        await onRequestArtifact?.(translationPrompt(req, translation.id), true, { ...req, translationId: translation.id });
+        notify?.("已重新启动翻译");
+        return;
+      }
+      case "reading-report":
+        await onRequestArtifact?.(`请重试精读文献「${task.title}」（bundleId: ${task.refs?.bundleId || "未登记"}，reportId: ${task.refs?.reportId}）。先读取本课题已归档的 PDF/SI 和当前阅读笔记模板，按模板完成精读报告，并调用 lab_tasks_register_report 登记到该 reportId。`, true, void 0, void 0, { reportId: task.refs?.reportId });
+        return;
+      case "presentation":
+        await onRequestArtifact?.(`请为文献「${task.title}」（reportId: ${task.refs?.reportId}）重新制作汇报 PPT。先读取已归档 PDF/SI、已有精读报告和当前 PPT 模板，按模板生成 PPTX，并调用 lab_tasks_register_presentation 登记。`, true, void 0, void 0, { reportId: task.refs?.reportId });
+        return;
+      case "capture":
+        await call("manual_capture_recreate", { request: { taskId: task.refs?.captureId, reason: "用户在任务进度中点击重试" } });
+        notify?.("已重新排队获取文献");
+        return;
+      case "download":
+        await call("literature_download_retry", { request: { id: task.refs?.downloadId } });
+        notify?.("已重新尝试下载");
+        return;
+      case "review":
+        await call("review_retry_step", { request: { projectId, reviewId: task.refs?.reviewId, workPackageId: task.refs?.workPackageId } });
+        notify?.("已重试综述失败步骤");
+        return;
+      default:
+        notify?.("请在对应面板中重新发起该任务");
+    }
+  };
+  const cancelProgressTask = async (task) => {
+    switch (task.kind) {
+      case "capture":
+        await call("manual_capture_cancel", { request: { taskId: task.refs?.captureId } });
+        break;
+      case "download":
+        await call("literature_download_cancel", { request: { id: task.refs?.downloadId } });
+        break;
+      case "translation":
+        await call("tasks_translation_cancel", { request: { projectId, bundleId: task.refs?.bundleId, kind: task.refs?.kind === "si" ? "si" : "pdf", translationId: task.refs?.translationId } });
+        break;
+      case "review":
+        await call("review_cancel", { request: { projectId, reviewId: task.refs?.reviewId } });
+        break;
+      default:
+        notify?.("该任务不支持取消");
+        return;
+    }
+    notify?.("任务已取消");
+  };
   return h(
-    import_react21.default.Fragment,
+    import_react22.default.Fragment,
     null,
     headerTarget ? (0, import_react_dom3.createPortal)(toolbarNode, headerTarget) : null,
     h(
@@ -51140,13 +51555,14 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           } }, "检索记录 ", h("span", null, searchTaskCount)),
           h("button", { type: "button", className: "ib-lit-tab", "data-active": litTab === "review" ? "true" : void 0, onClick: () => setActiveLitTab("review") }, "文献综述 ", h(ReviewTabCount, { projectId, call }))
         ),
+        h(TaskProgressTray, { projectId, call, active, notify, maxVisible: 3, onOpenSession: openProgressSession, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask }),
         h("div", { hidden: litTab !== "search" }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onShowChat, onStartSearchChat, onOpenEntryConversation: (task) => openEntryConversation(null, { kind: "search", taskId: task.id }), onOpenReviewEntry: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }) })),
         litTab === "review" ? h(ReviewPanel, { projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }), onOpenReadingFolder: (folderId) => {
           readingInteraction.clear();
           setSelectedFolder(folderId);
           setActiveLitTab("reading");
         } }) : litTab === "reading" ? h(
-          import_react21.default.Fragment,
+          import_react22.default.Fragment,
           null,
           h("div", { className: "ib-lit-folders", "data-lit-guide": "folders" }, folderStripNodes(), folderEditor ? h("input", { className: "ib-lit-folder-input", autoFocus: true, value: folderEditor.name, maxLength: 80, placeholder: "分组名称", onChange: (event) => setFolderEditor({ ...folderEditor, name: event.target.value }), onKeyDown: (event) => {
             if (event.key === "Escape") {
@@ -51283,7 +51699,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     previewNode,
     typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(h(LitOnboardingGuide, { stage: litGuideStage, active: Boolean(litGuideStage) && !litGuideBlocked, onFinish: finishLitGuide, onSkip: finishLitGuide }), document.body) : null
   );
-  return h(import_react21.default.Fragment, null, h(
+  return h(import_react22.default.Fragment, null, h(
     "div",
     { className: "ib-lit", ref: literatureRoot },
     // ── 分组一：检索记录 ────────────────────────────────────────────────
@@ -51432,7 +51848,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       h("div", { className: "ib-reading-folders", style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 } }, [{ id: "all", name: "全部" }, { id: "unfiled", name: "未分类" }, ...folders].map((folder) => h("button", { key: folder.id, className: "ib-act", ...readingInteraction.folderProps(folder), "data-selected": selectedFolder === folder.id ? "true" : void 0, style: selectedFolder === folder.id ? { background: "var(--ib-accent-soft)", color: "var(--ib-accent-ink)" } : void 0, onClick: () => {
         readingInteraction.clear();
         setSelectedFolder(folder.id);
-      } }, `${folder.id === "all" ? "" : "📁 "}${folder.name} (${reports.filter((row) => folder.id === "all" || (folder.id === "unfiled" ? !row.folderId : row.folderId === folder.id)).length})`)), folders.some((row) => row.id === selectedFolder) ? h(import_react21.default.Fragment, null, h("button", { className: "ib-act", onClick: () => {
+      } }, `${folder.id === "all" ? "" : "📁 "}${folder.name} (${reports.filter((row) => folder.id === "all" || (folder.id === "unfiled" ? !row.folderId : row.folderId === folder.id)).length})`)), folders.some((row) => row.id === selectedFolder) ? h(import_react22.default.Fragment, null, h("button", { className: "ib-act", onClick: () => {
         setFolderEditor({ id: selectedFolder, name: folders.find((row) => row.id === selectedFolder).name });
       } }, "重命名"), h("button", { className: "ib-act", onClick: () => {
         if (window.confirm("删除该分类文件夹？其中的文献将移到“未分类”，保留报告及归档文件。")) {
@@ -51626,10 +52042,10 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
 // client/src/project-panel.js
 function LiteratureProjectPanel(props) {
   const { call, projectId, searchRevision } = props;
-  const [snapshot, setSnapshot] = (0, import_react22.useState)(null);
-  const [error, setError] = (0, import_react22.useState)("");
-  const sequence = (0, import_react22.useRef)(0);
-  const refresh = (0, import_react22.useCallback)(async ({ background = false } = {}) => {
+  const [snapshot, setSnapshot] = (0, import_react23.useState)(null);
+  const [error, setError] = (0, import_react23.useState)("");
+  const sequence = (0, import_react23.useRef)(0);
+  const refresh = (0, import_react23.useCallback)(async ({ background = false } = {}) => {
     const request = ++sequence.current;
     try {
       const data = await call("literature_workspace", { request: { projectId } });
@@ -51641,28 +52057,28 @@ function LiteratureProjectPanel(props) {
       if (request === sequence.current && !background) setError(reason.message ?? String(reason));
     }
   }, [call, projectId]);
-  (0, import_react22.useEffect)(() => {
+  (0, import_react23.useEffect)(() => {
     void refresh();
     return () => {
       sequence.current++;
     };
   }, [refresh, searchRevision]);
-  if (error) return (0, import_react22.createElement)(
+  if (error) return (0, import_react23.createElement)(
     "div",
     { role: "alert", className: "ib-empty" },
     error,
-    (0, import_react22.createElement)("button", { className: "ib-btn", onClick: refresh }, "重新读取文献")
+    (0, import_react23.createElement)("button", { className: "ib-btn", onClick: refresh }, "重新读取文献")
   );
-  if (!snapshot) return (0, import_react22.createElement)("div", { className: "ib-empty", role: "status" }, "正在读取文献…");
-  return (0, import_react22.createElement)(LitPanel, { ...props, ...snapshot, onChanged: refresh });
+  if (!snapshot) return (0, import_react23.createElement)("div", { className: "ib-empty", role: "status" }, "正在读取文献…");
+  return (0, import_react23.createElement)(LitPanel, { ...props, ...snapshot, onChanged: refresh });
 }
 
 // client/src/reader/reader-pdf-ui.js
-var import_react26 = __toESM(require("react"), 1);
+var import_react27 = __toESM(require("react"), 1);
 var import_react_dom5 = __toESM(require("react-dom"), 1);
 
 // client/src/reader/reader-pdf-flow.js
-var import_react23 = __toESM(require("react"), 1);
+var import_react24 = __toESM(require("react"), 1);
 
 // client/src/reader/reader-scroll-sync.js
 var inset = 12;
@@ -51760,10 +52176,10 @@ function createPdfScrollSync({ flowFor, linked, onPosition, requestFrame = (call
 }
 
 // client/src/reader/reader-pdf-flow.js
-var PdfFlow = import_react23.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, onWheelZoom, failed, label }) {
-  const viewerElement = (0, import_react23.useRef)(), engine = (0, import_react23.useRef)(), drag = (0, import_react23.useRef)(), frame = (0, import_react23.useRef)(0), current = (0, import_react23.useRef)(), wheel = (0, import_react23.useRef)({ amount: 0, time: 0 });
+var PdfFlow = import_react24.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, onWheelZoom, failed, label }) {
+  const viewerElement = (0, import_react24.useRef)(), engine = (0, import_react24.useRef)(), drag = (0, import_react24.useRef)(), frame = (0, import_react24.useRef)(0), current = (0, import_react24.useRef)(), wheel = (0, import_react24.useRef)({ amount: 0, time: 0 });
   current.current = { active, zoom, failed, onLayout, onLoading, onError, onWheelZoom };
-  const report = (0, import_react23.useCallback)(() => {
+  const report = (0, import_react24.useCallback)(() => {
     const flow = scrollRef.current, props = current.current, view = engine.current?.viewer;
     if (!props.active || !flow?.clientHeight) {
       props.onLoading(side, false);
@@ -51785,13 +52201,13 @@ var PdfFlow = import_react23.default.memo(function PdfFlow2({ doc, side, zoom, a
     }
     props.onLoading(side, pending);
   }, [side, scrollRef]);
-  const schedule = (0, import_react23.useCallback)(() => {
+  const schedule = (0, import_react24.useCallback)(() => {
     if (!frame.current) frame.current = requestAnimationFrame(() => {
       frame.current = 0;
       report();
     });
   }, [report]);
-  const resize = (0, import_react23.useCallback)(() => {
+  const resize = (0, import_react24.useCallback)(() => {
     const flow = scrollRef.current, props = current.current, handle = engine.current;
     if (!props.active || !flow?.clientWidth || !handle?.viewer.pagesCount) return;
     const width = (viewerElement.current?.clientWidth || flow.clientWidth) - 24;
@@ -51810,7 +52226,7 @@ var PdfFlow = import_react23.default.memo(function PdfFlow2({ doc, side, zoom, a
     handle.viewer.update();
     schedule();
   }, [side, scrollRef, schedule]);
-  (0, import_react23.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     let alive = true;
     const lifecycle = new AbortController();
     if (!doc) {
@@ -51879,12 +52295,12 @@ var PdfFlow = import_react23.default.memo(function PdfFlow2({ doc, side, zoom, a
       engine.current = null;
     };
   }, [doc, side, scrollRef, resize, schedule, report, textLayer]);
-  (0, import_react23.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     const observer = new ResizeObserver(resize);
     observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, [scrollRef, resize]);
-  (0, import_react23.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     const flow = scrollRef.current;
     if (!flow) return;
     const onWheel = (event) => {
@@ -51902,7 +52318,7 @@ var PdfFlow = import_react23.default.memo(function PdfFlow2({ doc, side, zoom, a
     flow.addEventListener("wheel", onWheel, { passive: false });
     return () => flow.removeEventListener("wheel", onWheel);
   }, [scrollRef]);
-  (0, import_react23.useLayoutEffect)(() => {
+  (0, import_react24.useLayoutEffect)(() => {
     if (active) resize();
     report();
   }, [active, zoom, failed, resize, report]);
@@ -51941,11 +52357,11 @@ var PdfFlow = import_react23.default.memo(function PdfFlow2({ doc, side, zoom, a
 });
 
 // client/src/reader/reader-material.js
-var import_react24 = __toESM(require("react"), 1);
+var import_react25 = __toESM(require("react"), 1);
 var decode = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 function PdfMaterial({ material, request, onDocument, ...props }) {
-  const [doc, setDoc] = (0, import_react24.useState)(null), [error, setError] = (0, import_react24.useState)(""), [attempt, setAttempt] = (0, import_react24.useState)(0);
-  (0, import_react24.useEffect)(() => {
+  const [doc, setDoc] = (0, import_react25.useState)(null), [error, setError] = (0, import_react25.useState)(""), [attempt, setAttempt] = (0, import_react25.useState)(0);
+  (0, import_react25.useEffect)(() => {
     let alive = true, opened, range, task;
     const runtime = readerRuntime(), identity = { ...request, kind: material.kind ?? request.kind, translationId: material.translationId, materialId: material.officeKind ? material.id : void 0 };
     setDoc(null);
@@ -51991,8 +52407,8 @@ function PdfMaterial({ material, request, onDocument, ...props }) {
   return error ? h("div", { className: "ib-reader-error", role: "alert" }, error, h("button", { onClick: () => setAttempt((n) => n + 1) }, "重试")) : h(PdfFlow, { ...props, doc });
 }
 function ZipMaterial({ material, request, onDocument, ...props }) {
-  const [entries, setEntries] = (0, import_react24.useState)([]), [entry, setEntry] = (0, import_react24.useState)(null), [doc, setDoc] = (0, import_react24.useState)(null), [error, setError] = (0, import_react24.useState)(""), [attempt, setAttempt] = (0, import_react24.useState)(0);
-  const docs = (0, import_react24.useRef)(/* @__PURE__ */ new Set()), currentDoc = (0, import_react24.useRef)(null), mounted = (0, import_react24.useRef)(true), requestSeq = (0, import_react24.useRef)(0);
+  const [entries, setEntries] = (0, import_react25.useState)([]), [entry, setEntry] = (0, import_react25.useState)(null), [doc, setDoc] = (0, import_react25.useState)(null), [error, setError] = (0, import_react25.useState)(""), [attempt, setAttempt] = (0, import_react25.useState)(0);
+  const docs = (0, import_react25.useRef)(/* @__PURE__ */ new Set()), currentDoc = (0, import_react25.useRef)(null), mounted = (0, import_react25.useRef)(true), requestSeq = (0, import_react25.useRef)(0);
   const drop = (pdf) => {
     if (!pdf) return;
     docs.current.delete(pdf);
@@ -52006,19 +52422,19 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
     docs.current.add(pdf);
     setDoc(pdf);
   };
-  (0, import_react24.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
-  (0, import_react24.useEffect)(() => () => {
+  (0, import_react25.useEffect)(() => () => {
     for (const pdf of docs.current) void pdf.destroy().catch(() => {
     });
     docs.current.clear();
     currentDoc.current = null;
   }, []);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     let alive = true, opened, task;
     const runtime = readerRuntime(), identity = { ...request, kind: material.kind ?? request.kind }, token = ++requestSeq.current;
     const current = () => alive && mounted.current && token === requestSeq.current;
@@ -52120,7 +52536,7 @@ async function runPdfSearch({ pdf, from = 1, query, isCurrent = () => true, onFo
 }
 
 // client/src/reader/reader-annotations.js
-var import_react25 = __toESM(require("react"), 1);
+var import_react26 = __toESM(require("react"), 1);
 var import_react_dom4 = __toESM(require("react-dom"), 1);
 var annotationStatusText = (item) => {
   if (item.status === "pending") return "待生成";
@@ -52175,11 +52591,11 @@ var followUpsOf = (item) => {
 };
 function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = "", setDraftQuestion, onRegionDone, onCreated }) {
   const source = request?.kind === "si" ? "si" : "pdf";
-  const [items, setItems] = (0, import_react25.useState)([]);
-  const [openId, setOpenId] = (0, import_react25.useState)(null);
-  const [selectedFollow, setSelectedFollow] = (0, import_react25.useState)(null);
-  const [highlightBar, setHighlightBar] = (0, import_react25.useState)(null);
-  (0, import_react25.useEffect)(() => {
+  const [items, setItems] = (0, import_react26.useState)([]);
+  const [openId, setOpenId] = (0, import_react26.useState)(null);
+  const [selectedFollow, setSelectedFollow] = (0, import_react26.useState)(null);
+  const [highlightBar, setHighlightBar] = (0, import_react26.useState)(null);
+  (0, import_react26.useEffect)(() => {
     if (!textLayer || !enabled || !active || regionMode) {
       setHighlightBar(null);
       return void 0;
@@ -52276,40 +52692,40 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       setSubmitting(false);
     }
   };
-  const [inflowHost, setInflowHost] = (0, import_react25.useState)(null);
-  const openItemRef = (0, import_react25.useRef)(null);
-  const [menuId, setMenuId] = (0, import_react25.useState)(null);
-  const [collapsedFollows, setCollapsedFollows] = (0, import_react25.useState)({});
-  const [composingId, setComposingId] = (0, import_react25.useState)(null);
-  const [followDraft, setFollowDraft] = (0, import_react25.useState)("");
-  const [error, setError] = (0, import_react25.useState)("");
-  const [tick, setTick] = (0, import_react25.useState)(0);
-  const [submitting, setSubmitting] = (0, import_react25.useState)(false);
-  const [flowReady, setFlowReady] = (0, import_react25.useState)(false);
-  const [tocOpen, setTocOpen] = (0, import_react25.useState)(false);
-  const frameRef = (0, import_react25.useRef)(0);
-  const scrollTimerRef = (0, import_react25.useRef)(0);
-  const overlayRef = (0, import_react25.useRef)(null);
-  const contentRef = (0, import_react25.useRef)(null);
-  const cardRefs = (0, import_react25.useRef)(/* @__PURE__ */ new Map());
-  const entryRefs = (0, import_react25.useRef)(/* @__PURE__ */ new Map());
-  const listRef = (0, import_react25.useRef)(null);
-  const layerRef = (0, import_react25.useRef)(null);
-  const panelCardRef = (0, import_react25.useRef)(null);
-  const aliveRef = (0, import_react25.useRef)(true);
-  const refreshVersionRef = (0, import_react25.useRef)(0);
+  const [inflowHost, setInflowHost] = (0, import_react26.useState)(null);
+  const openItemRef = (0, import_react26.useRef)(null);
+  const [menuId, setMenuId] = (0, import_react26.useState)(null);
+  const [collapsedFollows, setCollapsedFollows] = (0, import_react26.useState)({});
+  const [composingId, setComposingId] = (0, import_react26.useState)(null);
+  const [followDraft, setFollowDraft] = (0, import_react26.useState)("");
+  const [error, setError] = (0, import_react26.useState)("");
+  const [tick, setTick] = (0, import_react26.useState)(0);
+  const [submitting, setSubmitting] = (0, import_react26.useState)(false);
+  const [flowReady, setFlowReady] = (0, import_react26.useState)(false);
+  const [tocOpen, setTocOpen] = (0, import_react26.useState)(false);
+  const frameRef = (0, import_react26.useRef)(0);
+  const scrollTimerRef = (0, import_react26.useRef)(0);
+  const overlayRef = (0, import_react26.useRef)(null);
+  const contentRef = (0, import_react26.useRef)(null);
+  const cardRefs = (0, import_react26.useRef)(/* @__PURE__ */ new Map());
+  const entryRefs = (0, import_react26.useRef)(/* @__PURE__ */ new Map());
+  const listRef = (0, import_react26.useRef)(null);
+  const layerRef = (0, import_react26.useRef)(null);
+  const panelCardRef = (0, import_react26.useRef)(null);
+  const aliveRef = (0, import_react26.useRef)(true);
+  const refreshVersionRef = (0, import_react26.useRef)(0);
   aliveRef.current = true;
-  const bump = (0, import_react25.useCallback)(() => {
+  const bump = (0, import_react26.useCallback)(() => {
     if (frameRef.current) return;
     frameRef.current = requestAnimationFrame(() => {
       frameRef.current = 0;
       setTick((value) => value + 1);
     });
   }, []);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (openTocSignal) setTocOpen(true);
   }, [openTocSignal]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const host2 = leaderHost;
     if (!host2) return void 0;
     const ns = "http://www.w3.org/2000/svg";
@@ -52327,7 +52743,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       svg.remove();
     };
   }, [leaderHost]);
-  const alignLeader = (0, import_react25.useCallback)(() => {
+  const alignLeader = (0, import_react26.useCallback)(() => {
     const flow2 = flowRef.current;
     const svg = inflowHost?.querySelector(".ib-anno-leader-inflow");
     if (!flow2 || !svg) return;
@@ -52364,7 +52780,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       svg.append(path);
     }
   }, [flowRef, inflowHost, items, openId, panelVisible]);
-  const alignCards = (0, import_react25.useCallback)(() => {
+  const alignCards = (0, import_react26.useCallback)(() => {
     const flow2 = flowRef.current;
     if (!flow2) return;
     let prevBottom = -Infinity;
@@ -52378,16 +52794,16 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       prevBottom = top + entry.offsetHeight;
     }
   }, [flowRef, items]);
-  const moveCards = (0, import_react25.useCallback)(() => {
+  const moveCards = (0, import_react26.useCallback)(() => {
   }, []);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const frame = requestAnimationFrame(() => {
       alignCards();
       alignLeader();
     });
     return () => cancelAnimationFrame(frame);
   }, [alignLeader, alignCards, openId, items, tick]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const flow2 = flowRef.current;
     if (!flow2 || !flowReady) return void 0;
     const host2 = document.createElement("div");
@@ -52409,12 +52825,12 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       host2.remove();
     };
   }, [flowRef, flowReady]);
-  (0, import_react25.useLayoutEffect)(() => {
+  (0, import_react26.useLayoutEffect)(() => {
     const flow2 = flowRef.current;
     const host2 = inflowHost;
     if (flow2 && host2) host2.style.height = `${flow2.scrollHeight}px`;
   }, [inflowHost, flowRef, flowReady, items, tick]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const card = panelCardRef.current;
     if (!card) return void 0;
     const observer = new ResizeObserver(() => {
@@ -52424,7 +52840,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     observer.observe(card);
     return () => observer.disconnect();
   }, [alignLeader, alignCards, openId]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const host2 = marginHost;
     const flow2 = flowRef.current;
     if (!host2 || !flow2) return void 0;
@@ -52438,7 +52854,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     host2.addEventListener("wheel", onWheel, { passive: false });
     return () => host2.removeEventListener("wheel", onWheel);
   }, [marginHost, flowRef]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const onKey = (event) => {
       const tag = event.target?.tagName;
       if (["TEXTAREA", "INPUT", "BUTTON"].includes(tag)) return;
@@ -52462,7 +52878,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [items, openId, selectedFollow]);
-  const refresh = (0, import_react25.useCallback)(async () => {
+  const refresh = (0, import_react26.useCallback)(async () => {
     const version3 = ++refreshVersionRef.current;
     try {
       const result = await call("tasks_annotations_list", { ...request, source });
@@ -52474,25 +52890,25 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       if (aliveRef.current && version3 === refreshVersionRef.current) setError(reason.message || String(reason));
     }
   }, [call, request.projectId, request.bundleId, request.kind]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     void refresh();
   }, [refresh]);
   const busy = items.some((item) => item.status === "pending" || item.status === "running" || item.running);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (!busy) return void 0;
     const timer = setInterval(() => {
       if (document.visibilityState !== "hidden") void refresh();
     }, 2e3);
     return () => clearInterval(timer);
   }, [busy, refresh]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (flowReady) return void 0;
     const timer = setInterval(() => {
       if (flowRef.current) setFlowReady(true);
     }, 200);
     return () => clearInterval(timer);
   }, [flowRef, flowReady]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const flow2 = flowRef.current;
     if (!flow2) return void 0;
     const onScroll = () => {
@@ -52514,12 +52930,12 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       window.removeEventListener("resize", bump);
     };
   }, [flowRef, bump, flowReady]);
-  (0, import_react25.useEffect)(() => () => {
+  (0, import_react26.useEffect)(() => () => {
     if (frameRef.current) cancelAnimationFrame(frameRef.current);
     clearTimeout(scrollTimerRef.current);
   }, []);
-  const pageElement = (0, import_react25.useCallback)((page2) => flowRef.current?.querySelector(`.page[data-page-number="${page2}"]`), [flowRef]);
-  (0, import_react25.useEffect)(() => {
+  const pageElement = (0, import_react26.useCallback)((page2) => flowRef.current?.querySelector(`.page[data-page-number="${page2}"]`), [flowRef]);
+  (0, import_react26.useEffect)(() => {
     if (!openId) return void 0;
     const onDown = (event) => {
       const keep = event.target?.closest?.(".ib-anno-mini-card, .ib-anno-follow-block, .ib-anno-panel-menu, .ib-anno-compose, .ib-reader button, .ib-reader input, .ib-reader textarea");
@@ -52534,7 +52950,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [openId, marginHost]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const flow2 = flowRef.current;
     if (!flow2 || !regionMode || !active || !enabled) return void 0;
     const rubber = document.createElement("div");
@@ -52624,7 +53040,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       rubber.remove();
     };
   }, [flowRef, regionMode, active, enabled, onRegionDone]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const flow2 = flowRef.current;
     if (!flow2 || !enabled || !active || regionMode || hand || textLayer) return void 0;
     let start = null;
@@ -52697,7 +53113,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       rubber.remove();
     };
   }, [flowRef, enabled, active, regionMode, hand]);
-  const pageTextFor = (0, import_react25.useCallback)(async (page2) => {
+  const pageTextFor = (0, import_react26.useCallback)(async (page2) => {
     try {
       const pdfPage = await doc?.getPage?.(page2);
       const content = await pdfPage?.getTextContent?.();
@@ -52825,10 +53241,10 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       setError(reason.message || String(reason));
     }
   };
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (!openId) openItemRef.current = null;
   }, [openId]);
-  const openAtPin = (0, import_react25.useCallback)((item) => {
+  const openAtPin = (0, import_react26.useCallback)((item) => {
     const pageEl = pageElement(item.page);
     if (!pageEl || !item.pin) return false;
     openItemRef.current = item;
@@ -52847,7 +53263,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     setCollapsedFollows((old) => ({ ...old, [item.id]: false }));
     setMenuId(null);
   };
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (!menuId) return void 0;
     const close = (event) => {
       if (!event.target?.closest?.(".ib-anno-panel-more")) setMenuId(null);
@@ -52870,7 +53286,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       openAtPin(item);
     }, 160);
   };
-  const geometry = (0, import_react25.useMemo)(() => {
+  const geometry = (0, import_react26.useMemo)(() => {
     tick;
     zoom;
     const flow2 = flowRef.current;
@@ -53044,7 +53460,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
       { className: "ib-anno-page-layer" },
       items.map((item) => {
         if (item.kind === "highlight") {
-          return h(import_react25.default.Fragment, { key: item.id }, mergeHighlightRects(item.rects ?? []).map((rect, index) => {
+          return h(import_react26.default.Fragment, { key: item.id }, mergeHighlightRects(item.rects ?? []).map((rect, index) => {
             const pageRect = pages.get(item.page);
             const left = pageRect ? pageRect.left + rect.x * pageRect.width : 0;
             const top = pageRect ? pageRect.top + rect.y * pageRect.height : 0;
@@ -53061,7 +53477,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
         }
         placedPins.push({ left: pinLeft, top: pinTop });
         return h(
-          import_react25.default.Fragment,
+          import_react26.default.Fragment,
           { key: item.id },
           mergeHighlightRects(item.rects ?? []).map((rect, index) => {
             const pageRect = pages.get(item.page);
@@ -53123,7 +53539,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
         h("button", { type: "button", className: "ib-anno-btn", "data-primary": true, disabled: submitting, onClick: () => void submit() }, submitting ? "提交中…" : "提交")
       )
     ) : null,
-    highlightBar ? h("div", { className: "ib-anno-highlight-bar", style: { left: Math.max(8, highlightBar.left - flowRect.left), top: Math.max(8, highlightBar.top - flowRect.top) }, onMouseDown: (event) => event.stopPropagation() }, overlappingHighlightsHere.length ? h("button", { type: "button", "data-danger": true, onClick: () => void removeHighlights(overlappingHighlightsHere) }, "取消高亮") : h(import_react25.default.Fragment, null, h("button", { type: "button", onClick: () => void addHighlight("yellow") }, h("i", { "data-color": "yellow" }), "黄底"), h("button", { type: "button", onClick: () => void addHighlight("red") }, h("i", { "data-color": "red" }), "红底"))) : null,
+    highlightBar ? h("div", { className: "ib-anno-highlight-bar", style: { left: Math.max(8, highlightBar.left - flowRect.left), top: Math.max(8, highlightBar.top - flowRect.top) }, onMouseDown: (event) => event.stopPropagation() }, overlappingHighlightsHere.length ? h("button", { type: "button", "data-danger": true, onClick: () => void removeHighlights(overlappingHighlightsHere) }, "取消高亮") : h(import_react26.default.Fragment, null, h("button", { type: "button", onClick: () => void addHighlight("yellow") }, h("i", { "data-color": "yellow" }), "黄底"), h("button", { type: "button", onClick: () => void addHighlight("red") }, h("i", { "data-color": "red" }), "红底"))) : null,
     inflowHost && panelVisible ? import_react_dom4.default.createPortal(
       h(
         "div",
@@ -60311,17 +60727,17 @@ var icon2 = (name) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fi
 function ReaderBody({ useTabInfo, renderFactorySlot, sessionId }) {
   const { tab } = useTabInfo();
   const address = tab?.contentId;
-  const runtime = (0, import_react26.useSyncExternalStore)(subscribeReaderRuntime, readerRuntime);
+  const runtime = (0, import_react27.useSyncExternalStore)(subscribeReaderRuntime, readerRuntime);
   const request = readerIdentity(address);
   if (!request) return h("div", { role: "alert" }, "文献地址无效，请重新打开。");
   if (!runtime) return loading("正在连接课题阅读器…");
   return h(ReaderDocument, { key: address, address, request, runtime, renderFactorySlot, sessionId });
 }
 function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, sessionId }) {
-  const [state5, setState] = (0, import_react26.useState)({ loading: true }), [doc, setDoc] = (0, import_react26.useState)(null), [zhDoc, setZhDoc] = (0, import_react26.useState)(null), [mode, setMode] = (0, import_react26.useState)("original");
-  const [error, setError] = (0, import_react26.useState)(""), [busy, setBusy] = (0, import_react26.useState)(false), [query, setQuery] = (0, import_react26.useState)(""), [refresh, setRefresh] = (0, import_react26.useState)(0);
-  const [materialRefresh, setMaterialRefresh] = (0, import_react26.useState)(0);
-  const [linked, setLinked] = (0, import_react26.useState)(true), [stacked, setStacked] = (0, import_react26.useState)(false), [hand, setHand] = (0, import_react26.useState)(true), [textLayer, setTextLayer] = (0, import_react26.useState)(false), [annotationsOn, setAnnotationsOn] = (0, import_react26.useState)(true), [annotationDraft, setAnnotationDraft] = (0, import_react26.useState)(null), [annotationQuestion, setAnnotationQuestion] = (0, import_react26.useState)(""), [regionMode, setRegionMode] = (0, import_react26.useState)(false), [tocSignal, setTocSignal] = (0, import_react26.useState)(0);
+  const [state5, setState] = (0, import_react27.useState)({ loading: true }), [doc, setDoc] = (0, import_react27.useState)(null), [zhDoc, setZhDoc] = (0, import_react27.useState)(null), [mode, setMode] = (0, import_react27.useState)("original");
+  const [error, setError] = (0, import_react27.useState)(""), [busy, setBusy] = (0, import_react27.useState)(false), [query, setQuery] = (0, import_react27.useState)(""), [refresh, setRefresh] = (0, import_react27.useState)(0);
+  const [materialRefresh, setMaterialRefresh] = (0, import_react27.useState)(0);
+  const [linked, setLinked] = (0, import_react27.useState)(true), [stacked, setStacked] = (0, import_react27.useState)(false), [hand, setHand] = (0, import_react27.useState)(true), [textLayer, setTextLayer] = (0, import_react27.useState)(false), [annotationsOn, setAnnotationsOn] = (0, import_react27.useState)(true), [annotationDraft, setAnnotationDraft] = (0, import_react27.useState)(null), [annotationQuestion, setAnnotationQuestion] = (0, import_react27.useState)(""), [regionMode, setRegionMode] = (0, import_react27.useState)(false), [tocSignal, setTocSignal] = (0, import_react27.useState)(0);
   const selectTool = (next) => {
     if (next === "region") {
       setHand(false);
@@ -60337,18 +60753,18 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       setRegionMode(false);
     }
   };
-  const [zoom, setZoom] = (0, import_react26.useState)({ original: 1, zh: 1 }), [pages, setPages] = (0, import_react26.useState)({ original: 1, zh: 1 }), [viewLoading, setViewLoading] = (0, import_react26.useState)({ original: true, zh: false });
-  const [wantTranslation, setWantTranslation] = (0, import_react26.useState)(false), [translationAttempt, setTranslationAttempt] = (0, import_react26.useState)(0), [zhError, setZhError] = (0, import_react26.useState)("");
-  const [materials, setMaterials] = (0, import_react26.useState)([]), [choices, setChoices] = (0, import_react26.useState)({ original: "", zh: "" }), [materialDocs, setMaterialDocs] = (0, import_react26.useState)({});
-  const [marginHost, setMarginHost] = (0, import_react26.useState)(null);
-  const [leaderHost, setLeaderHost] = (0, import_react26.useState)(null);
-  const [railHost, setRailHost] = (0, import_react26.useState)(null);
-  const [readerGuideOpen, setReaderGuideOpen] = (0, import_react26.useState)(false);
-  const finishReaderGuide = (0, import_react26.useCallback)(() => {
+  const [zoom, setZoom] = (0, import_react27.useState)({ original: 1, zh: 1 }), [pages, setPages] = (0, import_react27.useState)({ original: 1, zh: 1 }), [viewLoading, setViewLoading] = (0, import_react27.useState)({ original: true, zh: false });
+  const [wantTranslation, setWantTranslation] = (0, import_react27.useState)(false), [translationAttempt, setTranslationAttempt] = (0, import_react27.useState)(0), [zhError, setZhError] = (0, import_react27.useState)("");
+  const [materials, setMaterials] = (0, import_react27.useState)([]), [choices, setChoices] = (0, import_react27.useState)({ original: "", zh: "" }), [materialDocs, setMaterialDocs] = (0, import_react27.useState)({});
+  const [marginHost, setMarginHost] = (0, import_react27.useState)(null);
+  const [leaderHost, setLeaderHost] = (0, import_react27.useState)(null);
+  const [railHost, setRailHost] = (0, import_react27.useState)(null);
+  const [readerGuideOpen, setReaderGuideOpen] = (0, import_react27.useState)(false);
+  const finishReaderGuide = (0, import_react27.useCallback)(() => {
     markLitOnboardingStageDone("reader");
     setReaderGuideOpen(false);
   }, []);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (state5.loading || state5.error || readerGuideOpen || !shouldAutoStartLitStage("reader")) return void 0;
     let timer = 0;
     const attempt = () => {
@@ -60362,35 +60778,35 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     timer = setTimeout(attempt, 260);
     return () => clearTimeout(timer);
   }, [state5.loading, state5.error, readerGuideOpen]);
-  const onDocument = (0, import_react26.useCallback)((side, pdf) => setMaterialDocs((old) => ({ ...old, [side]: pdf })), []);
+  const onDocument = (0, import_react27.useCallback)((side, pdf) => setMaterialDocs((old) => ({ ...old, [side]: pdf })), []);
   const materialLabel = (row) => row.officeKind === "docx" ? "精读报告" : row.officeKind === "pptx" ? "PPT" : row.translationId ? row.kind === "si" ? "SI 翻译" : "翻译" : row.kind === "si" ? "SI" : "原文", materialCategory = (row) => row.officeKind === "docx" ? "report" : row.officeKind === "pptx" ? "ppt" : row.kind === "si" ? row.translationId ? "siTranslation" : "si" : row.translationId ? "translation" : "original", paneCategories = [["original", "原文"], ["translation", "翻译"], ["si", "SI"], ["siTranslation", "SI 翻译"], ["report", "精读报告"], ["ppt", "PPT"]].map(([key3, label]) => ({ key: key3, label, material: materials.filter((row) => materialCategory(row) === key3).at(-1) }));
   const siMaterial = materials.find((row) => row.kind === "si" && !row.translationId);
-  const [host2] = (0, import_react26.useState)(() => {
+  const [host2] = (0, import_react27.useState)(() => {
     const el = document.createElement("div");
     el.className = "ib-reader-host";
     return el;
   });
-  const slot = (0, import_react26.useRef)(), left = (0, import_react26.useRef)(), right = (0, import_react26.useRef)(), fullscreen = (0, import_react26.useRef)(), extraDocs = (0, import_react26.useRef)(/* @__PURE__ */ new Set()), leases = (0, import_react26.useRef)(/* @__PURE__ */ new Set()), ownsFullscreen = (0, import_react26.useRef)(false);
-  const paperAnchor = (0, import_react26.useRef)({ page: 1, fraction: 0 }), searchSeq = (0, import_react26.useRef)(0), panePdfRef = (0, import_react26.useRef)();
-  const preferences = (0, import_react26.useRef)();
+  const slot = (0, import_react27.useRef)(), left = (0, import_react27.useRef)(), right = (0, import_react27.useRef)(), fullscreen = (0, import_react27.useRef)(), extraDocs = (0, import_react27.useRef)(/* @__PURE__ */ new Set()), leases = (0, import_react27.useRef)(/* @__PURE__ */ new Set()), ownsFullscreen = (0, import_react27.useRef)(false);
+  const paperAnchor = (0, import_react27.useRef)({ page: 1, fraction: 0 }), searchSeq = (0, import_react27.useRef)(0), panePdfRef = (0, import_react27.useRef)();
+  const preferences = (0, import_react27.useRef)();
   preferences.current = { mode, linked, pdfLinked: !materials.some((row) => Object.values(choices).includes(row.id) && (row.format !== "pdf" || row.officeKind)) };
-  const scroll = (0, import_react26.useRef)();
+  const scroll = (0, import_react27.useRef)();
   if (!scroll.current) scroll.current = createPdfScrollSync({
     flowFor: (side) => side === "zh" ? right.current : left.current,
     linked: () => preferences.current.mode === "dual" && preferences.current.linked && preferences.current.pdfLinked,
     onPosition: (positions) => setPages((old) => old.original === positions.original.page && old.zh === positions.zh.page ? old : { original: positions.original.page, zh: positions.zh.page })
   });
-  const call = (method, args) => runtime.call(method, { request: args }), onError = (0, import_react26.useCallback)((error2) => setError(error2.message ?? String(error2)), []);
-  const onScroll = (0, import_react26.useCallback)((side, flow) => scroll.current.onScroll(side, flow), []), onLayout = (0, import_react26.useCallback)((side) => scroll.current.restore(side), []);
-  const onLoading = (0, import_react26.useCallback)((side, value) => setViewLoading((old) => old[side] === value ? old : { ...old, [side]: value }), []);
-  (0, import_react26.useEffect)(() => () => {
+  const call = (method, args) => runtime.call(method, { request: args }), onError = (0, import_react27.useCallback)((error2) => setError(error2.message ?? String(error2)), []);
+  const onScroll = (0, import_react27.useCallback)((side, flow) => scroll.current.onScroll(side, flow), []), onLayout = (0, import_react27.useCallback)((side) => scroll.current.restore(side), []);
+  const onLoading = (0, import_react27.useCallback)((side, value) => setViewLoading((old) => old[side] === value ? old : { ...old, [side]: value }), []);
+  (0, import_react27.useEffect)(() => () => {
     scroll.current.dispose();
     host2.remove();
   }, [host2]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (state5.format === "pdf") window.dispatchEvent(new Event("ibm-lab:hide-chat"));
   }, [state5.format]);
-  (0, import_react26.useLayoutEffect)(() => {
+  (0, import_react27.useLayoutEffect)(() => {
     host2.dataset.fullscreen = String(mode === "dual");
     const destination = mode === "dual" ? document.body : slot.current;
     if (destination && host2.parentElement !== destination) destination.append(host2);
@@ -60407,7 +60823,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       });
     }
   }, [mode, host2]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     const opened = (event) => {
       if (event.detail.address !== key2) return;
       const preferred = readerPreferredMode(key2);
@@ -60417,7 +60833,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     window.addEventListener("ibm-reader-open", opened);
     return () => window.removeEventListener("ibm-reader-open", opened);
   }, [key2]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     let alive = true;
     void call("tasks_reader_materials", request).then((result) => {
       if (!alive) return;
@@ -60433,7 +60849,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       alive = false;
     };
   }, [key2, refresh, materialRefresh, state5.translation?.status]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     let alive = true, task, port, range, opened;
     scroll.current.reset();
     setState({ loading: true });
@@ -60500,7 +60916,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     };
   }, [key2, refresh]);
   const translation = state5.translation, tid = translation?.id, readable = translation?.status === "completed" ? translation : state5.completedTranslation, readingId = readable?.id;
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (!tid) return;
     let alive = true, timer;
     const poll = async () => {
@@ -60519,7 +60935,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       clearTimeout(timer);
     };
   }, [key2, tid]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (state5.loading || !wantTranslation || !readingId) return;
     let alive = true, task, range, opened, loaded = false;
     setError("");
@@ -60595,10 +61011,10 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     }
   };
   const exitDual = () => changeMode(readingId ? "zh" : "original");
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (mode === "si" && materials.length && !siMaterial) changeMode("original");
   }, [mode, materials.length, siMaterial]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (mode !== "dual") return;
     const keydown = (event) => {
       if (event.key === "Escape") exitDual();
@@ -60645,7 +61061,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     scroll.current.move(side, scroll.current.capture(side));
     setZoom((old) => linked ? { original: value, zh: value } : { ...old, [side]: value });
   };
-  const zoomRef = (0, import_react26.useRef)(zoom);
+  const zoomRef = (0, import_react27.useRef)(zoom);
   zoomRef.current = zoom;
   const wheelZoom = (side, steps) => {
     const direction = Math.sign(steps);
@@ -60685,7 +61101,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   const panePdf = (side) => builtin(side) ? side === "zh" ? zhDoc : doc : materialDocs[side];
   panePdfRef.current = panePdf;
   const regionAvailable = state5.format === "pdf" && Boolean(doc) && (mode === "original" || mode === "dual" && builtin("original"));
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (regionMode && !regionAvailable) selectTool("hand");
   }, [regionMode, regionAvailable]);
   const modeLoading = mode === "dual" ? viewLoading.original || viewLoading.zh : viewLoading[mode === "zh" ? "zh" : "original"];
@@ -60766,7 +61182,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     "div",
     { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn && builtin("original") && (mode === "original" || mode === "dual") ? "true" : "false" },
     state5.loading ? loading("正在读取已归档文献…") : state5.error && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-error", role: "alert" }, "无法打开文献：" + state5.error) : h(
-      import_react26.default.Fragment,
+      import_react27.default.Fragment,
       null,
       h("header", { className: "ib-reader-header" }, h("span", { title: state5.title }, state5.title), h("div", { className: "ib-reader-header-actions" }, h("button", { type: "button", className: "ib-act", "data-lit-guide-trigger": "reader", title: "重新查看阅读器新手指引", onClick: () => setReaderGuideOpen(true) }, "? 新手指引"), mode === "dual" ? button("退出全屏", exitDual) : null)),
       controls2,
@@ -60794,7 +61210,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     ),
     h(LitOnboardingGuide, { stage: "reader", active: readerGuideOpen, scopeRef: fullscreen, onFinish: finishReaderGuide, onSkip: finishReaderGuide })
   );
-  return h(import_react26.default.Fragment, null, h("div", { className: "ib-reader-mount" }, h("div", { ref: slot, className: "ib-reader-slot", hidden: mode === "dual" }), mode === "dual" ? h("div", { className: "ib-reader" }, "材料对照已全屏打开", button("返回侧栏", exitDual)) : null), import_react_dom5.default.createPortal(content, host2));
+  return h(import_react27.default.Fragment, null, h("div", { className: "ib-reader-mount" }, h("div", { ref: slot, className: "ib-reader-slot", hidden: mode === "dual" }), mode === "dual" ? h("div", { className: "ib-reader" }, "材料对照已全屏打开", button("返回侧栏", exitDual)) : null), import_react_dom5.default.createPortal(content, host2));
 }
 var readerStyles = pdf_viewer_default + annotationStyles + `
 .ib-reader-mount,.ib-reader-slot,.ib-reader-host{height:100%;min-height:0;min-width:0}.ib-reader-slot[hidden]{display:none}.ib-reader-host[data-fullscreen=true]{position:fixed;inset:0;z-index:2147483000}
@@ -60954,9 +61370,9 @@ function registerReaderTab(ctx) {
 }
 
 // client/src/tokenworks-literature-pane.js
-var import_react27 = __toESM(require("react"), 1);
+var import_react28 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
-var h3 = import_react27.default.createElement;
+var h3 = import_react28.default.createElement;
 var ENTRY_ID = "ibm-literature";
 var READER_PREFIX = "dsh-resource://lab-reader/";
 var color = {
@@ -61034,17 +61450,25 @@ function basename(path, fallback) {
 }
 function LiteraturePane(props) {
   const { call, sidebarRight, sessions, t } = props;
-  const list = (0, import_react27.useSyncExternalStore)(sessions.list.subscribe, sessions.list.getSnapshot, sessions.list.getSnapshot);
+  const list = (0, import_react28.useSyncExternalStore)(sessions.list.subscribe, sessions.list.getSnapshot, sessions.list.getSnapshot);
   const sessionId = props.sessionId ?? list.current;
   const cwd = (sessionId ? list.byId[sessionId]?.cwd : "") || "";
-  const [revision, setRevision] = (0, import_react27.useState)(0);
-  const [state5, setState] = (0, import_react27.useState)({ phase: "idle", loading: false, error: "", project: null, workspace: null, reviews: [] });
-  const [notice, setNotice] = (0, import_react27.useState)("");
-  const [pendingCapture, setPendingCapture] = (0, import_react27.useState)(null);
-  const [bridgePrompt, setBridgePrompt] = (0, import_react27.useState)(null);
-  const [capturingKey, setCapturingKey] = (0, import_react27.useState)("");
-  const reload = (0, import_react27.useCallback)(() => setRevision((value) => value + 1), []);
-  (0, import_react27.useEffect)(() => {
+  const [revision, setRevision] = (0, import_react28.useState)(0);
+  const [state5, setState] = (0, import_react28.useState)({ phase: "idle", loading: false, error: "", project: null, workspace: null, reviews: [] });
+  const [notice, setNotice] = (0, import_react28.useState)("");
+  const [pendingCapture, setPendingCapture] = (0, import_react28.useState)(null);
+  const [bridgePrompt, setBridgePrompt] = (0, import_react28.useState)(null);
+  const [capturingKey, setCapturingKey] = (0, import_react28.useState)("");
+  const reload = (0, import_react28.useCallback)(() => setRevision((value) => value + 1), []);
+  const progress = useTaskProgress({ projectId: state5.project?.id, call, active: state5.phase === "ready" });
+  (0, import_react28.useEffect)(() => {
+    const style = document.createElement("style");
+    style.setAttribute("data-ib-task-progress", "");
+    style.textContent = taskProgressCss;
+    document.head.append(style);
+    return () => style.remove();
+  }, []);
+  (0, import_react28.useEffect)(() => {
     let cancelled = false;
     if (!cwd) {
       setState({ phase: "no-cwd", loading: false, error: "", project: null, workspace: null, reviews: [] });
@@ -61072,7 +61496,7 @@ function LiteraturePane(props) {
       cancelled = true;
     };
   }, [call, cwd, revision]);
-  (0, import_react27.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!pendingCapture?.taskId) return;
     let cancelled = false;
     const timer = setInterval(async () => {
@@ -61221,13 +61645,27 @@ function LiteraturePane(props) {
       )
     ) : null,
     state5.phase === "ready" ? h3(
-      import_react27.default.Fragment,
+      import_react28.default.Fragment,
       null,
       h3(
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 } },
         counts.map(([label, count]) => h3(import_dsh_client_ui_primitives2.Pill, { key: label }, `${label} ${count}`))
       ),
+      progress.tasks.length || progress.error ? h3(
+        Section,
+        { title: "任务进度", hint: `${progress.tasks.length} 个` },
+        h3(TaskProgressList, {
+          tasks: progress.tasks,
+          now: progress.now,
+          error: progress.error,
+          variant: "tray",
+          title: null,
+          maxVisible: 3,
+          onRefresh: progress.refresh,
+          notify: setNotice
+        })
+      ) : null,
       !literature ? h3("div", { style: { marginTop: 10 } }, h3(Empty, null, t("literatureDisabled"))) : null,
       h3(
         Section,

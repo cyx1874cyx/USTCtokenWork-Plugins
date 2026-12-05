@@ -18,6 +18,8 @@ const withRequest = [
 	"literature_download_retry",
 	"literature_downloads",
 	"literature_status",
+	"literature_task_progress",
+	"literature_task_progress_watch",
 	"literature_verify",
 	"literature_workspace",
 	"manual_capture_browser",

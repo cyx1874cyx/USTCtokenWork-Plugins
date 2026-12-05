@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Button, Pill, Tag } from "@deepseek-ai/dsh-client-ui-primitives";
 import { currentMode, subscribeMode } from "dsh-lab-agent/client-sdk";
+import { TaskProgressList, useTaskProgress, taskProgressCss } from "./progress/task-progress.js";
 
 const h = React.createElement;
 const ENTRY_ID = "ibm-literature";
@@ -93,6 +94,14 @@ export function LiteraturePane(props) {
 	const [bridgePrompt, setBridgePrompt] = useState(null);
 	const [capturingKey, setCapturingKey] = useState("");
 	const reload = useCallback(() => setRevision(value => value + 1), []);
+	const progress = useTaskProgress({ projectId: state.project?.id, call, active: state.phase === "ready" });
+	useEffect(() => {
+		const style = document.createElement("style");
+		style.setAttribute("data-ib-task-progress", "");
+		style.textContent = taskProgressCss;
+		document.head.append(style);
+		return () => style.remove();
+	}, []);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -260,6 +269,17 @@ export function LiteraturePane(props) {
 		state.phase === "ready" ? h(React.Fragment, null,
 			h("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 } },
 				counts.map(([label, count]) => h(Pill, { key: label }, `${label} ${count}`))),
+			progress.tasks.length || progress.error ? h(Section, { title: "任务进度", hint: `${progress.tasks.length} 个` },
+				h(TaskProgressList, {
+					tasks: progress.tasks,
+					now: progress.now,
+					error: progress.error,
+					variant: "tray",
+					title: null,
+					maxVisible: 3,
+					onRefresh: progress.refresh,
+					notify: setNotice
+				})) : null,
 			!literature ? h("div", { style: { marginTop: 10 } }, h(Empty, null, t("literatureDisabled"))) : null,
 			h(Section, { title: t("searches"), hint: searches.length ? countHint(t, "searchHint", searches.length) : "" },
 				searches.length ? searches.map(run => h(Row, {
