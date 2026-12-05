@@ -34,6 +34,7 @@ export const REQUIRED_EXPORT_KEYS = Object.freeze([
 	"./characterization-compat",
 	"./analysis-compat",
 	"./tools",
+	"./progress",
 	"./contracts",
 	"./cordis.patch.yml",
 	"./client",
@@ -69,7 +70,8 @@ const DOC_PATHS = Object.freeze([
 	DOC_PATH,
 	join("docs", "D2-迁移与验证.md"),
 	join("docs", "D3-前端迁移与注册.md"),
-	join("docs", "D4-Mnova检测与降级.md")
+	join("docs", "D4-Mnova检测与降级.md"),
+	join("docs", "D5-进度与取消重试.md")
 ]);
 
 /** D3 必需的前端源码（打包前由 esbuild 合并为单文件 bundle）。 */
@@ -82,7 +84,11 @@ export const REQUIRED_CLIENT_FILES = Object.freeze([
 	"nmr-simulation-settings.js",
 	"nmr.css.js",
 	"mnova-state.js",
-	"use-mnova-status.js"
+	"use-mnova-status.js",
+	"progress/state.js",
+	"progress/use-nmr-progress.js",
+	"progress/nmr-progress.js",
+	"progress/nmr-progress.css.js"
 ]);
 
 function readJson(file) {
@@ -223,6 +229,10 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		["lib/mnova-detect.js", 'MNOVA_STATUS_PATH = "/api/lab-nmr-mnova-status"', "Mnova 状态路由常量缺失"],
 		["lib/mnova-detect.js", '"IBM_SYNTHETIC_FID_BRIDGE_V1"', "必须检测合成桥标记"],
 		["lib/mnova-status.js", '"labNmrEnvironment"', "环境服务名必须是 labNmrEnvironment"],
+		["lib/progress/model.js", 'NMR_PROGRESS_PATH = "/api/lab-nmr-progress"', "进度路由常量缺失"],
+		["lib/progress/service.js", '"labNmrProgress"', "进度服务名必须是 labNmrProgress"],
+		["lib/progress/registry.js", '"cancelled"', "进度账本必须支持取消状态"],
+		["src/task-schema.js", "'cancelled'", "模拟任务 schema 必须允许 cancelled"],
 		["scripts/fetch-mnova-mcp.mjs", "e015c3424e7165dc9aa518d63d8195f643f4f169", "mnova-mcp 必须锁定 0.3.1 的 commit"],
 		["scripts/fetch-mnova-mcp.mjs", '"0.3.1"', "mnova-mcp 版本必须为 0.3.1"]
 	];
@@ -283,6 +293,10 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		if (!bundle.includes('injectStyle("ib-nmr-plugin-styles"')) fail("client bundle 未注入核磁样式");
 		if (!bundle.includes("ib-nmr-mnova-status")) fail("client bundle 未包含 Mnova 状态条");
 		if (!bundle.includes("data-ibm-nmr-mnova-status")) fail("client bundle 未标注 Mnova 状态节点");
+		if (!bundle.includes("data-ibm-nmr-progress")) fail("client bundle 未包含统一进度托盘");
+		if (!bundle.includes("NmrProgressTray")) fail("client bundle 未包含进度组件");
+		if (!bundle.includes("/api/lab-nmr-progress")) fail("client bundle 未接入进度接口");
+		if (!bundle.includes('injectStyle("ib-nmr-progress-styles"')) fail("client bundle 未注入进度样式");
 	}
 
 	// 8. 测试与方案文档
