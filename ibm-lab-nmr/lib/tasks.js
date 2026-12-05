@@ -678,9 +678,14 @@ export class LabNmrTasksService extends Service {
 		};
 		result.syntheticFidArchive = join(directory, "synthetic-fid", "synthetic_1d_varian_fid.zip");
 		options.onStage?.("register");
+		options.signal?.throwIfAborted();
 		const syntheticDocument = join(workspace.path, "nmr-simulations", result.id, "synthetic.mnova");
 		await cp(output.artifacts.mnova, syntheticDocument, { force: true });
-		result.mnovaArtifact = await this.registerSimulationMnova(input.projectId, input.taskId, result, syntheticDocument);
+		options.signal?.throwIfAborted();
+		result.mnovaArtifact = await this.registerSimulationMnova(input.projectId, input.taskId, result, syntheticDocument, {
+			jobId: input.jobId,
+			signal: options.signal
+		});
 		return result;
 	}
 
@@ -699,7 +704,7 @@ export class LabNmrTasksService extends Service {
 		const signal = operation ? progress?.signalFor(projectId, operation.id) : undefined;
 		try {
 			const result = await this.simulateNmr(
-				{ projectId, taskId, parameters: task.simulationJob.parameters, peakModel },
+				{ projectId, taskId, jobId, parameters: task.simulationJob.parameters, peakModel },
 				{ signal, onStage: (stageKey) => this.trackAdvance(operation, stageKey) }
 			);
 			if (signal?.aborted) throw signal.reason || new Error("模拟谱已取消");
