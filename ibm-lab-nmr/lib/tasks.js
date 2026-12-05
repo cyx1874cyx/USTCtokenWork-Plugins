@@ -21,6 +21,7 @@ import { syntheticAssignmentPlan } from "../src/nmr/synthetic-assignment.js";
 import { taskSchema, taskPrompt } from "../src/task-schema.js";
 import { saveNmrDraft, nmrStructureSource, nmrOpenPath, nmrFolderPath, NMR_STRUCTURE_EXTENSIONS, NMR_DATA_EXTENSIONS } from "./nmr-intake.js";
 import { createNmrSimulation, listNmrSimulations, registerSimulationMnova, simulationStructure } from "./nmr-simulation.js";
+import { journalDataFromSimulation, normalizeJournalData } from "./journal.js";
 import { runMnova, runSyntheticNmrFid } from "./mnova-runtime.js";
 import { combineSignals } from "./abort.js";
 import { nmrCancelPlan, SIMULATION_PROGRESS_KINDS, TASK_PROGRESS_KINDS } from "./progress/cancel.js";
@@ -549,7 +550,7 @@ export class LabNmrTasksService extends Service {
 		});
 	}
 
-	async updateSimulation(projectId, taskId, jobId, status, error, assignmentSummary) {
+	async updateSimulation(projectId, taskId, jobId, status, error, assignmentSummary, journalData) {
 		return this.serial(taskId, async () => {
 			const row = this.get(taskId, projectId);
 			const job = row.simulationJob;
@@ -571,6 +572,7 @@ export class LabNmrTasksService extends Service {
 					error: status === "failed" && error ? String(error).slice(0, 1000) : undefined,
 					...(assignmentSummary ? { assignmentSummary } : status === "running" || status === "cancelled" ? { assignmentSummary: undefined } : {})
 				},
+				...(journalData ? { journalData } : {}),
 				updatedAt: nowIso()
 			});
 			await this.requireTable().put(taskId, next);
@@ -710,7 +712,16 @@ export class LabNmrTasksService extends Service {
 				{ signal, onStage: (stageKey) => this.trackAdvance(operation, stageKey) }
 			);
 			if (signal?.aborted) throw signal.reason || new Error("模拟谱已取消");
-			await this.updateSimulation(projectId, taskId, jobId, "completed", undefined, result.assignmentSummary);
+			let journalData;
+			// 期刊导出是旁路能力：峰表归一化失败不能把已完成的模拟谱判为失败。
+			try {
+				journalData = task.journalData && task.journalData.source !== "simulation"
+					? undefined
+					: journalDataFromSimulation(result);
+			} catch {
+				journalData = undefined;
+			}
+			await this.updateSimulation(projectId, taskId, jobId, "completed", undefined, result.assignmentSummary, journalData);
 			this.trackSucceed(operation);
 			return result;
 		} catch (error) {
@@ -750,6 +761,16 @@ export class LabNmrTasksService extends Service {
 					deuteratedSolvent: fields.deuteratedSolvent || row.deuteratedSolvent,
 					date: fields.date || row.date,
 					assessment: fields.assessment || row.assessment
+				});
+			}
+			if (fields.journalData) {
+				row = taskSchema.parse({
+					...row,
+					journalData: normalizeJournalData(fields.journalData, {
+						nucleus: fields.nucleus || row.nucleus,
+						solvent: fields.deuteratedSolvent || row.deuteratedSolvent,
+						source: "measured"
+					})
 				});
 			}
 			let reportPath = fields.reportPath;
@@ -992,7 +1013,7 @@ export class LabNmrTasksService extends Service {
 						...task,
 						artifacts,
 						artifactHistory: history,
-						...(deleteFiles.includes("simulation") ? { simulationArtifact: undefined, simulationId: undefined, simulationJob: undefined } : {}),
+						...(deleteFiles.includes("simulation") ? { simulationArtifact: undefined, simulationId: undefined, simulationJob: undefined, ...(task.journalData?.source === "simulation" ? { journalData: undefined } : {}) } : {}),
 						updatedAt: nowIso()
 					});
 					await this.requireTable().put(id, next);

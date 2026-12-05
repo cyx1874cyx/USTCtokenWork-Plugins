@@ -2810,7 +2810,7 @@ function injectStyle(id, css) {
 }
 
 // client/src/components-nmr.js
-var import_react14 = require("react");
+var import_react15 = require("react");
 var import_react_dom4 = require("react-dom");
 
 // client/src/nmr-input-zone.js
@@ -3336,6 +3336,478 @@ function NmrProgressTray({ snapshot, error = "", local, onCancel, onRetry, onOpe
   );
 }
 
+// client/src/journal/nmr-journal-dialog.js
+var import_react14 = require("react");
+
+// src/journal/format.js
+var JOURNAL_NUCLEI = Object.freeze(["1H", "13C"]);
+var DEFAULT_FREQUENCY_MHZ = Object.freeze({ "1H": 400, "13C": 101 });
+var SOLVENT_LABELS = Object.freeze({
+  "CDCl3": "CDCl₃",
+  "CDCl₃": "CDCl₃",
+  "CD3OD": "CD₃OD",
+  "CD₃OD": "CD₃OD",
+  "CD3CN": "CD₃CN",
+  "CD₃CN": "CD₃CN",
+  "DMSO-d6": "DMSO-d₆",
+  "DMSO-d₆": "DMSO-d₆",
+  "D2O": "D₂O",
+  "D₂O": "D₂O",
+  "Acetone-d6": "Acetone-d₆",
+  "Acetone-d₆": "Acetone-d₆",
+  "C6D6": "C₆D₆",
+  "C₆D₆": "C₆D₆"
+});
+var MULTIPLICITY_ALIASES = Object.freeze({
+  singlet: "s",
+  doublet: "d",
+  triplet: "t",
+  quartet: "q",
+  quintet: "quint",
+  sextet: "sext",
+  septet: "sept",
+  multiplet: "m",
+  "broad singlet": "br s",
+  "broad doublet": "br d",
+  "broad triplet": "br t",
+  brs: "br s",
+  brd: "br d",
+  brt: "br t"
+});
+function finite(value, label) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error(`${label}不是有效数字`);
+  return number;
+}
+function normalizeNucleus(nucleus, fallback = "1H") {
+  const value = String(nucleus ?? fallback).trim();
+  if (value === "1H" || value === "¹H" || /^h1$/i.test(value)) return "1H";
+  if (value === "13C" || value === "¹³C" || /^c13$/i.test(value)) return "13C";
+  throw new Error(`仅支持 1H 和 13C 的期刊格式导出（当前 ${value || "空"}）`);
+}
+function nucleusLabel(nucleus) {
+  return normalizeNucleus(nucleus) === "13C" ? "¹³C" : "¹H";
+}
+function defaultFrequency(nucleus) {
+  return DEFAULT_FREQUENCY_MHZ[normalizeNucleus(nucleus)];
+}
+function formatSolvent(solvent) {
+  const value = String(solvent ?? "").trim().replace(/\s+/g, " ");
+  if (!value) return "";
+  return SOLVENT_LABELS[value] || value;
+}
+function normalizeMultiplicity(value) {
+  if (value === void 0 || value === null) return "";
+  const key2 = String(value).trim().toLowerCase().replace(/\s+/g, " ");
+  if (!key2) return "";
+  return MULTIPLICITY_ALIASES[key2] || key2;
+}
+function formatShift(value, nucleus) {
+  const ppm = finite(value, "化学位移");
+  return nucleus === "13C" ? ppm.toFixed(1) : ppm.toFixed(2);
+}
+function formatFrequency(value) {
+  const mhz = finite(value, "谱仪频率");
+  if (mhz <= 0 || mhz > 2e3) throw new Error("谱仪频率必须在 0–2000 MHz 之间");
+  return Number.isInteger(mhz) ? String(mhz) : mhz.toFixed(1).replace(/0$/, "");
+}
+function formatIntegral(value, unit = "H") {
+  const integral = finite(value, "积分");
+  if (integral <= 0) throw new Error("积分必须大于 0");
+  const text = Number.isInteger(integral) ? String(integral) : String(Math.round(integral * 10) / 10);
+  return `${text}${unit}`;
+}
+function couplingValues(source) {
+  if (source === void 0 || source === null || source === "") return [];
+  const raw = Array.isArray(source) ? source : [source];
+  const values = raw.map((value) => finite(value, "耦合常数")).filter((value) => value > 0);
+  if (values.length > 4) throw new Error("单个峰最多支持 4 个 J 值");
+  return values;
+}
+function normalizeJournalPeak(peak) {
+  if (!peak || typeof peak !== "object") throw new Error("峰表条目格式无效");
+  const shiftPpm = finite(peak.shiftPpm ?? peak.ppm ?? peak.shift ?? peak.delta, "化学位移");
+  const multiplicity = normalizeMultiplicity(peak.multiplicity ?? peak.splitting);
+  const jHz = couplingValues(peak.jHz ?? peak.j ?? peak.couplingHz ?? peak.couplings);
+  const rawIntegral = peak.integral ?? peak.area ?? peak.hydrogens;
+  const integral = rawIntegral === void 0 || rawIntegral === null || rawIntegral === "" ? void 0 : finite(rawIntegral, "积分");
+  if (integral !== void 0 && integral <= 0) throw new Error("积分必须大于 0");
+  const label = String(peak.label ?? "").trim();
+  return {
+    shiftPpm,
+    ...multiplicity ? { multiplicity } : {},
+    jHz,
+    ...integral === void 0 ? {} : { integral },
+    ...label ? { label } : {}
+  };
+}
+function sortJournalPeaks(peaks, order = "desc") {
+  if (order !== "asc" && order !== "desc") throw new Error("排序只能是 asc 或 desc");
+  return [...peaks].map((peak, index) => ({ peak, index })).sort((a, b) => {
+    const delta = order === "desc" ? b.peak.shiftPpm - a.peak.shiftPpm : a.peak.shiftPpm - b.peak.shiftPpm;
+    return delta || a.index - b.index;
+  }).map((entry) => entry.peak);
+}
+function peakText(peak, nucleus, include13CDetails) {
+  const shift = formatShift(peak.shiftPpm, nucleus);
+  const details = [];
+  const withDetails = nucleus === "1H" || include13CDetails;
+  if (withDetails && peak.multiplicity) details.push(peak.multiplicity);
+  if (withDetails && peak.multiplicity && peak.multiplicity !== "s" && peak.jHz.length) {
+    details.push(`J = ${peak.jHz.map((value) => value.toFixed(1)).join(", ")} Hz`);
+  }
+  if (nucleus === "1H" && peak.integral !== void 0) details.push(formatIntegral(peak.integral, "H"));
+  else if (nucleus === "13C" && include13CDetails && peak.integral !== void 0) details.push(formatIntegral(peak.integral, "C"));
+  return details.length ? `${shift} (${details.join(", ")})` : shift;
+}
+function formatJournal({ nucleus = "1H", solvent, frequencyMHz, peaks, order = "desc", include13CDetails = false } = {}) {
+  const normalizedNucleus = normalizeNucleus(nucleus);
+  if (!Array.isArray(peaks) || !peaks.length) throw new Error("缺少可导出的峰表");
+  const normalizedPeaks = sortJournalPeaks(peaks.map(normalizeJournalPeak), order);
+  const frequency = frequencyMHz === void 0 || frequencyMHz === null || frequencyMHz === "" ? defaultFrequency(normalizedNucleus) : frequencyMHz;
+  const solventText = formatSolvent(solvent);
+  const header = `${nucleusLabel(normalizedNucleus)} NMR (${formatFrequency(frequency)} MHz${solventText ? `, ${solventText}` : ""}) δ `;
+  const body = normalizedPeaks.map((peak) => peakText(peak, normalizedNucleus, include13CDetails)).join(", ");
+  return `${header}${body}.`;
+}
+function formatJournalDataset(entries, { order = "desc", include13CDetails = false } = {}) {
+  if (!Array.isArray(entries) || !entries.length) throw new Error("没有可导出的核磁峰表");
+  const lines = entries.map((entry) => formatJournal({ ...entry, order, include13CDetails }));
+  return lines.join("\n");
+}
+
+// client/src/journal/state.js
+function journalDataOf(row) {
+  const data = row?.journalData;
+  if (!data || !Array.isArray(data.peaks) || !data.peaks.length) return null;
+  try {
+    const nucleus = normalizeNucleus(data.nucleus || row.nucleus || "1H");
+    return {
+      ...data,
+      nucleus,
+      solvent: String(data.solvent || row.deuteratedSolvent || "").trim(),
+      frequencyMHz: Number.isFinite(Number(data.frequencyMHz)) ? Number(data.frequencyMHz) : defaultFrequency(nucleus)
+    };
+  } catch {
+    return null;
+  }
+}
+function journalRows(rows) {
+  return (rows || []).filter((row) => journalDataOf(row));
+}
+function journalMissingRows(rows) {
+  return (rows || []).filter((row) => !journalDataOf(row));
+}
+function hasSimulationJournal(rows) {
+  return (rows || []).some((row) => journalDataOf(row)?.source === "simulation");
+}
+function journalConfigFor(rows) {
+  const data = (rows || []).map(journalDataOf).filter(Boolean);
+  const nuclei = [...new Set(data.map((entry) => entry.nucleus))];
+  const frequencies = {};
+  for (const nucleus of nuclei) {
+    const first = data.find((entry) => entry.nucleus === nucleus);
+    frequencies[nucleus] = first?.frequencyMHz ?? defaultFrequency(nucleus);
+  }
+  const solvents = [...new Set(data.map((entry) => entry.solvent).filter(Boolean))];
+  return {
+    nuclei,
+    frequencies,
+    solvent: solvents.length === 1 ? solvents[0] : ""
+  };
+}
+function frequencyValue(value, fallback) {
+  if (value === void 0 || value === null || value === "") return fallback;
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error("谱仪频率不是有效数字");
+  return number;
+}
+function journalTextFor(row, { solvent = "", frequencyMHz = "", order = "desc", include13CDetails = false } = {}) {
+  const data = journalDataOf(row);
+  if (!data) throw new Error("该条目尚未登记可导出的峰表");
+  return formatJournal({
+    nucleus: data.nucleus,
+    solvent: String(solvent || "").trim() || data.solvent,
+    frequencyMHz: frequencyValue(frequencyMHz, data.frequencyMHz),
+    peaks: data.peaks,
+    order,
+    include13CDetails
+  });
+}
+function journalDatasetText(rows, { solvent = "", frequencies = {}, order = "desc", include13CDetails = false } = {}) {
+  const entries = journalRows(rows).map((row) => {
+    const data = journalDataOf(row);
+    return {
+      nucleus: data.nucleus,
+      solvent: String(solvent || "").trim() || data.solvent,
+      frequencyMHz: frequencyValue(frequencies?.[data.nucleus], data.frequencyMHz),
+      peaks: data.peaks
+    };
+  });
+  if (!entries.length) throw new Error("当前数据集没有已登记峰表的核磁条目");
+  return {
+    text: formatJournalDataset(entries, { order, include13CDetails }),
+    count: entries.length,
+    missing: journalMissingRows(rows).length,
+    hasSimulation: hasSimulationJournal(rows)
+  };
+}
+function journalPreview({ mode, rows, row, solvent, frequencyMHz, frequencies, order, include13CDetails = false }) {
+  try {
+    if (mode === "dataset") {
+      const result = journalDatasetText(rows, { solvent, frequencies, order, include13CDetails });
+      return { text: result.text, count: result.count, missing: result.missing, hasSimulation: result.hasSimulation };
+    }
+    return { text: journalTextFor(row, { solvent, frequencyMHz, order, include13CDetails }), count: 1, missing: 0, hasSimulation: journalDataOf(row)?.source === "simulation" };
+  } catch (error) {
+    return { text: "", count: 0, missing: 0, error: error.message };
+  }
+}
+function assistantGate(row, { onSubmitTask, onOpenConversation } = {}) {
+  const sessionId = row?.sessionId || row?.conversationSessionId;
+  if (!sessionId) return { enabled: false, sessionId: "", mode: "none", reason: "该条目尚未绑定科研助手对话；完成一次分析后可追问" };
+  if (typeof onSubmitTask === "function") return { enabled: true, sessionId, mode: "submit", reason: "" };
+  if (typeof onOpenConversation === "function") return { enabled: true, sessionId, mode: "open", reason: "" };
+  return { enabled: false, sessionId, mode: "none", reason: "当前项目面板未提供会话发送能力（A5 待对齐）" };
+}
+function assistantPrompt({ projectId, row, journalText = "", question = "" }) {
+  const title = row?.compound?.name || row?.title || row?.id || "核磁条目";
+  const lines = [
+    "请分析这个核磁条目的异常峰位或归属问题。",
+    `课题：${projectId || "未提供"}`,
+    `条目：${title}（taskId=${row?.id || "未提供"}）`,
+    `谱核：${row?.nucleus || "1H"}；氘代溶剂：${row?.deuteratedSolvent || "未登记"}`
+  ];
+  if (journalText.trim()) lines.push("", "当前期刊格式文本：", journalText.trim());
+  lines.push("", "我的疑问：", question.trim() || "请检查峰位、多重度、J 值与积分是否存在异常归属。");
+  lines.push("", "请结合结构、实测谱和已有产物说明可能的归属错误、杂峰、溶剂峰或积分问题，并给出可核实依据；在我明确要求前不要修改条目产物。");
+  return lines.join("\n");
+}
+async function copyText(text, { navigatorObject = globalThis.navigator, documentObject = globalThis.document } = {}) {
+  if (!text) throw new Error("没有可复制的内容");
+  if (navigatorObject?.clipboard?.writeText) {
+    await navigatorObject.clipboard.writeText(text);
+    return true;
+  }
+  if (!documentObject?.createElement || !documentObject?.body) throw new Error("当前环境不支持复制，请手动选择文本");
+  const area = documentObject.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  documentObject.body.appendChild(area);
+  area.select();
+  const copied = documentObject.execCommand?.("copy") === true;
+  documentObject.body.removeChild(area);
+  if (!copied) throw new Error("复制失败，请手动选择文本");
+  return true;
+}
+
+// client/src/journal/nmr-journal-dialog.js
+function FrequencyField({ nucleus, value, onChange, disabled }) {
+  const label = nucleus === "13C" ? "¹³C 频率（MHz）" : "¹H 频率（MHz）";
+  return h(
+    "label",
+    { className: "ib-field" },
+    h("span", null, label),
+    h("input", {
+      type: "number",
+      min: 1,
+      max: 2e3,
+      step: nucleus === "13C" ? 1 : 1,
+      value,
+      disabled,
+      onChange: (event) => onChange(nucleus, event.target.value)
+    })
+  );
+}
+function NmrJournalDialog({ mode = "entry", row, rows = [], onClose, notify }) {
+  const scopedRows = mode === "dataset" ? rows : [row];
+  const config = journalConfigFor(scopedRows);
+  const [solvent, setSolvent] = (0, import_react14.useState)(config.solvent || "");
+  const [frequencies, setFrequencies] = (0, import_react14.useState)(() => ({ ...config.frequencies }));
+  const [order, setOrder] = (0, import_react14.useState)("desc");
+  const [details13C, setDetails13C] = (0, import_react14.useState)(false);
+  const [copied, setCopied] = (0, import_react14.useState)("");
+  const [error, setError] = (0, import_react14.useState)("");
+  const frequenciesForPreview = mode === "dataset" ? frequencies : { [row?.journalData?.nucleus || row?.nucleus || "1H"]: frequencies[row?.journalData?.nucleus || row?.nucleus || "1H"] };
+  const preview = journalPreview({
+    mode,
+    rows,
+    row,
+    solvent,
+    frequencyMHz: frequenciesForPreview[row?.journalData?.nucleus || row?.nucleus || "1H"],
+    frequencies,
+    order,
+    include13CDetails: details13C
+  });
+  const simulation = mode === "dataset" ? hasSimulationJournal(rows) : row?.journalData?.source === "simulation";
+  const copy = async () => {
+    setCopied("");
+    setError("");
+    try {
+      await copyText(preview.text);
+      setCopied("已复制到剪贴板");
+      notify?.("期刊格式文本已复制");
+    } catch (reason) {
+      setError(reason.message);
+    }
+  };
+  return h(
+    "div",
+    { className: "ib-overlay ib-nmr-modal-backdrop", onClick: (event) => {
+      if (event.target === event.currentTarget) onClose();
+    } },
+    h(
+      "section",
+      { className: "ib-nmr-form ib-nmr-journal-dialog", role: "dialog", "aria-modal": true, "aria-label": "期刊格式核磁文本", "data-ibm-nmr-journal": true },
+      h(
+        "header",
+        { className: "ib-nmr-journal-head" },
+        h(
+          "div",
+          null,
+          h("h3", null, "期刊格式核磁文本"),
+          h("p", { className: "ib-muted" }, mode === "dataset" ? `整个数据集 · ${preview.count} 条已登记峰表` : "当前条目")
+        ),
+        h("button", { className: "ib-act", type: "button", onClick: onClose }, "关闭")
+      ),
+      simulation ? h("p", { className: "ib-nmr-journal-warning", role: "note" }, "包含模拟谱峰表（source=simulation）。模拟数据不能作为实测数据引用，请核对后再使用。") : null,
+      preview.missing ? h("p", { className: "ib-muted" }, `有 ${preview.missing} 条记录未登记峰表，已跳过。`) : null,
+      h(
+        "div",
+        { className: "ib-nmr-journal-config" },
+        h(
+          "label",
+          { className: "ib-field" },
+          h("span", null, "溶剂"),
+          h("input", {
+            value: solvent,
+            placeholder: mode === "dataset" ? "留空则使用各条登记溶剂" : "留空则使用条目登记溶剂",
+            onChange: (event) => setSolvent(event.target.value)
+          })
+        ),
+        ...config.nuclei.map((nucleus) => h(FrequencyField, {
+          key: nucleus,
+          nucleus,
+          value: frequencies[nucleus] ?? "",
+          disabled: false,
+          onChange: (key2, value) => setFrequencies((old) => ({ ...old, [key2]: value }))
+        })),
+        h(
+          "label",
+          { className: "ib-field" },
+          h("span", null, "位移排序"),
+          h(
+            "select",
+            { value: order, onChange: (event) => setOrder(event.target.value) },
+            h("option", { value: "desc" }, "由高到低（常规）"),
+            h("option", { value: "asc" }, "由低到高")
+          )
+        ),
+        config.nuclei.includes("13C") ? h(
+          "label",
+          { className: "ib-field ib-nmr-journal-check" },
+          h("span", null, "13C 细节"),
+          h(
+            "span",
+            null,
+            h("input", { type: "checkbox", checked: details13C, onChange: (event) => setDetails13C(event.target.checked) }),
+            " 输出多重度/J/积分（默认只列位移）"
+          )
+        ) : null
+      ),
+      preview.error ? h("div", { className: "ib-error", role: "alert" }, preview.error) : null,
+      h(
+        "label",
+        { className: "ib-field ib-nmr-journal-preview" },
+        h("span", null, "预览（可直接手动选择）"),
+        h("textarea", {
+          readOnly: true,
+          rows: mode === "dataset" ? 10 : 6,
+          value: preview.text,
+          "aria-label": "期刊格式文本预览"
+        })
+      ),
+      error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
+      copied ? h("p", { className: "ib-muted", role: "status" }, copied) : null,
+      h(
+        "div",
+        { className: "ib-form-foot" },
+        h("span", { className: "ib-muted" }, "仅格式化已登记峰表；缺失的多重度、J 值或积分不会被推断。"),
+        h("button", { className: "ib-act", type: "button", disabled: !preview.text, onClick: () => void copy() }, "复制到剪贴板")
+      )
+    )
+  );
+}
+function NmrAssistantDialog({ projectId, row, onSubmitTask, onOpenConversation, onClose, notify }) {
+  const gate = assistantGate(row, { onSubmitTask, onOpenConversation });
+  const preview = journalPreview({ mode: "entry", row, order: "desc" });
+  const [question, setQuestion] = (0, import_react14.useState)("请检查这些峰的归属是否合理，是否存在异常峰位、杂峰或积分偏差。");
+  const [busy, setBusy] = (0, import_react14.useState)(false);
+  const [error, setError] = (0, import_react14.useState)("");
+  const send = async () => {
+    if (!gate.enabled) {
+      setError(gate.reason);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const prompt = assistantPrompt({ projectId, row, journalText: preview.text, question });
+    try {
+      if (gate.mode === "submit") {
+        await onSubmitTask(prompt, { taskId: row.id, attempt: row.attempt });
+        notify?.("异常峰位问题已发送到条目对话");
+      } else {
+        await onOpenConversation(gate.sessionId);
+        await copyText(prompt);
+        notify?.("已打开条目对话并复制问题；当前入口不支持自动发送（A5 待对齐）");
+      }
+      onClose();
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(
+    "div",
+    { className: "ib-overlay ib-nmr-modal-backdrop", onClick: (event) => {
+      if (event.target === event.currentTarget) onClose();
+    } },
+    h(
+      "section",
+      { className: "ib-nmr-form ib-nmr-assistant-dialog", role: "dialog", "aria-modal": true, "aria-label": "异常峰位与归属追问", "data-ibm-nmr-journal": true },
+      h(
+        "header",
+        { className: "ib-nmr-journal-head" },
+        h(
+          "div",
+          null,
+          h("h3", null, "异常峰位 / 归属追问"),
+          h("p", { className: "ib-muted" }, row?.compound?.name || row?.title || row?.id)
+        ),
+        h("button", { className: "ib-act", type: "button", onClick: onClose }, "关闭")
+      ),
+      h("p", { className: "ib-muted" }, gate.enabled ? gate.mode === "submit" ? "将发送到该条目已绑定的科研助手对话，并自动提交。" : "将打开该条目对话，并把问题复制到剪贴板；当前入口不能自动发送。" : gate.reason),
+      preview.text ? h("label", { className: "ib-field" }, h("span", null, "随问题附带的期刊格式文本"), h("textarea", { readOnly: true, rows: 5, value: preview.text })) : null,
+      h(
+        "label",
+        { className: "ib-field" },
+        h("span", null, "疑问"),
+        h("textarea", { rows: 5, value: question, disabled: busy || !gate.enabled, onChange: (event) => setQuestion(event.target.value) })
+      ),
+      error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
+      h(
+        "div",
+        { className: "ib-form-foot" },
+        h("span", { className: "ib-muted" }, gate.enabled ? "不会修改条目产物；仅在对话中分析。" : "需要条目已绑定科研助手对话。"),
+        h("button", { className: "ib-act", type: "button", disabled: busy || !gate.enabled || !question.trim(), onClick: () => void send() }, busy ? "发送中…" : "发送追问")
+      )
+    )
+  );
+}
+
 // client/src/components-nmr.js
 var dataDrag = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
 var artifactUrl = (projectId, row, slot) => `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=${slot}`;
@@ -3343,11 +3815,11 @@ var entryDate = (row) => String(row.date || row.createdAt || "").slice(0, 10);
 var miniIcon = (kind) => h(
   "svg",
   { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-  kind === "simulation" ? h("path", { d: "M3 19h18M5 17h3l2-9 2 9h2l1-5 1 5h3M17 3v4M15 5h4" }) : kind === "structure" ? h("path", { d: "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 3 5 3v6l-5 3-5-3V9l5-3Z" }) : kind === "folder" ? h("path", { d: "M3 7V5h6l2 2h10v12H3V7Zm0 3h18" }) : h("path", { d: kind === "raw" ? "M3 4v16h18M6 15h3l2-8 3 10 2-6h4" : "M3 4v16h18M6 15h3l2-8 3 10 2-6h4M15 4l2 2 4-4" })
+  kind === "simulation" ? h("path", { d: "M3 19h18M5 17h3l2-9 2 9h2l1-5 1 5h3M17 3v4M15 5h4" }) : kind === "journal" ? h("path", { d: "M6 3h9l3 3v15H6V3Zm3 5h6M9 12h6M9 16h4" }) : kind === "ask" ? h("path", { d: "M12 3a8 8 0 0 0-8 8c0 2.3 1 4.3 2.6 5.7L6 21l4.1-1.3c.6.1 1.2.2 1.9.2a8 8 0 1 0 0-16Zm0 12.2v.1M12 7.8a2.6 2.6 0 0 1 1.6 4.6c-.7.6-1.6 1-1.6 2" }) : kind === "structure" ? h("path", { d: "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 3 5 3v6l-5 3-5-3V9l5-3Z" }) : kind === "folder" ? h("path", { d: "M3 7V5h6l2 2h10v12H3V7Zm0 3h18" }) : h("path", { d: kind === "raw" ? "M3 4v16h18M6 15h3l2-8 3 10 2-6h4" : "M3 4v16h18M6 15h3l2-8 3 10 2-6h4M15 4l2 2 4-4" })
 );
 function NmrStructure({ row, projectId, call, large = false }) {
-  const [preview, setPreview] = (0, import_react14.useState)({ loading: true });
-  (0, import_react14.useEffect)(() => {
+  const [preview, setPreview] = (0, import_react15.useState)({ loading: true });
+  (0, import_react15.useEffect)(() => {
     let alive = true;
     setPreview({ loading: true });
     const work = async () => {
@@ -3371,19 +3843,21 @@ function NmrStructure({ row, projectId, call, large = false }) {
 function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows = [] }) {
   const mnova = useMnovaStatus();
   const progress = useNmrProgress(projectId);
-  const [simulation, setSimulation] = (0, import_react14.useState)(false);
-  const [deleteRow, setDeleteRow] = (0, import_react14.useState)(null);
-  const [deleteMode, setDeleteMode] = (0, import_react14.useState)("all");
-  const [tasks, setTasks] = (0, import_react14.useState)([]), [error, setError] = (0, import_react14.useState)(""), [notice, setNotice] = (0, import_react14.useState)(""), [loading, setLoading] = (0, import_react14.useState)(true);
-  const [form, setForm] = (0, import_react14.useState)(null), [preview, setPreview] = (0, import_react14.useState)(null), [drawing, setDrawing] = (0, import_react14.useState)(false), [busy, setBusy] = (0, import_react14.useState)(false), [busyLabel, setBusyLabel] = (0, import_react14.useState)(""), [dragging, setDragging] = (0, import_react14.useState)(false), [menu, setMenu] = (0, import_react14.useState)(null);
-  const lock = (0, import_react14.useRef)(false), dragDepth = (0, import_react14.useRef)(0);
-  const closeMenu = (0, import_react14.useCallback)(() => setMenu(null), []);
-  const refresh = (0, import_react14.useCallback)(async () => {
+  const [simulation, setSimulation] = (0, import_react15.useState)(false);
+  const [deleteRow, setDeleteRow] = (0, import_react15.useState)(null);
+  const [deleteMode, setDeleteMode] = (0, import_react15.useState)("all");
+  const [journal, setJournal] = (0, import_react15.useState)(null);
+  const [assistant, setAssistant] = (0, import_react15.useState)(null);
+  const [tasks, setTasks] = (0, import_react15.useState)([]), [error, setError] = (0, import_react15.useState)(""), [notice, setNotice] = (0, import_react15.useState)(""), [loading, setLoading] = (0, import_react15.useState)(true);
+  const [form, setForm] = (0, import_react15.useState)(null), [preview, setPreview] = (0, import_react15.useState)(null), [drawing, setDrawing] = (0, import_react15.useState)(false), [busy, setBusy] = (0, import_react15.useState)(false), [busyLabel, setBusyLabel] = (0, import_react15.useState)(""), [dragging, setDragging] = (0, import_react15.useState)(false), [menu, setMenu] = (0, import_react15.useState)(null);
+  const lock = (0, import_react15.useRef)(false), dragDepth = (0, import_react15.useRef)(0);
+  const closeMenu = (0, import_react15.useCallback)(() => setMenu(null), []);
+  const refresh = (0, import_react15.useCallback)(async () => {
     const result = await call("characterization_list", { request: { projectId } });
     setTasks((result.tasks || []).filter((row) => row.kind === "nmr"));
     setLoading(false);
   }, [call, projectId]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     let alive = true, timer;
     const poll = async () => {
       try {
@@ -3407,11 +3881,13 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       clearTimeout(timer);
     };
   }, [projectId, call]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     setForm(null);
     setPreview(null);
     setMenu(null);
     setDeleteRow(null);
+    setJournal(null);
+    setAssistant(null);
   }, [projectId]);
   const run = async (work, label = "") => {
     if (lock.current) return;
@@ -3531,6 +4007,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     setNotice((deleteMode === "outputs" ? "所选产出文件已删除，条目已保留。" : "条目及其登记文件已删除。") + (result.removed?.missingFiles?.length ? ` ${result.removed.missingFiles.length} 个文件原本不存在。` : ""));
   }, "删除核磁条目");
   const rows = [...tasks, ...nmrRows.filter((row) => !tasks.some((task) => task.id === row.id)).map((row) => ({ ...row, status: row.status === "prepared" ? "completed" : row.status, artifacts: { spectrum: row.spectrumPath ? { path: row.spectrumPath } : void 0, report: row.reportPath ? { path: row.reportPath } : void 0 } }))];
+  const exportRows = journalRows(rows);
   const progressRow = (entry) => rows.find((row) => row.id === entry.refs?.taskId);
   const cancelProgress = (entry) => {
     const row = progressRow(entry);
@@ -3555,7 +4032,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     if (!row.structurePath && !row.compound?.smiles && row.status === "draft") setForm(newForm(row));
     else setPreview({ row, kind: "structure" });
   };
-  const iconButton = (label, icon2, ready, onClick, disabled = false) => h("button", { className: "ib-icon-btn", "aria-label": label, title: label, "data-ready": ready ? "true" : "false", disabled: disabled || busy, onClick }, icon2);
+  const iconButton = (label, icon2, ready, onClick, disabled = false, title = label) => h("button", { className: "ib-icon-btn", "aria-label": label, title, "data-ready": ready ? "true" : "false", disabled: disabled || busy, onClick }, icon2);
   return h(
     "section",
     {
@@ -3598,7 +4075,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
         void ingest(files, target);
       }
     },
-    h("div", { className: "ib-group-head" }, h("h3", null, "核磁解析"), h("button", { className: "ib-act", disabled: busy, onClick: () => setForm(newForm()) }, "+ 新建条目"), h("span", { className: "ib-group-count" }, `${rows.length} 条`)),
+    h("div", { className: "ib-group-head" }, h("h3", null, "核磁解析"), h("button", { className: "ib-act", disabled: busy, onClick: () => setForm(newForm()) }, "+ 新建条目"), h("button", { className: "ib-act", disabled: busy || !exportRows.length, title: exportRows.length ? "把已登记峰表汇总为期刊格式文本" : "还没有登记峰表的条目", onClick: () => setJournal({ mode: "dataset" }) }, "期刊格式 · 全部"), h("span", { className: "ib-group-count" }, `${rows.length} 条`)),
     h(
       "div",
       { className: "ib-nmr-mnova-status", "data-state": mnova.phase, "data-ibm-nmr-mnova-status": true, role: "status" },
@@ -3679,6 +4156,11 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
         iconButton("核磁原始文件 · Mnova", miniIcon("raw"), !!row.inputPath || !!row.fidPath, () => row.inputPath || row.fidPath ? void openMnova(row, "raw") : setForm(newForm(row)), (!!row.inputPath || !!row.fidPath) && !mnova.canUseMnova),
         iconButton("标峰后核磁文件 · Mnova", miniIcon("spectrum"), !!row.artifacts?.spectrum, () => void openMnova(row, "spectrum"), !row.artifacts?.spectrum || !mnova.canUseMnova),
         iconButton("标峰报告 · 软件内预览", h(ReadingNoteSvg, null), !!row.artifacts?.report, () => setPreview({ row, kind: "report" }), !row.artifacts?.report),
+        iconButton("期刊格式文本", miniIcon("journal"), !!row.journalData?.peaks?.length, () => setJournal({ mode: "entry", row }), !row.journalData?.peaks?.length, row.journalData?.peaks?.length ? "复制/预览该条目的期刊格式核磁文本" : "尚未登记峰表；完成分析时由科研助手从 Mnova 登记"),
+        (() => {
+          const gate = assistantGate(row, { onSubmitTask, onOpenConversation });
+          return iconButton("异常峰位问科研助手", miniIcon("ask"), gate.enabled, () => setAssistant(row), !gate.enabled, gate.enabled ? "把异常峰位或归属疑问发到该条目对话" : gate.reason);
+        })(),
         iconButton("打开条目文件夹", miniIcon("folder"), true, () => void openFolder(row)),
         h(EntryConversationButton, { sessionId: row.sessionId || row.conversationSessionId, onOpen: onOpenConversation, notify: setError })
       )
@@ -3724,6 +4206,8 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     preview ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-overlay ib-nmr-modal-backdrop", onClick: (event) => {
       if (event.target === event.currentTarget) setPreview(null);
     } }, h("section", { className: "ib-nmr-preview", role: "dialog", "aria-modal": true, "aria-label": preview.kind === "structure" ? "输入结构式预览" : "标峰报告预览" }, h("header", null, h("b", null, preview.row.compound?.name || preview.row.title), h("button", { className: "ib-act", onClick: () => setPreview(null) }, "关闭")), preview.kind === "structure" ? h(NmrStructure, { row: preview.row, projectId, call, large: true }) : h("iframe", { title: "核磁标峰报告", src: artifactUrl(projectId, preview.row, "report") + "&preview=1&v=" + encodeURIComponent(preview.row.updatedAt || "current") }))), document.body) : null,
+    journal ? (0, import_react_dom4.createPortal)(h(NmrJournalDialog, { key: `journal-${journal.mode}-${journal.row?.id || "all"}`, mode: journal.mode, row: journal.row, rows, onClose: () => setJournal(null), notify: setNotice }), document.body) : null,
+    assistant ? (0, import_react_dom4.createPortal)(h(NmrAssistantDialog, { key: `assistant-${assistant.id}`, projectId, row: assistant, onSubmitTask, onOpenConversation, onClose: () => setAssistant(null), notify: setNotice }), document.body) : null,
     menu ? h(ReadingContextMenu, { menu, onClose: closeMenu, onDelete: (ids) => remove(ids, "all"), onDeleteOutputs: (ids) => remove(ids, "outputs"), label: "核磁条目操作" }) : null
   );
 }
@@ -3819,6 +4303,20 @@ var nmrCss = `
 .ib-nmr-mnova-help li+li{margin-top:4px}
 .ib-nmr-mnova-help li[data-severity=error]{color:#b91c1c}
 .ib-nmr-mnova-help li[data-severity=warning]{color:#92400e}
+.ib-overlay .ib-nmr-journal-dialog{width:min(780px,100%)}
+.ib-overlay .ib-nmr-assistant-dialog{width:min(680px,100%)}
+.ib-overlay .ib-nmr-journal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}
+.ib-overlay .ib-nmr-journal-head h3{margin:0 0 4px}
+.ib-overlay .ib-nmr-journal-head p{margin:0;font-size:14px}
+.ib-overlay .ib-nmr-journal-warning{margin:0 0 12px;padding:9px 11px;border:1px solid #f0c36d;border-radius:8px;background:#fff8e6;color:#7a4b00;font-size:13px;line-height:1.55}
+.ib-overlay .ib-nmr-journal-config{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.ib-overlay .ib-nmr-journal-config .ib-field{display:grid;gap:6px;font-size:14px}
+.ib-overlay .ib-nmr-journal-config :is(input,select){width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--ib-line);border-radius:7px;background:var(--ib-bg);color:var(--ib-text);font:inherit}
+.ib-overlay .ib-nmr-journal-check input[type=checkbox]{width:auto;margin-right:6px}
+.ib-overlay .ib-nmr-journal-check>span:last-child{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--ib-soft)}
+.ib-overlay .ib-nmr-journal-preview textarea{min-height:120px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px!important;line-height:1.6;white-space:pre-wrap}
+.ib-overlay .ib-nmr-assistant-dialog textarea{min-height:100px}
+@media(max-width:600px){.ib-overlay .ib-nmr-journal-config{grid-template-columns:minmax(0,1fr)}}
 `;
 
 // client/src/progress/nmr-progress.css.js
