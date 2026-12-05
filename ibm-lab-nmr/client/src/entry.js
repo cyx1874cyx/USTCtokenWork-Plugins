@@ -1,18 +1,31 @@
 /**
- * @ibm-lab/nmr 客户端入口（D1 骨架）。
+ * @ibm-lab/nmr 客户端入口（D3）。
  *
- * D1 不注册任何前端模块，只保证单文件 bundle 契约成立：
- *   `window.__ModuleLoader__.load({ id: "@ibm-lab/nmr", ... })`
- * 并导出 apply / inject。
+ * 课题页通过 `registerProjectPanel` 接管 id=characterization 的核磁面板：
+ * 母包 components-project.js 会优先渲染该注册项，并把 projectId / call /
+ * nmrRows / onOpenConversation / onSubmitTask 传给 render —— 这是会话回调的
+ * 唯一来源，不能依赖工作台模块注册。
  *
- * D2 起：
- *   - 通过 `dsh-lab-agent/client-sdk` 复用 h / injectStyle / registerProjectPanel；
- *   - 以 override:true 接管 panel id=characterization（核磁解析）；
- *   - 结构预览复用母包 client-sdk 的 ketcherRenderSmiles，不深引用母包实现。
+ * 所有共享 UI（h、Ketcher、图标、右键菜单、EntryConversationButton、桌面动作）
+ * 只从 `dsh-lab-agent/client-sdk` 公开导出获取，不深引用母包 client/src。
+ * EntryConversationButton 维持 open-only：没有 sessionId 时不可点击，不做身份跳转。
  */
+
+import { injectStyle, registerProjectPanel } from "dsh-lab-agent/client-sdk";
+import { NmrPanel } from "./components-nmr.js";
+import { nmrCss } from "./nmr.css.js";
 
 export const inject = [];
 
-export function apply(_ctx) {
-	// D2: 注册「核磁解析」面板（override:true）与样式。
+export function apply(ctx) {
+	ctx.effect(() => injectStyle("ib-nmr-plugin-styles", nmrCss), "nmr.client.css");
+	ctx.effect(
+		() => registerProjectPanel({
+			id: "characterization",
+			pluginId: "nmr",
+			override: true,
+			render: NmrPanel
+		}),
+		"nmr.client.panel"
+	);
 }

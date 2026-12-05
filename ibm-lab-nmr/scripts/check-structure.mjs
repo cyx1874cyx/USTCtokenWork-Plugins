@@ -63,6 +63,22 @@ export const REQUIRED_PLANNED_TOOLS = Object.freeze([
 ]);
 
 const DOC_PATH = join("docs", "D1-拆包方案.md");
+const DOC_PATHS = Object.freeze([
+	DOC_PATH,
+	join("docs", "D2-迁移与验证.md"),
+	join("docs", "D3-前端迁移与注册.md")
+]);
+
+/** D3 必需的前端源码（打包前由 esbuild 合并为单文件 bundle）。 */
+export const REQUIRED_CLIENT_FILES = Object.freeze([
+	"entry.js",
+	"components-nmr.js",
+	"nmr-files.js",
+	"nmr-input-zone.js",
+	"nmr-delete-dialog.js",
+	"nmr-simulation-settings.js",
+	"nmr.css.js"
+]);
 
 function readJson(file) {
 	return JSON.parse(readFileSync(file, "utf8"));
@@ -244,6 +260,9 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 	if (!existsSync(clientEntry)) {
 		fail("缺少 client/src/entry.js");
 	}
+	for (const name of REQUIRED_CLIENT_FILES) {
+		if (!existsSync(join(root, "client", "src", name))) fail(`缺少 client/src/${name}`);
+	}
 	if (!existsSync(clientBundle)) {
 		fail("缺少 client/index.js（先运行 npm run build:client）");
 	} else {
@@ -251,6 +270,9 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		if (!bundle.includes(`id: ${JSON.stringify(manifest.name)}`)) fail("client bundle 的 __ModuleLoader__ id 与包名不一致");
 		if (!bundle.includes("exports.apply = apply")) fail("client bundle 未导出 apply");
 		if (!bundle.includes("exports.inject = inject")) fail("client bundle 未导出 inject");
+		if (!bundle.includes('id: "characterization"')) fail("client bundle 未注册 characterization 面板");
+		if (!bundle.includes('pluginId: "nmr"')) fail("client bundle 未把面板绑定到 nmr 插件开关");
+		if (!bundle.includes('injectStyle("ib-nmr-plugin-styles"')) fail("client bundle 未注入核磁样式");
 	}
 
 	// 8. 测试与方案文档
@@ -260,7 +282,9 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 	} else if (!readdirSync(testDir).some((name) => name.endsWith(".test.mjs"))) {
 		fail("test/ 下没有 *.test.mjs");
 	}
-	if (!existsSync(join(root, DOC_PATH))) fail(`缺少 ${DOC_PATH.replaceAll("\\", "/")}`);
+	for (const doc of DOC_PATHS) {
+		if (!existsSync(join(root, doc))) fail(`缺少 ${doc.replaceAll("\\", "/")}`);
+	}
 
 	// 9. 依赖方向：只允许母包公开 exports
 	const motherManifestPath = resolve(root, "..", "dsh-lab-agent", "package.json");
