@@ -25,7 +25,8 @@ function fakeService() {
 		serial: async (_id, fn) => fn(),
 		filePath: async (_projectId, value) => (isAbsolute(value) ? value : join(root, value)),
 		findNmrDatasetRoot: async (dir) => dir,
-		materializeNmrInput: async (_projectId, _id, path) => path
+		materializeNmrInput: async (_projectId, _id, path) => path,
+		inferNmrMetadata: async () => ({ nucleus: "H1", deuteratedSolvent: "cdcl3", date: "2026-08-03" })
 	};
 }
 
@@ -53,6 +54,30 @@ test("登记 Mnova 输入生成 draft 任务并记录哈希", async () => {
 	assert.match(task.inputSha256, /^[a-f0-9]{64}$/);
 	assert.equal(task.instructions.length > 0, true);
 	assert.equal(table.get("task-1"), task);
+});
+
+test("登记真实 FID 时保留厂商采集日期与溶剂", async () => {
+	await mkdir(join(root, "run.fid"));
+	await writeFile(join(root, "run.fid", "fid"), "fid-bytes");
+	await writeFile(join(root, "run.mol"), "DEGMA\n  test\n");
+	const { task } = await saveNmrDraft(fakeService(), {
+		taskId: "task-meta",
+		projectId: "proj-1",
+		inputPath: "run.fid",
+		structurePath: "run.mol"
+	});
+	assert.equal(task.date, "2026-08-03");
+	assert.equal(task.deuteratedSolvent, "cdcl3");
+	const explicit = await saveNmrDraft(fakeService(), {
+		taskId: "task-meta-explicit",
+		projectId: "proj-1",
+		inputPath: "run.fid",
+		structurePath: "run.mol",
+		date: "2026-12-06",
+		deuteratedSolvent: "CD3OD"
+	});
+	assert.equal(explicit.task.date, "2026-12-06");
+	assert.equal(explicit.task.deuteratedSolvent, "CD3OD");
 });
 
 test("拒绝非法编号、外部课题与不支持的数据格式", async () => {

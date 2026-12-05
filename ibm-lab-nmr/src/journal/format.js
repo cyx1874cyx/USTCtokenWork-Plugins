@@ -64,11 +64,16 @@ export function defaultFrequency(nucleus) {
 	return DEFAULT_FREQUENCY_MHZ[normalizeNucleus(nucleus)];
 }
 
+const SOLVENT_LOOKUP = new Map(
+	Object.entries(SOLVENT_LABELS).map(([key, label]) => [key.toLowerCase().replace(/\s+/g, " "), label])
+);
+
 /** 常见氘代溶剂转标准下标写法；未知溶剂原样保留，不猜测氘代程度。 */
 export function formatSolvent(solvent) {
 	const value = String(solvent ?? "").trim().replace(/\s+/g, " ");
 	if (!value) return "";
-	return SOLVENT_LABELS[value] || value;
+	// Varian procpar / Mnova 常返回 cdcl3、dmso-d6 之类小写值，格式化不能依赖登记大小写。
+	return SOLVENT_LOOKUP.get(value.toLowerCase().replace(/\s+/g, " ")) || value;
 }
 
 export function normalizeMultiplicity(value) {
@@ -83,9 +88,14 @@ function formatShift(value, nucleus) {
 	return nucleus === "13C" ? ppm.toFixed(1) : ppm.toFixed(2);
 }
 
-function formatFrequency(value) {
+function formatFrequency(value, nucleus) {
 	const mhz = finite(value, "谱仪频率");
 	if (mhz <= 0 || mhz > 2000) throw new Error("谱仪频率必须在 0–2000 MHz 之间");
+	// 期刊正文写标称频率：实测 400.0892201 MHz / 100.6 MHz 应输出 400 / 101。
+	// 13C 统一取整数；1H 只吸收仪器校准带来的近距离小数，保留用户显式输入的 400.5。
+	if (nucleus === "13C") return String(Math.round(mhz));
+	const rounded = Math.round(mhz);
+	if (Math.abs(mhz - rounded) < 0.25) return String(rounded);
 	return Number.isInteger(mhz) ? String(mhz) : mhz.toFixed(1).replace(/0$/, "");
 }
 
@@ -165,7 +175,7 @@ export function formatJournal({ nucleus = "1H", solvent, frequencyMHz, peaks, or
 		? defaultFrequency(normalizedNucleus)
 		: frequencyMHz;
 	const solventText = formatSolvent(solvent);
-	const header = `${nucleusLabel(normalizedNucleus)} NMR (${formatFrequency(frequency)} MHz${solventText ? `, ${solventText}` : ""}) δ `;
+	const header = `${nucleusLabel(normalizedNucleus)} NMR (${formatFrequency(frequency, normalizedNucleus)} MHz${solventText ? `, ${solventText}` : ""}) δ `;
 	const body = normalizedPeaks.map((peak) => peakText(peak, normalizedNucleus, include13CDetails)).join(", ");
 	return `${header}${body}.`;
 }

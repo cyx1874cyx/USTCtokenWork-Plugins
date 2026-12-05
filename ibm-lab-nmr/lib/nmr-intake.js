@@ -46,10 +46,19 @@ export async function saveNmrDraft(service,fields){
    const name=(await readFile(structurePath,'utf8')).split(/\r?\n/,1)[0].trim();
    if(name&&name.length<300)compound.name=name;
   }
+  // Save 阶段就读取厂商元数据：否则 submit 前 date 已被 todayLocal 填满，真实采集日期永远无法回填。
+  let inferred={};
+  if(inputPath&&structurePath&&typeof service.inferNmrMetadata==='function'){
+   try{
+    const info=await stat(inputPath);
+    const datasetRoot=info.isDirectory()?await service.findNmrDatasetRoot(inputPath)||inputPath:inputPath;
+    inferred=await service.inferNmrMetadata(datasetRoot,structurePath)||{};
+   }catch{/* 元数据是可选增强，读不到不影响登记 */}
+  }
   const title=compound.name?.trim()||fields.title?.trim()||old?.title||basename(inputPath||structurePath||'核磁条目').replace(/\.[^.]+$/,'');
   compound.name=compound.name?.trim()||title;
   const now=new Date().toISOString();
-  const row=taskSchema.parse({...old,id:fields.taskId,projectId:fields.projectId,kind:'nmr',title,date:fields.date||old?.date||todayLocal(),inputPath,rawInputPath:inputPath,inputSha256,structurePath,structureSha256:structurePath?hash(await readFile(structurePath)):undefined,compound,nucleus:fields.nucleus||old?.nucleus||'1H',deuteratedSolvent:fields.deuteratedSolvent??old?.deuteratedSolvent,instructions:fields.instructions?.trim()||old?.instructions||'根据输入结构在 Mnova 中完成核磁处理、峰归属与标注，保存标峰后的可编辑核磁文件和分析报告。',status:'draft',attempt:old?.attempt||1,createdAt:old?.createdAt||now,updatedAt:now});
+  const row=taskSchema.parse({...old,id:fields.taskId,projectId:fields.projectId,kind:'nmr',title,date:fields.date||old?.date||inferred.date||todayLocal(),inputPath,rawInputPath:inputPath,inputSha256,structurePath,structureSha256:structurePath?hash(await readFile(structurePath)):undefined,compound,nucleus:fields.nucleus||old?.nucleus||'1H',deuteratedSolvent:fields.deuteratedSolvent||old?.deuteratedSolvent||inferred.deuteratedSolvent,instructions:fields.instructions?.trim()||old?.instructions||'根据输入结构在 Mnova 中完成核磁处理、峰归属与标注，保存标峰后的可编辑核磁文件和分析报告。',status:'draft',attempt:old?.attempt||1,createdAt:old?.createdAt||now,updatedAt:now});
   await service.table.put(row.id,row);
   return {task:row};
  });
