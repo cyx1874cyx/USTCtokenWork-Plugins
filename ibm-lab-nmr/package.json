@@ -15,6 +15,7 @@
     "./characterization-compat": "./lib/characterization-compat.js",
     "./analysis-compat": "./lib/analysis-compat.js",
     "./tools": "./lib/tools.js",
+    "./progress": "./lib/progress/service.js",
     "./contracts": "./lib/contracts.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./client": "./client/index.js",

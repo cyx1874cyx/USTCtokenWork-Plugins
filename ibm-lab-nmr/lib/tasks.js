@@ -22,16 +22,27 @@ import { taskSchema, taskPrompt } from "../src/task-schema.js";
 import { saveNmrDraft, nmrStructureSource, nmrOpenPath, nmrFolderPath, NMR_STRUCTURE_EXTENSIONS, NMR_DATA_EXTENSIONS } from "./nmr-intake.js";
 import { createNmrSimulation, listNmrSimulations, registerSimulationMnova, simulationStructure } from "./nmr-simulation.js";
 import { runMnova, runSyntheticNmrFid } from "./mnova-runtime.js";
+import { combineSignals } from "./abort.js";
+import { nmrCancelPlan } from "./progress/cancel.js";
+import { stagePlan } from "./progress/model.js";
 
 const hash = (buffer) => createHash("sha256").update(buffer).digest("hex");
 const nowIso = () => new Date().toISOString();
 
-export async function mnovaWithStartupRetry(ctx, projectId, tool, args) {
+/** 工具名 → 进度操作：阶段必须对应真实调用，不伪造 Mnova 内部子步骤。 */
+const MNOVA_OPERATIONS = Object.freeze({
+	mnova_process_1d: { kind: "process", title: "Mnova 一维处理" },
+	mnova_prepare_structure_1d: { kind: "prepare", title: "结构与谱图准备" },
+	mnova_apply_assignments_1d: { kind: "annotate", title: "积分与标峰写入" }
+});
+
+export async function mnovaWithStartupRetry(ctx, projectId, tool, args, options = {}) {
 	try {
-		return await runMnova(ctx, projectId, tool, args);
+		return await runMnova(ctx, projectId, tool, args, options);
 	} catch (error) {
+		if (options.signal?.aborted) throw error;
 		if (!/Mnova (?:在 5 秒内未完成只读启动探针|只读启动探针超时)/.test(String(error?.message || ""))) throw error;
-		return runMnova(ctx, projectId, tool, args);
+		return runMnova(ctx, projectId, tool, args, options);
 	}
 }
 
@@ -52,6 +63,40 @@ export class LabNmrTasksService extends Service {
 	requireTable() {
 		if (!this.table) throw new Error("labNmrTasks is not started yet");
 		return this.table;
+	}
+
+	/** 进度是旁路能力：任何进度错误都不能影响核磁业务本身。 */
+	progressService() {
+		return this.ctx.get?.("labNmrProgress") ?? this.ctx.labNmrProgress;
+	}
+
+	trackBegin(input) {
+		try {
+			return this.progressService()?.begin(input);
+		} catch {
+			return undefined;
+		}
+	}
+
+	trackAdvance(operation, stageKey) {
+		if (!operation) return;
+		try {
+			this.progressService()?.advance(operation.projectId, operation.id, stageKey);
+		} catch { /* 旁路进度不阻断业务 */ }
+	}
+
+	trackSucceed(operation) {
+		if (!operation) return;
+		try {
+			this.progressService()?.succeed(operation.projectId, operation.id);
+		} catch { /* ignore */ }
+	}
+
+	trackFail(operation, error) {
+		if (!operation) return;
+		try {
+			this.progressService()?.fail(operation.projectId, operation.id, error?.message || error);
+		} catch { /* ignore */ }
 	}
 
 	has(id) {
@@ -117,42 +162,61 @@ export class LabNmrTasksService extends Service {
 				if (current.status !== "draft" || current.attempt !== draftAttempt) throw new Error("该条目状态已改变，请刷新后重试");
 			}
 			const prepared = { ...fields, id, kind: "nmr" };
-			if (!prepared.inputPath) throw new Error("核磁任务缺少输入数据");
-			if (fields.importExternal) {
-				prepared.inputPath = await this.importExternalPath(fields.projectId, id, fields.inputPath, "fid");
-				if (fields.structurePath) prepared.structurePath = await this.importExternalPath(fields.projectId, id, fields.structurePath, "structure");
-			}
-			prepared.inputPath = await this.filePath(prepared.projectId, prepared.inputPath, true);
-			if (!prepared.structurePath) throw new Error("核磁任务必须同时提供 MOL 或其他机器可读结构文件");
-			prepared.structurePath = await this.filePath(prepared.projectId, prepared.structurePath);
-			prepared.structureSha256 = hash(await readFile(prepared.structurePath));
-			if (!NMR_STRUCTURE_EXTENSIONS.has(extname(prepared.structurePath).toLowerCase())) {
-				throw new Error("结构文件格式不支持，请使用 MOL、SDF、CDX、CDXML、MRV、CML、SMI 或 InChI");
-			}
-			prepared.inputPath = await this.materializeNmrInput(prepared.projectId, id, prepared.inputPath);
-			const inferred = await this.inferNmrMetadata(prepared.inputPath, prepared.structurePath);
-			prepared.title ||= inferred.name || basename(prepared.structurePath, extname(prepared.structurePath));
-			prepared.nucleus ||= inferred.nucleus || "1H";
-			prepared.deuteratedSolvent ||= inferred.deuteratedSolvent;
-			prepared.date ||= inferred.date;
-			prepared.instructions ||= `根据 ${basename(prepared.structurePath)} 对 ${basename(prepared.inputPath)} 完成 Mnova 自动处理、峰归属和归档。`;
-			if (!prepared.compound && inferred.name) prepared.compound = { name: inferred.name };
+			const importProgress = fields.importExternal || !existing
+				? this.trackBegin({
+					projectId: fields.projectId,
+					taskId: id,
+					kind: "import",
+					title: fields.title || "导入核磁输入",
+					stages: fields.importExternal ? stagePlan("import") : stagePlan("import").slice(1),
+					attempt: existing?.attempt
+				})
+				: undefined;
+			try {
+				if (!prepared.inputPath) throw new Error("核磁任务缺少输入数据");
+				if (fields.importExternal) {
+					prepared.inputPath = await this.importExternalPath(fields.projectId, id, fields.inputPath, "fid");
+					if (fields.structurePath) prepared.structurePath = await this.importExternalPath(fields.projectId, id, fields.structurePath, "structure");
+					this.trackAdvance(importProgress, "copy");
+				}
+				prepared.inputPath = await this.filePath(prepared.projectId, prepared.inputPath, true);
+				if (!prepared.structurePath) throw new Error("核磁任务必须同时提供 MOL 或其他机器可读结构文件");
+				prepared.structurePath = await this.filePath(prepared.projectId, prepared.structurePath);
+				prepared.structureSha256 = hash(await readFile(prepared.structurePath));
+				if (!NMR_STRUCTURE_EXTENSIONS.has(extname(prepared.structurePath).toLowerCase())) {
+					throw new Error("结构文件格式不支持，请使用 MOL、SDF、CDX、CDXML、MRV、CML、SMI 或 InChI");
+				}
+				prepared.inputPath = await this.materializeNmrInput(prepared.projectId, id, prepared.inputPath);
+				this.trackAdvance(importProgress, "materialize");
+				const inferred = await this.inferNmrMetadata(prepared.inputPath, prepared.structurePath);
+				prepared.title ||= inferred.name || basename(prepared.structurePath, extname(prepared.structurePath));
+				prepared.nucleus ||= inferred.nucleus || "1H";
+				prepared.deuteratedSolvent ||= inferred.deuteratedSolvent;
+				prepared.date ||= inferred.date;
+				prepared.instructions ||= `根据 ${basename(prepared.structurePath)} 对 ${basename(prepared.inputPath)} 完成 Mnova 自动处理、峰归属和归档。`;
+				if (!prepared.compound && inferred.name) prepared.compound = { name: inferred.name };
 
-			const previous = this.requireTable().get(id);
-			const row = taskSchema.parse({
-				...prepared,
-				date: prepared.date || new Date().toISOString().slice(0, 10),
-				status: "queued",
-				artifacts: {},
-				artifactHistory: [],
-				attempt: previous?.attempt || 1,
-				sessionId: undefined,
-				error: undefined,
-				createdAt: previous?.createdAt || nowIso(),
-				updatedAt: nowIso()
-			});
-			await this.requireTable().put(id, row);
-			return { task: row, prompt: taskPrompt(row) };
+				const previous = this.requireTable().get(id);
+				const row = taskSchema.parse({
+					...prepared,
+					date: prepared.date || new Date().toISOString().slice(0, 10),
+					status: "queued",
+					artifacts: {},
+					artifactHistory: [],
+					attempt: previous?.attempt || 1,
+					sessionId: undefined,
+					error: undefined,
+					createdAt: previous?.createdAt || nowIso(),
+					updatedAt: nowIso()
+				});
+				await this.requireTable().put(id, row);
+				this.trackAdvance(importProgress, "metadata");
+				this.trackSucceed(importProgress);
+				return { task: row, prompt: taskPrompt(row) };
+			} catch (error) {
+				this.trackFail(importProgress, error);
+				throw error;
+			}
 		});
 	}
 
@@ -188,18 +252,22 @@ export class LabNmrTasksService extends Service {
 			const row = this.get(id, projectId);
 			if (row.attempt !== attempt) throw new Error("过期的任务尝试");
 			if (row.kind !== "nmr") throw new Error("该任务不是核磁任务");
-			if (!["queued", "running"].includes(row.status)) return row;
-			const agent = row.sessionId ? this.ctx.get("agents")?.get(row.sessionId) : undefined;
-			agent?.cancel({ kind: "user" });
-			const next = taskSchema.parse({
-				...row,
-				status: "draft",
-				attempt: row.attempt + 1,
-				conversationSessionId: row.sessionId || row.conversationSessionId,
-				sessionId: undefined,
-				error: undefined,
-				updatedAt: nowIso()
-			});
+			const plan = nmrCancelPlan(row, nowIso());
+			if (!plan.active) return row;
+			const progress = this.progressService();
+			if (plan.taskActive) {
+				progress?.cancelTask(projectId, {
+					taskId: id,
+					kinds: ["import", "preflight", "process", "prepare", "annotate"],
+					reason: "用户已停止核磁分析"
+				});
+				const agent = row.sessionId ? this.ctx.get("agents")?.get(row.sessionId) : undefined;
+				agent?.cancel({ kind: "user" });
+			}
+			if (plan.simulationActive) {
+				progress?.cancelTask(projectId, { taskId: id, kinds: ["simulation"], reason: "用户已停止模拟谱" });
+			}
+			const next = taskSchema.parse({ ...row, ...plan.patch });
 			await this.requireTable().put(id, next);
 			return next;
 		});
@@ -407,13 +475,47 @@ export class LabNmrTasksService extends Service {
 
 	/** 桌面 Mnova 桥：工具层直接调用，执行逻辑在 mnova-runtime。 */
 	mnova(projectId, tool, args, options = {}) {
-		return runMnova(this.ctx, projectId, tool, args, options);
+		const progress = this.progressService();
+		const taskId = options.taskId || (options.sessionId ? progress?.taskForSession(projectId, options.sessionId) : undefined);
+		const spec = MNOVA_OPERATIONS[tool];
+		let operation;
+		if (taskId && spec) {
+			const task = this.requireTable().get(taskId);
+			operation = this.trackBegin({
+				projectId,
+				taskId,
+				kind: spec.kind,
+				title: spec.title,
+				stages: stagePlan(spec.kind),
+				attempt: task?.attempt
+			});
+		}
+		const signal = combineSignals(options.signal, operation ? progress?.signalFor(projectId, operation.id) : undefined);
+		return runMnova(this.ctx, projectId, tool, args, { ...options, signal }).then(
+			(result) => {
+				if (signal?.aborted) this.trackCancel(operation, signal.reason?.message || "用户已取消");
+				else this.trackSucceed(operation);
+				return result;
+			},
+			(error) => {
+				if (signal?.aborted) this.trackCancel(operation, error?.message || "用户已取消");
+				else this.trackFail(operation, error);
+				throw error;
+			}
+		);
+	}
+
+	trackCancel(operation, reason) {
+		if (!operation) return;
+		try {
+			this.progressService()?.cancel(operation.projectId, operation.id, reason);
+		} catch { /* ignore */ }
 	}
 
 	// ── 模拟谱 ────────────────────────────────────────────────────────────
 	simulationStructure(projectId, taskId, jobId) {
 		const row = this.get(taskId, projectId);
-		if (!row.simulationJob || row.simulationJob.id !== jobId || !["queued", "failed"].includes(row.simulationJob.status)) {
+		if (!row.simulationJob || row.simulationJob.id !== jobId || !["queued", "failed", "cancelled"].includes(row.simulationJob.status)) {
 			throw new Error("模拟任务不存在或状态不允许读取");
 		}
 		return simulationStructure(this, { projectId, taskId, parameters: row.simulationJob.parameters }).then(({ result }) => result);
@@ -425,10 +527,17 @@ export class LabNmrTasksService extends Service {
 			if (row.kind !== "nmr" || !row.structurePath) throw new Error("请先提供分子结构");
 			if (["queued", "running"].includes(row.simulationJob?.status)) throw new Error("该条目的模拟任务正在运行");
 			const old = row.simulationJob;
-			const history = old?.status === "failed"
-				? [...(old.history || []), { attempt: old.attempt || 1, error: old.error || "任务失败", retriedAt: nowIso() }]
+			const retried = old?.status === "failed" || old?.status === "cancelled";
+			const history = retried
+				? [...(old.history || []), { attempt: old.attempt || 1, error: old.error || (old.status === "cancelled" ? "已取消" : "任务失败"), retriedAt: nowIso() }]
 				: old?.history;
-			const job = { id: randomUUID(), status: "queued", attempt: 1, parameters: simulationParameters(parameters), history };
+			const job = {
+				id: randomUUID(),
+				status: "queued",
+				attempt: retried ? (old.attempt || 1) + 1 : 1,
+				parameters: simulationParameters(parameters),
+				history
+			};
 			await this.requireTable().put(taskId, taskSchema.parse({ ...row, simulationJob: job, updatedAt: nowIso() }));
 			return {
 				job,
@@ -442,9 +551,13 @@ export class LabNmrTasksService extends Service {
 			const row = this.get(taskId, projectId);
 			const job = row.simulationJob;
 			if (!job || job.id !== jobId) throw new Error("模拟任务已过期");
-			if ((status === "running" && !["queued", "failed"].includes(job.status)) || (status !== "running" && job.status !== "running")) {
-				throw new Error("模拟任务状态不允许此操作");
+			if (status === "running" && !["queued", "failed"].includes(job.status)) throw new Error("模拟任务状态不允许此操作");
+			if (status === "failed" && job.status !== "running") throw new Error("模拟任务状态不允许此操作");
+			if (status === "cancelled") {
+				if (job.status === "cancelled") return row;
+				if (!["queued", "running"].includes(job.status)) throw new Error("模拟任务状态不允许此操作");
 			}
+			if (!["running", "failed", "cancelled"].includes(status)) throw new Error("无效模拟任务状态");
 			const attempt = (job.attempt || 1) + (status === "running" && job.status === "failed" ? 1 : 0);
 			const history = status === "running" && job.status === "failed"
 				? [...(job.history || []), { attempt: job.attempt || 1, error: job.error || "任务失败", retriedAt: nowIso() }]
@@ -456,8 +569,8 @@ export class LabNmrTasksService extends Service {
 					status,
 					attempt,
 					history,
-					error: error ? String(error).slice(0, 1000) : undefined,
-					...(assignmentSummary ? { assignmentSummary } : status === "running" ? { assignmentSummary: undefined } : {})
+					error: status === "failed" && error ? String(error).slice(0, 1000) : undefined,
+					...(assignmentSummary ? { assignmentSummary } : status === "running" || status === "cancelled" ? { assignmentSummary: undefined } : {})
 				},
 				updatedAt: nowIso()
 			});
@@ -485,9 +598,11 @@ export class LabNmrTasksService extends Service {
 		return listNmrSimulations(this, projectId);
 	}
 
-	async simulateNmr(input) {
+	async simulateNmr(input, options = {}) {
+		options.onStage?.("structure");
 		const result = await createNmrSimulation(this, input);
 		if (!input.taskId) return result;
+		options.signal?.throwIfAborted();
 		const workspace = await this.ctx.ibmCore.ensureProjectWorkspace(input.projectId);
 		const directory = join(workspace.path, "nmr-simulations", result.id);
 		const p = result.parameters;
@@ -512,12 +627,15 @@ export class LabNmrTasksService extends Service {
 		};
 		const modelPath = join(directory, "synthetic-fid-model.json");
 		await writeFile(modelPath, JSON.stringify(model, null, 2));
-		const fid = await runSyntheticNmrFid(this.ctx, modelPath, join(directory, "synthetic-fid"));
+		options.onStage?.("synthetic-fid");
+		const fid = await runSyntheticNmrFid(this.ctx, modelPath, join(directory, "synthetic-fid"), { signal: options.signal });
+		options.signal?.throwIfAborted();
+		options.onStage?.("prepare");
 		const prepared = await mnovaWithStartupRetry(this.ctx, input.projectId, "mnova_prepare_structure_1d", {
 			input_path: fid.fidPath,
 			structure_path: join(directory, "synthetic-structure.mol"),
 			run_verification: false
-		});
+		}, { signal: options.signal });
 		if (!prepared?.artifacts?.mnova) throw new Error("Mnova 未生成模拟谱和结构文档");
 		const plan = syntheticAssignmentPlan(result, prepared);
 		const planPath = join(directory, "synthetic-assignment-plan.json");
@@ -526,11 +644,13 @@ export class LabNmrTasksService extends Service {
 		if (plan.unmatchedEnvironments.length) {
 			throw new Error("Mnova 未能唯一对应全部模拟峰与氢位点；已保留合成 FID 和准备文件供检查，未登记标峰文件");
 		}
+		options.signal?.throwIfAborted();
+		options.onStage?.("annotate");
 		const output = await mnovaWithStartupRetry(this.ctx, input.projectId, "mnova_apply_assignments_1d", {
 			prepared_mnova_path: prepared.artifacts.mnova,
 			assignment_plan_path: planPath,
 			run_verification: false
-		});
+		}, { signal: options.signal });
 		const labeled = plan.assignments;
 		if (!output?.artifacts?.mnova
 			|| output.applied_assignment_count !== plan.assignments.length
@@ -560,6 +680,7 @@ export class LabNmrTasksService extends Service {
 			unmatched: plan.unmatchedEnvironments.length + result.unresolved.length
 		};
 		result.syntheticFidArchive = join(directory, "synthetic-fid", "synthetic_1d_varian_fid.zip");
+		options.onStage?.("register");
 		const syntheticDocument = join(workspace.path, "nmr-simulations", result.id, "synthetic.mnova");
 		await cp(output.artifacts.mnova, syntheticDocument, { force: true });
 		result.mnovaArtifact = await this.registerSimulationMnova(input.projectId, input.taskId, result, syntheticDocument);
@@ -569,12 +690,37 @@ export class LabNmrTasksService extends Service {
 	async runSimulation(projectId, taskId, jobId, peakModel) {
 		if (!peakModel?.peaks?.length) throw new Error("请先根据结构构建带依据的峰模型，旧自动预测器已停用");
 		const task = await this.updateSimulation(projectId, taskId, jobId, "running");
+		const progress = this.progressService();
+		const operation = this.trackBegin({
+			projectId,
+			taskId,
+			kind: "simulation",
+			title: `结构式模拟谱 · ${task.compound?.name || task.title || taskId}`,
+			stages: stagePlan("simulation"),
+			attempt: task.simulationJob?.attempt
+		});
+		const signal = operation ? progress?.signalFor(projectId, operation.id) : undefined;
 		try {
-			const result = await this.simulateNmr({ projectId, taskId, parameters: task.simulationJob.parameters, peakModel });
+			const result = await this.simulateNmr(
+				{ projectId, taskId, parameters: task.simulationJob.parameters, peakModel },
+				{ signal, onStage: (stageKey) => this.trackAdvance(operation, stageKey) }
+			);
+			if (signal?.aborted) throw signal.reason || new Error("模拟谱已取消");
 			await this.updateSimulation(projectId, taskId, jobId, "completed", undefined, result.assignmentSummary);
+			this.trackSucceed(operation);
 			return result;
 		} catch (error) {
-			await this.updateSimulation(projectId, taskId, jobId, "failed", error.message);
+			if (signal?.aborted && !/取消|终止|中止/.test(String(error?.message || ""))) {
+				error = signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason || error.message));
+			}
+			const cancelled = signal?.aborted || /取消|终止|中止/.test(String(error?.message || ""));
+			if (cancelled) {
+				await this.updateSimulation(projectId, taskId, jobId, "cancelled", error.message);
+				this.trackCancel(operation, error.message);
+			} else {
+				await this.updateSimulation(projectId, taskId, jobId, "failed", error.message);
+				this.trackFail(operation, error);
+			}
 			throw error;
 		}
 	}

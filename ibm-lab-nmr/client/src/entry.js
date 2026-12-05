@@ -14,11 +14,13 @@
 import { injectStyle, registerProjectPanel } from "dsh-lab-agent/client-sdk";
 import { NmrPanel } from "./components-nmr.js";
 import { nmrCss } from "./nmr.css.js";
+import { nmrProgressCss } from "./progress/nmr-progress.css.js";
 
 export const inject = [];
 
 export function apply(ctx) {
 	ctx.effect(() => injectStyle("ib-nmr-plugin-styles", nmrCss), "nmr.client.css");
+	ctx.effect(() => injectStyle("ib-nmr-progress-styles", nmrProgressCss), "nmr.client.progress.css");
 	ctx.effect(
 		() => registerProjectPanel({
 			id: "characterization",
