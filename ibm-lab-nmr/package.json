@@ -16,6 +16,7 @@
     "./analysis-compat": "./lib/analysis-compat.js",
     "./tools": "./lib/tools.js",
     "./progress": "./lib/progress/service.js",
+    "./journal": "./lib/journal.js",
     "./contracts": "./lib/contracts.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./client": "./client/index.js",

@@ -25,6 +25,31 @@ const assessmentSchema = {
 		summary: { type: "string" }
 	}
 };
+const journalDataSchema = {
+	type: "object",
+	additionalProperties: false,
+	required: ["peaks"],
+	properties: {
+		nucleus: { type: "string", enum: ["1H", "13C"] },
+		solvent: { type: "string" },
+		frequencyMHz: { type: "number" },
+		peaks: {
+			type: "array",
+			items: {
+				type: "object",
+				additionalProperties: false,
+				required: ["shiftPpm"],
+				properties: {
+					shiftPpm: { type: "number" },
+					multiplicity: { type: "string" },
+					jHz: { type: "array", items: { type: "number" } },
+					integral: { type: "number" },
+					label: { type: "string" }
+				}
+			}
+		}
+	}
+};
 
 export const MNOVA_TOOL_DEFINITIONS = [
 	["mnova_status", "检查已安装 Mnova 与桥接模块，不启动分析。", {}],
@@ -178,7 +203,7 @@ export function registerNmrTools(ctx) {
 		ctx.tools.register(defineTool({
 			name: `lab_characterization_${action}`,
 			description: action === "complete"
-				? "核磁/Mnova 任务完成后必须调用：验证真实产物并自动归档回填课题条目。必须同时提交结构吻合结论与 high/medium/low 置信度；报告可传 .md，系统自动生成 DOCX。"
+				? "核磁/Mnova 任务完成后必须调用：验证真实产物并自动归档回填课题条目。必须同时提交结构吻合结论与 high/medium/low 置信度；报告可传 .md，系统自动生成 DOCX。若可可靠读取 Mnova 实测峰表，同时传 journalData 供期刊格式导出。"
 				: action === "recomplete"
 					? "已完成的核磁产物返工后重新登记：保存旧版产物记录，重算哈希并用新产物和核磁判断更新条目。"
 					: "更新核磁任务状态为 running 或 failed；失败必须记录原因。",
@@ -194,7 +219,8 @@ export function registerNmrTools(ctx) {
 				deuteratedSolvent: { type: "string" },
 				date: { type: "string" },
 				assessment: assessmentSchema,
-				compound: compoundSchema
+				compound: compoundSchema,
+				journalData: journalDataSchema
 			},
 			output: {
 				schema: { type: "object", additionalProperties: false, properties: { ok: { type: "boolean", required: true }, error: { type: "string" }, taskId: { type: "string" }, status: { type: "string" } } },

@@ -35,6 +35,7 @@ export const REQUIRED_EXPORT_KEYS = Object.freeze([
 	"./analysis-compat",
 	"./tools",
 	"./progress",
+	"./journal",
 	"./contracts",
 	"./cordis.patch.yml",
 	"./client",
@@ -71,7 +72,8 @@ const DOC_PATHS = Object.freeze([
 	join("docs", "D2-迁移与验证.md"),
 	join("docs", "D3-前端迁移与注册.md"),
 	join("docs", "D4-Mnova检测与降级.md"),
-	join("docs", "D5-进度与取消重试.md")
+	join("docs", "D5-进度与取消重试.md"),
+	join("docs", "D6-期刊格式导出与助手追问.md")
 ]);
 
 /** D3 必需的前端源码（打包前由 esbuild 合并为单文件 bundle）。 */
@@ -88,7 +90,9 @@ export const REQUIRED_CLIENT_FILES = Object.freeze([
 	"progress/state.js",
 	"progress/use-nmr-progress.js",
 	"progress/nmr-progress.js",
-	"progress/nmr-progress.css.js"
+	"progress/nmr-progress.css.js",
+	"journal/state.js",
+	"journal/nmr-journal-dialog.js"
 ]);
 
 function readJson(file) {
@@ -233,6 +237,9 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		["lib/progress/service.js", '"labNmrProgress"', "进度服务名必须是 labNmrProgress"],
 		["lib/progress/registry.js", '"cancelled"', "进度账本必须支持取消状态"],
 		["src/task-schema.js", "'cancelled'", "模拟任务 schema 必须允许 cancelled"],
+		["src/task-schema.js", "journalData", "任务 schema 必须登记期刊格式峰表"],
+		["lib/journal.js", "journalDataFromSimulation", "期刊导出层必须支持模拟峰表"],
+		["src/journal/format.js", "formatJournalDataset", "期刊格式化必须支持整个数据集"],
 		["scripts/fetch-mnova-mcp.mjs", "e015c3424e7165dc9aa518d63d8195f643f4f169", "mnova-mcp 必须锁定 0.3.1 的 commit"],
 		["scripts/fetch-mnova-mcp.mjs", '"0.3.1"', "mnova-mcp 版本必须为 0.3.1"]
 	];
@@ -297,6 +304,10 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		if (!bundle.includes("NmrProgressTray")) fail("client bundle 未包含进度组件");
 		if (!bundle.includes("/api/lab-nmr-progress")) fail("client bundle 未接入进度接口");
 		if (!bundle.includes('injectStyle("ib-nmr-progress-styles"')) fail("client bundle 未注入进度样式");
+		if (!bundle.includes("data-ibm-nmr-journal")) fail("client bundle 未包含期刊格式导出入口");
+		if (!bundle.includes("NmrJournalDialog")) fail("client bundle 未包含期刊格式对话框");
+		if (!bundle.includes("NmrAssistantDialog")) fail("client bundle 未包含科研助手追问对话框");
+		if (!bundle.includes("onSubmitTask(prompt, { taskId")) fail("client bundle 未按条目身份提交助手追问");
 	}
 
 	// 8. 测试与方案文档
