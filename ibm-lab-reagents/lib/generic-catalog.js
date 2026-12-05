@@ -117,7 +117,7 @@ export function validateSchema(candidate, columns = [], fallback) {
 	const badgeColumns = validList(candidate.badgeColumns, 3, exclude);
 	const filterColumns = validList(candidate.filterColumns, 2, new Set([titleColumn]));
 	return {
-		mode: candidate.mode === "agent" ? "agent" : base.mode,
+		mode: candidate.mode === "agent" || candidate.mode === "manual" ? candidate.mode : base.mode,
 		summary: typeof candidate.summary === "string" && candidate.summary.trim()
 			? candidate.summary.trim().slice(0, 120)
 			: base.summary,
@@ -398,7 +398,8 @@ export class GenericReagentCatalog {
 			fileName: basename(filePath),
 			count: loaded.records.length,
 			columns: loaded.columns,
-			schema: loaded.schema
+			schema: loaded.schema,
+			warnings: loaded.warnings || []
 		};
 	}
 
@@ -454,6 +455,28 @@ export class GenericReagentCatalog {
 				upgraded: result.upgraded === true,
 				reason: result.reason || "ok"
 			};
+		});
+	}
+
+	/** 保存用户在界面上手动选择的字段映射；列名必须来自当前工作表。 */
+	async updateSchema(id, candidate) {
+		return this.#withLock(async () => {
+			const sources = await this.loadSources();
+			const source = sources.find(item => item.id === id);
+			if (!source) throw new Error("未找到指定清单");
+			const loaded = await this.readSource(source, false);
+			const validated = validateSchema(
+				{ ...(candidate || {}), mode: candidate?.mode === "agent" ? "agent" : "manual" },
+				loaded.columns,
+				loaded.heuristicSchema
+			);
+			const nextSources = sources.map(item => (item.id === id
+				? { ...item, schema: validated, schemaFingerprint: loaded.columnsFingerprint, schemaUpdatedAt: new Date().toISOString() }
+				: item));
+			await this.saveSources(nextSources);
+			const cached = this.cache.get(id);
+			if (cached) cached.schema = validated;
+			return { sourceId: id, schema: validated, updated: true, reason: "manual" };
 		});
 	}
 

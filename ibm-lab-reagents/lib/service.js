@@ -273,6 +273,9 @@ export class ReagentsBackend {
 		if (op === "explore_schema") {
 			return cleanJson(await this.catalog().exploreSchema(this.ctx, request.sourceId || request.id));
 		}
+		if (op === "update_schema") {
+			return cleanJson(await this.catalog().updateSchema(request.sourceId || request.id, request.schema));
+		}
 		if (op === "remove_source") {
 			return cleanJson(await this.catalog().removeSource(request.sourceId || request.id));
 		}

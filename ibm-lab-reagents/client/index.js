@@ -250,6 +250,7 @@ function formatSourceTime(value) {
 
 // client/src/reagents-panel.js
 var CLOUD_SOURCE_ID = "lab-cloud";
+var SEARCH_DEBOUNCE_MS = 280;
 function isCloudSourceId(value) {
   const id = String(value ?? "");
   return id === CLOUD_SOURCE_ID || id.startsWith("cloud-file-");
@@ -304,6 +305,109 @@ function cloudIcon() {
     strokeLinecap: "round",
     strokeLinejoin: "round"
   }));
+}
+function ReagentMappingDialog({ source, onClose, onSave, saving, error }) {
+  const columns = Array.isArray(source?.columns) ? source.columns : [];
+  const initial = source?.schema || {};
+  const [draft, setDraft] = (0, import_react9.useState)(() => ({
+    titleColumn: initial.titleColumn || "",
+    subtitleColumn: initial.subtitleColumn || "",
+    badgeColumns: [...initial.badgeColumns || []],
+    locationColumn: initial.locationColumn || "",
+    statusColumn: initial.statusColumn || "",
+    filterColumns: [...initial.filterColumns || []]
+  }));
+  (0, import_react9.useEffect)(() => {
+    setDraft({
+      titleColumn: initial.titleColumn || "",
+      subtitleColumn: initial.subtitleColumn || "",
+      badgeColumns: [...initial.badgeColumns || []],
+      locationColumn: initial.locationColumn || "",
+      statusColumn: initial.statusColumn || "",
+      filterColumns: [...initial.filterColumns || []]
+    });
+  }, [source?.id, initial.titleColumn, initial.subtitleColumn, initial.locationColumn, initial.statusColumn, (initial.badgeColumns || []).join(""), (initial.filterColumns || []).join("")]);
+  const setSingle = (key2, value) => setDraft((old) => ({ ...old, [key2]: value }));
+  const toggleMulti = (key2, value, max) => setDraft((old) => {
+    const list = old[key2] || [];
+    if (list.includes(value)) return { ...old, [key2]: list.filter((item) => item !== value) };
+    if (list.length >= max) return old;
+    return { ...old, [key2]: [...list, value] };
+  });
+  const singleField = (label, key2) => h(
+    "label",
+    { className: "ib-reagent-mapping-field" },
+    h("span", null, label),
+    h(
+      "select",
+      { value: draft[key2] || "", onChange: (event) => setSingle(key2, event.target.value) },
+      h("option", { value: "" }, "不设置"),
+      columns.map((column) => h("option", { key: column, value: column }, column))
+    )
+  );
+  const multiField = (label, key2, max) => h(
+    "fieldset",
+    { className: "ib-reagent-mapping-field" },
+    h("legend", null, `${label}（最多 ${max} 个）`),
+    h(
+      "div",
+      { className: "ib-reagent-mapping-options" },
+      columns.map((column) => h(
+        "label",
+        { key: column },
+        h("input", {
+          type: "checkbox",
+          checked: (draft[key2] || []).includes(column),
+          disabled: !(draft[key2] || []).includes(column) && (draft[key2] || []).length >= max,
+          onChange: () => toggleMulti(key2, column, max)
+        }),
+        h("span", null, column)
+      ))
+    )
+  );
+  return (0, import_react_dom2.createPortal)(h(
+    "div",
+    {
+      className: "ib-overlay ib-reagent-modal",
+      onClick: (event) => {
+        if (event.target === event.currentTarget) onClose();
+      }
+    },
+    h(
+      "section",
+      { className: "ib-reagent-detail ib-reagent-mapping", role: "dialog", "aria-modal": true, "aria-label": "试剂字段映射" },
+      h(
+        "header",
+        null,
+        h("h2", null, "调整字段映射"),
+        h("button", { type: "button", className: "ib-act", autoFocus: true, onClick: onClose }, "关闭")
+      ),
+      h("p", null, `清单：${source?.label || source?.fileName || "当前清单"}。所有列名来自当前工作表，保存后立即生效。`),
+      error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
+      h(
+        "div",
+        { className: "ib-reagent-mapping-grid" },
+        singleField("主标题（必填）", "titleColumn"),
+        singleField("副标题", "subtitleColumn"),
+        singleField("存放位置", "locationColumn"),
+        singleField("库存/状态", "statusColumn"),
+        multiField("标签列", "badgeColumns", 3),
+        multiField("筛选列", "filterColumns", 2)
+      ),
+      h(
+        "footer",
+        null,
+        h("button", { type: "button", className: "ib-act", onClick: onClose, disabled: saving }, "取消"),
+        h("button", {
+          type: "button",
+          className: "ib-btn",
+          "data-primary": true,
+          disabled: saving || !draft.titleColumn,
+          onClick: () => onSave({ ...draft, mode: "manual" })
+        }, saving ? "保存中…" : "保存映射")
+      )
+    )
+  ), document.body);
 }
 function useTokenWorksIdentity(ctx) {
   const [identity, setIdentity] = (0, import_react9.useState)({ userName: "", userId: "", email: "", loaded: false });
@@ -371,6 +475,9 @@ function ReagentPanel({ call, project, ctx }) {
   const [exploringOverlay, setExploringOverlay] = (0, import_react9.useState)(null);
   const [agentExploringId, setAgentExploringId] = (0, import_react9.useState)("");
   const [agentNotice, setAgentNotice] = (0, import_react9.useState)("");
+  const [mappingOpen, setMappingOpen] = (0, import_react9.useState)(false);
+  const [mappingSaving, setMappingSaving] = (0, import_react9.useState)(false);
+  const [mappingError, setMappingError] = (0, import_react9.useState)("");
   const [cloudStatus, setCloudStatus] = (0, import_react9.useState)(null);
   const [cloudData, setCloudData] = (0, import_react9.useState)(null);
   const [cloudLoading, setCloudLoading] = (0, import_react9.useState)(false);
@@ -478,7 +585,7 @@ function ReagentPanel({ call, project, ctx }) {
         if (active && id === sequence) setLoading(false);
       }
     };
-    const initial = setTimeout(load2, 120);
+    const initial = setTimeout(load2, SEARCH_DEBOUNCE_MS);
     const timer = setInterval(load2, 25e3);
     return () => {
       active = false;
@@ -521,7 +628,7 @@ function ReagentPanel({ call, project, ctx }) {
         if (active && id === sequence) setCloudLoading(false);
       }
     };
-    const initial = setTimeout(loadCloud, 120);
+    const initial = setTimeout(loadCloud, SEARCH_DEBOUNCE_MS);
     return () => {
       active = false;
       clearTimeout(initial);
@@ -564,23 +671,27 @@ function ReagentPanel({ call, project, ctx }) {
       return;
     }
     setError("");
-    setExploringOverlay({ fileName: file.name, stage: "正在解析 Excel 工作表与列结构…" });
+    setExploringOverlay({ fileName: file.name, stage: "正在读取 Excel 文件并上传清单…", step: 0 });
     try {
       const hostPath = globalThis.__DSH_HOST_PATHS__?.pathFor?.(file) ?? null;
       let imported;
       if (hostPath) {
+        setExploringOverlay({ fileName: file.name, stage: "正在解析工作表、表头与列结构…", step: 1 });
         imported = await call("reagents_choose_source", { request: { id: replaceId, path: hostPath } });
       } else {
         const contentBase64 = await fileToBase64(file);
+        setExploringOverlay({ fileName: file.name, stage: "正在上传并解析工作表、表头与列结构…", step: 1 });
         imported = await call("reagents_choose_source", { request: { id: replaceId, fileName: file.name, contentBase64 } });
       }
       if (imported?.cancelled) {
         setExploringOverlay(null);
         return;
       }
+      const warningCount = Array.isArray(imported.warnings) ? imported.warnings.length : 0;
       setExploringOverlay({
         fileName: file.name,
-        stage: `已提取 ${imported.count} 条记录，Agent 正在探索最优条目展示…`
+        stage: `已提取 ${imported.count} 条记录${warningCount ? `，发现 ${warningCount} 条解析提示` : ""}，正在准备检索视图…`,
+        step: 2
       });
       setSourceId(imported.sourceId || "all");
       setFilters({});
@@ -646,6 +757,25 @@ function ReagentPanel({ call, project, ctx }) {
       setError(reason?.message || String(reason));
     }
   };
+  const handleSaveMapping = async (draft) => {
+    const source = activeSource;
+    if (!source) {
+      setMappingError("当前没有可映射的清单");
+      return;
+    }
+    setMappingSaving(true);
+    setMappingError("");
+    try {
+      await call("reagents_search", { request: { op: "update_schema", sourceId: source.id, schema: draft } });
+      setMappingOpen(false);
+      setAgentNotice(`已保存「${source.label || source.fileName}」的手动字段映射`);
+      setRevision((old) => old + 1);
+    } catch (reason) {
+      setMappingError(reason?.message || String(reason));
+    } finally {
+      setMappingSaving(false);
+    }
+  };
   const handleToggleFavorite = (key2, legacyKey) => {
     setFavorites((current) => {
       let next;
@@ -694,6 +824,7 @@ function ReagentPanel({ call, project, ctx }) {
     onDrop: handleDropFiles
   };
   if (exploringOverlay) {
+    const activeStep = Number(exploringOverlay.step) || 0;
     return h(
       "section",
       { className: "ib-reagents ib-reagent-fullscreen", "aria-label": "试剂管理" },
@@ -701,15 +832,20 @@ function ReagentPanel({ call, project, ctx }) {
         "div",
         { className: "ib-reagent-exploring-card", role: "status", "aria-live": "polite" },
         h("div", { className: "ib-reagent-spinner", "aria-hidden": true }),
-        h("h2", null, "Agent 正在探索条目…"),
+        h("h2", null, "正在导入并探索条目…"),
         h("p", { className: "ib-reagent-exploring-file" }, exploringOverlay.fileName),
         h("p", { className: "ib-reagent-exploring-stage" }, exploringOverlay.stage),
         h(
           "div",
+          { className: "ib-reagent-progress", "aria-hidden": true },
+          h("span", { style: { width: `${Math.min(100, 34 + activeStep * 33)}%` } })
+        ),
+        h(
+          "div",
           { className: "ib-reagent-exploring-steps" },
-          h("span", null, "1. 通用解析全部工作表"),
-          h("span", null, "2. 启发式秒开条目列表"),
-          h("span", null, "3. Agent 智能优化字段卡片")
+          h("span", { "data-active": activeStep >= 0 ? "true" : void 0 }, "1. 读取并通用解析全部工作表"),
+          h("span", { "data-active": activeStep >= 1 ? "true" : void 0 }, "2. 生成启发式条目与检索视图"),
+          h("span", { "data-active": activeStep >= 2 ? "true" : void 0 }, "3. Agent 优化字段卡片")
         )
       )
     );
@@ -855,7 +991,7 @@ function ReagentPanel({ call, project, ctx }) {
       // Agent 探索提示条 / 选中清单操作条
       !isCloudActive && (agentNotice || activeSource) ? h(
         "div",
-        { className: "ib-reagent-agent-bar" },
+        { className: "ib-reagent-agent-bar", "data-reagents-guide": "mapping" },
         h(
           "div",
           { className: "ib-reagent-agent-info" },
@@ -875,6 +1011,10 @@ function ReagentPanel({ call, project, ctx }) {
             disabled: Boolean(agentExploringId),
             onClick: () => void runAgentExplore(activeSource.id, activeSource.label)
           }, agentExploringId === activeSource.id ? "识别中…" : "重新识别"),
+          h("button", { type: "button", className: "ib-act", onClick: () => {
+            setMappingError("");
+            setMappingOpen(true);
+          } }, "字段映射"),
           h("button", { type: "button", className: "ib-act", onClick: () => void handleOpenSource(activeSource.id) }, "打开原表"),
           h("button", { type: "button", className: "ib-act", onClick: () => void handleRemoveSource(activeSource.id) }, "移除")
         ) : null
@@ -921,6 +1061,7 @@ function ReagentPanel({ call, project, ctx }) {
                 { className: "ib-reagent-identifiers" },
                 row.badges.map((badge, idx) => h("span", { key: idx }, badge.label ? `${badge.label}：${badge.value}` : badge.value))
               ) : null,
+              row.casAsDate ? h("div", { className: "ib-reagent-inline-warning" }, "CAS 列在 Excel 中被存为日期，原始文本可能已丢失") : null,
               h("small", null, `${row.sourceLabel}${row.fileName && row.fileName !== row.sourceLabel ? ` · ${row.fileName}` : ""} · ${row.sheet} · 第 ${row.row} 行`)
             ),
             h(
@@ -974,12 +1115,17 @@ function ReagentPanel({ call, project, ctx }) {
             h("button", { className: "ib-act", autoFocus: true, onClick: () => setSelected(null) }, "关闭")
           ),
           h("p", null, `${selected.sourceLabel} / ${selected.fileName} / ${selected.sheet} / 第 ${selected.row} 行`),
+          selected.casAsDate ? h(
+            "div",
+            { className: "ib-reagent-source-warning", role: "status" },
+            "检测到 CAS 列被 Excel 存为日期，原始 CAS 文本可能已丢失。请核对原表，并在 Excel 中将该列设为文本后重新保存/导入。"
+          ) : null,
           h(
             "dl",
             null,
             (selected.fields || []).map((field, index) => h(
               "div",
-              { key: index },
+              { key: index, "data-warning": /日期/.test(field.note || "") ? "true" : void 0 },
               h("dt", null, field.label),
               h("dd", null, field.value, field.note ? h("small", null, field.note) : null)
             ))
@@ -993,7 +1139,14 @@ function ReagentPanel({ call, project, ctx }) {
         )
       ),
       document.body
-    ) : null
+    ) : null,
+    mappingOpen && activeSource ? h(ReagentMappingDialog, {
+      source: activeSource,
+      onClose: () => setMappingOpen(false),
+      onSave: handleSaveMapping,
+      saving: mappingSaving,
+      error: mappingError
+    }) : null
   );
 }
 
@@ -1069,6 +1222,20 @@ var reagentsCss = `
 .ib-overlay .ib-reagent-protocol-box{padding:12px 14px;border-radius:8px;background:var(--ib-row-alt);border:1px solid var(--ib-hair);font-size:12px}
 .ib-overlay .ib-reagent-protocol-box pre{margin:8px 0 0;white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;line-height:1.5;color:var(--ib-soft)}
 @container(max-width:760px){.ib-overlay .ib-reagent-row{grid-template-columns:minmax(0,1fr) auto;gap:10px}.ib-overlay .ib-reagent-main{grid-column:1/3}.ib-overlay .ib-reagent-row-actions{grid-column:2}}
+.ib-overlay .ib-reagent-progress{width:100%;max-width:360px;height:5px;border-radius:999px;background:var(--ib-line);overflow:hidden;margin-top:2px}
+.ib-overlay .ib-reagent-progress span{display:block;height:100%;border-radius:inherit;background:var(--ib-accent);transition:width .25s ease}
+.ib-overlay .ib-reagent-exploring-steps span[data-active=true]{color:var(--ib-accent-ink);font-weight:600}
+.ib-overlay .ib-reagent-inline-warning{font-size:12px;color:#9a5b00;background:#fff4d6;border:1px solid #f0d28a;border-radius:6px;padding:4px 8px;margin-top:4px;line-height:1.45}
+.ib-overlay .ib-reagent-detail dl>div[data-warning=true]{background:#fff8e6}
+.ib-overlay .ib-reagent-detail dl>div[data-warning=true] dd small{color:#9a5b00}
+.ib-overlay .ib-reagent-mapping{width:min(860px,100%)}
+.ib-overlay .ib-reagent-mapping-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.ib-overlay .ib-reagent-mapping-field{display:grid;gap:6px;font-size:14px;min-width:0;margin:0;padding:0;border:0}
+.ib-overlay .ib-reagent-mapping-field>span,.ib-overlay .ib-reagent-mapping-field>legend{padding:0;color:var(--ib-soft);font:inherit;font-size:13px}
+.ib-overlay .ib-reagent-mapping-field select{min-height:38px;border:1px solid var(--ib-line);border-radius:8px;background:var(--ib-bg);color:var(--ib-text);padding:6px 9px;font:inherit;min-width:0}
+.ib-overlay .ib-reagent-mapping-options{display:flex;flex-wrap:wrap;gap:6px 12px;max-height:132px;overflow:auto;padding:8px;border:1px solid var(--ib-hair);border-radius:8px;background:var(--ib-row-alt)}
+.ib-overlay .ib-reagent-mapping-options label{display:flex;align-items:center;gap:5px;font-size:13px;min-width:calc(50% - 8px);overflow-wrap:anywhere}
+@container(max-width:760px){.ib-overlay .ib-reagent-mapping-grid{grid-template-columns:minmax(0,1fr)}}
 `;
 
 // client/src/entry.js
