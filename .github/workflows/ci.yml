@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [dsh-lab-agent, ibm-lab-literature, ibm-lab-reagents]
+        package: [dsh-lab-agent, ibm-lab-literature, ibm-lab-reagents, ibm-lab-plotting]
     defaults:
       run:
         shell: pwsh

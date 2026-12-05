@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { installHostStubs } from "./helpers/host-stubs.mjs";
+import { calls } from "./helpers/stubs/client-sdk.mjs";
+
+installHostStubs();
+
+const root = new URL("../", import.meta.url);
+const path = (relative) => fileURLToPath(new URL(relative, root));
+const source = (relative) => readFileSync(path(relative), "utf8");
+const normalize = (value) => value.replaceAll("\r\n", "\n");
+
+test("7 个前端模块可加载并保留原导出", async () => {
+	const components = await import("../client/src/components-plotting.js");
+	assert.equal(typeof components.PlottingPanel, "function");
+	assert.equal(typeof components.ChartGlyph, "function");
+	assert.equal(typeof components.OriginConnection, "function");
+
+	const controls = await import("../client/src/plot-editor-controls.js");
+	assert.equal(typeof controls.BufferedEditorProperties, "function");
+	assert.equal(typeof controls.TextProperties, "function");
+	assert.equal(typeof controls.EditorProperties, "function");
+
+	const image = await import("../client/src/plot-image-editor.js");
+	assert.equal(typeof image.ImageEntryEditor, "function");
+	assert.equal(typeof image.imageArtifact, "function");
+
+	const layout = await import("../client/src/plot-layout-editor.js");
+	assert.equal(typeof layout.LayoutPicker, "function");
+	assert.equal(typeof layout.LayoutEditor, "function");
+	assert.equal(typeof layout.layoutArtifact, "function");
+
+	const live = await import("../client/src/plot-live-preview.js");
+	assert.equal(typeof live.parsePlotCsv, "function");
+	assert.equal(typeof live.previewDomain, "function");
+	assert.equal(typeof live.LivePlotPreview, "function");
+
+	const scene = await import("../client/src/plot-native-scene.js");
+	assert.equal(typeof scene.originHitGeometry, "function");
+	assert.equal(typeof scene.NativeSceneOverlay, "function");
+
+	const css = await import("../client/src/plotting.css.js");
+	assert.equal(typeof css.plottingCss, "string");
+	assert.ok(css.plottingCss.length > 1000);
+	assert.ok(css.plottingCss.includes(".ib-plotting"));
+	assert.ok(css.plottingCss.includes(".ib-plot-editor"));
+	assert.ok(css.plottingCss.includes(".ib-plot-origin-connection"));
+});
+
+test("客户端入口注册工作台、课题面板与样式", async () => {
+	calls.styles.length = 0;
+	calls.workbench.length = 0;
+	calls.projectPanels.length = 0;
+
+	const entry = await import("../client/src/entry.js");
+	const components = await import("../client/src/components-plotting.js");
+	assert.deepEqual(entry.inject, []);
+	assert.equal(typeof entry.apply, "function");
+
+	const effects = [];
+	entry.apply({
+		effect(fn, label) {
+			effects.push({ fn, label });
+			return () => {};
+		}
+	});
+	for (const effect of effects) effect.fn();
+
+	assert.equal(calls.styles.length, 1);
+	assert.equal(calls.styles[0].id, "ib-plotting-plugin-styles");
+	assert.ok(calls.styles[0].css.includes(".ib-plotting"));
+
+	assert.equal(calls.projectPanels.length, 1);
+	assert.equal(calls.projectPanels[0].id, "plotting");
+	assert.equal(calls.projectPanels[0].pluginId, "plotting");
+	assert.equal(calls.projectPanels[0].label, "科研绘图");
+	assert.equal(calls.projectPanels[0].render, components.PlottingPanel);
+
+	assert.equal(calls.workbench.length, 1);
+	const module = calls.workbench[0];
+	assert.equal(module.id, "plotting");
+	assert.equal(module.pluginId, "plotting");
+	assert.equal(module.override, true);
+	assert.equal(module.label, "科研绘图");
+	assert.equal(module.icon, "chart");
+	assert.equal(module.caption, "科研数据可视化、Origin 绘图与产物归档");
+	assert.equal(module.order, 50);
+	assert.equal(typeof module.render, "function");
+	assert.equal(module.render(), null);
+});
+
+test("迁移组件不再引用母包客户端内部文件", () => {
+	for (const relative of [
+		"client/src/components-plotting.js",
+		"client/src/plot-editor-controls.js",
+		"client/src/plot-image-editor.js",
+		"client/src/plot-layout-editor.js",
+		"client/src/plot-live-preview.js",
+		"client/src/plot-native-scene.js"
+	]) {
+		const text = source(relative);
+		assert.equal(text.includes("dsh-lab-agent/client-sdk"), true, `${relative} 应使用 client-sdk`);
+		for (const internal of ["'./h.js'", "'./lib.js'", "'./file-encoding.js'", "'./reading-context-menu.js'"]) {
+			assert.equal(text.includes(internal), false, `${relative} 仍引用 ${internal}`);
+		}
+	}
+});
+
+test("样式文件与母插件完全一致", () => {
+	assert.equal(
+		normalize(source("client/src/plotting.css.js")),
+		normalize(source("../dsh-lab-agent/client/src/plotting.css.js"))
+	);
+});
