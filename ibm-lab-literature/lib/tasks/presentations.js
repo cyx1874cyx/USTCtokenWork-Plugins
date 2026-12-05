@@ -13,6 +13,7 @@ import { SLOTS_SPEC_FILE } from "dsh-lab-agent/ppt-template-lint";
 import { TEMPLATE_GUIDE_FILE, TEMPLATE_LINT_FILE } from "dsh-lab-agent/ppt-templates";
 import { checkPptxAgainstTemplate } from "dsh-lab-agent/pptx-conformance";
 import { presentationRunSchema } from "dsh-lab-agent/task-models";
+import { stampTaskProgress } from "../progress/model.js";
 
 export const presentationsMethods = {
 
@@ -97,6 +98,10 @@ export const presentationsMethods = {
 			createdAt: now,
 			updatedAt: now
 		});
+		stampTaskProgress(run, {
+			state: "queued",
+			stage: { key: "queued", label: "等待制作 PPT" }
+		}, now);
 		await this.table("presentations").put(id, run);
 		return run;
 	},
@@ -343,7 +348,7 @@ export const presentationsMethods = {
 		// 符合性报告是 PPT 的配套产物，文件名由服务端按命名规范给（<stem> PPT符合性.json），
 		// 不接受调用方自带的 basename——否则条目目录里会留下 `<成品名>-conformance.json` 这类名字。
 		const conformanceStaged = await stage("ppt-conformance", stagedConformance);
-		const run = await this.transit("presentations", runId, {
+		const staged = {
 			status: "under-review",
 			progress: "PPTX staged; lightweight self-check pending",
 			pptxPath: pptxStaged,
@@ -357,7 +362,13 @@ export const presentationsMethods = {
 			review: { status: "pending", reviewer: "human-ui" },
 			error: undefined,
 			previewError: undefined
-		});
+		};
+		stampTaskProgress(staged, {
+			state: "waiting",
+			stage: { key: "human-review", label: "PPTX 已暂存，等待人工审核" },
+			waiting: { reason: "human-review", message: "请逐页检查并确认审核", actionLabel: "去审核" }
+		}, new Date().toISOString());
+		const run = await this.transit("presentations", runId, staged);
 		await this.recordProvenance({
 			projectId: run.projectId,
 			kind: "presentation",
@@ -379,7 +390,13 @@ export const presentationsMethods = {
 		const run = this.table("presentations").get(runId);
 		if (run === undefined) throw new Error(`presentation run '${runId}' not found`);
 		if (!run.pptxPath) throw new Error(`presentation run '${runId}' has no pptx; complete it first`);
-		await this.transit("presentations", runId, { status: "under-review", progress: "running lightweight PPT self-check; human review remains available" });
+		const checking = { status: "under-review", progress: "running lightweight PPT self-check; human review remains available" };
+		stampTaskProgress(checking, {
+			state: "waiting",
+			stage: { key: "self-check", label: "正在自动自查（人工审核仍可进行）" },
+			waiting: { reason: "human-review", message: "产物已暂存，可人工审核", actionLabel: "去审核" }
+		}, new Date().toISOString());
+		await this.transit("presentations", runId, checking);
 		const base = dirname(run.pptxPath);
 		const report = qaReportPath ?? join(base, `${runId}-qa-report.md`);
 		const json = qaJsonPath ?? join(base, `${runId}-qa.json`);
@@ -387,12 +404,18 @@ export const presentationsMethods = {
 		try {
 			result = await this.requireService('ibmDocuments').auditPptx({ pptx: run.pptxPath, report, json, failOn }, this.executor);
 		} catch (error) {
-			return await this.transit("presentations", runId, {
+			const unavailable = {
 				status: "under-review",
 				progress: "PPT self-check unavailable; awaiting human review",
 				qa: { ok: false, high: 0, medium: 1, low: 0, reportPath: report, jsonPath: json },
 				error: undefined
-			});
+			};
+			stampTaskProgress(unavailable, {
+				state: "waiting",
+				stage: { key: "human-review", label: "自查不可用，等待人工审核" },
+				waiting: { reason: "human-review", message: "请人工检查 PPT", actionLabel: "去审核" }
+			}, new Date().toISOString());
+			return await this.transit("presentations", runId, unavailable);
 		}
 		// 模板符合性：成品页面比例/主题字体/主色必须与所选模板一致
 		// （用同一套 pptx-parse 解析结果比对，弥补构建脚本报告缺失的情况）。
@@ -406,14 +429,20 @@ export const presentationsMethods = {
 			}
 		}
 		const templateOk = templateConformance?.ok !== false;
-		const next = await this.transit("presentations", runId, {
+		const afterCheck = {
 			status: "under-review",
 			progress: result.ok
 				? (templateOk ? "PPT self-check completed; awaiting human review" : "PPT self-check completed but template conformance has issues; awaiting human review")
 				: `PPT self-check found ${result.findingCounts.high} high-risk item(s); awaiting human review`,
 			qa: { ok: result.ok, ...result.findingCounts, reportPath: report, jsonPath: json },
 			...(templateConformance ? { templateConformance } : {})
-		});
+		};
+		stampTaskProgress(afterCheck, {
+			state: "waiting",
+			stage: { key: "human-review", label: result.ok ? "PPT 自查完成，等待人工审核" : `PPT 自查发现 ${result.findingCounts.high ?? 0} 个高风险项，等待人工审核` },
+			waiting: { reason: "human-review", message: "请逐页检查并确认审核", actionLabel: "去审核" }
+		}, new Date().toISOString());
+		const next = await this.transit("presentations", runId, afterCheck);
 		await this.recordProvenance({
 			projectId: run.projectId,
 			kind: "presentation",
@@ -435,12 +464,18 @@ export const presentationsMethods = {
 		if (!["approved", "rejected"].includes(decision)) throw new Error("review decision must be approved or rejected");
 		const integrity = await inspectOfficePackage(await readFile(run.pptxPath), "pptx");
 		const reviewedAt = new Date().toISOString();
-		return await this.transit("presentations", runId, {
+		const reviewed = {
 			status: decision === "approved" ? "succeeded" : "failed",
 			progress: decision === "approved" ? "human review approved" : "returned for revision",
 			artifactSha256: integrity.sha256,
 			review: { status: decision, note: note?.trim() || undefined, reviewedAt, reviewer, artifactSha256: integrity.sha256 }
+		};
+		stampTaskProgress(reviewed, {
+			state: decision === "approved" ? "succeeded" : "failed",
+			stage: { key: decision === "approved" ? "done" : "failed", label: decision === "approved" ? "PPT 审核通过" : "PPT 已退回" },
+			error: decision === "approved" ? undefined : { code: "review-rejected", message: note?.trim() || "人工审核退回", retryable: true, at: reviewedAt }
 		}, reviewedAt);
+		return await this.transit("presentations", runId, reviewed, reviewedAt);
 	},
 
 

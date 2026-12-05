@@ -87,6 +87,8 @@ export const literatureSessionSchema = z.object({
 
 export const literatureDownloadSchema = z.object({
 	id: z.string(),
+	/** B1：下载任务所属课题；旧任务没有此字段时不在项目进度列表中展示。 */
+	projectId: z.string().optional(),
 	identifier: z.string(),
 	doi: z.string().optional(),
 	sourceId: z.string().optional(),
@@ -102,7 +104,11 @@ export const literatureDownloadSchema = z.object({
 	pageEstimate: z.number().int().positive().optional(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
-	completedAt: z.string().optional()
+	completedAt: z.string().optional(),
+	startedAt: z.string().optional(),
+	lastProgressAt: z.string().optional(),
+	heartbeatAt: z.string().optional(),
+	finishedAt: z.string().optional()
 });
 
 /**

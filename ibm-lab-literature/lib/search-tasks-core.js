@@ -12,6 +12,7 @@ import { projectRegisteredSearches } from "./search-registration-projection.js";
 import { DEFAULT_SOURCES, normalizeDoi, searchAcademicLiterature, attemptedSources, allAttemptedSourcesFailed } from "./literature/search-engine.js";
 import { userAgent } from "./literature/user-agent.js";
 import { tokenizeRisLenient } from "./literature/ris-tokenize.js";
+import { stampTaskProgress } from "./progress/model.js";
 import { labAgentRoot, resolveDshHome } from "dsh-lab-agent/paths";
 
 const SCOPUS_SEARCH = "https://api.elsevier.com/content/search/scopus";
@@ -102,6 +103,17 @@ function httpUrl(value) {
 	} catch { return undefined; }
 }
 function now() { return new Date().toISOString(); }
+
+async function markTaskProgress(core, projectId, taskId, patch) {
+	if (!taskId) return;
+	return mutateSearchTaskStore(core, projectId, (store) => {
+		const task = store.tasks.find((row) => row.id === taskId);
+		if (!task) return;
+		stampTaskProgress(task, patch, now());
+		task.updatedAt = now();
+		return task;
+	});
+}
 function safeText(value) { return String(value ?? "").replace(/\s+/g, " ").trim(); }
 function projectStorePath(workspace) { return join(workspace, "search-tasks.json"); }
 function scopusConfigPath(workspace) { return join(workspace, "search-tasks.config.json"); }
@@ -536,6 +548,11 @@ export async function runScopusSearch(core, projectId, request = {}) {
 	const limit = Math.max(1, Math.min(100, Number(request.limit) || 25));
 	const page = Math.max(1, Number(request.page) || 1);
 	const roundId = `round-${Date.now().toString(36)}`;
+	await markTaskProgress(core, projectId, snapshotTask.id, {
+		state: "running",
+		stage: { key: "querying:scopus", label: "正在检索 Scopus" },
+		startedAt: snapshotTask.taskProgress?.startedAt
+	});
 	let value;
 	try { value = await scopusRequest(SCOPUS_SEARCH, { apiKey, params: { query, count: limit, start: (page - 1) * limit } }); }
 	catch (error) {
@@ -546,6 +563,11 @@ export async function runScopusSearch(core, projectId, request = {}) {
 			task.rounds = [...(task.rounds || []), failed];
 			task.messages = [...(task.messages || []), { role: "assistant", text: `Scopus 本轮失败：${error.message}`, at: now() }];
 			task.updatedAt = now();
+			stampTaskProgress(task, {
+				state: "failed",
+				stage: { key: "failed", label: "Scopus 检索失败" },
+				error: { code: error.code || "scopus-failed", message: error.message, retryable: true, at: task.updatedAt }
+			}, task.updatedAt);
 		});
 		throw error;
 	}
@@ -602,6 +624,11 @@ export async function runScopusSearch(core, projectId, request = {}) {
 		}];
 		task.updatedAt = now();
 		task.status = "ready";
+		stampTaskProgress(task, {
+			state: "succeeded",
+			stage: { key: "done", label: "Scopus 检索完成" },
+			error: undefined
+		}, task.updatedAt);
 		return { task, round, hasMore: page * limit < totalAvailable, total: round.totalAvailable, fetched: papers.length, added };
 	});
 }
@@ -671,6 +698,11 @@ export async function runWosSearch(core, projectId, request = {}) {
 	const limit = Math.max(1, Math.min(50, Number(request.limit) || 25));
 	const page = Math.max(1, Number(request.page) || 1);
 	const roundId = `round-${Date.now().toString(36)}`;
+	await markTaskProgress(core, projectId, snapshotTask.id, {
+		state: "running",
+		stage: { key: "querying:wos", label: "正在检索 Web of Science" },
+		startedAt: snapshotTask.taskProgress?.startedAt
+	});
 	const hits = [];
 	let lastPage = page;
 	let totalAvailable;
@@ -706,6 +738,11 @@ export async function runWosSearch(core, projectId, request = {}) {
 			const failed = { id: roundId, index: (task.rounds?.length || 0) + 1, label: `第${(task.rounds?.length || 0) + 1}轮`, query, queries: [query], source: "wos", page, limit, fetched: 0, createdAt: now(), status: "failed", error: error.message, candidateIds: [] };
 			task.rounds = [...(task.rounds || []), failed];
 			task.updatedAt = now();
+			stampTaskProgress(task, {
+				state: "failed",
+				stage: { key: "failed", label: "Web of Science 检索失败" },
+				error: { code: error.code || "wos-failed", message: error.message, retryable: true, at: task.updatedAt }
+			}, task.updatedAt);
 		});
 		throw error;
 	}
@@ -742,6 +779,11 @@ export async function runWosSearch(core, projectId, request = {}) {
 		task.messages = [...(task.messages || []), { role: "assistant", text: `本轮从 Web of Science 获取 ${papers.length} 篇，新增 ${added} 篇，去重后候选 ${task.candidates.length} 篇。`, at: now() }];
 		task.updatedAt = now();
 		task.status = "ready";
+		stampTaskProgress(task, {
+			state: "succeeded",
+			stage: { key: "done", label: "Web of Science 检索完成" },
+			error: undefined
+		}, task.updatedAt);
 		return { task, round, hasMore: lastPage * limit < totalAvailable, total: round.totalAvailable, fetched: papers.length, added };
 	});
 }
@@ -812,6 +854,11 @@ async function commitSearchRound(core, projectId, taskId, { roundId, source, que
 		task.messages = [...(task.messages || []), { role: "assistant", text: messageText({ fetched: papers.length, added, total: task.candidates.length }), at: now() }];
 		task.updatedAt = now();
 		task.status = "ready";
+		stampTaskProgress(task, {
+			state: "succeeded",
+			stage: { key: "done", label: `第 ${round.index} 轮完成` },
+			error: undefined
+		}, task.updatedAt);
 		return { task, round, total: totalAvailable ?? task.candidates.length, fetched: papers.length, added };
 	});
 }
@@ -823,6 +870,11 @@ async function appendFailedRound(core, projectId, taskId, { roundId, source, que
 		const failed = { id: roundId, index: (task.rounds?.length || 0) + 1, label: `第${(task.rounds?.length || 0) + 1}轮`, query, queries: [query], source, page, limit, fetched: 0, createdAt: now(), status: "failed", error: error?.message || String(error), candidateIds: [] };
 		task.rounds = [...(task.rounds || []), failed];
 		task.updatedAt = now();
+		stampTaskProgress(task, {
+			state: "failed",
+			stage: { key: "failed", label: "检索失败" },
+			error: { code: error?.code || "search-failed", message: error?.message || String(error), retryable: true, at: task.updatedAt }
+		}, task.updatedAt);
 	});
 }
 
@@ -836,6 +888,11 @@ export async function runOpenLibrarySearch(core, projectId, request = {}) {
 	const limit = Math.max(1, Math.min(100, Number(request.limit) || 25));
 	const sources = request.sources?.length ? request.sources : DEFAULT_SOURCES;
 	const roundId = `round-${Date.now().toString(36)}`;
+	await markTaskProgress(core, projectId, snapshotTask.id, {
+		state: "running",
+		stage: { key: "querying:open", label: "正在检索开放库" },
+		startedAt: snapshotTask.taskProgress?.startedAt
+	});
 	let results;
 	try {
 		results = await searchAcademicLiterature(query, {
@@ -875,6 +932,11 @@ export async function runWebSearchTask(core, projectId, request = {}) {
 	if (!query) throw new Error("检索式不能为空");
 	const roundId = `round-${Date.now().toString(36)}`;
 	const limit = Math.max(1, Math.min(20, Number(request.limit) || 10));
+	await markTaskProgress(core, projectId, snapshotTask.id, {
+		state: "running",
+		stage: { key: "querying:web", label: "正在网页搜索" },
+		startedAt: snapshotTask.taskProgress?.startedAt
+	});
 	if (typeof request.web?.search !== "function") {
 		const error = Object.assign(new Error("当前部署未提供网页搜索服务"), { code: "web-unavailable" });
 		await appendFailedRound(core, projectId, snapshotTask.id, { roundId, source: "web", query, limit, error });
@@ -906,6 +968,12 @@ export async function runSearchTaskWithFallback(core, projectId, request = {}) {
 	const attempts = [];
 	const base = { ...request };
 	delete base.web;
+	if (request.taskId) {
+		await markTaskProgress(core, projectId, request.taskId, {
+			state: "running",
+			stage: { key: "checking-keys", label: "正在检查数据库配置" }
+		});
+	}
 	const reason = () => attempts.map((row) => `${row.channel}: ${row.message}`).join("；");
 	const hasKey = async (resolve, channel, missing) => {
 		try {
@@ -942,7 +1010,15 @@ export async function runSearchTaskWithFallback(core, projectId, request = {}) {
 		if (isLocalStoreError(error)) throw error;
 		attempts.push({ channel: "web", code: error.code || "error", message: error.message });
 	}
-	throw Object.assign(new Error(`所有检索通道均不可用（${reason()}）。请配置 WoS/Scopus Key，或检查网络后重试。`), { code: "search-unavailable", attempts });
+	const unavailable = Object.assign(new Error(`所有检索通道均不可用（${reason()}）。请配置 WoS/Scopus Key，或检查网络后重试。`), { code: "search-unavailable", attempts });
+	if (request.taskId) {
+		await markTaskProgress(core, projectId, request.taskId, {
+			state: "failed",
+			stage: { key: "failed", label: "所有检索通道均不可用" },
+			error: { code: unavailable.code, message: unavailable.message, retryable: true, at: now() }
+		}).catch(() => {});
+	}
+	throw unavailable;
 }
 
 export function parseRis(text) {
@@ -1067,8 +1143,16 @@ export async function listSearchTasks(core, projectId) {
 export async function upsertSearchTask(core, projectId, task) {
 	return mutateSearchTaskStore(core, projectId, (store) => {
 		const index = store.tasks.findIndex((row) => row.id === task.id);
-		// 前端保存整条任务时不携带对话绑定，避免覆盖已绑定的科研助手会话。
-		const clean = { ...task, sessionId: task.sessionId ?? store.tasks[index]?.sessionId ?? null, id: task.id || `search-${Date.now().toString(36)}`, createdAt: task.createdAt || now(), updatedAt: now() };
+		const existing = index >= 0 ? store.tasks[index] : undefined;
+		// 前端保存整条任务时不携带对话绑定/进度字段，避免覆盖服务端已绑定的会话与心跳。
+		const clean = {
+			...task,
+			taskProgress: task.taskProgress ?? existing?.taskProgress,
+			sessionId: task.sessionId ?? existing?.sessionId ?? null,
+			id: task.id || `search-${Date.now().toString(36)}`,
+			createdAt: task.createdAt || now(),
+			updatedAt: now()
+		};
 		if (index >= 0) store.tasks[index] = clean; else store.tasks.unshift(clean);
 		store.activeTaskId = clean.id;
 		return clean;
