@@ -146,8 +146,9 @@ export function useTaskProgress({ projectId, call, active = true, intervalMs = 2
 
 function elapsedText(task, now) {
 	const started = timeOf(task.startedAt ?? task.updatedAt);
-	const finished = timeOf(task.finishedAt ?? task.updatedAt);
 	if (!started) return "";
+	const terminal = ["succeeded", "failed", "cancelled"].includes(task.state);
+	const finished = terminal ? timeOf(task.finishedAt ?? task.updatedAt) : now;
 	const elapsed = Math.max(0, (finished ?? now) - started);
 	if (task.state === "queued") return `已排队 ${formatDuration(elapsed)}`;
 	if (task.state === "waiting") return `已等待 ${formatDuration(elapsed)}`;
