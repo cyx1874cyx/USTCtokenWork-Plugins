@@ -15,6 +15,7 @@ import {NmrInputZone} from './nmr-input-zone.js';
 import {NmrSimulationSettings} from './nmr-simulation-settings.js';
 import {NmrDeleteDialog} from './nmr-delete-dialog.js';
 import {isNmrData,isNmrStructure,nmrDropFiles} from './nmr-files.js';
+import {useMnovaStatus} from './use-mnova-status.js';
 
 const dataDrag=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
 const artifactUrl=(projectId,row,slot)=>`/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=${slot}`;
@@ -40,6 +41,7 @@ function NmrStructure({row,projectId,call,large=false}){
 }
 
 export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows=[]}){
+ const mnova=useMnovaStatus();
  const [simulation,setSimulation]=useState(false);
  const [deleteRow,setDeleteRow]=useState(null);
  const [deleteMode,setDeleteMode]=useState('all');
@@ -63,6 +65,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  const newForm=row=>({id:row?.id||'nmr-'+crypto.randomUUID(),existing:!!row,dataFile:null,structureFile:null,title:row?.compound?.name||row?.title||'',inputPath:row?.inputPath||'',structurePath:row?.structurePath||'',compoundName:row?.compound?.name||'',smiles:row?.compound?.smiles||'',formula:row?.compound?.formula||'',casNumber:row?.compound?.casNumber||'',nucleus:row?.nucleus||'1H',deuteratedSolvent:row?.deuteratedSolvent||'',instructions:row?.instructions||'按输入结构完成 Mnova 核磁标峰，保存标峰后的可编辑核磁文件与分析报告。'});
  const save=async value=>call('characterization_nmr_save',{request:{projectId,taskId:value.id,title:value.title||value.compoundName,inputPath:value.inputPath||undefined,structurePath:value.structurePath||undefined,compound:{name:value.compoundName||value.title,smiles:value.smiles,formula:value.formula,casNumber:value.casNumber},nucleus:value.nucleus,deuteratedSolvent:value.deuteratedSolvent,instructions:value.instructions}});
  const start=async row=>{
+  if(!mnova.canUseMnova)throw Error('未检测到 Mnova 或 Python 桥接；请先按面板提示安装/配置，再开始分析');
   const result=await call('characterization_nmr_start',{request:{projectId,taskId:row.id}});
   await refresh();
   try{await onSubmitTask(result.prompt,{taskId:row.id,attempt:result.task.attempt});}
@@ -70,6 +73,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  };
  const startSimulation=async(row,parameters)=>{
   setSimulation(false);
+  if(!mnova.canUseMnova){setError('当前未检测到 Mnova：模拟设置可调整，但生成合成 FID 与自动标峰需要 Mnova。');return;}
   await run(async()=>{
    const result=await call('characterization_nmr_simulation_start',{request:{projectId,taskId:row.id,parameters}});
    await refresh();
@@ -101,6 +105,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  });
  const selectedName=(file,path)=>file?.name||path?.split(/[\\/]/).at(-1)||'';
  const openMnova=(row,slot)=>run(async()=>{
+  if(!mnova.canUseMnova)throw Error('未检测到 Mnova 或 Python 桥接；请先按面板提示安装/配置');
   const result=await nativeArtifact('openMnova',{url:artifactUrl(projectId,row,slot)});
   if(!result)throw Error('请在 iBM Lab 桌面版中使用 Mnova 打开核磁文件');
   setNotice('已在 Mnova 中打开'+(slot==='raw'?'输入核磁文件':'标峰后的核磁文件'));
@@ -124,6 +129,15 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
   onDragLeave:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();if(--dragDepth.current<=0){dragDepth.current=0;setDragging(false);}}},
   onDrop:event=>{if(!dataDrag(event))return;event.preventDefault();event.stopPropagation();dragDepth.current=0;setDragging(false);const target=tasks.find(row=>row.id===event.target.closest?.('[data-nmr-id]')?.dataset.nmrId&&row.status==='draft');const files=nmrDropFiles(event.dataTransfer);void ingest(files,target);}
  },h('div',{className:'ib-group-head'},h('h3',null,'核磁解析'),h('button',{className:'ib-act',disabled:busy,onClick:()=>setForm(newForm())},'+ 新建条目'),h('span',{className:'ib-group-count'},`${rows.length} 条`)),
+ h('div',{className:'ib-nmr-mnova-status','data-state':mnova.phase,'data-ibm-nmr-mnova-status':true,role:'status'},
+  h('span',{className:'ib-nmr-mnova-dot','aria-hidden':true}),
+  h('div',{className:'ib-nmr-mnova-copy'},h('b',null,mnova.banner),h('span',null,mnova.detail)),
+  h('button',{className:'ib-act',type:'button',disabled:mnova.testing,onClick:()=>void mnova.testBridge()},mnova.testing?'测试中…':'测试桥接'),
+  h('button',{className:'ib-act',type:'button',disabled:mnova.loading,onClick:()=>void mnova.refresh()},mnova.loading?'检测中…':'重新检测'),
+  mnova.issues.length||mnova.guidance.length?h('details',{className:'ib-nmr-mnova-help'},
+   h('summary',null,`定位与已知限制${mnova.issues.length?`（${mnova.issues.length}）`:''}`),
+   mnova.issues.length?h('ul',null,mnova.issues.map(item=>h('li',{key:item.code,'data-severity':item.severity},item.message))):null,
+   mnova.guidance.length?h('ol',null,mnova.guidance.map((line,index)=>h('li',{key:index},line))):null):null),
  simulation?h(NmrSimulationSettings,{key:simulation.id,row:simulation,onClose:()=>setSimulation(false),onGenerate:parameters=>void startSimulation(simulation,parameters)}):null,
  deleteRow?h(NmrDeleteDialog,{row:deleteRow,mode:deleteMode,busy,error,onCancel:()=>{setDeleteRow(null);setError('');},onDelete:confirmRemove}):null,
  error?h('div',{className:'ib-error',role:'alert'},error):null,notice?h('p',{className:'ib-muted',role:'status'},notice):null,
@@ -133,8 +147,8 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
   onDoubleClick:event=>{if(!event.target.closest('button')&&row.status==='draft')setForm(newForm(row));},onKeyDown:event=>{if(event.target===event.currentTarget&&event.key==='Enter'&&row.status==='draft')setForm(newForm(row));},
   onContextMenu:event=>{event.preventDefault();setMenu({x:event.clientX,y:event.clientY,reportIds:[row.id]});}
  },h(NmrStructure,{row,projectId,call}),h('div',{className:'ib-nmr-identity'},h('b',null,row.compound?.name||row.title||row.name),row.compound?.formula?h('span',null,row.compound.formula):null,row.compound?.casNumber?h('span',null,'CAS '+row.compound.casNumber):null,
- ['draft','failed','queued','running'].includes(row.status)?h('button',{className:'ib-nmr-analysis','data-active':['queued','running'].includes(row.status)?'true':'false',disabled:busy,
-  title:['queued','running'].includes(row.status)?'单击终止分析':'开始分析',
+ ['draft','failed','queued','running'].includes(row.status)?h('button',{className:'ib-nmr-analysis','data-active':['queued','running'].includes(row.status)?'true':'false',disabled:busy||(!['queued','running'].includes(row.status)&&!mnova.canUseMnova),
+  title:['queued','running'].includes(row.status)?'单击终止分析':mnova.canUseMnova?'开始分析':'未检测到 Mnova，无法开始分析',
   onClick:()=>void run(async()=>{
    if(['queued','running'].includes(row.status)){await call('characterization_nmr_cancel',{request:{projectId,taskId:row.id,attempt:row.attempt}});await refresh();}
    else if(!row.inputPath||!row.structurePath&&!row.compound?.smiles)setForm(newForm(row));
@@ -143,10 +157,10 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  h('time',{className:'ib-nmr-date',dateTime:entryDate(row)||undefined},entryDate(row)?'日期：'+entryDate(row):'日期未记录'),
  row.error?h('span',{className:'ib-error'},row.error):null,row.simulationJob?.status==='failed'?h('span',{className:'ib-error'},'模拟失败：'+row.simulationJob.error):null,row.simulationJob?.status==='completed'&&(row.simulationJob.assignmentSummary?.unresolved||row.simulationJob.assignmentSummary?.unmatched)?h('span',{className:'ib-muted'},`模拟谱部分标注：${row.simulationJob.assignmentSummary.assigned} 处已标，${row.simulationJob.assignmentSummary.unresolved} 个峰及 ${row.simulationJob.assignmentSummary.unmatched} 个环境待确认`):null),
  h('div',{className:'ib-nmr-actions'},
-  iconButton(['queued','running'].includes(row.simulationJob?.status)?'模拟中':'模拟谱 · Mnova',['queued','running'].includes(row.simulationJob?.status)?h(SpinSvg,null):miniIcon('simulation'),!!row.simulationArtifact,()=>row.simulationArtifact?void openMnova(row,'simulation'):setSimulation(row),!row.structurePath&&!row.compound?.smiles||['queued','running'].includes(row.simulationJob?.status)),
+  iconButton(['queued','running'].includes(row.simulationJob?.status)?'模拟中':'模拟谱 · Mnova',['queued','running'].includes(row.simulationJob?.status)?h(SpinSvg,null):miniIcon('simulation'),!!row.simulationArtifact,()=>row.simulationArtifact?void openMnova(row,'simulation'):setSimulation(row),(!row.structurePath&&!row.compound?.smiles)||['queued','running'].includes(row.simulationJob?.status)||(!!row.simulationArtifact&&!mnova.canUseMnova)),
   iconButton('输入结构式',miniIcon('structure'),!!row.structurePath||!!row.compound?.smiles,()=>openStructure(row)),
-  iconButton('核磁原始文件 · Mnova',miniIcon('raw'),!!row.inputPath||!!row.fidPath,()=>row.inputPath||row.fidPath?void openMnova(row,'raw'):setForm(newForm(row))),
-  iconButton('标峰后核磁文件 · Mnova',miniIcon('spectrum'),!!row.artifacts?.spectrum,()=>void openMnova(row,'spectrum'),!row.artifacts?.spectrum),
+  iconButton('核磁原始文件 · Mnova',miniIcon('raw'),!!row.inputPath||!!row.fidPath,()=>row.inputPath||row.fidPath?void openMnova(row,'raw'):setForm(newForm(row)),(!!row.inputPath||!!row.fidPath)&&!mnova.canUseMnova),
+  iconButton('标峰后核磁文件 · Mnova',miniIcon('spectrum'),!!row.artifacts?.spectrum,()=>void openMnova(row,'spectrum'),!row.artifacts?.spectrum||!mnova.canUseMnova),
   iconButton('标峰报告 · 软件内预览',h(ReadingNoteSvg,null),!!row.artifacts?.report,()=>setPreview({row,kind:'report'}),!row.artifacts?.report),
   iconButton('打开条目文件夹',miniIcon('folder'),true,()=>void openFolder(row)),
   h(EntryConversationButton,{sessionId:row.sessionId||row.conversationSessionId,onOpen:onOpenConversation,notify:setError})
