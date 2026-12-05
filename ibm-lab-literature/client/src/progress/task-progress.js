@@ -94,12 +94,16 @@ export function useTaskProgress({ projectId, call, active = true, intervalMs = 2
 	const [snapshot, setSnapshot] = useState({ tasks: [], revision: null, error: "" });
 	const [now, setNow] = useState(() => Date.now());
 	const alive = useRef(true);
+	const sequence = useRef(0);
 
 	const refresh = useCallback(async () => {
 		if (!projectId || !call) return null;
+		const current = ++sequence.current;
 		try {
-			const result = await call("literature_task_progress", { request: { projectId } });
-			if (!alive.current) return null;
+			// 侧栏适配层会把第二个参数原样转发给远端方法；母包的 panel 适配层也能接受
+			// 顶层 projectId，因此这里不再包一层 request。
+			const result = await call("literature_task_progress", { projectId });
+			if (!alive.current || current !== sequence.current) return null;
 			const next = {
 				tasks: Array.isArray(result?.tasks) ? result.tasks : [],
 				revision: result?.revision ?? null,
@@ -108,7 +112,7 @@ export function useTaskProgress({ projectId, call, active = true, intervalMs = 2
 			setSnapshot(next);
 			return next;
 		} catch (error) {
-			if (alive.current) setSnapshot((previous) => ({ ...previous, error: error?.message ?? String(error) }));
+			if (alive.current && current === sequence.current) setSnapshot((previous) => ({ ...previous, error: error?.message ?? String(error) }));
 			return null;
 		}
 	}, [projectId, call]);
@@ -119,6 +123,12 @@ export function useTaskProgress({ projectId, call, active = true, intervalMs = 2
 			alive.current = false;
 		};
 	}, []);
+
+	// 切换课题时立即清空旧列表并让在途响应失效，避免在 B 课题里操作 A 的任务。
+	useEffect(() => {
+		sequence.current += 1;
+		setSnapshot({ tasks: [], revision: null, error: "" });
+	}, [projectId]);
 
 	useEffect(() => {
 		if (!projectId || !call || !active) return undefined;
