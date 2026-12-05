@@ -13,7 +13,7 @@ import {
 	formatReagentClipboardText,
 	formatSourceTime
 } from "../client/src/reagents-helpers.js";
-import { genericRecordStableKey, inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
+import { genericRecordStableKey, inferHeuristicSchema, recordUsedStatus, validateSchema } from "../lib/generic-catalog.js";
 import { parseGenericWorkbook, isSectionHeading } from "../lib/generic-workbook.js";
 import { LabCloudProvider, validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
@@ -121,6 +121,13 @@ test("Schema 校验会过滤模型幻觉列名并保留启发式兜底", () => {
 	assert.deepEqual(validated.filterColumns, ["分类"]);
 });
 
+test("数量/库存列中的数字 1 不会被误判为已用完", () => {
+	assert.equal(recordUsedStatus({ 库存: "1" }, "1", "库存"), false);
+	assert.equal(recordUsedStatus({ 数量: "1" }, "1", "数量"), false);
+	assert.equal(recordUsedStatus({ 已用完: "1" }, "1", "已用完"), true);
+	assert.equal(recordUsedStatus({ 状态: "已用完" }, "已用完", "状态"), true);
+});
+
 test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号顺移收藏与移除", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-generic-"));
 	try {
@@ -165,10 +172,26 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(all.records[0].title, "重组蛋白 A");
 		assert.equal(all.availableFilters.length, 1);
 		assert.equal(all.availableFilters[0].column, "分类");
+		assert.equal(all.counts.all, 2);
+		assert.equal(all.counts[imported.sourceId], 2);
+		assert.ok(all.locations.includes("-80℃冰箱-A2"));
 
 		const filtered = await service.search({ filters: { 分类: "耗材" } });
 		assert.equal(filtered.total, 1);
 		assert.equal(filtered.records[0].title, "聚丙烯离心管 15mL");
+
+		// 旧面板仍可能传入 kind/location/status；新后端需要兼容而不是静默忽略。
+		const byKind = await service.search({ kind: imported.sourceId });
+		assert.equal(byKind.total, 2);
+		const byLocation = await service.search({ location: "-80℃冰箱-A2" });
+		assert.equal(byLocation.total, 1);
+		assert.equal(byLocation.records[0].title, "重组蛋白 A");
+		const used = await service.search({ status: "used" });
+		assert.equal(used.total, 1);
+		assert.equal(used.records[0].title, "聚丙烯离心管 15mL");
+		const unmarked = await service.search({ status: "unmarked" });
+		assert.equal(unmarked.total, 1);
+		assert.equal(unmarked.records[0].title, "重组蛋白 A");
 
 		// 顶部插入新行后，stableKey 收藏仍精确命中“重组蛋白 A”
 		const proteinKey = reagentFavoriteKey(all.records[0]);
@@ -191,6 +214,24 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(removed.removed, true);
 		const empty = await service.search({});
 		assert.equal(empty.total, 0);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("旧版三分类 id 的 choose_source 仍映射为中文来源标签", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-legacy-id-"));
+	try {
+		const xlsxPath = join(dir, "legacy-inventory.xlsx");
+		writeFileSync(xlsxPath, await createCustomWorkbookBuffer(false));
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store") });
+		const imported = await service.chooseSource({ id: "chemical", path: xlsxPath });
+		assert.equal(imported.configured, true);
+		assert.equal(imported.sourceId, "chemical");
+		assert.equal(imported.label, "化学试剂");
+		const result = await service.search({ kind: "chemical" });
+		assert.equal(result.total, 2);
+		assert.equal(result.counts.chemical, 2);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

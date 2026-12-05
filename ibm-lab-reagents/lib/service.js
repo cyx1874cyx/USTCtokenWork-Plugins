@@ -12,6 +12,7 @@ const USTC_PROFILE_ID = "ustc";
 const USTC_USERINFO_URL = "https://id.ustc.edu.cn/oidc/userinfo";
 const USERINFO_CACHE_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_USERINFO_TIMEOUT_MS = 4000;
+const LEGACY_SOURCE_LABELS = Object.freeze({ chemical: "化学试剂", biological: "生物试剂", cells: "细胞" });
 
 function sanitizeFileName(rawName, fallbackId) {
 	const base = basename(String(rawName || "")).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim();
@@ -303,7 +304,7 @@ export class ReagentsBackend {
 			try {
 				return cleanJson(await this.catalog().addOrUpdateSource({
 					id,
-					label: label || basename(fileName, ".xlsx"),
+					label: label || LEGACY_SOURCE_LABELS[id] || basename(fileName, ".xlsx"),
 					path: savedPath
 				}));
 			} catch (error) {
