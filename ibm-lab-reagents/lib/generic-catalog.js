@@ -17,6 +17,21 @@ function assertXlsxPath(filePath) {
 
 // 数量、库存、状态、日期等随盘点变化的列不参与收藏身份，避免日常更新库存后收藏失效。
 const MUTABLE_COLUMN = /(?:数量|库存|余量|剩余|状态|用完|净重|冻存|日期|时间|备注|qty|quantity|stock|status|remain|date|time|note)/i;
+const LEGACY_SOURCE_LABELS = Object.freeze({ chemical: "化学试剂", biological: "生物试剂", cells: "细胞" });
+const USED_MARK = /^(?:[√✓✔☑]|true|是|1)$/i;
+const USED_TEXT = /(?:已?用完|没了|没有了|耗尽|缺货)/;
+
+/** 旧版 `status=used/unmarked` 与旧面板共用“用完”判定；避免把“未用完”误判为用完。 */
+export function recordUsedStatus(values = {}, statusText = "") {
+	const isUsedText = text => {
+		const raw = String(text ?? "").trim();
+		if (!raw) return false;
+		if (/未用完|没用完/.test(raw)) return false;
+		return USED_MARK.test(raw) || USED_TEXT.test(raw);
+	};
+	if (isUsedText(statusText)) return true;
+	return Object.entries(values || {}).some(([key, value]) => /用完|库存|余量|状态/.test(key) && isUsedText(value));
+}
 
 export function genericRecordStableKey(row) {
 	const entries = Object.entries(row?.values || {});
@@ -226,6 +241,7 @@ export function projectGenericRecord(row, schema) {
 		.filter(Boolean);
 	const location = schema.locationColumn ? (values[schema.locationColumn] || "") : "";
 	const statusText = schema.statusColumn ? (values[schema.statusColumn] || "") : "";
+	const used = recordUsedStatus(values, statusText);
 	return {
 		id: row.id,
 		stableKey: row.stableKey,
@@ -240,6 +256,8 @@ export function projectGenericRecord(row, schema) {
 		badges,
 		location,
 		statusText,
+		used,
+		...(row.casAsDate ? { casAsDate: true } : {}),
 		fields: row.fields || [],
 		values
 	};
@@ -354,9 +372,11 @@ export class GenericReagentCatalog {
 	async #addOrUpdateSourceLocked({ id, label, path: filePath }) {
 		assertXlsxPath(filePath);
 		const sources = await this.loadSources();
-		const existing = id ? sources.find(item => item.id === id) : sources.find(item => item.path.toLowerCase() === filePath.toLowerCase());
-		const sourceId = existing?.id || `src-${randomUUID().slice(0, 8)}`;
-		const displayLabel = String(label || existing?.label || basename(filePath, ".xlsx")).trim();
+		const requestedId = typeof id === "string" && id.trim() ? id.trim() : "";
+		const existing = requestedId ? sources.find(item => item.id === requestedId) : sources.find(item => item.path.toLowerCase() === filePath.toLowerCase());
+		const sourceId = existing?.id || requestedId || `src-${randomUUID().slice(0, 8)}`;
+		// 旧版三分类 id 在没有既有标签时使用固定中文名，兼容旧面板 choose_source(id=chemical/biological/cells)。
+		const displayLabel = String(label || existing?.label || LEGACY_SOURCE_LABELS[sourceId] || basename(filePath, ".xlsx")).trim();
 		const candidate = {
 			...(existing || {}),
 			id: sourceId,
@@ -440,6 +460,7 @@ export class GenericReagentCatalog {
 	async search(request = {}) {
 		const configured = await this.loadSources();
 		const allProjected = [];
+		const counts = { all: 0 };
 		const sources = [];
 		const filterOptionsMap = new Map();
 
@@ -458,9 +479,12 @@ export class GenericReagentCatalog {
 				if (cached?.path === source.path) data = cached;
 			}
 			const schema = data?.schema || source.schema || inferHeuristicSchema([], []);
+			counts[source.id] = counts[source.id] || 0;
 			if (data) {
 				for (const row of data.records) {
 					allProjected.push({ projected: projectGenericRecord(row, schema), search: row.search });
+					counts.all += 1;
+					counts[source.id] = (counts[source.id] || 0) + 1;
 				}
 				if (!request.sourceId || request.sourceId === "all" || request.sourceId === source.id) {
 					for (const col of schema.filterColumns || []) {
@@ -500,9 +524,19 @@ export class GenericReagentCatalog {
 		const filters = request.filters && typeof request.filters === "object" ? request.filters : {};
 		const filterEntries = Object.entries(filters).filter(([, val]) => typeof val === "string" && val.trim().length > 0);
 		const tokens = normalized(String(request.query || "").slice(0, 300)).split(" ").filter(Boolean);
+		// 旧版参数兼容：kind 映射为来源 id，location 按展示位置精确匹配，status=used/unmarked 按“用完”语义过滤。
+		const legacyKind = typeof request.kind === "string" && request.kind && request.kind !== "all" ? request.kind : "";
+		const legacyLocation = typeof request.location === "string" ? request.location.trim() : "";
+		const legacyStatus = request.status === "used" || request.status === "unmarked" ? request.status : "";
+		const locations = [...new Set(inSource.map(({ projected }) => projected.location).filter(Boolean))]
+			.sort((a, b) => a.localeCompare(b, "zh-CN"));
 
 		let matches = inSource.filter(({ projected, search }) => {
 			if (idSet && !idSet.has(projected.stableKey) && !(projected.legacyStableKey && idSet.has(projected.legacyStableKey)) && !idSet.has(projected.id)) return false;
+			if (legacyKind && projected.sourceId !== legacyKind) return false;
+			if (legacyLocation && projected.location !== legacyLocation) return false;
+			if (legacyStatus === "used" && !projected.used) return false;
+			if (legacyStatus === "unmarked" && projected.used) return false;
 			for (const [col, expected] of filterEntries) {
 				if (projected.values?.[col] !== expected) return false;
 			}
@@ -540,6 +574,8 @@ export class GenericReagentCatalog {
 			limit,
 			records: matches.slice(offset, offset + limit).map(item => item.projected),
 			sources,
+			counts,
+			locations,
 			availableFilters,
 			totalAll: allProjected.length,
 			checkedAt: new Date().toISOString()

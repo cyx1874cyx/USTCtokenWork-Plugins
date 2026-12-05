@@ -3487,7 +3487,7 @@ function Diagnostics({ call }) {
     h("div", { className: "ib-actions" }, h("button", { className: "ib-btn", disabled: busy, onClick: refresh }, busy ? "检查中…" : "重新检查"), h("button", { className: "ib-btn", disabled: busy || !report, onClick: exportReport }, "导出插件诊断")),
     report ? h("small", null, `检查时间：${new Date(report.checkedAt).toLocaleString()}`) : null,
     checks?.capabilities?.ok ? h("div", { className: "ib-card" }, h("h3", null, "服务状态"), Object.entries(PROVIDERS).map(([key3, label2]) => h("div", { className: "ib-row", key: key3 }, h("b", null, label2), h("span", null, checks.capabilities.value[key3] ? "已启用" : "未启用")))) : null,
-    runtime2 ? h("div", { className: "ib-card" }, h("h3", null, "运行环境"), ["python", "node", "soffice"].map((key3) => h("div", { key: key3, className: "ib-settings-runtime" }, h("b", null, key3 === "soffice" ? "Office PDF 渲染（LibreOffice）" : key3 === "python" ? "Python" : "Node.js"), h("span", null, runtime2[key3]?.available ? `可用 ${runtime2[key3].version ?? ""}` : "不可用"), h("small", null, runtime2[key3]?.command || runtime2[key3]?.hint || "未找到可执行文件"))), ...(runtime2.warnings ?? []).map((text, i) => h("p", { key: i }, text))) : null,
+    runtime2 ? h("div", { className: "ib-card" }, h("h3", null, "运行环境"), ["python", "node", "soffice"].map((key3) => h("div", { key: key3, className: "ib-settings-runtime" }, h("b", null, key3 === "soffice" ? "Office PDF 渲染（LibreOffice）" : key3 === "python" ? "Python" : "Node.js"), h("span", null, runtime2[key3]?.available ? `可用 ${runtime2[key3].version ?? ""}` : "不可用"), h("small", null, runtime2[key3]?.command || runtime2[key3]?.hint || "未找到可执行文件"))), ...(runtime2.warnings ?? []).map((text2, i) => h("p", { key: i }, text2))) : null,
     checks?.convert_available?.ok ? h("div", { className: "ib-card" }, h("h3", null, "文档转换"), h("span", null, checks.convert_available.value.available ? "MarkItDown 可用" : "MarkItDown 不可用")) : null,
     CHECKS.filter((row2) => !SPECIALIZED.includes(row2.method) && checks?.[row2.method]).map((row2) => {
       const result = checks[row2.method];
@@ -3758,7 +3758,7 @@ function PluginSettings({ call }) {
     { className: "ib-settings", "data-ibm-plugin-settings": true },
     h("h2", null, "iBM 插件设置"),
     h("p", null, "查看运行诊断与母插件、浏览器扩展更新。模板管理在文献阅读的模板库中使用。"),
-    h("div", { className: "ib-tm-tabs" }, [["diagnostics", "诊断与版本"], ["updates", "母插件更新"]].map(([key3, text]) => h("button", { key: key3, className: "ib-tm-tab", "data-active": tab === key3, onClick: () => setTab(key3) }, text))),
+    h("div", { className: "ib-tm-tabs" }, [["diagnostics", "诊断与版本"], ["updates", "母插件更新"]].map(([key3, text2]) => h("button", { key: key3, className: "ib-tm-tab", "data-active": tab === key3, onClick: () => setTab(key3) }, text2))),
     tab === "updates" ? h(MotherUpdates, { call }) : h(Diagnostics, { call })
   );
 }
@@ -4807,7 +4807,7 @@ function layoutWordBudgetValid(form) {
 function ProposalLayoutFields({ value, onChange, ui = {} }) {
   const cls = { row: "", field: "ib-req", label: "", input: "", select: "", ...ui };
   const set2 = (key3) => (event) => onChange(key3, event.target.value);
-  const field = (text, control) => cls.label ? h("label", { className: cls.field }, h("span", { className: cls.label }, text), control) : h("div", { className: cls.field }, h("label", null, text), control);
+  const field = (text2, control) => cls.label ? h("label", { className: cls.field }, h("span", { className: cls.label }, text2), control) : h("div", { className: cls.field }, h("label", null, text2), control);
   const row2 = (columns, ...children) => cls.row ? h("div", { className: cls.row }, ...children) : h("div", { style: { display: "grid", gridTemplateColumns: `repeat(${columns},1fr)`, gap: 8 } }, ...children);
   const input3 = (key3, props) => h("input", { className: cls.input || void 0, type: "text", value: value[key3], onChange: set2(key3), ...props });
   return h(
@@ -5095,8 +5095,8 @@ function NoteTemplates({ call, state: state5, reload, kind, defaultId, onSetDefa
     if (!file5) return;
     setImporting(true);
     try {
-      const text = await file5.text();
-      const result = await call("note_templates_parse_markdown", { request: { markdown: text, fileName: file5.name || "" } });
+      const text2 = await file5.text();
+      const result = await call("note_templates_parse_markdown", { request: { markdown: text2, fileName: file5.name || "" } });
       const parsed = result?.parsed;
       if (!parsed || !Array.isArray(parsed.sections) || parsed.sections.length === 0) throw new Error("未能从文件解析出章节标题（需使用 # / ## 标题）");
       setDraft({
@@ -5111,7 +5111,7 @@ function NoteTemplates({ call, state: state5, reload, kind, defaultId, onSetDefa
         styleRules: [],
         evidenceRequirements: [],
         outputRequirements: [],
-        templateMarkdown: parsed.templateMarkdown || text,
+        templateMarkdown: parsed.templateMarkdown || text2,
         remark: `从文件导入：${file5.name || ""}`
       });
       setEditing(null);
@@ -5575,9 +5575,9 @@ function NoteTemplateForm({ call, initial, draft, kind, onCancel, onSaved }) {
     const reader = new FileReader();
     reader.onload = () => {
       void (async () => {
-        const text = String(reader.result || "");
+        const text2 = String(reader.result || "");
         try {
-          const result = await call("note_templates_parse_markdown", { request: { markdown: text, fileName: file5.name || "" } });
+          const result = await call("note_templates_parse_markdown", { request: { markdown: text2, fileName: file5.name || "" } });
           const parsed = result?.parsed;
           if (!parsed || !Array.isArray(parsed.sections) || parsed.sections.length === 0) {
             throw new Error("未能从 Markdown 解析出章节标题（需使用 # / ## 标题）");
@@ -5587,7 +5587,7 @@ function NoteTemplateForm({ call, initial, draft, kind, onCancel, onSaved }) {
             name: old.name?.trim() ? old.name : parsed.name,
             ...parsed.length ? { length: parsed.length } : {},
             sections: parsed.sections.map((s) => ({ key: s.key, title: s.title, required: s.required !== false, hint: s.hint || "" })),
-            templateMarkdown: parsed.templateMarkdown || text,
+            templateMarkdown: parsed.templateMarkdown || text2,
             remark: old.remark || `从 Markdown 导入：${file5.name || ""}`
           }));
           setErrorTemp("");
@@ -5902,8 +5902,8 @@ function PptTemplateImport({ call, onCancel, onDone }) {
   const toBase64 = (file5) => new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
-      const text = String(reader.result || "");
-      resolve(text.includes(",") ? text.split(",")[1] : text);
+      const text2 = String(reader.result || "");
+      resolve(text2.includes(",") ? text2.split(",")[1] : text2);
     };
     reader.onerror = () => reject(new Error("读取文件失败"));
     reader.readAsDataURL(file5);
@@ -15936,8 +15936,8 @@ function ko_default() {
 }
 
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/lt.js
-var capitalizeFirstCharacter = (text) => {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+var capitalizeFirstCharacter = (text2) => {
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
 };
 function getUnitTypeFromNumber(number5) {
   const abs = Math.abs(number5);
@@ -26530,7 +26530,7 @@ function NumberInput({ value, onChange, disabled, ...props }) {
   } });
 }
 var input2 = (label2, value, onChange, disabled, props = {}) => h("label", null, label2, props.type === "number" ? h(NumberInput, { value, onChange, disabled, ...props }) : !props.type || props.type === "text" ? h(TextInput, { value, onChange, disabled, ...props }) : h("input", { value: value ?? "", disabled, ...props, onChange: (e) => onChange(e.target.value) }));
-var select = (label2, value, options, onChange, disabled) => h("label", null, label2, h("select", { value, disabled, onChange: (e) => onChange(e.target.value) }, ...options.map(([id, text]) => h("option", { key: id, value: id }, text))));
+var select = (label2, value, options, onChange, disabled) => h("label", null, label2, h("select", { value, disabled, onChange: (e) => onChange(e.target.value) }, ...options.map(([id, text2]) => h("option", { key: id, value: id }, text2))));
 var check2 = (label2, value, onChange, disabled) => h("label", { className: "ib-plot-check" }, h("input", { type: "checkbox", checked: value, disabled, onChange: (e) => onChange(e.target.checked) }), label2);
 var action = (label2, onClick, disabled) => h("button", { type: "button", className: "ib-btn", onClick, disabled }, label2);
 var num = (label2, value, onChange, disabled, min, max, step = 1) => input2(label2, value, onChange, disabled, { type: "number", min, max, step });
@@ -26581,11 +26581,11 @@ function BufferedEditorProperties({ spec, change, ...props }) {
     if (e.key === "Enter" && !e.nativeEvent.isComposing && !composing.current) commit();
   } }, h(EditorProperties, { key: props.selected, ...props, spec: draft, change: update }), validationError ? h("small", { className: "ib-error", role: "alert" }, validationError) : Object.keys(pending.current).length ? h("small", { role: "status" }, "参数待应用：按回车或离开设置区后更新图片") : null);
 }
-function TextProperties({ text, onText, style = {}, onChange, spec, disabled, position = true }) {
+function TextProperties({ text: text2, onText, style = {}, onChange, spec, disabled, position = true }) {
   return h(
     "div",
     { className: "ib-plot-text-properties" },
-    onText ? input2("文字内容", text, onText, disabled) : null,
+    onText ? input2("文字内容", text2, onText, disabled) : null,
     select("字体", style.font || spec.fontFamily || "Arial", fonts.map((name) => [name, name]), (font) => onChange({ font }), disabled),
     num("字号", style.size ?? spec.fontSize, (size) => onChange({ size }), disabled, 6, 100),
     input2("文字颜色", style.color || "#000000", (color2) => onChange({ color: color2 }), disabled, { type: "color" }),
@@ -26678,7 +26678,7 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       note ? h(
         "div",
         null,
-        note.kind === "text" ? h(TextProperties, { text: note.text, onText: (text) => patch({ text }), style: note.style, onChange: (value) => patch({ style: { ...note.style, ...value } }), spec, disabled, position: false }) : h("div", null, input2("颜色", note.style.color || "#000000", (color2) => patch({ style: { ...note.style, color: color2 } }), disabled, { type: "color" }), num("线宽", note.lineWidth, (lineWidth) => patch({ lineWidth }), disabled, 0.5, 8, 0.5), note.kind === "rectangle" ? h("div", null, input2("填充色", note.fill || "#FFFFFF", (fill) => patch({ fill }), disabled, { type: "color" }), num("不透明度", note.opacity, (opacity) => patch({ opacity }), disabled, 0, 1, 0.05)) : null),
+        note.kind === "text" ? h(TextProperties, { text: note.text, onText: (text2) => patch({ text: text2 }), style: note.style, onChange: (value) => patch({ style: { ...note.style, ...value } }), spec, disabled, position: false }) : h("div", null, input2("颜色", note.style.color || "#000000", (color2) => patch({ style: { ...note.style, color: color2 } }), disabled, { type: "color" }), num("线宽", note.lineWidth, (lineWidth) => patch({ lineWidth }), disabled, 0.5, 8, 0.5), note.kind === "rectangle" ? h("div", null, input2("填充色", note.fill || "#FFFFFF", (fill) => patch({ fill }), disabled, { type: "color" }), num("不透明度", note.opacity, (opacity) => patch({ opacity }), disabled, 0, 1, 0.05)) : null),
         num("起点 X", note.x, (x) => patch({ x }), disabled, -1, 2, 0.01),
         num("起点 Y", note.y, (y) => patch({ y }), disabled, -1, 2, 0.01),
         note.kind !== "text" ? h("div", null, num("终点 X", note.x2, (x2) => patch({ x2 }), disabled, -1, 2, 0.01), num("终点 Y", note.y2, (y2) => patch({ y2 }), disabled, -1, 2, 0.01)) : null,
@@ -26785,7 +26785,7 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
     fetch(url2, { signal: abort.signal }).then((r) => {
       if (!r.ok) throw Error("绘图数据加载失败");
       return r.text();
-    }).then((text2) => setRows(parsePlotCsv(text2))).catch((e) => {
+    }).then((text3) => setRows(parsePlotCsv(text3))).catch((e) => {
       if (e.name !== "AbortError") {
         setError(e.message);
         onError?.(e.message);
@@ -26798,7 +26798,7 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
   if (!data) return h("p", { role: "status" }, "正在加载本地绘图数据…");
   const width = 1200, height = 1100 * spec.heightCm / spec.widthCm * 9 / 8, panels = spec.layout.mode === "panels" ? spec.yCols.map((c) => [c]) : [spec.yCols], cols = spec.layout.mode === "panels" ? Math.min(spec.layout.columns, panels.length) : 1, rs = Math.ceil(panels.length / cols);
   const selectKey = (key3) => /^tick\d+([xy])/.test(key3) ? "ticks:" + key3.match(/^tick\d+([xy])/)[1] : key3.startsWith("legend-") ? "legend" : key3.startsWith("panel-label") ? "layout" : key3;
-  const text = (key3, content, x, y, style = {}, fallback = spec.fontSize) => h("text", { key: key3, x, y, fill: style.color || "#000000", fontFamily: style.font || spec.fontFamily, fontSize: (style.size ?? fallback) * 2, fontWeight: style.bold ? "bold" : "normal", fontStyle: style.italic ? "italic" : "normal", textAnchor: "middle", dominantBaseline: "middle", transform: `rotate(${-Number(style.rotation || 0)} ${x} ${y})`, visibility: style.visible === false ? "hidden" : void 0, onClick: (e) => {
+  const text2 = (key3, content, x, y, style = {}, fallback = spec.fontSize) => h("text", { key: key3, x, y, fill: style.color || "#000000", fontFamily: style.font || spec.fontFamily, fontSize: (style.size ?? fallback) * 2, fontWeight: style.bold ? "bold" : "normal", fontStyle: style.italic ? "italic" : "normal", textAnchor: "middle", dominantBaseline: "middle", transform: `rotate(${-Number(style.rotation || 0)} ${x} ${y})`, visibility: style.visible === false ? "hidden" : void 0, onClick: (e) => {
     e.stopPropagation();
     onSelect(selectKey(key3));
   }, "data-select-key": selectKey(key3), "data-live-object": key3 }, content);
@@ -26882,7 +26882,7 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
     const x = (v) => f.x + scale(v, xd, spec.xAxis) * f.w, y = (v) => f.y + (1 - scale(v, yd, spec.yAxis)) * f.h;
     if (spec.layout.mode === "panels") {
       elements.push(draggable("panel:" + index2, f, h("text", { x: f.x, y: f.y - 16, fontSize: 18, fill: "#0B9B87", "aria-label": "移动本地面板 " + (index2 + 1) }, "移动面板 " + String.fromCharCode(97 + index2))));
-      if (spec.layout.labels) elements.push(text("panel-label" + index2, "(" + String.fromCharCode(97 + index2) + ")", f.x + 25, f.y + 25));
+      if (spec.layout.labels) elements.push(text2("panel-label" + index2, "(" + String.fromCharCode(97 + index2) + ")", f.x + 25, f.y + 25));
     }
     elements.push(h("defs", { key: "clip" + index2 }, h("clipPath", { id: clipPrefix + "-clip-" + index2 }, h("rect", { x: f.x, y: f.y, width: f.w, height: f.h }))));
     elements.push(h("rect", { key: "frame" + index2, x: f.x, y: f.y, width: f.w, height: f.h, fill: spec.background, stroke: "#000", strokeWidth: 2 }));
@@ -26918,7 +26918,7 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
           }
         }
         const formatted = categoryAxis ? rows[Math.floor(v)]?.[spec.xCol] ?? String(v) : settings.format === "scientific" ? v.toExponential(settings.decimals >= 0 ? settings.decimals : 1) : settings.decimals >= 0 ? v.toFixed(settings.decimals) : Number(v.toPrecision(4)).toString();
-        labelElements.push(text("tick" + index2 + axis + v, formatted, (axis === "x" ? px : px - 34) + offset.x / 100 * font, (axis === "x" ? py + 48 : py) + offset.y / 100 * font, { size: settings.tickSize ?? spec.fontSize, font: settings.tickFont, color: settings.tickColor, rotation: settings.tickRotation }));
+        labelElements.push(text2("tick" + index2 + axis + v, formatted, (axis === "x" ? px : px - 34) + offset.x / 100 * font, (axis === "x" ? py + 48 : py) + offset.y / 100 * font, { size: settings.tickSize ?? spec.fontSize, font: settings.tickFont, color: settings.tickColor, rotation: settings.tickRotation }));
       }
       elements.push(draggable("ticks:" + axis, f, labelElements));
     }
@@ -26964,20 +26964,20 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
       const p = moving?.key === key3 ? moving : style;
       return [f.x + (p.x ?? dx) * f.w, f.y + (p.y ?? dy) * f.h];
     };
-    for (const axis of ["x", "y"]) elements.push(draggable("axis-title:" + axis, f, text("axis-title:" + axis, spec[axis + "Label"], ...loc("axis-title:" + axis, spec[axis + "TitleStyle"], axis === "x" ? 0.5 : -0.14, axis === "x" ? 1.17 : 0.5), { rotation: axis === "y" ? 90 : 0, ...spec[axis + "TitleStyle"] }, spec.titleSize)));
-    if (index2 === 0 && spec.titleText) elements.push(draggable("title", f, text("title", spec.titleText, ...loc("title", spec.titleStyle, 0.5, -0.1), spec.titleStyle, spec.titleSize)));
+    for (const axis of ["x", "y"]) elements.push(draggable("axis-title:" + axis, f, text2("axis-title:" + axis, spec[axis + "Label"], ...loc("axis-title:" + axis, spec[axis + "TitleStyle"], axis === "x" ? 0.5 : -0.14, axis === "x" ? 1.17 : 0.5), { rotation: axis === "y" ? 90 : 0, ...spec[axis + "TitleStyle"] }, spec.titleSize)));
+    if (index2 === 0 && spec.titleText) elements.push(draggable("title", f, text2("title", spec.titleText, ...loc("title", spec.titleStyle, 0.5, -0.1), spec.titleStyle, spec.titleSize)));
     if (spec.showLegend) {
       const [lx, ly] = loc("legend", { x: spec.legendX, y: spec.legendY }, 0.68, 0.12), order = [...spec.legendOrder.filter((c) => columns.includes(c)), ...columns.filter((c) => !spec.legendOrder.includes(c))], size = (spec.legendStyle.size ?? spec.fontSize) * 2;
       elements.push(draggable("legend", f, h("g", { "data-live-legend": true }, ...order.map((c, i) => {
         const st = seriesStyle(spec, c), cy = ly + i * size * 1.3, color2 = st.color || palette[spec.yCols.indexOf(c) % 6];
-        return h("g", { key: c }, h("line", { x1: lx - 150, y1: cy, x2: lx - 75, y2: cy, stroke: color2, strokeWidth: st.lineWidth ?? spec.lineWidth, strokeDasharray: dash[st.lineStyle ?? (spec.lineStyle === "distinct" ? spec.yCols.indexOf(c) % 2 : 0)] }), ["scatter", "line_symbol"].includes(spec.kind) ? h("circle", { cx: lx - 112, cy, r: (st.symbolSize ?? spec.symbolSize) * 0.65, fill: color2 }) : null, text("legend-" + c, st.label ?? profile.columns[c]?.name ?? String(c), lx + 35, cy, spec.legendStyle));
+        return h("g", { key: c }, h("line", { x1: lx - 150, y1: cy, x2: lx - 75, y2: cy, stroke: color2, strokeWidth: st.lineWidth ?? spec.lineWidth, strokeDasharray: dash[st.lineStyle ?? (spec.lineStyle === "distinct" ? spec.yCols.indexOf(c) % 2 : 0)] }), ["scatter", "line_symbol"].includes(spec.kind) ? h("circle", { cx: lx - 112, cy, r: (st.symbolSize ?? spec.symbolSize) * 0.65, fill: color2 }) : null, text2("legend-" + c, st.label ?? profile.columns[c]?.name ?? String(c), lx + 35, cy, spec.legendStyle));
       }))));
     }
     if (index2 === 0) for (const n of spec.annotations) {
       if (n.style.visible === false) continue;
       const key3 = "note:" + n.id, [nx, ny] = loc(key3, moving?.key === key3 ? moving : n, n.x, n.y), x2 = f.x + (moving?.key === "end:" + n.id ? moving.x : n.x2 ?? n.x + 0.15) * f.w, y2 = f.y + (moving?.key === "end:" + n.id ? moving.y : n.y2 ?? n.y + 0.15) * f.h;
       if (n.kind !== "text" && selected === key3) elements.push(draggable("end:" + n.id, f, h("circle", { cx: x2, cy: y2, r: 10, fill: "#0B9B87", "aria-label": "拖动本地标注终点" })));
-      elements.push(draggable(key3, f, n.kind === "text" ? text(key3, n.text, nx, ny, n.style) : h("g", { "data-live-note": n.id }, n.kind === "rectangle" ? h("rect", { x: Math.min(nx, x2), y: Math.min(ny, y2), width: Math.abs(x2 - nx), height: Math.abs(y2 - ny), fill: n.fill || "white", fillOpacity: n.opacity, stroke: n.style.color || "#000", strokeWidth: n.lineWidth }) : h("path", { d: `M${nx} ${ny}L${x2} ${y2}` + (n.kind === "arrow" ? (() => {
+      elements.push(draggable(key3, f, n.kind === "text" ? text2(key3, n.text, nx, ny, n.style) : h("g", { "data-live-note": n.id }, n.kind === "rectangle" ? h("rect", { x: Math.min(nx, x2), y: Math.min(ny, y2), width: Math.abs(x2 - nx), height: Math.abs(y2 - ny), fill: n.fill || "white", fillOpacity: n.opacity, stroke: n.style.color || "#000", strokeWidth: n.lineWidth }) : h("path", { d: `M${nx} ${ny}L${x2} ${y2}` + (n.kind === "arrow" ? (() => {
         const a = Math.atan2(y2 - ny, x2 - nx), r = 14;
         return `M${x2 - r * Math.cos(a - 0.5)} ${y2 - r * Math.sin(a - 0.5)}L${x2} ${y2}L${x2 - r * Math.cos(a + 0.5)} ${y2 - r * Math.sin(a + 0.5)}`;
       })() : ""), fill: "none", stroke: n.style.color || "#000", strokeWidth: n.lineWidth }))));
@@ -27028,15 +27028,15 @@ function inkRect(node2) {
   const leaves = [node2, ...node2.querySelectorAll("tspan")].filter((n) => !n.querySelector("tspan"));
   const points = [], context = document.createElement("canvas").getContext("2d");
   for (const leaf of leaves) {
-    const style = getComputedStyle(leaf), raw = leaf.textContent, text = style.whiteSpace.startsWith("pre") ? raw : raw.replace(/\s+/g, " ").trim();
-    if (leaf.getNumberOfChars() !== text.length) return node2.getBoundingClientRect();
+    const style = getComputedStyle(leaf), raw = leaf.textContent, text2 = style.whiteSpace.startsWith("pre") ? raw : raw.replace(/\s+/g, " ").trim();
+    if (leaf.getNumberOfChars() !== text2.length) return node2.getBoundingClientRect();
     context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     if ("fontKerning" in context) context.fontKerning = style.fontKerning;
     const matrix = leaf.getScreenCTM();
     if (!matrix) return node2.getBoundingClientRect();
-    for (let i = 0; i < text.length; i++) {
-      if (/\s/.test(text[i])) continue;
-      const m = context.measureText(text[i]), p = leaf.getStartPositionOfChar(i), angle = leaf.getRotationOfChar(i) * Math.PI / 180;
+    for (let i = 0; i < text2.length; i++) {
+      if (/\s/.test(text2[i])) continue;
+      const m = context.measureText(text2[i]), p = leaf.getStartPositionOfChar(i), angle = leaf.getRotationOfChar(i) * Math.PI / 180;
       if (!Number.isFinite(m.actualBoundingBoxAscent)) return node2.getBoundingClientRect();
       for (const x of [-m.actualBoundingBoxLeft, m.actualBoundingBoxRight]) for (const y of [-m.actualBoundingBoxAscent, m.actualBoundingBoxDescent]) points.push(new DOMPoint(p.x + x * Math.cos(angle) - y * Math.sin(angle), p.y + x * Math.sin(angle) + y * Math.cos(angle)).matrixTransform(matrix));
     }
@@ -27117,11 +27117,11 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
   const multi = spec.layout.mode === "panels", view = scene.viewBox || [0, 0, 1, 1];
   const nativeLayer = (index2) => scene.layers.find((row2) => row2.index === index2);
   const targetLayer = (index2) => nativeLayer(index2);
-  const normalized = (text) => String(text || "").replace(/\s+/g, "");
+  const normalized = (text2) => String(text2 || "").replace(/\s+/g, "");
   const textKey = (shape) => {
-    const text = normalized(shape.text);
-    if (spec.titleText && text === normalized(spec.titleText)) return "title";
-    const note = spec.annotations.find((n) => n.kind === "text" && text === normalized(n.text));
+    const text2 = normalized(shape.text);
+    if (spec.titleText && text2 === normalized(spec.titleText)) return "title";
+    const note = spec.annotations.find((n) => n.kind === "text" && text2 === normalized(n.text));
     if (note) return "note:" + note.id;
     return spec.showLegend ? "legend" : null;
   };
@@ -27517,12 +27517,12 @@ var artifacts2 = external_exports.object({ preview: file4, png: file4, pdf: file
 var layoutRecordSchema = external_exports.object({ version: external_exports.literal(1), revision: external_exports.number().int().positive(), doc: layoutDocSchema, assets: external_exports.array(layoutAssetSchema).max(100), saved: artifacts2, savedAt: external_exports.string(), dpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]).default(300), history: external_exports.array(external_exports.object({ doc: layoutDocSchema, saved: artifacts2, savedAt: external_exports.string(), dpi: external_exports.number() })).max(20).default([]) });
 var layoutSource = (row2) => row2.image ? { kind: row2.image.format, preview: "preview" } : row2.layout ? { kind: "组合版面", preview: "preview" } : row2.workflow?.saved?.preview ? { kind: "Origin", preview: "preview" } : row2.workflow?.draft?.preview ? { kind: "Origin 初稿", preview: "draft-preview" } : null;
 var panelLabel = (index2) => {
-  let text = "";
+  let text2 = "";
   do {
-    text = String.fromCharCode(97 + index2 % 26) + text;
+    text2 = String.fromCharCode(97 + index2 % 26) + text2;
     index2 = Math.floor(index2 / 26) - 1;
   } while (index2 >= 0);
-  return "(" + text + ")";
+  return "(" + text2 + ")";
 };
 function labelPosition(doc, object2, index2) {
   const labels = doc.labels, size = labels.size * 25.4 / 72, width = panelLabel(index2).length * size * 0.6;
@@ -27663,14 +27663,14 @@ var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var clone2 = (v) => structuredClone(v);
 var uid = () => crypto.randomUUID();
 var limit = (v, a, b) => Math.max(a, Math.min(b, v));
-var button2 = (text, action2, disabled = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: action2, disabled, ...extra }, text);
+var button2 = (text2, action2, disabled = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: action2, disabled, ...extra }, text2);
 var layoutArtifact = (projectId, row2, slot, asset) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row2.id)}&slot=${slot}${asset ? "&asset=" + encodeURIComponent(asset) : ""}&v=${encodeURIComponent(row2.layout?.saved.preview.sha256 || row2.image?.saved.preview.sha256 || row2.workflow?.saved?.preview.sha256 || row2.workflow?.draft?.preview.sha256 || "")}`;
 var num2 = (label2, value, change, min = 0, max = 600, step = 0.1) => h("label", null, label2, h("input", { type: "number", value: Number.isFinite(value) ? Math.round(value * 100) / 100 : "", min, max, step, onChange: (e) => {
   const v = e.currentTarget.valueAsNumber;
   if (Number.isFinite(v)) change(limit(v, min, max));
 } }));
 var check3 = (label2, value, change) => h("label", { className: "ib-layout-check" }, h("input", { type: "checkbox", checked: !!value, onChange: (e) => change(e.target.checked) }), label2);
-var select2 = (label2, value, options, change) => h("label", null, label2, h("select", { value, onChange: (e) => change(e.target.value) }, ...options.map(([key3, text]) => h("option", { key: key3, value: key3 }, text))));
+var select2 = (label2, value, options, change) => h("label", null, label2, h("select", { value, onChange: (e) => change(e.target.value) }, ...options.map(([key3, text2]) => h("option", { key: key3, value: key3 }, text2))));
 var bounds = (objects) => {
   if (!objects.length) return null;
   const x = Math.min(...objects.map((o) => o.x)), y = Math.min(...objects.map((o) => o.y));
@@ -28064,7 +28064,7 @@ function LayoutEditor({ row: row2, rows, projectId, call, onSaved, onClose }) {
             check3("锁定对象", objects.every((o) => o.locked), (v) => changeObjects({ locked: v })),
             check3("固定位置（布局组）", objects.every((o) => o.pinned), (v) => changeObjects({ pinned: v })),
             select2("对齐参照", reference, [["selection", "选区"], ["page", "页面"], ["primary", "主选对象"]], setReference),
-            h("div", { className: "ib-layout-button-grid" }, ...Object.entries({ left: "左对齐", hcenter: "水平居中", right: "右对齐", top: "顶部对齐", vcenter: "垂直居中", bottom: "底部对齐", samew: "等宽", sameh: "等高", hdist: "水平等距", vdist: "垂直等距" }).map(([mode, text]) => button2(text, () => align(mode), mode.endsWith("dist") ? selected.length < 3 : ["samew", "sameh"].includes(mode) && selected.length < 2))),
+            h("div", { className: "ib-layout-button-grid" }, ...Object.entries({ left: "左对齐", hcenter: "水平居中", right: "右对齐", top: "顶部对齐", vcenter: "垂直居中", bottom: "底部对齐", samew: "等宽", sameh: "等高", hdist: "水平等距", vdist: "垂直等距" }).map(([mode, text2]) => button2(text2, () => align(mode), mode.endsWith("dist") ? selected.length < 3 : ["samew", "sameh"].includes(mode) && selected.length < 2))),
             num2("间距（mm）", gap, setGap, 0, 50, 0.5),
             button2("应用水平间距", () => align("hgap"), selected.length < 2),
             button2("应用垂直间距", () => align("vgap"), selected.length < 2),
@@ -28600,7 +28600,7 @@ function PlotWizard({ row: row2, layoutOnly = false, projectId, call, onAutoLayo
   ));
 }
 function DataProfile({ profile }) {
-  return h("div", { className: "ib-plot-profile" }, h("p", null, `${profile.rows} 行 · ${profile.columns.length} 列`), h("div", { className: "ib-plot-table-scroll" }, h("table", null, h("thead", null, h("tr", null, ...profile.columns.map((col) => h("th", { key: col.index }, col.name, h("small", null, typeName[col.type]))))), h("tbody", null, ...profile.sample.map((row2, i) => h("tr", { key: i }, ...row2.map((value, j) => h("td", { key: j }, value === null ? "—" : String(value)))))))), profile.warnings.length ? h("details", null, h("summary", null, `数据提示（${profile.warnings.length}）`), ...profile.warnings.map((text, i) => h("p", { key: i }, text))) : null);
+  return h("div", { className: "ib-plot-profile" }, h("p", null, `${profile.rows} 行 · ${profile.columns.length} 列`), h("div", { className: "ib-plot-table-scroll" }, h("table", null, h("thead", null, h("tr", null, ...profile.columns.map((col) => h("th", { key: col.index }, col.name, h("small", null, typeName[col.type]))))), h("tbody", null, ...profile.sample.map((row2, i) => h("tr", { key: i }, ...row2.map((value, j) => h("td", { key: j }, value === null ? "—" : String(value)))))))), profile.warnings.length ? h("details", null, h("summary", null, `数据提示（${profile.warnings.length}）`), ...profile.warnings.map((text2, i) => h("p", { key: i }, text2))) : null);
 }
 function ColumnMapping({ profile, spec, onChange, disabled }) {
   const numeric2 = profile.columns.filter((col) => col.type === "number" && col.count > 0), distribution = ["box", "histogram"].includes(spec.kind), allowedX = ["line", "line_symbol", "scatter"].includes(spec.kind) ? numeric2 : profile.columns.filter((col) => col.count > 0);
@@ -30726,6 +30726,95 @@ function addConversationDrop(ctx, files) {
 // client/src/components-reagents.js
 var import_react28 = require("react");
 var import_react_dom8 = require("react-dom");
+
+// client/src/reagents-compat.js
+var LEGACY_KINDS = Object.freeze({ chemical: "化学试剂", biological: "生物试剂", cells: "细胞" });
+var USED_MARK = /^(?:[√✓✔☑]|true|是|1)$/i;
+var USED_TEXT = /(?:已?用完|没了|没有了|耗尽|缺货)/;
+function text(value) {
+  return String(value ?? "").trim();
+}
+function isUsedText(value) {
+  const raw = text(value);
+  if (!raw) return false;
+  if (/未用完|没用完/.test(raw)) return false;
+  return USED_MARK.test(raw) || USED_TEXT.test(raw);
+}
+function findPair(record2, pattern) {
+  const values = record2?.values && typeof record2.values === "object" ? record2.values : {};
+  for (const [label2, value] of Object.entries(values)) {
+    if (pattern.test(label2) && text(value)) return { label: label2, value: text(value) };
+  }
+  const badges = Array.isArray(record2?.badges) ? record2.badges : [];
+  for (const badge of badges) {
+    if (pattern.test(text(badge?.label)) && text(badge?.value)) return { label: text(badge.label), value: text(badge.value) };
+  }
+  const fields = Array.isArray(record2?.fields) ? record2.fields : [];
+  for (const field of fields) {
+    if (pattern.test(text(field?.label)) && text(field?.value)) return { label: text(field.label), value: text(field.value) };
+  }
+  return null;
+}
+function fieldValue(record2, pattern) {
+  return findPair(record2, pattern)?.value || "";
+}
+function hasDateNote(record2, pattern) {
+  const fields = Array.isArray(record2?.fields) ? record2.fields : [];
+  return fields.some((field) => pattern.test(text(field?.label)) && /日期/.test(text(field?.note)));
+}
+function adaptGenericReagentRecord(record2) {
+  if (!record2 || typeof record2 !== "object") return record2;
+  const values = record2.values && typeof record2.values === "object" ? record2.values : {};
+  const name = text(record2.name) || text(record2.title) || fieldValue(record2, /^(?:药品名称|药品|名称|试剂名称|抗体名称|细胞名称|中文名|英文名|物料名称|品名|name|title)$/i) || "未命名条目";
+  const cas = text(record2.cas) || fieldValue(record2, /^CAS(?:号)?$/i);
+  const catalogNumber = text(record2.catalogNumber) || fieldValue(record2, /^(?:货号|产品编号|编号|试剂编号)$/);
+  const spec = text(record2.spec) || fieldValue(record2, /^规格(?:型号)?$/);
+  const brand = text(record2.brand) || fieldValue(record2, /^(?:品牌|厂家|生产商)$/);
+  const location2 = text(record2.location) || fieldValue(record2, /^(?:位置|存放位置|存储位置|储存位置|库位)$/);
+  const statusText = text(record2.statusText) || fieldValue(record2, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/);
+  const quantity = text(record2.quantity) || statusText;
+  const used = record2.used === true || isUsedText(statusText) || Object.entries(values).some(([label2, value]) => /用完|库存|余量|状态/.test(label2) && isUsedText(value));
+  const casAsDate = record2.casAsDate === true || hasDateNote(record2, /^CAS(?:号)?$/i);
+  const kind = text(record2.kind) || text(record2.sourceId) || "";
+  return {
+    ...record2,
+    name,
+    cas,
+    ...casAsDate ? { casAsDate: true } : {},
+    catalogNumber,
+    spec,
+    brand,
+    location: location2,
+    quantity,
+    unit: text(record2.unit),
+    owner: text(record2.owner) || fieldValue(record2, /^(?:购买人|负责人)$/),
+    date: text(record2.date) || fieldValue(record2, /^日期$/),
+    used,
+    usedMark: text(record2.usedMark) || (used ? statusText : ""),
+    kind,
+    kindLabel: LEGACY_KINDS[kind] || text(record2.sourceLabel) || kind
+  };
+}
+function adaptGenericReagentsResult(result) {
+  if (!result || !Array.isArray(result.records)) return result;
+  const allLegacy = result.records.every((record2) => record2 && typeof record2.name === "string" && record2.title === void 0);
+  if (allLegacy && result.counts && Array.isArray(result.locations)) return result;
+  const records = result.records.map(adaptGenericReagentRecord);
+  const recordCounts = {};
+  for (const record2 of records) {
+    if (record2.kind) recordCounts[record2.kind] = (recordCounts[record2.kind] || 0) + 1;
+  }
+  const counts = { ...result.counts && typeof result.counts === "object" ? result.counts : {} };
+  const totalAll = Number.isFinite(Number(result.totalAll)) ? Number(result.totalAll) : records.length;
+  if (!Number.isFinite(Number(counts.all))) counts.all = totalAll;
+  for (const [kind, count] of Object.entries(recordCounts)) {
+    if (counts[kind] === void 0) counts[kind] = count;
+  }
+  const locations = Array.isArray(result.locations) && result.locations.length ? result.locations : [...new Set(records.map((record2) => record2.location).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  return { ...result, records, counts, locations };
+}
+
+// client/src/components-reagents.js
 var kinds = { chemical: "化学试剂", biological: "生物试剂", cells: "细胞" };
 var sourceTime = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "";
 function ReagentPanel({ call }) {
@@ -30742,7 +30831,7 @@ function ReagentPanel({ call }) {
       const refresh2 = force.current;
       force.current = false;
       try {
-        const result = await call("reagents_search", { request: { query, kind, location: location2, status, offset, limit: 50, refresh: refresh2 } });
+        const raw = await call("reagents_search", { request: { query, kind, location: location2, status, offset, limit: 50, refresh: refresh2 } }), result = adaptGenericReagentsResult(raw);
         if (active && id === sequence) {
           setData(result);
           setError("");
@@ -30824,13 +30913,13 @@ function ReagentPanel({ call }) {
       "details",
       { className: "ib-reagent-sources" },
       h("summary", null, "数据来源", h("span", null, `${sources.filter((s) => s.configured).length} 份清单 · 保存 Excel 后自动同步`)),
-      sources.map((source) => h("div", { className: "ib-reagent-source", key: source.id }, h("div", null, h("b", null, source.label), h("span", { title: source.path }, source.fileName || "尚未关联清单"), h("small", null, source.configured ? `${source.count} 条${source.modifiedAt ? " · 文件更新 " + sourceTime(source.modifiedAt) : ""}` : "选择本机 Excel 文件"), (source.warnings || []).map((text) => h("small", { key: text }, text))), h("div", null, h("button", { className: "ib-act", disabled: busy || !source.configured, onClick: () => void sourceAction("reagents_open_source", source.id) }, "打开清单"), h("button", { className: "ib-act", disabled: busy, onClick: () => void sourceAction("reagents_choose_source", source.id) }, source.configured ? "更换清单" : "关联清单"))))
+      sources.map((source) => h("div", { className: "ib-reagent-source", key: source.id }, h("div", null, h("b", null, source.label), h("span", { title: source.path }, source.fileName || "尚未关联清单"), h("small", null, source.configured ? `${source.count} 条${source.modifiedAt ? " · 文件更新 " + sourceTime(source.modifiedAt) : ""}` : "选择本机 Excel 文件"), (source.warnings || []).map((text2) => h("small", { key: text2 }, text2))), h("div", null, h("button", { className: "ib-act", disabled: busy || !source.configured, onClick: () => void sourceAction("reagents_open_source", source.id) }, "打开清单"), h("button", { className: "ib-act", disabled: busy, onClick: () => void sourceAction("reagents_choose_source", source.id) }, source.configured ? "更换清单" : "关联清单"))))
     ),
     h("div", { className: "ib-reagent-results-head", role: "status" }, h("b", null, loading ? "正在检索…" : `找到 ${data?.total || 0} 条`), h("span", null, "数量与用完标记按原表显示")),
     h("div", { className: "ib-reagent-results", "aria-busy": loading }, (data?.records || []).map((row2) => h(
       "article",
       { className: "ib-reagent-row", key: row2.id, "data-reagent-id": row2.id },
-      h("div", { className: "ib-reagent-main" }, h("button", { className: "ib-reagent-name", onClick: () => setSelected(row2) }, row2.name), h("div", { className: "ib-reagent-identifiers" }, row2.cas ? h("span", null, (row2.casAsDate ? "CAS 原表为日期：" : "CAS ") + row2.cas) : null, row2.catalogNumber ? h("span", null, "货号 " + row2.catalogNumber) : null), h("small", null, `${kinds[row2.kind]} · ${row2.sheet} · 第 ${row2.row} 行`)),
+      h("div", { className: "ib-reagent-main" }, h("button", { className: "ib-reagent-name", onClick: () => setSelected(row2) }, row2.name), h("div", { className: "ib-reagent-identifiers" }, row2.cas ? h("span", null, (row2.casAsDate ? "CAS 原表为日期：" : "CAS ") + row2.cas) : null, row2.catalogNumber ? h("span", null, "货号 " + row2.catalogNumber) : null), h("small", null, `${kinds[row2.kind] || row2.kindLabel || row2.sourceLabel || row2.kind || "清单"} · ${row2.sheet} · 第 ${row2.row} 行`)),
       h("div", { className: "ib-reagent-spec" }, h("span", null, row2.spec || "规格未填写"), h("small", null, row2.brand || "品牌未填写")),
       h("div", { className: "ib-reagent-place" }, h("small", null, "存放位置"), h("span", null, row2.location)),
       h("div", { className: "ib-reagent-stock" }, h("span", null, row2.quantity ? `${row2.quantity}${row2.unit && !row2.quantity.includes(row2.unit) ? " " + row2.unit : ""}` : "数量未填写"), row2.used ? h("small", { "data-used": true }, "已标记用完") : null),
