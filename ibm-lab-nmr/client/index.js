@@ -3506,8 +3506,8 @@ function journalConfigFor(rows) {
   const nuclei = [...new Set(data.map((entry) => entry.nucleus))];
   const frequencies = {};
   for (const nucleus of nuclei) {
-    const first = data.find((entry) => entry.nucleus === nucleus);
-    frequencies[nucleus] = first?.frequencyMHz ?? defaultFrequency(nucleus);
+    const values = [...new Set(data.filter((entry) => entry.nucleus === nucleus).map((entry) => entry.frequencyMHz).filter((value) => Number.isFinite(value)))];
+    frequencies[nucleus] = values.length === 1 ? values[0] : "";
   }
   const solvents = [...new Set(data.map((entry) => entry.solvent).filter(Boolean))];
   return {
@@ -3604,7 +3604,7 @@ async function copyText(text, { navigatorObject = globalThis.navigator, document
 }
 
 // client/src/journal/nmr-journal-dialog.js
-function FrequencyField({ nucleus, value, onChange, disabled }) {
+function FrequencyField({ nucleus, value, onChange, disabled, placeholder }) {
   const label = nucleus === "13C" ? "¹³C 频率（MHz）" : "¹H 频率（MHz）";
   return h(
     "label",
@@ -3616,6 +3616,7 @@ function FrequencyField({ nucleus, value, onChange, disabled }) {
       max: 2e3,
       step: nucleus === "13C" ? 1 : 1,
       value,
+      placeholder,
       disabled,
       onChange: (event) => onChange(nucleus, event.target.value)
     })
@@ -3691,6 +3692,7 @@ function NmrJournalDialog({ mode = "entry", row, rows = [], onClose, notify }) {
           key: nucleus,
           nucleus,
           value: frequencies[nucleus] ?? "",
+          placeholder: mode === "dataset" && frequencies[nucleus] === "" ? "留空则逐条使用登记频率" : void 0,
           disabled: false,
           onChange: (key2, value) => setFrequencies((old) => ({ ...old, [key2]: value }))
         })),

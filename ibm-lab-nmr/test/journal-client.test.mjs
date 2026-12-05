@@ -48,6 +48,21 @@ test("条目复制文本与配置默认值", () => {
 	assert.throws(() => journalTextFor({ id: "missing" }), /尚未登记/);
 });
 
+test("同一谱核的不同登记频率不会被数据集默认值覆盖", () => {
+	const highField = {
+		...measured,
+		id: "task-3",
+		journalData: { ...measured.journalData, frequencyMHz: 600 }
+	};
+	const config = journalConfigFor([measured, highField]);
+	assert.equal(config.frequencies["1H"], "");
+	const mixed = journalDatasetText([measured, highField], { frequencies: config.frequencies, order: "desc" });
+	assert.match(mixed.text, /^¹H NMR \(400 MHz/);
+	assert.match(mixed.text, /\n¹H NMR \(600 MHz/);
+	const overridden = journalDatasetText([measured, highField], { frequencies: { "1H": 500 }, order: "desc" });
+	assert.equal((overridden.text.match(/500 MHz/g) || []).length, 2);
+});
+
 test("整个数据集复制会跳过缺峰表记录并标记模拟来源", () => {
 	const simulated = {
 		id: "task-2",
