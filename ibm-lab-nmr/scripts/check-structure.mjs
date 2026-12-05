@@ -73,7 +73,8 @@ const DOC_PATHS = Object.freeze([
 	join("docs", "D3-前端迁移与注册.md"),
 	join("docs", "D4-Mnova检测与降级.md"),
 	join("docs", "D5-进度与取消重试.md"),
-	join("docs", "D6-期刊格式导出与助手追问.md")
+	join("docs", "D6-期刊格式导出与助手追问.md"),
+	join("docs", "D7-新手指引与助手联动.md")
 ]);
 
 /** D3 必需的前端源码（打包前由 esbuild 合并为单文件 bundle）。 */
@@ -92,7 +93,9 @@ export const REQUIRED_CLIENT_FILES = Object.freeze([
 	"progress/nmr-progress.js",
 	"progress/nmr-progress.css.js",
 	"journal/state.js",
-	"journal/nmr-journal-dialog.js"
+	"journal/nmr-journal-dialog.js",
+	"onboarding/state.js",
+	"onboarding/nmr-onboarding.js"
 ]);
 
 function readJson(file) {
@@ -308,6 +311,9 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		if (!bundle.includes("NmrJournalDialog")) fail("client bundle 未包含期刊格式对话框");
 		if (!bundle.includes("NmrAssistantDialog")) fail("client bundle 未包含科研助手追问对话框");
 		if (!bundle.includes("onSubmitTask(prompt, { taskId")) fail("client bundle 未按条目身份提交助手追问");
+		if (!bundle.includes("data-ibm-nmr-onboarding")) fail("client bundle 未包含新手指引");
+		if (!bundle.includes("NmrOnboarding")) fail("client bundle 未包含新手指引组件");
+		if (!bundle.includes("ibm-lab-nmr:onboarding:v1")) fail("client bundle 未使用本地指引状态键");
 	}
 
 	// 8. 测试与方案文档

@@ -2810,7 +2810,7 @@ function injectStyle(id, css) {
 }
 
 // client/src/components-nmr.js
-var import_react15 = require("react");
+var import_react16 = require("react");
 var import_react_dom4 = require("react-dom");
 
 // client/src/nmr-input-zone.js
@@ -3808,6 +3808,220 @@ function NmrAssistantDialog({ projectId, row, onSubmitTask, onOpenConversation, 
   );
 }
 
+// client/src/onboarding/nmr-onboarding.js
+var import_react15 = require("react");
+
+// client/src/onboarding/state.js
+var ONBOARDING_VERSION = 1;
+var ONBOARDING_KEY_PREFIX = "ibm-lab-nmr:onboarding:v1";
+var ONBOARDING_STATUSES = Object.freeze(["read", "skipped"]);
+var fallbackStorage;
+function createMemoryStorage() {
+  const values = /* @__PURE__ */ new Map();
+  return {
+    getItem: (key2) => values.has(key2) ? values.get(key2) : null,
+    setItem: (key2, value) => {
+      values.set(key2, String(value));
+    },
+    removeItem: (key2) => {
+      values.delete(key2);
+    }
+  };
+}
+function browserStorage() {
+  try {
+    const storage = globalThis.localStorage;
+    const probe = "__ibm_lab_nmr_onboarding_probe__";
+    storage.setItem(probe, "1");
+    storage.removeItem(probe);
+    return storage;
+  } catch {
+    fallbackStorage ||= createMemoryStorage();
+    return fallbackStorage;
+  }
+}
+function onboardingKey(projectId) {
+  return `${ONBOARDING_KEY_PREFIX}:${String(projectId || "default")}`;
+}
+function readOnboardingState(storage, projectId) {
+  try {
+    const raw = storage?.getItem?.(onboardingKey(projectId));
+    if (!raw) return { status: "unseen", version: ONBOARDING_VERSION };
+    const parsed = JSON.parse(raw);
+    if (parsed?.version !== ONBOARDING_VERSION || !ONBOARDING_STATUSES.includes(parsed?.status)) {
+      return { status: "unseen", version: ONBOARDING_VERSION };
+    }
+    return parsed;
+  } catch {
+    return { status: "unseen", version: ONBOARDING_VERSION };
+  }
+}
+function shouldShowOnboarding(state2) {
+  return !state2 || state2.status !== "read" && state2.status !== "skipped";
+}
+function writeOnboardingState(storage, projectId, status, updatedAt = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (!ONBOARDING_STATUSES.includes(status)) throw new Error("指引状态只能是 read 或 skipped");
+  try {
+    storage?.setItem?.(onboardingKey(projectId), JSON.stringify({
+      version: ONBOARDING_VERSION,
+      status,
+      updatedAt
+    }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+function phaseSecondStep(phase, guidance = []) {
+  const notes = Array.isArray(guidance) ? guidance.filter(Boolean).slice(0, 3) : [];
+  const suffix = notes.length ? `
+定位提示：${notes.join("；")}` : "";
+  if (phase === "ready") {
+    return {
+      tone: "ok",
+      body: `Mnova 与桥接已就绪：启动分析后，科研助手会调用 Mnova 完成基线/相位处理、峰位识别和标峰；进度、取消与重试显示在面板顶部。${suffix}`
+    };
+  }
+  if (phase === "partial") {
+    return {
+      tone: "warning",
+      body: `Mnova 可用，但桥接能力部分受限：已有数据仍可处理；自动标峰或合成 FID 可能需要先修复桥接。${suffix}`
+    };
+  }
+  if (phase === "degraded") {
+    return {
+      tone: "warning",
+      body: `当前未检测到可用的 Mnova 或 Python 桥接。已有条目仍可查看，模拟设置也能调整；实际处理、合成 FID 与自动标峰需要先按面板提示安装/配置。${suffix}`
+    };
+  }
+  return {
+    tone: "info",
+    body: `正在检测本机 Mnova 与 Python 桥接。检测失败时面板会保留已有数据并给出降级提示，不会阻止查看或调整模拟设置。${suffix}`
+  };
+}
+function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
+  const second = phaseSecondStep(phase, guidance);
+  return [
+    {
+      key: "import",
+      title: "导入核磁数据与结构",
+      tone: "info",
+      body: "把 FID 文件夹/ZIP、.mnova 或 JCAMP 拖入核磁面板，并同时提供 MOL、SDF、CDX 等机器可读结构文件；面板会自动读取谱核、溶剂和采集日期。",
+      hint: "入口：面板“新建条目”，或直接把文件拖到面板空白处。"
+    },
+    {
+      key: "process",
+      title: "处理与标峰",
+      tone: second.tone,
+      body: second.body,
+      hint: "入口：条目上的“开始分析”；环境有问题时可点击 Mnova 状态条的“重新检测/测试桥接”。"
+    },
+    {
+      key: "simulation",
+      title: "结构式模拟谱",
+      tone: "info",
+      body: "在条目上打开模拟谱设置，选择谱核、氘代溶剂和频率，由科研助手按带依据的峰模型生成合成 FID 与标峰文件。模拟谱会标记 SYNTHETIC，不能当作实测数据。",
+      hint: "入口：条目上的“模拟谱 · Mnova”图标。"
+    },
+    {
+      key: "journal",
+      title: "期刊导出与助手联动",
+      tone: "info",
+      body: "已登记峰表的条目可从操作栏复制期刊格式文本，也可汇总整个数据集；异常峰位/归属疑问可发到该条目已绑定的科研助手对话。",
+      hint: "入口：条目“期刊格式文本”“异常峰位问科研助手”；面板标题栏“期刊格式 · 全部”。"
+    }
+  ];
+}
+function clampOnboardingIndex(index, total) {
+  if (!Number.isFinite(index) || total <= 0) return 0;
+  return Math.max(0, Math.min(Math.trunc(index), total - 1));
+}
+
+// client/src/onboarding/nmr-onboarding.js
+var PHASE_LABEL = {
+  ready: "Mnova 已就绪",
+  partial: "Mnova 部分可用",
+  degraded: "Mnova 未就绪",
+  loading: "正在检测环境",
+  unknown: "环境状态未知"
+};
+function NmrOnboarding({ projectId, mnova, help = false, onClose }) {
+  const steps = onboardingSteps({
+    phase: mnova?.phase,
+    guidance: mnova?.guidance
+  });
+  const [index, setIndex] = (0, import_react15.useState)(0);
+  const safeIndex = clampOnboardingIndex(index, steps.length);
+  const step = steps[safeIndex];
+  const last = safeIndex >= steps.length - 1;
+  const phase = mnova?.phase || "unknown";
+  const degraded = phase === "degraded" || phase === "partial";
+  return h(
+    "div",
+    { className: "ib-overlay ib-nmr-modal-backdrop" },
+    h(
+      "section",
+      {
+        className: "ib-nmr-form ib-nmr-onboarding",
+        role: "dialog",
+        "aria-modal": true,
+        "aria-label": "核磁解析新手指引",
+        "data-ibm-nmr-onboarding": true,
+        "data-phase": phase,
+        "data-step": step.key
+      },
+      h(
+        "header",
+        { className: "ib-nmr-onboarding-head" },
+        h(
+          "div",
+          null,
+          h("h3", null, "核磁解析新手指引"),
+          h("p", { className: "ib-muted" }, projectId ? `课题：${projectId}` : "第一步：从导入开始")
+        ),
+        help ? h("button", { className: "ib-act", type: "button", onClick: () => onClose?.() }, "关闭") : null
+      ),
+      h(
+        "div",
+        { className: "ib-nmr-onboarding-progress", "aria-hidden": true },
+        steps.map((item, position) => h("span", {
+          key: item.key,
+          "data-active": position === safeIndex ? "true" : "false",
+          "data-done": position < safeIndex ? "true" : "false"
+        }))
+      ),
+      h(
+        "div",
+        { className: "ib-nmr-onboarding-step", "data-tone": step.tone },
+        degraded && step.key === "process" ? h(
+          "div",
+          { className: "ib-nmr-onboarding-warning", role: "status" },
+          h("span", { className: "ib-nmr-onboarding-dot", "aria-hidden": true }),
+          h("b", null, mnova?.banner || PHASE_LABEL[phase]),
+          h("span", null, mnova?.detail || "Mnova 环境不完整，已完成数据仍可查看。")
+        ) : null,
+        h("h4", null, `${safeIndex + 1}. ${step.title}`),
+        h("p", null, step.body),
+        step.hint ? h("small", { className: "ib-muted" }, step.hint) : null,
+        phase === "loading" && step.key === "process" ? h("div", { className: "ib-nmr-onboarding-loading" }, h(SpinSvg, null), "正在检测环境…") : null
+      ),
+      h(
+        "footer",
+        { className: "ib-nmr-onboarding-foot" },
+        h("span", { className: "ib-muted" }, `第 ${safeIndex + 1} / ${steps.length} 步`),
+        h("button", { className: "ib-act", type: "button", onClick: () => onClose?.("skipped") }, "跳过指引"),
+        safeIndex > 0 ? h("button", { className: "ib-act", type: "button", onClick: () => setIndex(safeIndex - 1) }, "上一步") : null,
+        h("button", {
+          className: "ib-act",
+          type: "button",
+          "data-kind": "accent",
+          onClick: () => last ? onClose?.("read") : setIndex(safeIndex + 1)
+        }, last ? "完成并关闭" : "下一步")
+      )
+    )
+  );
+}
+
 // client/src/components-nmr.js
 var dataDrag = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
 var artifactUrl = (projectId, row, slot) => `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=${slot}`;
@@ -3818,8 +4032,8 @@ var miniIcon = (kind) => h(
   kind === "simulation" ? h("path", { d: "M3 19h18M5 17h3l2-9 2 9h2l1-5 1 5h3M17 3v4M15 5h4" }) : kind === "journal" ? h("path", { d: "M6 3h9l3 3v15H6V3Zm3 5h6M9 12h6M9 16h4" }) : kind === "ask" ? h("path", { d: "M12 3a8 8 0 0 0-8 8c0 2.3 1 4.3 2.6 5.7L6 21l4.1-1.3c.6.1 1.2.2 1.9.2a8 8 0 1 0 0-16Zm0 12.2v.1M12 7.8a2.6 2.6 0 0 1 1.6 4.6c-.7.6-1.6 1-1.6 2" }) : kind === "structure" ? h("path", { d: "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 3 5 3v6l-5 3-5-3V9l5-3Z" }) : kind === "folder" ? h("path", { d: "M3 7V5h6l2 2h10v12H3V7Zm0 3h18" }) : h("path", { d: kind === "raw" ? "M3 4v16h18M6 15h3l2-8 3 10 2-6h4" : "M3 4v16h18M6 15h3l2-8 3 10 2-6h4M15 4l2 2 4-4" })
 );
 function NmrStructure({ row, projectId, call, large = false }) {
-  const [preview, setPreview] = (0, import_react15.useState)({ loading: true });
-  (0, import_react15.useEffect)(() => {
+  const [preview, setPreview] = (0, import_react16.useState)({ loading: true });
+  (0, import_react16.useEffect)(() => {
     let alive = true;
     setPreview({ loading: true });
     const work = async () => {
@@ -3843,21 +4057,23 @@ function NmrStructure({ row, projectId, call, large = false }) {
 function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows = [] }) {
   const mnova = useMnovaStatus();
   const progress = useNmrProgress(projectId);
-  const [simulation, setSimulation] = (0, import_react15.useState)(false);
-  const [deleteRow, setDeleteRow] = (0, import_react15.useState)(null);
-  const [deleteMode, setDeleteMode] = (0, import_react15.useState)("all");
-  const [journal, setJournal] = (0, import_react15.useState)(null);
-  const [assistant, setAssistant] = (0, import_react15.useState)(null);
-  const [tasks, setTasks] = (0, import_react15.useState)([]), [error, setError] = (0, import_react15.useState)(""), [notice, setNotice] = (0, import_react15.useState)(""), [loading, setLoading] = (0, import_react15.useState)(true);
-  const [form, setForm] = (0, import_react15.useState)(null), [preview, setPreview] = (0, import_react15.useState)(null), [drawing, setDrawing] = (0, import_react15.useState)(false), [busy, setBusy] = (0, import_react15.useState)(false), [busyLabel, setBusyLabel] = (0, import_react15.useState)(""), [dragging, setDragging] = (0, import_react15.useState)(false), [menu, setMenu] = (0, import_react15.useState)(null);
-  const lock = (0, import_react15.useRef)(false), dragDepth = (0, import_react15.useRef)(0);
-  const closeMenu = (0, import_react15.useCallback)(() => setMenu(null), []);
-  const refresh = (0, import_react15.useCallback)(async () => {
+  const [simulation, setSimulation] = (0, import_react16.useState)(false);
+  const [deleteRow, setDeleteRow] = (0, import_react16.useState)(null);
+  const [deleteMode, setDeleteMode] = (0, import_react16.useState)("all");
+  const [journal, setJournal] = (0, import_react16.useState)(null);
+  const [assistant, setAssistant] = (0, import_react16.useState)(null);
+  const [onboardingStorage] = (0, import_react16.useState)(() => browserStorage());
+  const [onboarding, setOnboarding] = (0, import_react16.useState)(null);
+  const [tasks, setTasks] = (0, import_react16.useState)([]), [error, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)(""), [loading, setLoading] = (0, import_react16.useState)(true);
+  const [form, setForm] = (0, import_react16.useState)(null), [preview, setPreview] = (0, import_react16.useState)(null), [drawing, setDrawing] = (0, import_react16.useState)(false), [busy, setBusy] = (0, import_react16.useState)(false), [busyLabel, setBusyLabel] = (0, import_react16.useState)(""), [dragging, setDragging] = (0, import_react16.useState)(false), [menu, setMenu] = (0, import_react16.useState)(null);
+  const lock = (0, import_react16.useRef)(false), dragDepth = (0, import_react16.useRef)(0);
+  const closeMenu = (0, import_react16.useCallback)(() => setMenu(null), []);
+  const refresh = (0, import_react16.useCallback)(async () => {
     const result = await call("characterization_list", { request: { projectId } });
     setTasks((result.tasks || []).filter((row) => row.kind === "nmr"));
     setLoading(false);
   }, [call, projectId]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     let alive = true, timer;
     const poll = async () => {
       try {
@@ -3881,7 +4097,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       clearTimeout(timer);
     };
   }, [projectId, call]);
-  (0, import_react15.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     setForm(null);
     setPreview(null);
     setMenu(null);
@@ -3889,6 +4105,17 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     setJournal(null);
     setAssistant(null);
   }, [projectId]);
+  (0, import_react16.useEffect)(() => {
+    if (!projectId) {
+      setOnboarding(null);
+      return;
+    }
+    setOnboarding(shouldShowOnboarding(readOnboardingState(onboardingStorage, projectId)) ? { help: false } : null);
+  }, [projectId, onboardingStorage]);
+  const closeOnboarding = (status) => {
+    if (status) writeOnboardingState(onboardingStorage, projectId, status);
+    setOnboarding(null);
+  };
   const run = async (work, label = "") => {
     if (lock.current) return;
     lock.current = true;
@@ -4075,7 +4302,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
         void ingest(files, target);
       }
     },
-    h("div", { className: "ib-group-head" }, h("h3", null, "核磁解析"), h("button", { className: "ib-act", disabled: busy, onClick: () => setForm(newForm()) }, "+ 新建条目"), h("button", { className: "ib-act", disabled: busy || !exportRows.length, title: exportRows.length ? "把已登记峰表汇总为期刊格式文本" : "还没有登记峰表的条目", onClick: () => setJournal({ mode: "dataset" }) }, "期刊格式 · 全部"), h("span", { className: "ib-group-count" }, `${rows.length} 条`)),
+    h("div", { className: "ib-group-head" }, h("h3", null, "核磁解析"), h("button", { className: "ib-act", disabled: busy, onClick: () => setForm(newForm()) }, "+ 新建条目"), h("button", { className: "ib-act", disabled: busy, onClick: () => setOnboarding({ help: true }) }, "新手指引"), h("button", { className: "ib-act", disabled: busy || !exportRows.length, title: exportRows.length ? "把已登记峰表汇总为期刊格式文本" : "还没有登记峰表的条目", onClick: () => setJournal({ mode: "dataset" }) }, "期刊格式 · 全部"), h("span", { className: "ib-group-count" }, `${rows.length} 条`)),
     h(
       "div",
       { className: "ib-nmr-mnova-status", "data-state": mnova.phase, "data-ibm-nmr-mnova-status": true, role: "status" },
@@ -4208,6 +4435,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     } }, h("section", { className: "ib-nmr-preview", role: "dialog", "aria-modal": true, "aria-label": preview.kind === "structure" ? "输入结构式预览" : "标峰报告预览" }, h("header", null, h("b", null, preview.row.compound?.name || preview.row.title), h("button", { className: "ib-act", onClick: () => setPreview(null) }, "关闭")), preview.kind === "structure" ? h(NmrStructure, { row: preview.row, projectId, call, large: true }) : h("iframe", { title: "核磁标峰报告", src: artifactUrl(projectId, preview.row, "report") + "&preview=1&v=" + encodeURIComponent(preview.row.updatedAt || "current") }))), document.body) : null,
     journal ? (0, import_react_dom4.createPortal)(h(NmrJournalDialog, { key: `journal-${journal.mode}-${journal.row?.id || "all"}`, mode: journal.mode, row: journal.row, rows, onClose: () => setJournal(null), notify: setNotice }), document.body) : null,
     assistant ? (0, import_react_dom4.createPortal)(h(NmrAssistantDialog, { key: `assistant-${assistant.id}`, projectId, row: assistant, onSubmitTask, onOpenConversation, onClose: () => setAssistant(null), notify: setNotice }), document.body) : null,
+    onboarding ? (0, import_react_dom4.createPortal)(h(NmrOnboarding, { projectId, mnova, help: onboarding.help, onClose: closeOnboarding }), document.body) : null,
     menu ? h(ReadingContextMenu, { menu, onClose: closeMenu, onDelete: (ids) => remove(ids, "all"), onDeleteOutputs: (ids) => remove(ids, "outputs"), label: "核磁条目操作" }) : null
   );
 }
@@ -4317,6 +4545,28 @@ var nmrCss = `
 .ib-overlay .ib-nmr-journal-preview textarea{min-height:120px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px!important;line-height:1.6;white-space:pre-wrap}
 .ib-overlay .ib-nmr-assistant-dialog textarea{min-height:100px}
 @media(max-width:600px){.ib-overlay .ib-nmr-journal-config{grid-template-columns:minmax(0,1fr)}}
+.ib-overlay .ib-nmr-onboarding{width:min(700px,100%)}
+.ib-overlay .ib-nmr-onboarding-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
+.ib-overlay .ib-nmr-onboarding-head h3{margin:0 0 4px}
+.ib-overlay .ib-nmr-onboarding-head p{margin:0;font-size:14px}
+.ib-overlay .ib-nmr-onboarding-progress{display:flex;gap:6px;margin-bottom:18px}
+.ib-overlay .ib-nmr-onboarding-progress span{height:4px;flex:1;border-radius:999px;background:var(--ib-hair)}
+.ib-overlay .ib-nmr-onboarding-progress span[data-done=true]{background:var(--ib-accent)}
+.ib-overlay .ib-nmr-onboarding-progress span[data-active=true]{background:var(--ib-accent);box-shadow:0 0 0 2px var(--ib-accent-soft)}
+.ib-overlay .ib-nmr-onboarding-step{min-height:210px;padding:16px;border:1px solid var(--ib-hair);border-radius:12px;background:var(--ib-soft,#f7f9fc)}
+.ib-overlay .ib-nmr-onboarding-step[data-tone=warning]{border-color:#e6c27a;background:#fff9ec}
+.ib-overlay .ib-nmr-onboarding-step[data-tone=ok]{border-color:#b9d9c5;background:#f4fbf6}
+.ib-overlay .ib-nmr-onboarding-step h4{margin:0 0 10px;font-size:19px}
+.ib-overlay .ib-nmr-onboarding-step p{margin:0 0 12px;font-size:15px;line-height:1.75;white-space:pre-line}
+.ib-overlay .ib-nmr-onboarding-step small{display:block;font-size:13px;line-height:1.65}
+.ib-overlay .ib-nmr-onboarding-warning{display:flex;align-items:flex-start;gap:8px;margin:0 0 14px;padding:9px 11px;border:1px solid #e6c27a;border-radius:8px;background:#fff;font-size:13px;line-height:1.55;flex-wrap:wrap}
+.ib-overlay .ib-nmr-onboarding-warning b{font-weight:600}
+.ib-overlay .ib-nmr-onboarding-dot{width:9px;height:9px;margin-top:4px;border-radius:50%;background:#d97706;flex:none}
+.ib-overlay .ib-nmr-onboarding-loading{display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--ib-soft);font-size:13px}
+.ib-overlay .ib-nmr-onboarding-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:18px}
+.ib-overlay .ib-nmr-onboarding-foot>span{margin-right:auto}
+.ib-overlay .ib-nmr-onboarding-foot .ib-act[data-kind=accent]{background:var(--ib-accent);border-color:var(--ib-accent);color:var(--ib-accent-ink)}
+@media(max-width:600px){.ib-overlay .ib-nmr-onboarding-foot{justify-content:stretch}.ib-overlay .ib-nmr-onboarding-foot>span{flex-basis:100%}}
 `;
 
 // client/src/progress/nmr-progress.css.js
