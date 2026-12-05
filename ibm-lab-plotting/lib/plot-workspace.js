@@ -9,6 +9,7 @@ import {decodeUploadBase64} from 'dsh-lab-agent/convert';
 import {plotSpecSchema,chartIds,eligibleCharts,recommendationPrompt,validatePlotSelection,initialPlot,materializeNumericAxes,manualChartChoices} from '../src/plot/workspace.js';
 import {imageExtensions} from '../src/plot/image.js';
 import {normalizePlotProgress,progressFromWorkflow} from '../src/plot/progress.js';
+import {buildArtifactIndex} from '../src/plot/artifacts.js';
 import {createPlotRuntimeProgress} from './plot-runtime-progress.js';
 import {startOriginDiagnostics} from './origin-diagnostics.js';
 
@@ -42,6 +43,13 @@ export const plotWorkspaceMethods={
   if(!row||row.projectId!==projectId)throw Error('绘图条目不存在或不属于当前课题');
   const stored=this.plotProgressState?.get(id);
   return {progress:normalizePlotProgress(stored??progressFromWorkflow(row.workflow))};
+ },
+ /** 当前与历史产物的服务端索引；路径只在本机宿主内使用，不返回文件内容。 */
+ async plotArtifactIndex({projectId,id}){
+  this.ctx.ibmCore.requireProject(projectId);
+  const row=await this.get(id);
+  if(!row||row.projectId!==projectId)throw Error('绘图条目不存在或不属于当前课题');
+  return {index:buildArtifactIndex(row)};
  },
  /**
   * 前端启动检测调用的 E4 诊断入口。诊断本身不启动 Origin，也不会因为单段

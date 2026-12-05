@@ -31,6 +31,10 @@ export function downloadVerifiedBinary() {
 	return Promise.resolve();
 }
 
+export function revealSavedPathViaDesktop() {
+	return Promise.resolve({ ok: true });
+}
+
 export function openOfficeArtifact() {
 	return Promise.resolve();
 }
