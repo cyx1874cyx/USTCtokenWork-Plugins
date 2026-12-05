@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ReagentCatalog } from "../src/reagents/catalog.js";
@@ -70,6 +70,35 @@ test("旧回退检索会遍历 generic-sources.json 中的自定义来源", asyn
 		assert.equal(result.records[0].name, "自定义条目");
 		assert.equal(result.counts.custom, 1);
 		assert.equal(result.sources.find(source => source.id === "custom").configured, true);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("旧回退替换来源时保留 generic-sources 中的 schema 元数据", async () => {
+	const dir = createTempRoot();
+	try {
+		const oldChemical = writeDummyWorkbook(dir, "chemical.xlsx");
+		const custom = writeDummyWorkbook(dir, "custom.xlsx");
+		const nextChemical = writeDummyWorkbook(dir, "chemical-new.xlsx");
+		writeFileSync(join(dir, "generic-sources.json"), JSON.stringify({
+			version: 2,
+			sources: [
+				{ id: "chemical", label: "化学试剂", path: oldChemical, schema: { titleColumn: "名称" }, schemaFingerprint: "a" },
+				{ id: "custom", label: "自定义清单", path: custom, schema: { titleColumn: "品名" }, schemaFingerprint: "b" }
+			]
+		}));
+		const catalog = new ReagentCatalog(dir);
+		catalog.readSource = async () => ({ records: [], sheets: [] });
+		await catalog.setSource("chemical", nextChemical);
+		const raw = JSON.parse(readFileSync(join(dir, "generic-sources.json"), "utf8"));
+		const chemical = raw.sources.find(source => source.id === "chemical");
+		const customSource = raw.sources.find(source => source.id === "custom");
+		assert.equal(chemical.path, nextChemical);
+		assert.deepEqual(chemical.schema, { titleColumn: "名称" });
+		assert.equal(chemical.schemaFingerprint, "a");
+		assert.deepEqual(customSource.schema, { titleColumn: "品名" });
+		assert.equal(customSource.schemaFingerprint, "b");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

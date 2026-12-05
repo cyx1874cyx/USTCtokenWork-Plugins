@@ -21,16 +21,26 @@ const LEGACY_SOURCE_LABELS = Object.freeze({ chemical: "化学试剂", biologica
 const USED_MARK = /^(?:[√✓✔☑]|true|是|1)$/i;
 const USED_TEXT = /(?:已?用完|没了|没有了|耗尽|缺货)/;
 
-/** 旧版 `status=used/unmarked` 与旧面板共用“用完”判定；避免把“未用完”误判为用完。 */
-export function recordUsedStatus(values = {}, statusText = "") {
-	const isUsedText = text => {
-		const raw = String(text ?? "").trim();
-		if (!raw) return false;
-		if (/未用完|没用完/.test(raw)) return false;
-		return USED_MARK.test(raw) || USED_TEXT.test(raw);
-	};
-	if (isUsedText(statusText)) return true;
-	return Object.entries(values || {}).some(([key, value]) => /用完|库存|余量|状态/.test(key) && isUsedText(value));
+function matchesUsedText(text, allowBooleanMark) {
+	const raw = String(text ?? "").trim();
+	if (!raw) return false;
+	if (/未用完|没用完/.test(raw)) return false;
+	if (USED_TEXT.test(raw)) return true;
+	return allowBooleanMark && USED_MARK.test(raw);
+}
+
+/**
+ * 旧版 `status=used/unmarked` 与旧面板共用“用完”判定。
+ * 布尔式标记（√/true/是/1）只允许出现在明确的“用完/used”列；
+ * 数量/库存列里的数字 1 不能被误判为“已用完”。
+ */
+export function recordUsedStatus(values = {}, statusText = "", statusColumn = "") {
+	if (matchesUsedText(statusText, /用完|used/i.test(String(statusColumn || "")))) return true;
+	return Object.entries(values || {}).some(([key, value]) => {
+		const label = String(key || "");
+		if (!/(?:用完|used|库存|数量|余量|剩余|存量|状态)/i.test(label)) return false;
+		return matchesUsedText(value, /用完|used/i.test(label));
+	});
 }
 
 export function genericRecordStableKey(row) {
@@ -241,7 +251,7 @@ export function projectGenericRecord(row, schema) {
 		.filter(Boolean);
 	const location = schema.locationColumn ? (values[schema.locationColumn] || "") : "";
 	const statusText = schema.statusColumn ? (values[schema.statusColumn] || "") : "";
-	const used = recordUsedStatus(values, statusText);
+	const used = recordUsedStatus(values, statusText, schema.statusColumn);
 	return {
 		id: row.id,
 		stableKey: row.stableKey,

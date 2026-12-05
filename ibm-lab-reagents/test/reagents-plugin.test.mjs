@@ -13,7 +13,7 @@ import {
 	formatReagentClipboardText,
 	formatSourceTime
 } from "../client/src/reagents-helpers.js";
-import { genericRecordStableKey, inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
+import { genericRecordStableKey, inferHeuristicSchema, recordUsedStatus, validateSchema } from "../lib/generic-catalog.js";
 import { parseGenericWorkbook, isSectionHeading } from "../lib/generic-workbook.js";
 import { LabCloudProvider, validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
@@ -119,6 +119,13 @@ test("Schema 校验会过滤模型幻觉列名并保留启发式兜底", () => {
 	assert.equal(validated.titleColumn, "物料名称");
 	assert.deepEqual(validated.badgeColumns, ["编号", "分类"]);
 	assert.deepEqual(validated.filterColumns, ["分类"]);
+});
+
+test("数量/库存列中的数字 1 不会被误判为已用完", () => {
+	assert.equal(recordUsedStatus({ 库存: "1" }, "1", "库存"), false);
+	assert.equal(recordUsedStatus({ 数量: "1" }, "1", "数量"), false);
+	assert.equal(recordUsedStatus({ 已用完: "1" }, "1", "已用完"), true);
+	assert.equal(recordUsedStatus({ 状态: "已用完" }, "已用完", "状态"), true);
 });
 
 test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号顺移收藏与移除", async () => {
