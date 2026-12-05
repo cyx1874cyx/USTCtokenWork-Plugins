@@ -6,6 +6,7 @@
  */
 
 import { createTaskProgress, normalizeTaskState, profileForKind } from "./model.js";
+import { phaseTimeline, subagentsFromReview } from "./scenarios.js";
 
 const iso = (value) => {
 	if (!value) return undefined;
@@ -30,6 +31,55 @@ function waitingOf(reason, message, actionLabel) {
 function fromTaskProgress(row, fallback = {}) {
 	const value = row?.taskProgress && typeof row.taskProgress === "object" ? row.taskProgress : {};
 	return { ...fallback, ...value };
+}
+
+function mergeMeta(meta, extra) {
+	const base = meta && typeof meta === "object" ? meta : {};
+	return Object.keys(extra).length ? { ...base, ...extra } : (Object.keys(base).length ? base : undefined);
+}
+
+const PDF_INTAKE_PHASES = /(转换|解析)/i;
+const PDF_INTAKE_METADATA = /(识别文献信息|核验发表|识别失败)/i;
+const PDF_INTAKE_ARCHIVE = /(归档|文件名|关联|已入库)/i;
+const PDF_INTAKE_QUEUE = /(等待|排队)/i;
+
+/** 兼容旧数据：没有显式 phase 时按阶段文案推断，避免已持久化记录失去时间线。 */
+function inferPdfIntakePhase(intake) {
+	if (intake?.phase) return intake.phase;
+	const text = String(intake?.stage ?? "");
+	if (intake?.status === "completed") return "archive";
+	if (intake?.status === "rejected") return "metadata";
+	if (PDF_INTAKE_QUEUE.test(text)) return "dedupe";
+	if (PDF_INTAKE_ARCHIVE.test(text)) return "archive";
+	if (PDF_INTAKE_METADATA.test(text)) return "metadata";
+	if (PDF_INTAKE_PHASES.test(text)) return "parse";
+	return intake?.status === "running" ? "parse" : "dedupe";
+}
+
+/**
+ * 精读报告/PPT 的阶段：优先使用服务端写入的 phase，
+ * 旧记录按 status 与 stage.key 退化推断。
+ */
+function documentPhase(tp, state, { previewError } = {}) {
+	if (tp.phase) return tp.phase;
+	if (state === "queued") return "read";
+	if (state === "running") {
+		const key = tp.stage?.key;
+		if (key === "render-docx" || key === "render-pptx") return "render";
+		if (key === "office-preview") return "preview";
+		if (key === "collect-inputs") return "read";
+		return "organize";
+	}
+	if (state === "waiting") return previewError ? "preview" : "review";
+	if (state === "succeeded") return "review";
+	return "organize";
+}
+
+function documentTimeline(kind, phase, state, previewError) {
+	return phaseTimeline(kind, phase, {
+		state,
+		failedKey: state === "failed" || (state === "waiting" && previewError) ? phase : undefined
+	});
 }
 
 function withLivenessOverride(task, override) {
@@ -110,7 +160,12 @@ export function projectSearchTask(task, now = Date.now()) {
 		session: task.sessionId ? { id: task.sessionId, role: "main" } : undefined,
 		refs: { searchTaskId: task.id },
 		actions: { openSession: Boolean(task.sessionId), retry: state === "failed" },
-		meta: { rounds: task.rounds?.length ?? 0, candidates: task.candidates?.length ?? 0 }
+		meta: mergeMeta(tp.meta, {
+			rounds: task.rounds?.length ?? 0,
+			round: lastRound?.index,
+			candidates: task.candidates?.length ?? 0,
+			searchChain: Array.isArray(tp.meta?.searchChain) ? tp.meta.searchChain : undefined
+		})
 	}, now);
 }
 
@@ -128,6 +183,10 @@ export function projectPdfIntake(bundle, now = Date.now()) {
 	const state = normalizeTaskState(intake.status, "queued");
 	const stageLabel = intake.stage || INTAKE_STAGE_LABELS[intake.status] || "文献识别";
 	const startedAt = intake.startedAt ?? (intake.status === "running" ? intake.updatedAt : undefined) ?? intake.createdAt;
+	const phase = inferPdfIntakePhase(intake);
+	const batch = intake.batch && typeof intake.batch === "object"
+		? { id: intake.batch.id, total: Number(intake.batch.total) || undefined, index: Number(intake.batch.index) || undefined }
+		: undefined;
 	return createTaskProgress({
 		id: `pdf-intake:${bundle.id}`,
 		kind: "pdf-intake",
@@ -147,7 +206,16 @@ export function projectPdfIntake(bundle, now = Date.now()) {
 		attempt: intake.attempt,
 		maxAttempts: 3,
 		actions: { retry: state === "failed" },
-		meta: { fileName: intake.originalFileName, kind: intake.kind }
+		meta: {
+			fileName: intake.originalFileName,
+			kind: intake.kind,
+			batch,
+			phase,
+			timeline: phaseTimeline("pdf-intake", phase, {
+				state,
+				failedKey: state === "failed" ? phase : undefined
+			})
+		}
 	}, now);
 }
 
@@ -174,7 +242,14 @@ export function projectPreparePaper(bundle, now = Date.now()) {
 		finishedAt: tp.finishedAt,
 		error: tp.error ?? errorOf(bundle.error, "prepare-paper-failed", true),
 		refs: { bundleId: bundle.id },
-		actions: { retry: state === "failed" }
+		actions: { retry: state === "failed" },
+		meta: {
+			phase: state === "succeeded" ? "index" : "structure",
+			timeline: phaseTimeline("prepare-paper", state === "succeeded" ? "index" : "structure", {
+				state,
+				failedKey: state === "failed" ? "structure" : undefined
+			})
+		}
 	}, now);
 }
 
@@ -190,6 +265,8 @@ export function projectReadingReport(report, now = Date.now()) {
 	const waiting = state === "waiting"
 		? waitingOf("human-review", stageLabel, "去审核")
 		: undefined;
+	const phase = documentPhase(tp, state, { previewError: report.previewError });
+	const previewReady = Boolean(report.previewPdfPath) && !report.previewError;
 	return createTaskProgress({
 		id: `reading-report:${report.id}`,
 		kind: "reading-report",
@@ -208,7 +285,13 @@ export function projectReadingReport(report, now = Date.now()) {
 		session: report.sessionId ? { id: report.sessionId, role: "main" } : undefined,
 		refs: { reportId: report.id, bundleId: report.bundleId },
 		actions: { openSession: Boolean(report.sessionId), openTask: true, retry: state === "failed" },
-		meta: { previewError: report.previewError, reviewStatus: report.review?.status }
+		meta: {
+			previewError: report.previewError,
+			previewReady,
+			phase,
+			timeline: documentTimeline("reading-report", phase, state, report.previewError),
+			reviewStatus: report.review?.status
+		}
 	}, now);
 }
 
@@ -224,6 +307,8 @@ export function projectPresentation(presentation, report, now = Date.now()) {
 	const waiting = state === "waiting"
 		? waitingOf("human-review", stageLabel, "去审核")
 		: undefined;
+	const phase = documentPhase(tp, state, { previewError: presentation.previewError });
+	const previewReady = Boolean(presentation.previewPdfPath) && !presentation.previewError;
 	return createTaskProgress({
 		id: `presentation:${presentation.id}`,
 		kind: "presentation",
@@ -241,7 +326,13 @@ export function projectPresentation(presentation, report, now = Date.now()) {
 		error: tp.error ?? errorOf(presentation.error, "presentation-failed", true),
 		refs: { presentationId: presentation.id, reportId: presentation.reportId },
 		actions: { openTask: true, retry: state === "failed" },
-		meta: { previewError: presentation.previewError, reviewStatus: presentation.review?.status }
+		meta: {
+			previewError: presentation.previewError,
+			previewReady,
+			phase,
+			timeline: documentTimeline("presentation", phase, state, presentation.previewError),
+			reviewStatus: presentation.review?.status
+		}
 	}, now);
 }
 
@@ -286,7 +377,15 @@ export function projectTranslation(bundle, row, now = Date.now()) {
 		session: row.sessionId ? { id: row.sessionId, role: "main" } : undefined,
 		refs: { bundleId: bundle.id, translationId: row.id, kind: row.kind ?? "pdf" },
 		actions: { openSession: Boolean(row.sessionId), retry: ["failed", "cancelled", "paused"].includes(row.status) },
-		meta: { phase: row.phase, failureKind: row.failureKind, pageCount: row.pageCount }
+		meta: {
+			phase: row.phase,
+			failureKind: row.failureKind,
+			pageCount: row.pageCount,
+			timeline: phaseTimeline("translation", row.phase ?? (state === "succeeded" ? "completed" : "translating"), {
+				state,
+				failedKey: state === "failed" ? row.phase : undefined
+			})
+		}
 	}, now);
 }
 
@@ -336,6 +435,13 @@ function captureWaiting(task, view) {
 	return undefined;
 }
 
+function captureTimelinePhase(phase) {
+	if (["queued", "waiting-login", "verification", "verification-required", "expired", "cancelled"].includes(phase)) return "queue";
+	if (["downloading", "saving", "failed", "error", "heartbeat-lost", "orphaned", "window-closed", "stalled"].includes(phase)) return "download";
+	if (["uploading", "completed"].includes(phase)) return "archive";
+	return "open";
+}
+
 export function projectCapture(task, view, now = Date.now()) {
 	if (!task?.id) return null;
 	const state = captureState(task, view);
@@ -374,7 +480,17 @@ export function projectCapture(task, view, now = Date.now()) {
 			retry: state === "failed",
 			cancel: !["completed", "cancelled"].includes(task.status)
 		},
-		meta: { phase, queuePosition: view?.queuePosition, nextAction: view?.nextAction, kind: task.kind }
+		meta: {
+			phase,
+			queuePosition: view?.queuePosition,
+			nextAction: view?.nextAction,
+			kind: task.kind,
+			expiresAt: task.expiresAt,
+			timeline: phaseTimeline("capture", captureTimelinePhase(phase), {
+				state,
+				failedKey: state === "failed" ? captureTimelinePhase(phase) : undefined
+			})
+		}
 	}, now);
 	return withLivenessOverride(raw, phase === "stalled" ? { state: "stalled" } : undefined);
 }
@@ -392,6 +508,13 @@ const DOWNLOAD_STAGE_LABELS = Object.freeze({
 	"verification-required": "等待人机验证",
 	failed: "全文下载失败"
 });
+
+function downloadTimelinePhase(state) {
+	if (["queued", "resolving-oa"].includes(state)) return "resolve";
+	if (["waiting-login", "verification-required", "opening-publisher", "no-access"].includes(state)) return "open";
+	if (state === "completed") return "archive";
+	return "download";
+}
 
 export function projectDownload(job, now = Date.now()) {
 	if (!job?.id) return null;
@@ -418,7 +541,45 @@ export function projectDownload(job, now = Date.now()) {
 		error: ["failed", "no-access"].includes(job.state) ? errorOf(job.message, job.state, true) : undefined,
 		refs: { downloadId: job.id },
 		actions: { retry: ["failed", "no-access"].includes(job.state), cancel: !terminal.has(state) },
-		meta: { message: job.message, sourceId: job.sourceId }
+		meta: {
+			message: job.message,
+			sourceId: job.sourceId,
+			timeline: phaseTimeline("download", downloadTimelinePhase(job.state), {
+				state,
+				failedKey: state === "failed" ? downloadTimelinePhase(job.state) : undefined
+			})
+		}
+	}, now);
+}
+
+export function projectCaptureQueue(queue, projectId, now = Date.now()) {
+	if (!queue || !projectId) return null;
+	return createTaskProgress({
+		id: `capture-queue:${projectId}`,
+		kind: "capture-queue",
+		projectId,
+		title: "浏览器捕获队列",
+		subtitle: "批量下载",
+		state: queue.state,
+		stage: stage("capture-queue", queue.stageLabel),
+		progress: {
+			mode: "determinate",
+			percent: queue.total > 0 ? Math.round((queue.completed / queue.total) * 100) : undefined,
+			completed: queue.completed,
+			total: queue.total,
+			unit: "item"
+		},
+		startedAt: queue.startedAt,
+		updatedAt: queue.updatedAt ?? new Date(now).toISOString(),
+		lastProgressAt: queue.updatedAt,
+		finishedAt: queue.state === "succeeded" ? queue.updatedAt : undefined,
+		actions: { retry: false },
+		meta: {
+			queue: true,
+			nextExpiresAt: queue.nextExpiresAt,
+			items: queue.items ?? [],
+			recent: queue.recent ?? []
+		}
 	}, now);
 }
 
@@ -512,7 +673,8 @@ export function projectReview(review, raw, now = Date.now()) {
 			phase: review.phase,
 			proposalState: review.proposalState,
 			failedWorkPackages: failedPackages.map((row) => ({ id: row.id, title: row.title, status: row.status, error: row.error ?? null })),
-			runningWorkPackages: runningPackages.map((row) => ({ id: row.id, title: row.title, lastProgressAt: row.lastProgressAt ?? null }))
+			runningWorkPackages: runningPackages.map((row) => ({ id: row.id, title: row.title, lastProgressAt: row.lastProgressAt ?? null })),
+			subagents: subagentsFromReview(raw, review.id)
 		}
 	}, now);
 }

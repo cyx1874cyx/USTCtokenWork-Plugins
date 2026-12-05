@@ -13,6 +13,7 @@ import { DEFAULT_SOURCES, normalizeDoi, searchAcademicLiterature, attemptedSourc
 import { userAgent } from "./literature/user-agent.js";
 import { tokenizeRisLenient } from "./literature/ris-tokenize.js";
 import { stampTaskProgress } from "./progress/model.js";
+import { buildSearchChain } from "./progress/scenarios.js";
 import { labAgentRoot, resolveDshHome } from "dsh-lab-agent/paths";
 
 const SCOPUS_SEARCH = "https://api.elsevier.com/content/search/scopus";
@@ -113,6 +114,13 @@ async function markTaskProgress(core, projectId, taskId, patch) {
 		task.updatedAt = now();
 		return task;
 	});
+}
+
+/** 把 WoS → Scopus → 开放库 → 网页搜索的实际走向写进任务，供进度面板可视化。 */
+async function recordSearchChain(core, projectId, taskId, state) {
+	if (!taskId) return;
+	const searchChain = buildSearchChain(state);
+	await markTaskProgress(core, projectId, taskId, { meta: { searchChain } }).catch(() => {});
 }
 function safeText(value) { return String(value ?? "").replace(/\s+/g, " ").trim(); }
 function projectStorePath(workspace) { return join(workspace, "search-tasks.json"); }
@@ -985,27 +993,50 @@ export async function runSearchTaskWithFallback(core, projectId, request = {}) {
 		return false;
 	};
 	if (await hasKey(resolveWosKey, "wos", "未配置 WoS API Key")) {
-		try { return { ...(await runWosSearch(core, projectId, base)), database: "wos", channel: "wos", primary: "wos", attempts }; }
-		catch (error) {
+		await recordSearchChain(core, projectId, request.taskId, { attempts, active: "wos" });
+		try {
+			const result = await runWosSearch(core, projectId, base);
+			await recordSearchChain(core, projectId, request.taskId, { attempts, result: { ...result, channel: "wos" } });
+			return { ...result, database: "wos", channel: "wos", primary: "wos", attempts };
+		} catch (error) {
 			if (isLocalStoreError(error)) throw error;
 			attempts.push({ channel: "wos", code: error.code || "error", message: error.message });
+			await recordSearchChain(core, projectId, request.taskId, { attempts, active: "scopus" });
 		}
+	} else {
+		await recordSearchChain(core, projectId, request.taskId, { attempts, active: "scopus" });
 	}
 	if (await hasKey(resolveScopusKey, "scopus", "未配置 Scopus API Key")) {
-		try { return { ...(await runScopusSearch(core, projectId, base)), database: "scopus", channel: "scopus", primary: "wos-failed", fallbackReason: reason(), attempts }; }
-		catch (error) {
+		await recordSearchChain(core, projectId, request.taskId, { attempts, active: "scopus" });
+		try {
+			const result = await runScopusSearch(core, projectId, base);
+			await recordSearchChain(core, projectId, request.taskId, { attempts, result: { ...result, channel: "scopus" } });
+			return { ...result, database: "scopus", channel: "scopus", primary: "wos-failed", fallbackReason: reason(), attempts };
+		} catch (error) {
 			if (isLocalStoreError(error)) throw error;
 			attempts.push({ channel: "scopus", code: error.code || "error", message: error.message });
+			await recordSearchChain(core, projectId, request.taskId, { attempts, active: "open" });
 		}
+	} else {
+		await recordSearchChain(core, projectId, request.taskId, { attempts, active: "open" });
 	}
-	try { return { ...(await runOpenLibrarySearch(core, projectId, base)), database: "open", channel: "open", primary: "wos-failed", fallbackReason: reason(), attempts }; }
+	try {
+		const result = await runOpenLibrarySearch(core, projectId, base);
+		await recordSearchChain(core, projectId, request.taskId, { attempts, result: { ...result, channel: "open" } });
+		return { ...result, database: "open", channel: "open", primary: "wos-failed", fallbackReason: reason(), attempts };
+	}
 	catch (error) {
 		if (isLocalStoreError(error)) throw error;
 		// 只有开放库来源不可用才进入网页兜底；任务不存在、空检索式、落盘失败等必须直接上报。
 		if (!["open-library-unavailable", "open-library-failed"].includes(error.code)) throw error;
 		attempts.push({ channel: "open", code: error.code, message: error.message });
+		await recordSearchChain(core, projectId, request.taskId, { attempts, active: "web" });
 	}
-	try { return { ...(await runWebSearchTask(core, projectId, { ...base, web: request.web })), database: "web", channel: "web", primary: "wos-failed", fallbackReason: reason(), attempts }; }
+	try {
+		const result = await runWebSearchTask(core, projectId, { ...base, web: request.web });
+		await recordSearchChain(core, projectId, request.taskId, { attempts, result: { ...result, channel: "web" } });
+		return { ...result, database: "web", channel: "web", primary: "wos-failed", fallbackReason: reason(), attempts };
+	}
 	catch (error) {
 		if (isLocalStoreError(error)) throw error;
 		attempts.push({ channel: "web", code: error.code || "error", message: error.message });
@@ -1015,7 +1046,8 @@ export async function runSearchTaskWithFallback(core, projectId, request = {}) {
 		await markTaskProgress(core, projectId, request.taskId, {
 			state: "failed",
 			stage: { key: "failed", label: "所有检索通道均不可用" },
-			error: { code: unavailable.code, message: unavailable.message, retryable: true, at: now() }
+			error: { code: unavailable.code, message: unavailable.message, retryable: true, at: now() },
+			meta: { searchChain: buildSearchChain({ attempts }) }
 		}).catch(() => {});
 	}
 	throw unavailable;

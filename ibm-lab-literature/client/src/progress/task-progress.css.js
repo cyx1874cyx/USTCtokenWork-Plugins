@@ -34,5 +34,32 @@ export const taskProgressCss = String.raw`
 .ib-task-progress-btn[data-primary=true]{background:var(--ib-tp-run);border-color:var(--ib-tp-run);color:#fff}
 .ib-task-progress-empty{padding:6px 2px;color:var(--ib-tp-muted);font-size:11px}
 .ib-task-progress-more{padding:2px 2px 0;color:var(--ib-tp-muted);font-size:11px}
+.ib-task-timeline{display:flex;flex-wrap:wrap;align-items:center;gap:2px;font-size:10px;color:var(--ib-tp-muted)}
+.ib-task-timeline-chip{display:inline-flex;align-items:center;gap:2px;border-radius:999px;padding:1px 6px;background:#eef3f0}
+.ib-task-timeline-chip>i{font-style:normal;opacity:.55;margin-right:2px}
+.ib-task-timeline-chip[data-status=done]{color:var(--ib-tp-run)}
+.ib-task-timeline-chip[data-status=active]{color:var(--ib-tp-run);background:#e3f2e9;font-weight:600}
+.ib-task-timeline-chip[data-status=failed]{color:var(--ib-tp-danger);background:#fdeeee}
+.ib-task-timeline-chip[data-status=skipped]{text-decoration:line-through;opacity:.7}
+.ib-task-timeline-chip[data-status=pending]{opacity:.65}
+.ib-task-chain,.ib-task-subagents,.ib-task-queue{display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--ib-tp-muted)}
+.ib-task-chain-row{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-chain-name{flex:0 0 auto;color:var(--ib-tp-ink);font-weight:600}
+.ib-task-chain-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-task-chain-row[data-status=hit] .ib-task-chain-status{color:var(--ib-tp-run)}
+.ib-task-chain-row[data-status=failed] .ib-task-chain-status{color:var(--ib-tp-danger)}
+.ib-task-chain-row[data-status=active] .ib-task-chain-status{color:var(--ib-tp-run)}
+.ib-task-subagent{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-subagent-name{flex:0 1 auto;color:var(--ib-tp-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-task-subagent-step{flex:0 0 auto}
+.ib-task-subagent[data-status=failed] .ib-task-subagent-step{color:var(--ib-tp-danger)}
+.ib-task-subagent-error{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ib-tp-danger)}
+.ib-task-subagent-age{margin-left:auto;flex:0 0 auto}
+.ib-task-queue-row{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-queue-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ib-tp-ink)}
+.ib-task-queue-expiry{flex:0 0 auto;font-variant-numeric:tabular-nums}
+.ib-task-queue-next{color:var(--ib-tp-warn)}
+.ib-task-queue-recent{display:flex;flex-wrap:wrap;gap:2px;line-height:1.5}
+.ib-task-queue-recent span[data-state=failed]{color:var(--ib-tp-danger)}
 @media (max-width:700px){.ib-task-progress[data-variant=panel]{padding:10px}.ib-task-progress-title{white-space:normal}}
 `;

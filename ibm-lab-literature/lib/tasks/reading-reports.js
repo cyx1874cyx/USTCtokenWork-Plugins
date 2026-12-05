@@ -262,6 +262,7 @@ export const readingReportsMethods = {
 			const running = { ...report };
 			stampTaskProgress(running, {
 				state: "running",
+				phase: "read",
 				stage: { key: "collect-inputs", label: "正在准备精读输入" },
 				startedAt: report.taskProgress?.startedAt
 			}, new Date().toISOString());
@@ -296,6 +297,18 @@ export const readingReportsMethods = {
 			resource("source-map", bundle.sourceMapPath)
 		];
 		const formatSource = noteRequirements ? "reading-note-template" : "nature-paper-card-fallback";
+		// 输入盘点完成后 Agent 才开始真正的精读与组织；把阶段推进到 organize，
+		// 让进度面板在长时间生成期间显示正确的当前阶段。
+		if (report && report.taskProgress?.state === "running") {
+			const organizing = { ...report };
+			stampTaskProgress(organizing, {
+				state: "running",
+				phase: "organize",
+				stage: { key: "organize", label: "正在精读与组织材料" }
+			}, new Date().toISOString());
+			await this.table("reports").put(report.id, organizing);
+			report = organizing;
+		}
 		return {
 			bundleId: bundle.id,
 			reportId: report?.id,
@@ -409,6 +422,13 @@ export const readingReportsMethods = {
 		const existing = this.table("reports").get(reportId);
 		if (existing === undefined) throw new Error(`reading report '${reportId}' not found`);
 		if (!paperCardPath || !existsSync(paperCardPath)) throw new Error(`paper card file missing: ${paperCardPath ?? "(empty path)"}`);
+		const rendering = { ...existing };
+		stampTaskProgress(rendering, {
+			state: "running",
+			phase: "render",
+			stage: { key: "render-docx", label: "正在渲染 DOCX" }
+		}, new Date().toISOString());
+		await this.transit("reports", reportId, { taskProgress: rendering.taskProgress });
 		const patch = {
 			status: "under-review",
 			progress: "DOCX staged; lightweight self-check pending",
@@ -437,11 +457,19 @@ export const readingReportsMethods = {
 		patch.artifactSha256 = staged.integrity.sha256;
 		stampTaskProgress(patch, {
 			state: "waiting",
+			phase: "review",
 			stage: { key: "human-review", label: "DOCX 已暂存，等待人工审核" },
 			waiting: { reason: "human-review", message: "请逐页检查并确认审核", actionLabel: "去审核" }
 		}, new Date().toISOString());
 		const report = await this.transit("reports", reportId, patch);
 		// DOCX 暂存与人工审核不依赖 PDF；预览失败只记录独立错误，登记结果仍要返回。
+		const previewing = { ...report };
+		stampTaskProgress(previewing, {
+			state: "running",
+			phase: "preview",
+			stage: { key: "office-preview", label: "正在生成 Office 预览" }
+		}, new Date().toISOString());
+		await this.transit("reports", reportId, { taskProgress: previewing.taskProgress });
 		try{await officePdf(this, 'reports', reportId);}catch(error){
 			this.ctx.logger.warn(`reading report '${reportId}' preview PDF unavailable: ${error.message}`);
 			await this.transit('reports',reportId,{progress:'Word 已保存，PDF 预览暂不可用，可稍后重试',previewError:error.message});
@@ -467,6 +495,7 @@ export const readingReportsMethods = {
 		const checking = { status: "under-review", progress: "running lightweight self-check; human review remains available" };
 		stampTaskProgress(checking, {
 			state: "waiting",
+			phase: "review",
 			stage: { key: "self-check", label: "正在自动自查（人工审核仍可进行）" },
 			waiting: { reason: "human-review", message: "产物已暂存，可人工审核", actionLabel: "去审核" }
 		}, new Date().toISOString());
@@ -491,6 +520,7 @@ export const readingReportsMethods = {
 			};
 			stampTaskProgress(unavailable, {
 				state: "waiting",
+				phase: "review",
 				stage: { key: "human-review", label: "自查不可用，等待人工审核" },
 				waiting: { reason: "human-review", message: "请人工检查产物", actionLabel: "去审核" }
 			}, new Date().toISOString());
@@ -505,6 +535,7 @@ export const readingReportsMethods = {
 		};
 		stampTaskProgress(afterCheck, {
 			state: "waiting",
+			phase: "review",
 			stage: { key: "human-review", label: result.ok ? "自查完成，等待人工审核" : `自查发现 ${result.errors} 个问题，等待人工审核` },
 			waiting: { reason: "human-review", message: "请逐页检查并确认审核", actionLabel: "去审核" }
 		}, new Date().toISOString());
@@ -538,6 +569,7 @@ export const readingReportsMethods = {
 		};
 		stampTaskProgress(reviewed, {
 			state: decision === "approved" ? "succeeded" : "failed",
+			phase: "review",
 			stage: { key: decision === "approved" ? "done" : "failed", label: decision === "approved" ? "精读报告审核通过" : "精读报告已退回" },
 			error: decision === "approved" ? undefined : { code: "review-rejected", message: note?.trim() || "人工审核退回", retryable: true, at: reviewedAt }
 		}, reviewedAt);

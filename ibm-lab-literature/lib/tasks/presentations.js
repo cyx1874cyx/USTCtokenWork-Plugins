@@ -115,6 +115,17 @@ export const presentationsMethods = {
 		this.requireProject(projectId);
 		const report = this.table("reports").get(reportId);
 		if (report === undefined) throw new Error(`reading report '${reportId}' not found`);
+		// Agent 开始取模板契约时即进入“组织汇报”阶段，避免长时间显示“等待制作 PPT”。
+		for (const row of this.listPresentationRuns(projectId)) {
+			if (row.reportId !== reportId || row.status !== "pending" || row.taskProgress?.state === "running") continue;
+			const organizing = { ...row };
+			stampTaskProgress(organizing, {
+				state: "running",
+				phase: "organize",
+				stage: { key: "organize", label: "正在组织汇报内容" }
+			}, new Date().toISOString());
+			await this.table("presentations").put(row.id, organizing);
+		}
 		const template = await this.requireService('labTemplates').resolve(templateId, templateVersion);
 		if (template === undefined) throw new Error(`template '${templateId}'@${templateVersion} not found`);
 		if (template.source?.file === "(nature-default)") return undefined;
@@ -320,6 +331,13 @@ export const presentationsMethods = {
 		if (current === undefined) throw new Error(`presentation run '${runId}' not found`);
 		const report = this.table("reports").get(current.reportId);
 		if (report === undefined) throw new Error(`reading report '${current.reportId}' not found`);
+		const rendering = { ...current };
+		stampTaskProgress(rendering, {
+			state: "running",
+			phase: "render",
+			stage: { key: "render-pptx", label: "正在渲染 PPTX" }
+		}, new Date().toISOString());
+		await this.transit("presentations", runId, { taskProgress: rendering.taskProgress });
 		// 模板符合性报告：构建脚本写出的 JSON（角色映射/必选页/页数/备注）。
 		let templateConformance;
 		const stagedConformance = conformancePath && existsSync(conformancePath) ? conformancePath : undefined;
@@ -365,6 +383,7 @@ export const presentationsMethods = {
 		};
 		stampTaskProgress(staged, {
 			state: "waiting",
+			phase: "review",
 			stage: { key: "human-review", label: "PPTX 已暂存，等待人工审核" },
 			waiting: { reason: "human-review", message: "请逐页检查并确认审核", actionLabel: "去审核" }
 		}, new Date().toISOString());
@@ -377,6 +396,13 @@ export const presentationsMethods = {
 			model
 		});
 		// 同精读报告：PPTX 已暂存即可审核，PDF 预览失败只记录为独立错误。
+		const previewing = { ...run };
+		stampTaskProgress(previewing, {
+			state: "running",
+			phase: "preview",
+			stage: { key: "office-preview", label: "正在生成 Office 预览" }
+		}, new Date().toISOString());
+		await this.transit("presentations", runId, { taskProgress: previewing.taskProgress });
 		try{await officePdf(this, 'presentations', runId);}catch(error){
 			this.ctx.logger.warn(`presentation '${runId}' preview PDF unavailable: ${error.message}`);
 			await this.transit('presentations',runId,{progress:'PPT 已保存，PDF 预览暂不可用，可稍后重试',previewError:error.message});
@@ -393,6 +419,7 @@ export const presentationsMethods = {
 		const checking = { status: "under-review", progress: "running lightweight PPT self-check; human review remains available" };
 		stampTaskProgress(checking, {
 			state: "waiting",
+			phase: "review",
 			stage: { key: "self-check", label: "正在自动自查（人工审核仍可进行）" },
 			waiting: { reason: "human-review", message: "产物已暂存，可人工审核", actionLabel: "去审核" }
 		}, new Date().toISOString());
@@ -412,6 +439,7 @@ export const presentationsMethods = {
 			};
 			stampTaskProgress(unavailable, {
 				state: "waiting",
+				phase: "review",
 				stage: { key: "human-review", label: "自查不可用，等待人工审核" },
 				waiting: { reason: "human-review", message: "请人工检查 PPT", actionLabel: "去审核" }
 			}, new Date().toISOString());
@@ -439,6 +467,7 @@ export const presentationsMethods = {
 		};
 		stampTaskProgress(afterCheck, {
 			state: "waiting",
+			phase: "review",
 			stage: { key: "human-review", label: result.ok ? "PPT 自查完成，等待人工审核" : `PPT 自查发现 ${result.findingCounts.high ?? 0} 个高风险项，等待人工审核` },
 			waiting: { reason: "human-review", message: "请逐页检查并确认审核", actionLabel: "去审核" }
 		}, new Date().toISOString());
@@ -472,6 +501,7 @@ export const presentationsMethods = {
 		};
 		stampTaskProgress(reviewed, {
 			state: decision === "approved" ? "succeeded" : "failed",
+			phase: "review",
 			stage: { key: decision === "approved" ? "done" : "failed", label: decision === "approved" ? "PPT 审核通过" : "PPT 已退回" },
 			error: decision === "approved" ? undefined : { code: "review-rejected", message: note?.trim() || "人工审核退回", retryable: true, at: reviewedAt }
 		}, reviewedAt);

@@ -10,6 +10,7 @@ import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { decodeUploadBase64 } from "dsh-lab-agent/convert";
+import { normalizeBatch } from "../progress/batch.js";
 
 export const READING_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 const UPLOAD_ID = /^upload-[0-9a-f-]{36}$/i;
@@ -24,11 +25,12 @@ export class ReadingUploadStaging {
 		return join(this.root, String(uploadId));
 	}
 
-	async begin({ name } = {}) {
+	async begin({ name, batch } = {}) {
 		const uploadId = "upload-" + randomUUID();
 		const dir = join(this.root, uploadId);
 		await mkdir(dir, { recursive: true });
-		await writeFile(join(dir, "meta.json"), JSON.stringify({ uploadId, name: String(name ?? ""), received: 0, createdAt: new Date().toISOString() }), "utf8");
+		const normalizedBatch = normalizeBatch(batch);
+		await writeFile(join(dir, "meta.json"), JSON.stringify({ uploadId, name: String(name ?? ""), received: 0, createdAt: new Date().toISOString(), ...(normalizedBatch ? { batch: normalizedBatch } : {}) }), "utf8");
 		await writeFile(join(dir, "data.bin"), Buffer.alloc(0));
 		return { uploadId, chunkBytes: READING_UPLOAD_CHUNK_BYTES };
 	}
@@ -52,7 +54,7 @@ export class ReadingUploadStaging {
 		const meta = JSON.parse(await readFile(join(dir, "meta.json"), "utf8"));
 		const buffer = await readFile(join(dir, "data.bin"));
 		if (!buffer.length) throw Error("上传内容为空");
-		return { name: meta.name, buffer };
+		return { name: meta.name, buffer, ...(meta.batch ? { batch: meta.batch } : {}) };
 	}
 
 	async abort({ uploadId } = {}) {

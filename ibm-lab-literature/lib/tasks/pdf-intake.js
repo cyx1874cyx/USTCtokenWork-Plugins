@@ -14,6 +14,7 @@ import { groundedSiMetadata, matchingCandidates, matchingExcerpt, verifiedConten
 import { publicationCitation } from '../literature/citation.js';
 import { isPathInside } from './shared.js';
 import { ReadingUploadStaging } from './upload-staging.js';
+import { normalizeBatch } from '../progress/batch.js';
 
 const stamp = () => new Date().toISOString();
 async function readingUpload(name, base64) {
@@ -72,7 +73,7 @@ export const pdfIntakeMethods = {
    const fresh = this.table('bundles').get(bundle.id);
    const reports = this.listReadingReports(bundle.projectId).filter(row => row.bundleId === bundle.id);
    if (fresh.pdfPath && fresh.siPath || reports.some(row => row.paperCardPath || row.docxPath || this.listPresentationsForReport(row.id).length)) throw Error('识别结果与已有论文材料或精读产物冲突，已保留原条目，请重新核对');
-   await this.pdfIntakeStore(bundle.id, { status: 'rejected', kind: 'non-paper', stage: '非论文文件，未加入精读文献', error: reason });
+   await this.pdfIntakeStore(bundle.id, { status: 'rejected', kind: 'non-paper', phase: 'metadata', stage: '非论文文件，未加入精读文献', error: reason });
    // Only temporary index rows are removed. Keep the uploaded bytes so an
    // incorrect classification can be retried without losing the user's file.
    for (const report of reports) await this.table('reports').delete(report.id);
@@ -81,7 +82,7 @@ export const pdfIntakeMethods = {
  async completeReadingPublicationMetadata(bundle, metadata) {
   if (metadata.documentKind === 'non-paper') return metadata;
   if (metadata.journal || metadata.journalAbbrev || (!normalizeDoi(metadata.doi) && normalizedPaperTitle(metadata.title).length < 3)) return metadata;
-  await this.pdfIntakeStore(bundle.id, { stage: '正在核验发表来源' });
+  await this.pdfIntakeStore(bundle.id, { phase: 'metadata', stage: '正在核验发表来源' });
   const exact = records => records.filter(row => {
    if (!row.journal || !normalizeDoi(row.doi)) return false;
    if (metadata.title && normalizedPaperTitle(row.title) !== normalizedPaperTitle(metadata.title)) return false;
@@ -114,7 +115,7 @@ export const pdfIntakeMethods = {
    const bundle = this.table('bundles').get(id);
    const legacySi = bundle.pdfIntake?.status === 'completed' && !bundle.pdfIntake.kind && bundle.pdfPath && isSiFileName(bundle.pdfIntake.originalFileName);
    if (!legacySi && !['queued', 'running'].includes(bundle.pdfIntake?.status)) continue;
-   await this.pdfIntakeStore(id, { status: 'queued', stage: '等待恢复文献识别', sessionId: undefined });
+   await this.pdfIntakeStore(id, { status: 'queued', phase: 'dedupe', stage: '等待恢复文献识别', sessionId: undefined });
    this.pdfIntakeSchedule(id);
   }
   await this.reconcileReadingSi();
@@ -161,7 +162,7 @@ export const pdfIntakeMethods = {
    if (targetHash !== sha256) await this.resubmitBundleFile({ projectId: source.projectId, bundleId: target.id, kind, buffer: await readFile(materialPath), siExtension: extname(materialPath).slice(1).toLowerCase() });
    if (markdown) {
     const mdPath = join(target.entryDir, kind === 'si' ? 'si-source.md' : 'paper-source.md'); await writeFile(mdPath, markdown, 'utf8');
-    await this.ctx.ibmCore.commitSourceBundle({ ...this.table('bundles').get(target.id), [kind === 'si' ? 'siMdPath' : 'paperMdPath']: mdPath, ...(kind === 'pdf' ? { pdfIntake: { ...source.pdfIntake, kind: 'pdf', status: 'completed', stage: '正文与 SI 已归档', error: undefined, updatedAt: stamp() } } : {}), updatedAt: stamp() });
+    await this.ctx.ibmCore.commitSourceBundle({ ...this.table('bundles').get(target.id), [kind === 'si' ? 'siMdPath' : 'paperMdPath']: mdPath, ...(kind === 'pdf' ? { pdfIntake: { ...source.pdfIntake, kind: 'pdf', status: 'completed', phase: 'archive', stage: '正文与 SI 已归档', error: undefined, updatedAt: stamp() } } : {}), updatedAt: stamp() });
    }
    if (kind === 'pdf') {
     const fresh = this.table('bundles').get(target.id);
@@ -185,7 +186,7 @@ export const pdfIntakeMethods = {
     if (await this.linkReadingMaterial(bundle, bundle, bundle.siMdPath ? await readFile(bundle.siMdPath, 'utf8') : '', 'si')) continue;
     const candidates = await this.readingMaterialCandidates(bundle);
     if (candidates.some(row => row.text) && bundle.pdfIntake.matchRevision !== this.readingMatchRevision(candidates) && !this.pdfIntakeJobs.has(bundle.id)) {
-     await this.pdfIntakeStore(bundle.id, { status: 'queued', stage: '正在核对 SI 与正文', error: undefined });
+     await this.pdfIntakeStore(bundle.id, { status: 'queued', phase: 'dedupe', stage: '正在核对 SI 与正文', error: undefined });
      this.pdfIntakeSchedule(bundle.id);
     }
    }
@@ -210,18 +211,24 @@ export const pdfIntakeMethods = {
   const { buffer, extension, sha256 } = await readingUpload(name, base64);
   return this.uploadReadingPdfBuffer({ projectId, name, buffer, extension, sha256, folderId });
  },
- async uploadReadingPdfBuffer({ projectId, name, buffer: bytes, extension, sha256, folderId }) {
+ async uploadReadingPdfBuffer({ projectId, name, buffer: bytes, extension, sha256, folderId, batch }) {
   this.requireProject(projectId);
+  const normalizedBatch = normalizeBatch(batch);
   if (folderId && !this.listReadingFolders(projectId).some(row => row.id === folderId)) throw Error('文件夹不存在或不属于当前课题');
   // Serialize duplicate uploads; a double drop must never create two entries.
   return this.withFolderLock(projectId, async () => {
    const existing = this.listBundles(projectId).find(row => row.pdfSha256 === sha256 || row.siSha256 === sha256 || row.sourceVersions?.some(v=>v.sha256===sha256));
    if (existing) {
-    if (existing.pdfIntake?.status === 'rejected') return { bundle: existing, reused: true, rejected: true };
+    // 复用的条目也记入本批次，批量进度才能把「已在库中」算作已完成。
+    if (normalizedBatch && existing.pdfIntake) {
+     const rebatched = paperSourceBundleSchema.parse({ ...existing, pdfIntake: { ...existing.pdfIntake, batch: normalizedBatch }, updatedAt: stamp() });
+     await this.ctx.ibmCore.commitSourceBundle(rebatched);
+    }
+    if (existing.pdfIntake?.status === 'rejected') return { bundle: this.table('bundles').get(existing.id), reused: true, rejected: true };
     const report = await this.ensureReadingEntry(projectId, existing.id);
     if (!existing.pdfIntake && !report.docxPath && (!report.titleZh || report.shortCitation === existing.title)) {
      const createdAt = stamp();
-     const pdfIntake = { status: 'queued', stage: '等待后台识别', originalFileName: basename(String(name).replaceAll('\\', '/')).slice(0, 180), attempt: 1, createdAt, updatedAt: createdAt };
+     const pdfIntake = { status: 'queued', stage: '等待后台识别', phase: 'dedupe', originalFileName: basename(String(name).replaceAll('\\', '/')).slice(0, 180), attempt: 1, ...(normalizedBatch ? { batch: normalizedBatch } : {}), createdAt, updatedAt: createdAt };
      await this.ctx.ibmCore.commitSourceBundle(paperSourceBundleSchema.parse({ ...existing, pdfIntake, updatedAt: createdAt }));
      this.ctx.ibmCore.activity.update('pdf-intake:' + existing.id, { projectId, kind: 'reading', label: '文献信息识别', status: 'queued', stage: pdfIntake.stage, percent: null });
      this.pdfIntakeSchedule(existing.id);
@@ -241,7 +248,7 @@ export const pdfIntakeMethods = {
     id, projectId, title: originalFileName.replace(/\.(pdf|docx)$/i, ''), ...entry,
     [kind === 'pdf' ? 'pdfPath' : 'siPath']: stored.filePath, [kind === 'pdf' ? 'pdfSha256' : 'siSha256']: sha256,
     acquisitionStatus: extension === 'pdf' ? 'ready' : 'awaiting-pdf', locatorMode: extension === 'pdf' ? 'page-grounded' : 'structure-grounded', status: 'succeeded',
-    pdfIntake: { status: 'queued', stage: '等待后台识别', originalFileName, attempt: 1, createdAt, updatedAt: createdAt }, createdAt, updatedAt: createdAt
+    pdfIntake: { status: 'queued', stage: '等待后台识别', phase: 'dedupe', originalFileName, attempt: 1, ...(normalizedBatch ? { batch: normalizedBatch } : {}), createdAt, updatedAt: createdAt }, createdAt, updatedAt: createdAt
    });
    await this.ctx.ibmCore.commitSourceBundle(bundle);
    let report = await this.ensureReadingEntry(projectId, id);
@@ -256,17 +263,17 @@ export const pdfIntakeMethods = {
   return this.uploadStaging;
  },
  async readingUploadCleanup() { return this.readingUploadStaging().cleanup(); },
- async uploadReadingBegin({ name } = {}) {
+ async uploadReadingBegin({ name, batch } = {}) {
   const extension = extname(String(name ?? '')).slice(1).toLowerCase();
   if (!['pdf', 'docx'].includes(extension)) throw Error('请选择 PDF 或 DOCX 文献文件');
-  return this.readingUploadStaging().begin({ name });
+  return this.readingUploadStaging().begin({ name, batch });
  },
  async uploadReadingChunk(request) { return this.readingUploadStaging().append(request); },
  async uploadReadingFinish({ uploadId, projectId, folderId }) {
-  const { name, buffer } = await this.readingUploadStaging().assemble({ uploadId });
+  const { name, buffer, batch } = await this.readingUploadStaging().assemble({ uploadId });
   try {
    const { extension, sha256 } = await readingUploadBuffer(name, buffer);
-   return await this.uploadReadingPdfBuffer({ projectId, name, buffer, extension, sha256, folderId });
+   return await this.uploadReadingPdfBuffer({ projectId, name, buffer, extension, sha256, folderId, batch });
   } finally {
    await this.readingUploadStaging().abort({ uploadId }).catch(() => {});
   }
@@ -283,7 +290,7 @@ export const pdfIntakeMethods = {
    await this.pdfIntakeStore(bundleId, { kind: undefined });
    await this.ensureReadingEntry(projectId, bundleId);
   }
-  await this.pdfIntakeStore(bundleId, { status: 'queued', stage: '等待重新识别', attempt: bundle.pdfIntake.attempt + 1, error: undefined, sessionId: undefined });
+  await this.pdfIntakeStore(bundleId, { status: 'queued', phase: 'dedupe', stage: '等待重新识别', attempt: bundle.pdfIntake.attempt + 1, error: undefined, sessionId: undefined });
   this.pdfIntakeSchedule(bundleId);
   return { bundle: this.table('bundles').get(bundleId), reused: false };
  },
@@ -305,14 +312,14 @@ export const pdfIntakeMethods = {
  },
  async processReadingPdf(bundleId) {
   try {
-   let bundle = await this.pdfIntakeStore(bundleId, { status: 'running', stage: '正在转换文献文本', error: undefined });
+   let bundle = await this.pdfIntakeStore(bundleId, { status: 'running', phase: 'parse', stage: '正在转换文献文本', error: undefined });
    const sourcePath = bundle.pdfIntake.kind === 'si' ? bundle.siPath : bundle.pdfPath || bundle.siPath;
    const converted = await this.ctx.ibmRuntime.convert(sourcePath, { venvPython: this.ctx.ibmRuntime.python(this.config) });
    if (!converted.available || converted.error) throw Error(converted.error || 'MarkItDown 不可用');
    const markdown = converted.text?.trim();
    if (!markdown) throw Error('文献未提取到文本，请检查文档内容；扫描 PDF 请先进行 OCR 后重试');
    if (this.pdfIntakeClosed) return;
-   bundle = await this.pdfIntakeStore(bundleId, { stage: '正在识别文献信息' });
+   bundle = await this.pdfIntakeStore(bundleId, { phase: 'metadata', stage: '正在识别文献信息' });
    const candidates = await this.readingMaterialCandidates(bundle);
    bundle = await this.pdfIntakeStore(bundleId, { matchRevision: this.readingMatchRevision(candidates) });
    const identified = pdfMetadataSchema.parse(await this.identifyReadingPdf(bundle, markdown, candidates));
@@ -336,7 +343,7 @@ export const pdfIntakeMethods = {
     await this.ctx.ibmCore.commitSourceBundle(paperSourceBundleSchema.parse({ ...this.table('bundles').get(bundleId), pdfPath: stored.filePath, pdfSha256: bundle.siSha256, paperMdPath: mdPath, siPath: undefined, siSha256: undefined, siMdPath: undefined, acquisitionStatus: 'ready', updatedAt: stamp() }));
     if (bundle.siPath !== stored.filePath && isPathInside(bundle.entryDir, bundle.siPath)) await rm(bundle.siPath, { force: true });
    } else await this.ctx.ibmCore.commitSourceBundle(paperSourceBundleSchema.parse({ ...this.table('bundles').get(bundleId), [kind === 'si' ? 'siMdPath' : 'paperMdPath']: mdPath, updatedAt: stamp() }));
-   await this.pdfIntakeStore(bundleId, { kind });
+   await this.pdfIntakeStore(bundleId, { kind, phase: 'archive' });
    const report = this.listReadingReports(bundle.projectId).find(row => row.bundleId === bundleId);
    if (!report) throw Error('精读条目已被删除');
    const doi = metadata.doi ? normalizeDoi(metadata.doi) : undefined;
@@ -352,10 +359,10 @@ export const pdfIntakeMethods = {
    // Keep the unique staging directory until the parent title is known. A
    // partial SI must not collide with another attachment or invent a title.
    if (metadata.title) {
-    await this.pdfIntakeStore(bundleId, { stage: '正在整理归档文件名' });
+    await this.pdfIntakeStore(bundleId, { phase: 'archive', stage: '正在整理归档文件名' });
     await this.setEntryNaming({ projectId: bundle.projectId, bundleId, mode: 'apply', naming: { journalAbbrev: metadata.journalAbbrev || undefined, correspondingAuthor: metadata.correspondingAuthor || undefined, summaryZh: metadata.summaryZh } });
    }
-   await this.pdfIntakeStore(bundleId, { status: 'completed', kind, stage: kind === 'si' ? 'SI 已归档，等待上传正文' : '文献信息识别完成', error: undefined });
+   await this.pdfIntakeStore(bundleId, { status: 'completed', kind, phase: 'archive', stage: kind === 'si' ? 'SI 已归档，等待上传正文' : '文献信息识别完成', error: undefined });
    if(kind==='pdf')await this.reconcileDuplicateReadingEntries(bundle.projectId);
   } catch (error) {
    const message = error instanceof z.ZodError ? '后台返回的文献信息不完整或格式有误，请重新识别' : String(error.message ?? error).slice(0, 1500);
