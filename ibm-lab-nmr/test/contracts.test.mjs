@@ -6,6 +6,7 @@ import * as contracts from "../lib/contracts.js";
 
 const motherManifestPath = fileURLToPath(new URL("../../dsh-lab-agent/package.json", import.meta.url));
 const motherManifest = JSON.parse(readFileSync(motherManifestPath, "utf8"));
+const packageManifest = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"));
 
 /** 母包 exports 既有字符串，也有 {default} 条件导出；两种都算公开。 */
 function hasMotherExport(specifier) {
@@ -28,7 +29,10 @@ test("接管契约固定为 labNmrTasks + characterization override", () => {
 
 test("旧导出清理目标与母包兼容窗口符合 D1 方案", () => {
 	assert.equal(contracts.LEGACY_EXPORTS_CLEANUP_TARGET, "0.10.0-preview.6");
-	assert.equal(contracts.MOTHER_PEER_RANGE, ">=0.10.0-preview.3 <0.11.0");
+	assert.equal(contracts.MOTHER_PEER_RANGE, ">=0.10.0-preview.1 <0.11.0");
+	assert.equal(contracts.TYPERT_PEER_RANGE, ">=0.1.5-rc.1 <0.3.0");
+	assert.equal(packageManifest.peerDependencies["dsh-lab-agent"], contracts.MOTHER_PEER_RANGE);
+	assert.equal(packageManifest.peerDependencies["@deepseek-ai/dsh-typert-protocol"], contracts.TYPERT_PEER_RANGE);
 	assert.deepEqual([...contracts.TASK_STATUSES], ["draft", "queued", "running", "completed", "failed"]);
 	assert.deepEqual(
 		[...contracts.DATASET_STATUSES],
