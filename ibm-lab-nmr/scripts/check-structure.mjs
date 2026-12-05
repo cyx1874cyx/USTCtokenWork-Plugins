@@ -29,6 +29,8 @@ export const REQUIRED_EXPORT_KEYS = Object.freeze([
 	"./store",
 	"./tasks",
 	"./nmr",
+	"./mnova-detect",
+	"./mnova-status",
 	"./characterization-compat",
 	"./analysis-compat",
 	"./tools",
@@ -66,7 +68,8 @@ const DOC_PATH = join("docs", "D1-拆包方案.md");
 const DOC_PATHS = Object.freeze([
 	DOC_PATH,
 	join("docs", "D2-迁移与验证.md"),
-	join("docs", "D3-前端迁移与注册.md")
+	join("docs", "D3-前端迁移与注册.md"),
+	join("docs", "D4-Mnova检测与降级.md")
 ]);
 
 /** D3 必需的前端源码（打包前由 esbuild 合并为单文件 bundle）。 */
@@ -77,7 +80,9 @@ export const REQUIRED_CLIENT_FILES = Object.freeze([
 	"nmr-input-zone.js",
 	"nmr-delete-dialog.js",
 	"nmr-simulation-settings.js",
-	"nmr.css.js"
+	"nmr.css.js",
+	"mnova-state.js",
+	"use-mnova-status.js"
 ]);
 
 function readJson(file) {
@@ -215,6 +220,9 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		["lib/tasks.js", '"labNmrTasks"', "任务服务名必须是 labNmrTasks"],
 		["lib/characterization-compat.js", '"labCharacterization"', "兼容壳必须提供 labCharacterization"],
 		["lib/analysis-compat.js", '"ibmAnalysis"', "兼容壳必须提供 ibmAnalysis"],
+		["lib/mnova-detect.js", 'MNOVA_STATUS_PATH = "/api/lab-nmr-mnova-status"', "Mnova 状态路由常量缺失"],
+		["lib/mnova-detect.js", '"IBM_SYNTHETIC_FID_BRIDGE_V1"', "必须检测合成桥标记"],
+		["lib/mnova-status.js", '"labNmrEnvironment"', "环境服务名必须是 labNmrEnvironment"],
 		["scripts/fetch-mnova-mcp.mjs", "e015c3424e7165dc9aa518d63d8195f643f4f169", "mnova-mcp 必须锁定 0.3.1 的 commit"],
 		["scripts/fetch-mnova-mcp.mjs", '"0.3.1"', "mnova-mcp 版本必须为 0.3.1"]
 	];
@@ -273,6 +281,8 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		if (!bundle.includes('id: "characterization"')) fail("client bundle 未注册 characterization 面板");
 		if (!bundle.includes('pluginId: "nmr"')) fail("client bundle 未把面板绑定到 nmr 插件开关");
 		if (!bundle.includes('injectStyle("ib-nmr-plugin-styles"')) fail("client bundle 未注入核磁样式");
+		if (!bundle.includes("ib-nmr-mnova-status")) fail("client bundle 未包含 Mnova 状态条");
+		if (!bundle.includes("data-ibm-nmr-mnova-status")) fail("client bundle 未标注 Mnova 状态节点");
 	}
 
 	// 8. 测试与方案文档

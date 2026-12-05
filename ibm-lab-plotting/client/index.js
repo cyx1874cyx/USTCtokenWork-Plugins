@@ -210,6 +210,35 @@ function saveArtifactViaDesktop(url2) {
     }
   });
 }
+async function revealSavedPathViaDesktop(path) {
+  const native = await nativeArtifact("revealSaved", { savedRef: path });
+  if (native) return native;
+  return new Promise((resolve, reject) => {
+    const requestId = globalThis.crypto?.randomUUID?.() ?? `desktop-reveal-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    let settled = false;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      window.removeEventListener("message", onResult);
+      callback(value);
+    };
+    const onResult = (event) => {
+      if (event.source !== window.parent) return;
+      const data = event.data;
+      if (!data || data.source !== "ibm-lab-agent-shell" || data.type !== "REVEAL_SAVED_PATH_RESULT" || data.requestId !== requestId) return;
+      if (data.payload?.ok) finish(resolve, data.payload);
+      else finish(reject, new Error(data.payload?.error || "桌面客户端未能定位文件"));
+    };
+    const timer = setTimeout(() => finish(reject, new Error("桌面客户端定位文件超时")), 1e4);
+    window.addEventListener("message", onResult);
+    try {
+      window.parent.postMessage({ source: "ibm-lab-agent", type: "REVEAL_SAVED_PATH", requestId, path }, "*");
+    } catch (reason) {
+      finish(reject, reason);
+    }
+  });
+}
 function checkArtifactSaveResult(result) {
   if (result && (result.error || result.ok === false || result.success === false || !result.cancelled && result.saved === false)) {
     const detail = typeof result.error === "string" ? result.error : result.error?.message || result.message || "桌面文件保存未完成";
@@ -380,8 +409,8 @@ function injectStyle(id, css) {
 }
 
 // client/src/components-plotting.js
-var import_react14 = require("react");
-var import_react_dom3 = require("react-dom");
+var import_react18 = require("react");
+var import_react_dom4 = require("react-dom");
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -1097,8 +1126,8 @@ function cleanRegex(source) {
   const end = source.endsWith("$") ? source.length - 1 : source.length;
   return source.slice(start, end);
 }
-function floatSafeRemainder(val, step) {
-  const ratio = val / step;
+function floatSafeRemainder(val, step2) {
+  const ratio = val / step2;
   const roundedRatio = Math.round(ratio);
   const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(ratio), 1);
   if (Math.abs(ratio - roundedRatio) < tolerance)
@@ -5606,9 +5635,9 @@ var memo = {
     if (!bucket)
       return empty;
     handoff = void 0;
-    const entry = { value: empty, issues: null };
-    bucket.set(payload.value, entry);
-    open.push(entry);
+    const entry2 = { value: empty, issues: null };
+    bucket.set(payload.value, entry2);
+    open.push(entry2);
     return empty;
   },
   guard(inst) {
@@ -5682,16 +5711,16 @@ var memo = {
         const depth = open.length;
         const result = base2(payload, ctx);
         handoff = void 0;
-        const entry = open.length > depth ? open.pop() : void 0;
+        const entry2 = open.length > depth ? open.pop() : void 0;
         if (result instanceof Promise) {
           return result.then((r) => {
-            if (entry)
-              entry.issues = r.issues.length ? cloneIssues(r.issues) : NO_ISSUES;
+            if (entry2)
+              entry2.issues = r.issues.length ? cloneIssues(r.issues) : NO_ISSUES;
             return r;
           });
         }
-        if (entry)
-          entry.issues = result.issues.length ? cloneIssues(result.issues) : NO_ISSUES;
+        if (entry2)
+          entry2.issues = result.issues.length ? cloneIssues(result.issues) : NO_ISSUES;
         return result;
       };
       inst._zod.parse = wrapped;
@@ -16100,42 +16129,42 @@ function extractDefs(ctx, schema) {
   if (ctx.external && ctx.sharedDefsExtractedFor === ctx.external)
     return;
   const idToSchema = /* @__PURE__ */ new Map();
-  for (const entry of ctx.seen.entries()) {
-    const id = ctx.metadataRegistry.get(entry[0])?.id;
+  for (const entry2 of ctx.seen.entries()) {
+    const id = ctx.metadataRegistry.get(entry2[0])?.id;
     if (id) {
       const existing = idToSchema.get(id);
-      if (existing && existing !== entry[0]) {
+      if (existing && existing !== entry2[0]) {
         throw new Error(`Duplicate schema id "${id}" detected during JSON Schema conversion. Two different schemas cannot share the same id when converted together.`);
       }
-      idToSchema.set(id, entry[0]);
+      idToSchema.set(id, entry2[0]);
     }
   }
-  const makeURI = (entry) => {
+  const makeURI = (entry2) => {
     const defsSegment = ctx.target === "draft-2020-12" ? "$defs" : "definitions";
     if (ctx.external) {
-      const externalId = ctx.external.registry.get(entry[0])?.id;
+      const externalId = ctx.external.registry.get(entry2[0])?.id;
       const uriGenerator = ctx.external.uri ?? ((id2) => id2);
       if (externalId) {
         return { ref: uriGenerator(externalId) };
       }
-      const id = entry[1].defId ?? entry[1].schema.id ?? `schema${ctx.counter++}`;
-      entry[1].defId = id;
+      const id = entry2[1].defId ?? entry2[1].schema.id ?? `schema${ctx.counter++}`;
+      entry2[1].defId = id;
       return { defId: id, ref: `${uriGenerator("__shared")}#/${defsSegment}/${encodeJSONPointerSegment(id)}` };
     }
     const uriPrefix = `#`;
     const defUriPrefix = `${uriPrefix}/${defsSegment}/`;
-    if (entry[1] === root && !entry[1].schema.id) {
+    if (entry2[1] === root && !entry2[1].schema.id) {
       return { ref: uriPrefix };
     }
-    const defId = entry[1].schema.id ?? `__schema${ctx.counter++}`;
+    const defId = entry2[1].schema.id ?? `__schema${ctx.counter++}`;
     return { defId, ref: defUriPrefix + encodeJSONPointerSegment(defId) };
   };
-  const extractToDef = (entry) => {
-    if (entry[1].schema.$ref) {
+  const extractToDef = (entry2) => {
+    if (entry2[1].schema.$ref) {
       return;
     }
-    const seen = entry[1];
-    const { ref, defId } = makeURI(entry);
+    const seen = entry2[1];
+    const { ref, defId } = makeURI(entry2);
     seen.def = { ...seen.schema };
     if (defId)
       seen.defId = defId;
@@ -16146,8 +16175,8 @@ function extractDefs(ctx, schema) {
     schema2.$ref = ref;
   };
   if (ctx.cycles === "throw") {
-    for (const entry of ctx.seen.entries()) {
-      const seen = entry[1];
+    for (const entry2 of ctx.seen.entries()) {
+      const seen = entry2[1];
       if (seen.cycle) {
         throw new Error(`Cycle detected: #/${seen.cycle?.join("/")}/<root>
 
@@ -16155,31 +16184,31 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       }
     }
   }
-  for (const entry of ctx.seen.entries()) {
-    const seen = entry[1];
-    if (schema === entry[0]) {
-      extractToDef(entry);
+  for (const entry2 of ctx.seen.entries()) {
+    const seen = entry2[1];
+    if (schema === entry2[0]) {
+      extractToDef(entry2);
       continue;
     }
     if (ctx.external) {
-      const ext = ctx.external.registry.get(entry[0])?.id;
-      if (schema !== entry[0] && ext) {
-        extractToDef(entry);
+      const ext = ctx.external.registry.get(entry2[0])?.id;
+      if (schema !== entry2[0] && ext) {
+        extractToDef(entry2);
         continue;
       }
     }
-    const id = ctx.metadataRegistry.get(entry[0])?.id;
+    const id = ctx.metadataRegistry.get(entry2[0])?.id;
     if (id) {
-      extractToDef(entry);
+      extractToDef(entry2);
       continue;
     }
     if (seen.cycle) {
-      extractToDef(entry);
+      extractToDef(entry2);
       continue;
     }
     if (seen.count > 1) {
       if (ctx.reused === "ref") {
-        extractToDef(entry);
+        extractToDef(entry2);
       }
     }
   }
@@ -16361,12 +16390,12 @@ function finalize(ctx, schema) {
     });
   };
   if (!ctx.external || ctx.sharedEmitDoneFor !== ctx.external) {
-    for (const entry of [...ctx.seen.entries()].reverse()) {
-      flattenRef(entry[0]);
+    for (const entry2 of [...ctx.seen.entries()].reverse()) {
+      flattenRef(entry2[0]);
     }
     if (ctx.target !== "openapi-3.0") {
-      for (const entry of ctx.seen.entries()) {
-        compactTypeUnion(entry[1].def ?? entry[1].schema);
+      for (const entry2 of ctx.seen.entries()) {
+        compactTypeUnion(entry2[1].def ?? entry2[1].schema);
       }
     }
     for (const rewrite of ctx.deferred)
@@ -16413,8 +16442,8 @@ function finalize(ctx, schema) {
     delete result.id;
   const defs = ctx.external?.defs ?? {};
   if (!ctx.external || ctx.sharedEmitDoneFor !== ctx.external) {
-    for (const entry of ctx.seen.entries()) {
-      const seen = entry[1];
+    for (const entry2 of ctx.seen.entries()) {
+      const seen = entry2[1];
       if (seen.def && seen.defId) {
         if (seen.def.id === seen.defId)
           delete seen.def.id;
@@ -17026,9 +17055,9 @@ function stringifyKeyNames(bySchema, json2, visited) {
 var pendingRecords = /* @__PURE__ */ new WeakMap();
 function rewriteKeyNames(ctx) {
   const bySchema = /* @__PURE__ */ new Map();
-  for (const entry of ctx.seen.values()) {
-    if (entry.def && !bySchema.has(entry.schema))
-      bySchema.set(entry.schema, entry);
+  for (const entry2 of ctx.seen.values()) {
+    if (entry2.def && !bySchema.has(entry2.schema))
+      bySchema.set(entry2.schema, entry2);
   }
   const rewrites = /* @__PURE__ */ new Map();
   for (const record2 of pendingRecords.get(ctx) ?? []) {
@@ -17042,8 +17071,8 @@ function rewriteKeyNames(ctx) {
   }
   if (!rewrites.size)
     return;
-  for (const entry of ctx.seen.values()) {
-    for (const carrier of [entry.schema, entry.def]) {
+  for (const entry2 of ctx.seen.values()) {
+    for (const carrier of [entry2.schema, entry2.def]) {
       const rewritten = carrier && rewrites.get(carrier.propertyNames);
       if (rewritten)
         carrier.propertyNames = rewritten;
@@ -17237,8 +17266,8 @@ function toJSONSchema(input3, params) {
     const registry2 = input3;
     const ctx2 = initializeContext({ ...params, processors: allProcessors });
     const defs = {};
-    for (const entry of registry2._idmap.entries()) {
-      const [_, schema] = entry;
+    for (const entry2 of registry2._idmap.entries()) {
+      const [_, schema] = entry2;
       processSchema(schema, ctx2);
     }
     const schemas = {};
@@ -17248,8 +17277,8 @@ function toJSONSchema(input3, params) {
       defs
     };
     ctx2.external = external;
-    for (const entry of registry2._idmap.entries()) {
-      const [key2, schema] = entry;
+    for (const entry2 of registry2._idmap.entries()) {
+      const [key2, schema] = entry2;
       extractDefs(ctx2, schema);
       assignProp(schemas, key2, finalize(ctx2, schema));
     }
@@ -20330,7 +20359,7 @@ var input2 = (label2, value, onChange, disabled, props = {}) => h("label", null,
 var select = (label2, value, options, onChange, disabled) => h("label", null, label2, h("select", { value, disabled, onChange: (e) => onChange(e.target.value) }, ...options.map(([id, text]) => h("option", { key: id, value: id }, text))));
 var check2 = (label2, value, onChange, disabled) => h("label", { className: "ib-plot-check" }, h("input", { type: "checkbox", checked: value, disabled, onChange: (e) => onChange(e.target.checked) }), label2);
 var action = (label2, onClick, disabled) => h("button", { type: "button", className: "ib-btn", onClick, disabled }, label2);
-var num = (label2, value, onChange, disabled, min, max, step = 1) => input2(label2, value, onChange, disabled, { type: "number", min, max, step });
+var num = (label2, value, onChange, disabled, min, max, step2 = 1) => input2(label2, value, onChange, disabled, { type: "number", min, max, step: step2 });
 function BufferedEditorProperties({ spec, change, ...props }) {
   const [draft, setDraft] = (0, import_react9.useState)(spec), draftRef = (0, import_react9.useRef)(spec), pending = (0, import_react9.useRef)({}), root = (0, import_react9.useRef)(null), composing = (0, import_react9.useRef)(false);
   const [validationError, setValidationError] = (0, import_react9.useState)("");
@@ -20408,7 +20437,7 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       select("坐标尺度", settings.scale, [["linear", "线性"], ["log10", "对数（10）"]], (scale) => patch({ scale }), disabled),
       num("最小值（留空自动）", settings.min, (min) => patch({ min }), disabled, void 0, void 0, "any"),
       num("最大值（留空自动）", settings.max, (max) => patch({ max }), disabled, void 0, void 0, "any"),
-      num("主刻度间隔（留空自动）", settings.step, (step) => patch({ step }), disabled, 0, void 0, "any"),
+      num("主刻度间隔（留空自动）", settings.step, (step2) => patch({ step: step2 }), disabled, 0, void 0, "any"),
       num("次刻度数", settings.minorTicks ?? 3, (minorTicks) => patch({ minorTicks }), disabled, 0, 20),
       select("刻度方向", settings.ticks || "in", [["none", "隐藏"], ["in", "向内"], ["out", "向外"], ["both", "双向"]], (ticks2) => patch({ ticks: ticks2 }), disabled),
       select("网格", settings.grid || "none", [["none", "隐藏"], ["major", "主网格"], ["both", "主 / 次网格"]], (grid) => patch({ grid }), disabled),
@@ -20534,9 +20563,29 @@ function parsePlotCsv(source) {
 }
 var palette = ["#000000", "#0000FF", "#800020", "#008B8B", "#E08000", "#8000A0"];
 var dash = ["", "14 8", "3 6", "14 6 3 6", "14 5 3 5 3 5"];
+var CSV_CACHE_LIMIT = 12;
+var csvCache = /* @__PURE__ */ new Map();
 var number4 = (value) => value === "" || value === void 0 ? NaN : Number(value);
-var ticks = (a, b, step) => {
-  const d = step > 0 ? step : (b - a) / 5, out = [];
+function loadPlotCsv(url2) {
+  const cached2 = csvCache.get(url2);
+  if (cached2) return cached2;
+  const task = fetch(url2).then((response) => {
+    if (!response.ok) throw Error("绘图数据加载失败");
+    return response.text();
+  }).then((text) => {
+    const rows = parsePlotCsv(text);
+    csvCache.set(url2, Promise.resolve(rows));
+    return rows;
+  });
+  csvCache.set(url2, task);
+  if (csvCache.size > CSV_CACHE_LIMIT) csvCache.delete(csvCache.keys().next().value);
+  task.catch(() => {
+    if (csvCache.get(url2) === task) csvCache.delete(url2);
+  });
+  return task;
+}
+var ticks = (a, b, step2) => {
+  const d = step2 > 0 ? step2 : (b - a) / 5, out = [];
   for (let v = Math.ceil(a / d) * d; v <= b + d * 1e-3 && out.length < 100; v += d) out.push(v);
   return out;
 };
@@ -20576,19 +20625,20 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
     setSelectionBox({ x: (left - r.left) / r.width * v.width, y: (top - r.top) / r.height * v.height, w: (right - left) / r.width * v.width, h: (bottom - top) / r.height * v.height });
   }, [selected, spec, moving, rows]);
   (0, import_react10.useEffect)(() => {
-    const abort = new AbortController();
+    let alive = true;
     setRows(null);
     setError("");
-    fetch(url2, { signal: abort.signal }).then((r) => {
-      if (!r.ok) throw Error("绘图数据加载失败");
-      return r.text();
-    }).then((text2) => setRows(parsePlotCsv(text2))).catch((e) => {
-      if (e.name !== "AbortError") {
+    loadPlotCsv(url2).then((rows2) => {
+      if (alive) setRows(rows2);
+    }).catch((e) => {
+      if (alive) {
         setError(e.message);
         onError?.(e.message);
       }
     });
-    return () => abort.abort();
+    return () => {
+      alive = false;
+    };
   }, [url2]);
   const data = (0, import_react10.useMemo)(() => rows?.map((row) => row.map(number4)), [rows]);
   if (error62) return h("p", { role: "alert" }, error62);
@@ -20786,11 +20836,357 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
     const box = selectionBox, bw = Math.min(width - 16, Math.max(220, name.length * 29 + 32)), bx = Math.max(8, Math.min(width - bw - 8, box.x)), by = Math.max(8, box.y - 80);
     elements.push(h("g", { key: "selection-feedback", pointerEvents: "none", "data-selection-tooltip": true }, h("rect", { x: box.x - 6, y: box.y - 6, width: Math.max(12, box.w + 12), height: Math.max(12, box.h + 12), fill: "none", stroke: "#0B9B87", strokeWidth: 3, strokeDasharray: "10 7" }), h("rect", { x: bx, y: by, width: bw, height: 62, rx: 10, fill: "#F0FFFB", stroke: "#0B9B87", strokeWidth: 2 }), h("text", { x: bx + 16, y: by + 40, fontSize: 30, fontFamily: "Arial,Microsoft YaHei,sans-serif", fill: "#075E50" }, "已选中：" + name)));
   }
-  return h("svg", { ref: svg, viewBox: `0 0 ${width} ${height}`, width: "100%", role: "img", "aria-label": "本地操作草图，非验收图", style: { display: "block", background: spec.background, touchAction: "none" }, "data-live-preview": true, "data-sketch": "1" }, ...elements);
+  return h("svg", { ref: svg, viewBox: `0 0 ${width} ${height}`, width: "100%", role: "img", "aria-label": "本地操作草图，非验收图", style: { display: "block", background: spec.background, touchAction: "none" }, "data-live-preview": true, "data-sketch": "1", "data-layout": spec.layout.mode, "data-panels": panels.length }, ...elements);
+}
+
+// client/src/plot-progress-view.js
+var import_react11 = require("react");
+
+// src/plot/progress.js
+var PLOT_PROGRESS_VERSION = 1;
+var PLOT_PROGRESS_EVENT = "plot-progress";
+var PLOT_PROGRESS_STAGE_IDS = Object.freeze(["parse", "template", "render", "compose"]);
+var PLOT_PROGRESS_STAGE_STATUSES = Object.freeze(["idle", "running", "done", "failed"]);
+var PLOT_PROGRESS_STAGES = Object.freeze([
+  Object.freeze({ id: "parse", label: "数据表解析" }),
+  Object.freeze({ id: "template", label: "模板/脚本生成" }),
+  Object.freeze({ id: "render", label: "渲染导出" }),
+  Object.freeze({ id: "compose", label: "拼图排版" })
+]);
+var STAGE_BY_ID = new Map(PLOT_PROGRESS_STAGES.map((stage) => [stage.id, stage]));
+var STATUS_SET = new Set(PLOT_PROGRESS_STAGE_STATUSES);
+var JOB_STATUSES = /* @__PURE__ */ new Set(["idle", "running", "done", "failed"]);
+var clamp = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+var isStageId = (value) => STAGE_BY_ID.has(value);
+function overallPlotProgress(stages = []) {
+  if (!stages.length) return 0;
+  const total = stages.reduce((sum, stage) => {
+    if (stage?.status === "done") return sum + 1;
+    if (stage?.status === "failed") return sum + clamp(stage.progress);
+    return sum + clamp(stage?.progress);
+  }, 0);
+  return Number((total / stages.length).toFixed(4));
+}
+function emptyStage(id, now) {
+  const definition = STAGE_BY_ID.get(id) ?? { id, label: id };
+  return {
+    id: definition.id,
+    label: definition.label,
+    status: "idle",
+    progress: 0,
+    message: "",
+    error: null,
+    startedAt: null,
+    finishedAt: null
+  };
+}
+function normalizePlotProgress(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  if (value.workflow && typeof value.workflow === "object") return progressFromWorkflow(value.workflow);
+  const incoming = new Map(Array.isArray(value.stages) ? value.stages.filter((stage) => stage && isStageId(stage.id)).map((stage) => [stage.id, stage]) : []);
+  if (!incoming.size && value.type !== PLOT_PROGRESS_EVENT) return null;
+  const stages = PLOT_PROGRESS_STAGE_IDS.map((id) => {
+    const base2 = emptyStage(id);
+    const stage = incoming.get(id);
+    if (!stage) return base2;
+    const status = STATUS_SET.has(stage.status) ? stage.status : "idle";
+    return {
+      ...base2,
+      status,
+      progress: status === "done" ? 1 : clamp(stage.progress),
+      message: typeof stage.message === "string" ? stage.message.slice(0, 500) : "",
+      error: stage.error == null ? null : String(stage.error).slice(0, 1e3),
+      startedAt: typeof stage.startedAt === "string" ? stage.startedAt : null,
+      finishedAt: typeof stage.finishedAt === "string" ? stage.finishedAt : null
+    };
+  });
+  return {
+    type: PLOT_PROGRESS_EVENT,
+    version: PLOT_PROGRESS_VERSION,
+    jobId: value.jobId ?? null,
+    projectId: value.projectId ?? null,
+    recordId: value.recordId ?? null,
+    status: JOB_STATUSES.has(value.status) ? value.status : "running",
+    stage: isStageId(value.stage) ? value.stage : stages.find((stage) => stage.status === "running")?.id ?? null,
+    progress: overallPlotProgress(stages),
+    stages,
+    message: typeof value.message === "string" ? value.message.slice(0, 500) : "",
+    error: value.error == null ? null : String(value.error).slice(0, 1e3),
+    updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : null,
+    fallback: value.fallback === true
+  };
+}
+function progressFromWorkflow(workflow) {
+  if (!workflow || typeof workflow !== "object") return null;
+  const explicit = workflow.plotProgress;
+  if (explicit && explicit.type === PLOT_PROGRESS_EVENT) return normalizePlotProgress(explicit);
+  const status = workflow.status;
+  const stageText = String(workflow.stage || workflow.error || "");
+  const parse3 = emptyStage("parse"), template = emptyStage("template"), render = emptyStage("render"), compose = emptyStage("compose");
+  let jobStatus = "running", active = null;
+  if (status === "analyzing") {
+    Object.assign(parse3, { status: "running", progress: 0.35, message: stageText || "正在解析数据表" });
+    active = "parse";
+  } else if (status === "inspected") {
+    return null;
+  } else if (status === "recommending") {
+    Object.assign(parse3, { status: "done", progress: 1 });
+    Object.assign(template, { status: "running", progress: 0.4, message: stageText || "AI 正在推荐图样式" });
+    active = "template";
+  } else if (status === "recommended") {
+    return null;
+  } else if (status === "generating" || status === "saving") {
+    Object.assign(parse3, { status: "done", progress: 1 });
+    Object.assign(template, { status: "done", progress: 1 });
+    Object.assign(render, { status: "running", progress: status === "saving" ? 0.72 : 0.45, message: stageText || "Origin 正在渲染" });
+    if (status === "saving") Object.assign(compose, { status: "running", progress: 0.25, message: "正在回写并保存 Origin 工程" });
+    active = "render";
+  } else if (status === "failed") {
+    const failedParse = /识别|解析|数据/.test(stageText), failedTemplate = /推荐|样式|模板|脚本/.test(stageText);
+    if (failedParse) Object.assign(parse3, { status: "failed", progress: 0.2, error: workflow.error || stageText });
+    else {
+      Object.assign(parse3, { status: "done", progress: 1 });
+      if (failedTemplate) Object.assign(template, { status: "failed", progress: 0.2, error: workflow.error || stageText });
+      else {
+        Object.assign(template, { status: "done", progress: 1 });
+        Object.assign(render, { status: "failed", progress: 0.2, error: workflow.error || stageText });
+      }
+    }
+    jobStatus = "failed";
+    active = parse3.status === "failed" ? "parse" : template.status === "failed" ? "template" : "render";
+  } else {
+    return null;
+  }
+  const stages = [parse3, template, render, compose];
+  return {
+    type: PLOT_PROGRESS_EVENT,
+    version: PLOT_PROGRESS_VERSION,
+    jobId: workflow.operation ?? null,
+    projectId: null,
+    recordId: null,
+    status: jobStatus,
+    stage: active,
+    progress: overallPlotProgress(stages),
+    stages,
+    message: stageText,
+    error: workflow.error ?? null,
+    updatedAt: null,
+    fallback: true
+  };
+}
+
+// client/src/plot-progress-view.js
+function PlotStageProgress({ progress = null, source = null, compact = false, className = "" }) {
+  const resolvedSource = source ?? (typeof progress?.read === "function" && typeof progress?.subscribe === "function" ? progress : null);
+  const [sourceSnapshot, setSourceSnapshot] = (0, import_react11.useState)(() => resolvedSource ? normalizePlotProgress(resolvedSource.read()) : null);
+  (0, import_react11.useEffect)(() => {
+    if (!resolvedSource) return void 0;
+    const update = () => setSourceSnapshot(normalizePlotProgress(resolvedSource.read()));
+    update();
+    return typeof resolvedSource.subscribe === "function" ? resolvedSource.subscribe(update) : void 0;
+  }, [resolvedSource]);
+  const snapshot = resolvedSource ? sourceSnapshot : normalizePlotProgress(progress);
+  if (!snapshot) return null;
+  const percent = Math.round(snapshot.progress * 100);
+  const active = snapshot.stages.find((stage) => stage.status === "running") ?? snapshot.stages.find((stage) => stage.status === "failed");
+  const label2 = snapshot.status === "failed" ? "绘图失败" : snapshot.status === "done" ? "绘图完成" : active?.label ?? "绘图任务";
+  return h(
+    "section",
+    {
+      className: `ib-plot-progress-card ${className}`.trim(),
+      "data-compact": compact ? "true" : void 0,
+      "data-status": snapshot.status,
+      "aria-label": "绘图阶段进度",
+      "aria-live": "polite"
+    },
+    h(
+      "div",
+      { className: "ib-plot-progress-head" },
+      h("b", null, label2),
+      h("span", null, `${percent}%`)
+    ),
+    h("div", { className: "ib-plot-progress-bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": percent }, h("i", { style: { width: `${percent}%` } })),
+    !compact && snapshot.message ? h("div", { className: "ib-plot-progress-message" }, snapshot.message) : null,
+    !compact && snapshot.error ? h("div", { className: "ib-plot-progress-message", role: "alert" }, snapshot.error) : null,
+    h("ol", { className: "ib-plot-progress-stages" }, ...snapshot.stages.map((stage) => h(
+      "li",
+      { key: stage.id, className: "ib-plot-progress-stage", "data-status": stage.status },
+      h("i", { "aria-hidden": true }, stage.status === "done" ? "✓" : stage.status === "failed" ? "!" : ""),
+      h("b", null, stage.label),
+      h("span", { title: stage.message }, stage.message || (stage.status === "idle" ? "等待" : stage.status === "running" ? "进行中" : stage.status === "done" ? "已完成" : stage.error || "失败")),
+      h("small", null, stage.status === "idle" ? "" : `${Math.round((stage.status === "done" ? 1 : stage.progress) * 100)}%`)
+    )))
+  );
+}
+
+// client/src/plot-startup-diagnostics.js
+var import_react12 = require("react");
+var STARTUP_CACHE = /* @__PURE__ */ new Map();
+var CACHE_TTL_MS = 5 * 60 * 1e3;
+var STATUS_TEXT = { ready: "就绪", degraded: "部分可用", blocked: "不可用", unknown: "未检查" };
+var BRIDGE_TEXT = { ready: "已连接", not_running: "未启动", port_occupied: "端口被占用", auth_failed: "认证失败", unhealthy: "连接异常", unknown: "未知" };
+function withTimeout(promise2, timeoutMs) {
+  if (!(timeoutMs > 0)) return promise2;
+  let timer;
+  return Promise.race([
+    promise2,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("启动诊断超时")), timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+function normalizeStartupDiagnostics(result, { projectId = null, source = "diagnostics" } = {}) {
+  const report = result?.report ?? result;
+  if (report?.diagnostic) return normalizeStartupDiagnostics(report.diagnostic, { projectId, source: "diagnostics" });
+  if (report && ["ready", "degraded", "blocked"].includes(report.status)) {
+    return {
+      projectId,
+      source,
+      status: report.status,
+      ok: report.ok === true,
+      summary: String(report.summary ?? STATUS_TEXT[report.status] ?? "Origin 环境检查完成"),
+      primaryIssue: report.primaryIssue ?? null,
+      issues: Array.isArray(report.issues) ? report.issues : [],
+      suggestions: Array.isArray(report.suggestions) ? report.suggestions.filter(Boolean).slice(0, 6) : [],
+      checkedAt: report.checkedAt ?? null,
+      origin: report.origin ?? null,
+      python: report.python ?? null,
+      bridge: report.bridge ?? null
+    };
+  }
+  if (report && typeof report.connected === "boolean") {
+    const ready = report.connected === true;
+    const blocked = report.connected === false && report.busy !== true;
+    const status = ready ? "ready" : blocked ? "blocked" : "degraded";
+    return {
+      projectId,
+      source: "connection",
+      status,
+      ok: ready,
+      summary: ready ? `Origin 已连接${report.bridgeVersion ? ` · 桥接 ${report.bridgeVersion}` : ""}` : report.busy ? "Origin 正在执行绘图任务，连接状态暂时无法确认" : `Origin 未连接${report.error ? `：${report.error}` : ""}`,
+      primaryIssue: null,
+      issues: [],
+      suggestions: ready ? [] : report.busy ? ["等待当前绘图任务结束后重新检测。"] : ["打开 Origin 2025b 并启动 GUI 桥接服务，然后重新检测。"],
+      checkedAt: report.checkedAt ?? null,
+      origin: null,
+      python: null,
+      bridge: { state: ready ? "ready" : "unknown", bridgeVersion: report.bridgeVersion ?? null }
+    };
+  }
+  return {
+    projectId,
+    source,
+    status: "unknown",
+    ok: false,
+    summary: report?.error ? `启动诊断未完成：${report.error}` : "尚未获得 Origin 环境状态",
+    primaryIssue: null,
+    issues: [],
+    suggestions: ["稍后重新检测；若持续失败，请查看诊断与更新中的详细报告。"],
+    checkedAt: report?.checkedAt ?? null,
+    origin: null,
+    python: null,
+    bridge: null
+  };
+}
+async function loadPlotStartupDiagnostics({
+  call,
+  projectId,
+  trigger = "startup",
+  timeoutMs = 15e3,
+  invoke = null,
+  useCache = true
+} = {}) {
+  const cacheKey = `${projectId ?? ""}:${trigger}`;
+  if (useCache && STARTUP_CACHE.has(cacheKey)) {
+    const cached2 = STARTUP_CACHE.get(cacheKey);
+    if (Date.now() - cached2.time < CACHE_TTL_MS) return cached2.report;
+  }
+  const invokeCall = typeof invoke === "function" ? invoke : call;
+  if (typeof invokeCall !== "function") return normalizeStartupDiagnostics(null, { projectId, source: "unavailable" });
+  const request = (method, args) => withTimeout(Promise.resolve().then(() => invokeCall(method, args)), timeoutMs);
+  try {
+    const report = await request("plot_origin_diagnostics", { request: { projectId, trigger } });
+    const normalized = normalizeStartupDiagnostics(report, { projectId, source: "diagnostics" });
+    if (normalized.status !== "unknown") {
+      if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+      return normalized;
+    }
+  } catch {
+  }
+  try {
+    const connection = await request("plot_origin_connection", { request: { projectId, diagnostic: true } });
+    const normalized = normalizeStartupDiagnostics(connection, { projectId, source: "connection" });
+    if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+    return normalized;
+  } catch (reason) {
+    const normalized = normalizeStartupDiagnostics({ error: String(reason?.message ?? reason) }, { projectId, source: "error" });
+    if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+    return normalized;
+  }
+}
+function originLabel(report) {
+  const product = report.origin?.product;
+  const bridge = report.bridge?.state;
+  if (!product && !bridge) return "";
+  return [product ? `Origin ${product}` : "Origin", bridge ? `MCP ${BRIDGE_TEXT[bridge] ?? bridge}` : ""].filter(Boolean).join(" · ");
+}
+function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDiagnostics, onOpenDiagnostics = null, onRetry = null, guideTarget = null }) {
+  const [state2, setState] = (0, import_react12.useState)({ pending: true, report: null });
+  const [dismissed, setDismissed] = (0, import_react12.useState)(false);
+  const request = (0, import_react12.useRef)(0);
+  const run = async ({ force = false } = {}) => {
+    const id = ++request.current;
+    setState((previous) => ({ pending: true, report: previous.report }));
+    const report2 = await load2({ call, projectId, trigger: force ? "retry" : "startup", useCache: !force });
+    if (id !== request.current) return;
+    setState({ pending: false, report: report2 });
+    onRetry?.(report2);
+  };
+  (0, import_react12.useEffect)(() => {
+    setDismissed(false);
+    void run();
+    return () => {
+      request.current += 1;
+    };
+  }, [call, projectId]);
+  if (dismissed) return null;
+  const report = state2.report;
+  if (state2.pending && !report) {
+    return h(
+      "div",
+      { className: "ib-plot-startup-check", "data-status": "pending", role: "status", "data-plot-guide": guideTarget || void 0 },
+      h("span", { className: "ib-plot-startup-icon", "aria-hidden": true }, "…"),
+      h("div", { className: "ib-plot-startup-body" }, h("strong", null, "正在检查 Origin 与 MCP 环境"), h("p", null, "检测在后台进行，不会启动 Origin，也不会阻塞绘图操作。"))
+    );
+  }
+  if (!report) return null;
+  const status = report.status ?? "unknown";
+  const label2 = STATUS_TEXT[status] ?? status;
+  const details = originLabel(report);
+  return h(
+    "div",
+    { className: "ib-plot-startup-check", "data-status": status, role: "status", "aria-live": "polite", "data-plot-guide": guideTarget || void 0 },
+    h("span", { className: "ib-plot-startup-icon", "aria-hidden": true }, status === "ready" ? "✓" : status === "degraded" ? "!" : "×"),
+    h(
+      "div",
+      { className: "ib-plot-startup-body" },
+      h("strong", null, `Origin / MCP：${label2}`),
+      h("p", null, report.summary),
+      details ? h("p", null, details) : null,
+      report.suggestions?.length ? h("ul", { className: "ib-plot-startup-suggestions" }, ...report.suggestions.slice(0, 4).map((text, index2) => h("li", { key: `${index2}:${text}` }, text))) : null,
+      h(
+        "div",
+        { className: "ib-plot-startup-actions" },
+        h("button", { type: "button", className: "ib-btn", disabled: state2.pending, onClick: () => void run({ force: true }) }, state2.pending ? "检测中…" : "重新检测"),
+        onOpenDiagnostics ? h("button", { type: "button", className: "ib-btn", onClick: onOpenDiagnostics }, "查看诊断与更新") : null,
+        status === "ready" ? h("button", { type: "button", className: "ib-btn", onClick: () => setDismissed(true) }, "收起") : null
+      )
+    )
+  );
 }
 
 // client/src/plot-native-scene.js
-var import_react11 = require("react");
+var import_react13 = require("react");
 var numeric = (value) => value !== null && /^[\d\s.,eE+\-%]+$/.test(value);
 var safeTransform = (value) => value && /^(?:\s*(?:matrix|translate|scale|rotate|skewX|skewY)\s*\([\d\s.,eE+\-]+\)\s*)+$/.test(value);
 function typography(node2) {
@@ -20880,8 +21276,8 @@ function originHitGeometry(source) {
   return shapes;
 }
 function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change, disabled, panelEditing = true }) {
-  const [shapes, setShapes] = (0, import_react11.useState)([]), drag = (0, import_react11.useRef)(null), [ghost, setGhost] = (0, import_react11.useState)(null), root = (0, import_react11.useRef)(null), [bounds2, setBounds] = (0, import_react11.useState)(null);
-  (0, import_react11.useLayoutEffect)(() => {
+  const [shapes, setShapes] = (0, import_react13.useState)([]), drag = (0, import_react13.useRef)(null), [ghost, setGhost] = (0, import_react13.useState)(null), root = (0, import_react13.useRef)(null), [bounds2, setBounds] = (0, import_react13.useState)(null);
+  (0, import_react13.useLayoutEffect)(() => {
     const node2 = root.current;
     if (!node2) return;
     const all = [...node2.querySelectorAll("[data-native-key]")].filter((n) => n.getAttribute("data-native-key") === selected).map((n) => inkRect(n));
@@ -20892,7 +21288,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
     const r = node2.getBoundingClientRect();
     setBounds({ x: (Math.min(...all.map((b) => b.left)) - r.left) / r.width, y: (Math.min(...all.map((b) => b.top)) - r.top) / r.height, width: (Math.max(...all.map((b) => b.right)) - Math.min(...all.map((b) => b.left))) / r.width, height: (Math.max(...all.map((b) => b.bottom)) - Math.min(...all.map((b) => b.top))) / r.height });
   }, [selected, shapes, scene]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     const abort = new AbortController();
     setShapes([]);
     setBounds(null);
@@ -21027,7 +21423,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
   );
 }
 function PanelHandles({ spec, scene, change, onSelect, disabled }) {
-  const drag = (0, import_react11.useRef)(null), [moving, setMoving] = (0, import_react11.useState)(null), frames = spec.layout.panels.length ? spec.layout.panels : scene.panelGeometry || [];
+  const drag = (0, import_react13.useRef)(null), [moving, setMoving] = (0, import_react13.useState)(null), frames = spec.layout.panels.length ? spec.layout.panels : scene.panelGeometry || [];
   const native = (index2) => scene.layers.find((row) => row.index === index2);
   const begin = (e, panel, resize) => {
     if (disabled) return;
@@ -21062,7 +21458,7 @@ function PanelHandles({ spec, scene, change, onSelect, disabled }) {
 }
 
 // client/src/plot-image-editor.js
-var import_react12 = require("react");
+var import_react14 = require("react");
 
 // src/plot/image.js
 var file3 = external_exports.object({ path: external_exports.string(), fileName: external_exports.string(), byteLength: external_exports.number().nonnegative(), sha256: external_exports.string() });
@@ -21089,13 +21485,13 @@ var imageRecordSchema = external_exports.object({
 // client/src/plot-image-editor.js
 var imageArtifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(row.image.saved.preview.sha256)}`;
 var equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+var clamp2 = (n, a, b) => Math.max(a, Math.min(b, n));
 var button = (label2, onClick, disabled = false, props = {}) => h("button", { type: "button", className: "ib-btn", onClick, disabled, ...props }, label2);
-function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
-  const image = row.image, [spec, setSpec] = (0, import_react12.useState)(image.spec), [history, setHistory] = (0, import_react12.useState)([]), [future, setFuture] = (0, import_react12.useState)([]), [cropping, setCropping] = (0, import_react12.useState)(false), [busy, setBusy] = (0, import_react12.useState)(false), [error62, setError] = (0, import_react12.useState)(""), [source, setSource] = (0, import_react12.useState)(null), [loadKey, setLoadKey] = (0, import_react12.useState)(0);
-  const canvas = (0, import_react12.useRef)(null), stage = (0, import_react12.useRef)(null), cropStage = (0, import_react12.useRef)(null), drag = (0, import_react12.useRef)(null), specRef = (0, import_react12.useRef)(spec), saving = (0, import_react12.useRef)(false), [stageSize, setStageSize] = (0, import_react12.useState)({ width: 600, height: 400 });
+function ImageEntryEditor({ row, projectId, call, onOpenGuide = null, onSaved, onClose }) {
+  const image = row.image, [spec, setSpec] = (0, import_react14.useState)(image.spec), [history, setHistory] = (0, import_react14.useState)([]), [future, setFuture] = (0, import_react14.useState)([]), [cropping, setCropping] = (0, import_react14.useState)(false), [busy, setBusy] = (0, import_react14.useState)(false), [error62, setError] = (0, import_react14.useState)(""), [source, setSource] = (0, import_react14.useState)(null), [loadKey, setLoadKey] = (0, import_react14.useState)(0);
+  const canvas = (0, import_react14.useRef)(null), stage = (0, import_react14.useRef)(null), cropStage = (0, import_react14.useRef)(null), drag = (0, import_react14.useRef)(null), specRef = (0, import_react14.useRef)(spec), saving = (0, import_react14.useRef)(false), [stageSize, setStageSize] = (0, import_react14.useState)({ width: 600, height: 400 });
   specRef.current = spec;
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     const node2 = stage.current;
     const fit = () => setStageSize({ width: node2.clientWidth, height: node2.clientHeight });
     fit();
@@ -21104,7 +21500,7 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     return () => observer.disconnect();
   }, []);
   const sourceUrl = imageArtifact(projectId, row, "image-source");
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     let alive = true;
     const node2 = new Image();
     setSource(null);
@@ -21121,7 +21517,7 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
       node2.onerror = null;
     };
   }, [sourceUrl, loadKey]);
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     if (!source || cropping || !canvas.current) return;
     const { x, y, w, h: h2 } = spec.crop, fullW = image.width, fullH = image.height;
     const round = (n) => {
@@ -21154,9 +21550,9 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     if (!equal(specRef.current, image.spec) && !window.confirm("放弃尚未保存的图片修改？")) return;
     onClose();
   };
-  const closeRef = (0, import_react12.useRef)(close);
+  const closeRef = (0, import_react14.useRef)(close);
   closeRef.current = close;
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     const key2 = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -21197,15 +21593,15 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     let left = c.x, top = c.y, right = c.x + c.w, bottom = c.y + c.h;
     const minW = 1 / image.width, minH = 1 / image.height;
     if (d.kind === "move") {
-      left = clamp(c.x + dx, 0, 1 - c.w);
-      top = clamp(c.y + dy, 0, 1 - c.h);
+      left = clamp2(c.x + dx, 0, 1 - c.w);
+      top = clamp2(c.y + dy, 0, 1 - c.h);
       right = left + c.w;
       bottom = top + c.h;
     } else {
-      if (d.kind.includes("w")) left = clamp(c.x + dx, 0, right - minW);
-      if (d.kind.includes("e")) right = clamp(c.x + c.w + dx, left + minW, 1);
-      if (d.kind.includes("n")) top = clamp(c.y + dy, 0, bottom - minH);
-      if (d.kind.includes("s")) bottom = clamp(c.y + c.h + dy, top + minH, 1);
+      if (d.kind.includes("w")) left = clamp2(c.x + dx, 0, right - minW);
+      if (d.kind.includes("e")) right = clamp2(c.x + c.w + dx, left + minW, 1);
+      if (d.kind.includes("n")) top = clamp2(c.y + dy, 0, bottom - minH);
+      if (d.kind.includes("s")) bottom = clamp2(c.y + c.h + dy, top + minH, 1);
     }
     const next = { ...d.initial, crop: { x: left, y: top, w: right - left, h: bottom - top } };
     specRef.current = next;
@@ -21231,10 +21627,10 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     if (!Number.isFinite(value)) return;
     const c = { ...pixels2 };
     c[key2] = Math.round(value);
-    c.x = clamp(c.x, 0, image.width - 1);
-    c.y = clamp(c.y, 0, image.height - 1);
-    c.w = clamp(c.w, 1, image.width - c.x);
-    c.h = clamp(c.h, 1, image.height - c.y);
+    c.x = clamp2(c.x, 0, image.width - 1);
+    c.y = clamp2(c.y, 0, image.height - 1);
+    c.w = clamp2(c.w, 1, image.width - c.x);
+    c.h = clamp2(c.h, 1, image.height - c.y);
     edit({ crop: { x: c.x / image.width, y: c.y / image.height, w: c.w / image.width, h: c.h / image.height } });
   };
   return h("div", { className: "ib-plot-backdrop" }, h(
@@ -21249,10 +21645,10 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
       setHistory((old) => [...old, spec]);
       setSpec(future[0]);
       setFuture((old) => old.slice(1));
-    }, busy || !future.length), button(cropping ? "完成裁剪" : "裁剪", () => setCropping((v) => !v), busy || !source, { "aria-pressed": cropping }), button("向左旋转 90°", () => {
+    }, busy || !future.length), button(cropping ? "完成裁剪" : "裁剪", () => setCropping((v) => !v), busy || !source, { "aria-pressed": cropping, "data-plot-guide": "image-crop" }), button("向左旋转 90°", () => {
       setCropping(false);
       edit({ rotation: (spec.rotation + 270) % 360 });
-    }, busy), button("向右旋转 90°", () => {
+    }, busy, { "data-plot-guide": "image-transform" }), button("向右旋转 90°", () => {
       setCropping(false);
       edit({ rotation: (spec.rotation + 90) % 360 });
     }, busy), button("水平翻转", () => {
@@ -21264,7 +21660,7 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     }, busy, { "aria-pressed": spec[verticalKey] }), button("恢复原图", () => {
       edit(imageEditSchema.parse({}));
       setCropping(false);
-    }, busy)),
+    }, busy), button("指引", () => onOpenGuide?.("image"), busy)),
     image.warning ? h("p", { className: "ib-plot-native-warning" }, image.warning) : null,
     h(
       "div",
@@ -21283,12 +21679,12 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     }, busy) : null, button("下载当前已保存图片", () => {
       setError("");
       void downloadVerifiedBinary(imageArtifact(projectId, row, "image-export"), { silentCancel: true }).catch((e) => setError(e.message));
-    }, busy), button(busy ? "正在保存…" : "保存图片", () => void save(), busy || !source || !valid, { "data-primary": true }))
+    }, busy), button(busy ? "正在保存…" : "保存图片", () => void save(), busy || !source || !valid, { "data-primary": true, "data-plot-guide": "image-save" }))
   ));
 }
 
 // client/src/plot-layout-editor.js
-var import_react13 = require("react");
+var import_react16 = require("react");
 var import_react_dom2 = require("react-dom");
 
 // src/plot/layout.js
@@ -21455,14 +21851,647 @@ function snapMove(doc, object2, x, y, excluded = []) {
   return { x: snap(x, object2.w, targetsX), y: snap(y, object2.h, targetsY) };
 }
 
+// client/src/plot-output-panel.js
+var import_react15 = require("react");
+
+// src/plot/presets.js
+var journalPresetSchema = external_exports.object({
+  id: external_exports.string().regex(/^[a-z0-9][a-z0-9-]{1,60}$/),
+  name: external_exports.string().min(1).max(80),
+  journal: external_exports.string().min(1).max(80),
+  category: external_exports.enum(["single", "double"]),
+  description: external_exports.string().min(1).max(240),
+  widthCm: external_exports.number().min(4).max(30),
+  heightCm: external_exports.number().min(4).max(30),
+  marginMm: external_exports.number().min(0).max(30),
+  fontFamily: external_exports.enum(fonts),
+  fontSize: external_exports.number().int().min(6).max(72),
+  titleSize: external_exports.number().int().min(8).max(80),
+  exportDpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]),
+  exportFormats: external_exports.array(external_exports.enum(["png", "svg", "pdf", "tiff", "opju"])).min(1).max(5)
+}).strict();
+var rawPresets = [
+  {
+    id: "nature-single",
+    name: "Nature 单栏",
+    journal: "Nature",
+    category: "single",
+    description: "单栏正文图，窄幅画布，适合一个主图或少量系列。",
+    widthCm: 8.9,
+    heightCm: 6.5,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 600,
+    exportFormats: ["png", "pdf", "svg", "opju"]
+  },
+  {
+    id: "nature-double",
+    name: "Nature 双栏",
+    journal: "Nature",
+    category: "double",
+    description: "跨双栏图，适合多系列或多面板组合。",
+    widthCm: 18.3,
+    heightCm: 12,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 600,
+    exportFormats: ["png", "pdf", "svg", "opju"]
+  },
+  {
+    id: "science-single",
+    name: "Science 单栏",
+    journal: "Science",
+    category: "single",
+    description: "紧凑单栏，字号较小，适合信息密度较高的主图。",
+    widthCm: 5.5,
+    heightCm: 4.5,
+    marginMm: 1,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 600,
+    exportFormats: ["png", "pdf", "svg", "opju"]
+  },
+  {
+    id: "science-double",
+    name: "Science 双栏",
+    journal: "Science",
+    category: "double",
+    description: "双栏宽度，兼顾多系列与可读性。",
+    widthCm: 12,
+    heightCm: 9,
+    marginMm: 1,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 600,
+    exportFormats: ["png", "pdf", "svg", "opju"]
+  },
+  {
+    id: "acs-single",
+    name: "ACS 单栏",
+    journal: "ACS",
+    category: "single",
+    description: "ACS 常见单栏宽度，适合化学类主图。",
+    widthCm: 8.25,
+    heightCm: 6.35,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 300,
+    exportFormats: ["png", "pdf", "svg", "opju"]
+  },
+  {
+    id: "acs-double",
+    name: "ACS 双栏",
+    journal: "ACS",
+    category: "double",
+    description: "ACS 双栏宽度，适合组合系列或并排面板。",
+    widthCm: 17.78,
+    heightCm: 12.7,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 300,
+    exportFormats: ["png", "pdf", "svg", "opju"]
+  },
+  {
+    id: "cell-single",
+    name: "Cell 单栏",
+    journal: "Cell",
+    category: "single",
+    description: "Cell 常见单栏尺寸，偏方形画布。",
+    widthCm: 8.5,
+    heightCm: 6.5,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 300,
+    exportFormats: ["png", "pdf", "svg", "opju"]
+  },
+  {
+    id: "cell-double",
+    name: "Cell 双栏",
+    journal: "Cell",
+    category: "double",
+    description: "Cell 双栏宽度，适合多面板纵向或横向组合。",
+    widthCm: 17.5,
+    heightCm: 12,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 300,
+    exportFormats: ["png", "pdf", "svg", "opju"]
+  }
+];
+var JOURNAL_PRESETS = Object.freeze(rawPresets.map((preset) => Object.freeze(journalPresetSchema.parse(preset))));
+function applyJournalPreset(preset, spec) {
+  const parsed = journalPresetSchema.parse(preset);
+  const current = plotSpecSchema.parse(spec);
+  const specPatch = {
+    widthCm: parsed.widthCm,
+    heightCm: parsed.heightCm,
+    fontFamily: parsed.fontFamily,
+    fontSize: parsed.fontSize,
+    titleSize: parsed.titleSize,
+    pageFit: parsed.marginMm > 0 ? "border" : "tight"
+  };
+  return {
+    preset: parsed,
+    specPatch,
+    exportSettings: { dpi: parsed.exportDpi, formats: [...parsed.exportFormats] },
+    notes: [
+      `画布 ${parsed.widthCm} × ${parsed.heightCm} cm，边距 ${parsed.marginMm} mm。`,
+      "当前 FigureSpec 用 pageFit 近似保留边距；最终页面边界以 Origin 导出为准。"
+    ]
+  };
+}
+
+// src/plot/export.js
+var EXPORT_DPI_OPTIONS = Object.freeze([150, 300, 600]);
+var EXPORT_FORMATS = Object.freeze({
+  png: Object.freeze({
+    id: "png",
+    label: "PNG",
+    extension: "png",
+    mime: "image/png",
+    raster: true,
+    vector: false,
+    kinds: Object.freeze({ figure: true, layout: true, image: true }),
+    note: "位图格式；当前单图 Origin 导出宽度约 1800 px，版面按所选 DPI 渲染。"
+  }),
+  svg: Object.freeze({
+    id: "svg",
+    label: "SVG",
+    extension: "svg",
+    mime: "image/svg+xml",
+    raster: false,
+    vector: true,
+    kinds: Object.freeze({ figure: true, layout: false, image: false }),
+    note: "矢量格式，适合排版；字体是否转曲或嵌入取决于 Origin 导出设置。"
+  }),
+  pdf: Object.freeze({
+    id: "pdf",
+    label: "PDF",
+    extension: "pdf",
+    mime: "application/pdf",
+    raster: false,
+    vector: true,
+    kinds: Object.freeze({ figure: true, layout: true, image: false }),
+    note: "通常保留矢量；投稿前仍需核验字体嵌入与页面尺寸。"
+  }),
+  tiff: Object.freeze({
+    id: "tiff",
+    label: "TIFF",
+    extension: "tiff",
+    mime: "image/tiff",
+    raster: true,
+    vector: false,
+    kinds: Object.freeze({ figure: false, layout: true, image: false }),
+    note: "TIFF 必须位图渲染，文件较大；当前单图流程未生成 TIFF，多面板版面支持 150/300/600 dpi。"
+  }),
+  opju: Object.freeze({
+    id: "opju",
+    label: "Origin 工程",
+    extension: "opju",
+    mime: "application/octet-stream",
+    raster: false,
+    vector: false,
+    kinds: Object.freeze({ figure: true, layout: false, image: false }),
+    note: "可重新编辑的 Origin 工程，不是通用图片格式；适合版本留档和后续精修。"
+  })
+});
+var EXPORT_FORMAT_IDS = Object.freeze(Object.keys(EXPORT_FORMATS));
+var FORMAT_SET = new Set(EXPORT_FORMAT_IDS);
+var exportSettingsSchema = external_exports.object({
+  dpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]).default(300),
+  formats: external_exports.array(external_exports.enum(EXPORT_FORMAT_IDS)).min(1).max(EXPORT_FORMAT_IDS.length)
+}).strict();
+var DEFAULT_EXPORT_SETTINGS = Object.freeze({
+  figure: Object.freeze({ dpi: 300, formats: Object.freeze(["png", "pdf", "svg"]) }),
+  layout: Object.freeze({ dpi: 300, formats: Object.freeze(["png", "pdf", "tiff"]) }),
+  image: Object.freeze({ dpi: 300, formats: Object.freeze(["png"]) })
+});
+function defaultExportSettings(kind = "figure") {
+  const value = DEFAULT_EXPORT_SETTINGS[kind] ?? DEFAULT_EXPORT_SETTINGS.figure;
+  return { dpi: value.dpi, formats: [...value.formats] };
+}
+function normalizeExportSettings(settings, { kind = "figure" } = {}) {
+  const fallback = defaultExportSettings(kind);
+  const dpi = EXPORT_DPI_OPTIONS.includes(settings?.dpi) ? settings.dpi : fallback.dpi;
+  const requested = Array.isArray(settings?.formats) ? settings.formats : fallback.formats;
+  const formats = [...new Set(requested.filter((id) => FORMAT_SET.has(id)))];
+  return { dpi, formats };
+}
+function exportFormatAvailability(kind = "figure") {
+  return EXPORT_FORMAT_IDS.map((id) => {
+    const format = EXPORT_FORMATS[id];
+    const available = format.kinds[kind] === true;
+    return { ...format, available, reason: available ? null : `${format.label} 当前不支持 ${kind === "figure" ? "单图" : kind === "layout" ? "多面板版面" : "图片"}导出。` };
+  });
+}
+function validateExportSettings(settings, { kind = "figure" } = {}) {
+  const fallback = defaultExportSettings(kind);
+  const errors = [];
+  const warnings = [];
+  const dpi = settings?.dpi;
+  const formats = Array.isArray(settings?.formats) ? [...new Set(settings.formats)] : [];
+  if (!EXPORT_DPI_OPTIONS.includes(dpi)) errors.push(`DPI 必须是 ${EXPORT_DPI_OPTIONS.join("/")} 之一。`);
+  if (!formats.length) errors.push("至少选择一种导出格式。");
+  for (const id of formats) {
+    const format = EXPORT_FORMATS[id];
+    if (!format) errors.push(`未知导出格式：${id}`);
+    else if (!format.kinds[kind]) errors.push(`${format.label} 当前不支持${kind === "figure" ? "单图" : kind === "layout" ? "多面板版面" : "图片"}导出。`);
+  }
+  if (kind === "figure") warnings.push("单图 Origin 渲染当前固定约 1800 px 宽；DPI 作为投稿偏好记录，不改变已生成文件。");
+  if (kind === "layout") warnings.push("版面 DPI 在下次保存版面时生效；已有版本不会被重写。");
+  if (formats.includes("tiff")) warnings.push(EXPORT_FORMATS.tiff.note);
+  if (formats.includes("svg")) warnings.push(EXPORT_FORMATS.svg.note);
+  return {
+    ok: errors.length === 0,
+    settings: { dpi: EXPORT_DPI_OPTIONS.includes(dpi) ? dpi : fallback.dpi, formats },
+    errors,
+    warnings: [...new Set(warnings)],
+    formats: exportFormatAvailability(kind).map((format) => ({ ...format, selected: formats.includes(format.id) }))
+  };
+}
+function formatFileSize(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value < 0) return "—";
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1024 / 1024).toFixed(2)} MB`;
+}
+
+// src/plot/artifacts.js
+var FIGURE_SLOTS = Object.freeze([
+  { slot: "preview", label: "预览图", savedSlot: "preview", draftSlot: "draft-preview" },
+  { slot: "svg", label: "矢量图", savedSlot: "scene", draftSlot: "draft-scene" },
+  { slot: "pdf", label: "PDF", savedSlot: "pdf", draftSlot: "draft-pdf" },
+  { slot: "origin", label: "Origin 工程", savedSlot: "origin", draftSlot: "draft-origin" },
+  { slot: "localPreview", label: "本地目标预览", savedSlot: "local-preview", draftSlot: "draft-local-preview" }
+]);
+var LAYOUT_SLOTS = Object.freeze([
+  { slot: "preview", label: "版面预览", savedSlot: "preview" },
+  { slot: "png", label: "版面 PNG", savedSlot: "layout-png" },
+  { slot: "pdf", label: "版面 PDF", savedSlot: "pdf" },
+  { slot: "tiff", label: "版面 TIFF", savedSlot: "layout-tiff" }
+]);
+var IMAGE_SLOTS = Object.freeze([
+  { slot: "raw", label: "原始图片", savedSlot: "raw" },
+  { slot: "originalPreview", label: "导入预览", savedSlot: "image-source" },
+  { slot: "preview", label: "编辑预览", savedSlot: "preview" },
+  { slot: "image", label: "导出图片", savedSlot: "image-export" }
+]);
+function extensionOf(fileName = "", fallback = "png") {
+  const match = /\.([a-z0-9]+)$/i.exec(String(fileName));
+  return (match?.[1] ?? fallback).toLowerCase();
+}
+function formatIdForFile(file5, fallback = "png") {
+  const extension = extensionOf(file5?.fileName, fallback);
+  return extension === "tif" ? "tiff" : extension;
+}
+function imageMime(extension) {
+  return { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", tiff: "image/tiff", bmp: "image/bmp", gif: "image/gif" }[extension] ?? "application/octet-stream";
+}
+function fileDescriptor(kind, spec, file5, { current, draft, urlFor }) {
+  if (!file5?.path) return null;
+  const format = formatIdForFile(file5, spec.slot === "origin" ? "opju" : spec.slot === "tiff" ? "tiff" : spec.slot === "svg" ? "svg" : spec.slot === "pdf" ? "pdf" : "png");
+  const info = EXPORT_FORMATS[format] ?? { id: format, label: format.toUpperCase(), extension: format, mime: imageMime(format), vector: false, raster: true };
+  const downloadSlot = draft ? spec.draftSlot ?? spec.savedSlot : spec.savedSlot;
+  const descriptor = {
+    kind,
+    slot: spec.slot,
+    downloadSlot,
+    label: `${spec.label}（${info.label}）`,
+    format,
+    formatLabel: info.label,
+    extension: info.extension,
+    mime: info.mime,
+    vector: info.vector,
+    raster: info.raster,
+    path: file5.path,
+    fileName: file5.fileName || `${spec.label}.${info.extension}`,
+    byteLength: file5.byteLength ?? 0,
+    sha256: file5.sha256 ?? null,
+    current: current === true,
+    draft: draft === true,
+    url: null
+  };
+  descriptor.sizeText = formatFileSize(descriptor.byteLength);
+  if (descriptor.current && typeof urlFor === "function") {
+    try {
+      descriptor.url = urlFor(descriptor) || null;
+    } catch {
+      descriptor.url = null;
+    }
+  }
+  return descriptor;
+}
+function filesFor(kind, artifacts3, slotted, options) {
+  if (!artifacts3) return [];
+  return slotted.map((spec) => fileDescriptor(kind, spec, artifacts3[spec.slot], options)).filter(Boolean);
+}
+function entry(kind, label2, savedAt, artifacts3, slotted, { current = false, draft = false, version: version2 = null, urlFor } = {}) {
+  return {
+    kind,
+    label: label2,
+    savedAt: savedAt ?? null,
+    version: version2,
+    current,
+    draft,
+    files: filesFor(kind, artifacts3, slotted, { current, draft, urlFor })
+  };
+}
+function buildArtifactIndex(record2, { urlFor = null } = {}) {
+  if (!record2 || typeof record2 !== "object") return { kind: null, title: "", current: null, draft: null, versions: [], totalFiles: 0 };
+  const title = record2.topic || record2.title || "科研绘图";
+  if (record2.layout) {
+    const layout = record2.layout;
+    const current2 = entry("layout", "当前保存版面", layout.savedAt, layout.saved, LAYOUT_SLOTS, { current: true, urlFor });
+    const versions = (layout.history ?? []).map((version2, index2) => entry("layout", `历史版面 ${index2 + 1}`, version2.savedAt, version2.saved, LAYOUT_SLOTS, { version: index2 + 1, urlFor }));
+    return { kind: "layout", title, current: current2, draft: null, versions, totalFiles: (current2?.files.length ?? 0) + versions.reduce((sum, row) => sum + row.files.length, 0) };
+  }
+  if (record2.image) {
+    const image = record2.image;
+    const current2 = entry("image", "当前图片", image.savedAt, { ...image.raw, ...image.saved, originalPreview: image.originalPreview, raw: image.raw }, IMAGE_SLOTS, { current: true, urlFor });
+    return { kind: "image", title, current: current2, draft: null, versions: [], totalFiles: current2?.files.length ?? 0 };
+  }
+  const workflow = record2.workflow;
+  if (!workflow) return { kind: null, title, current: null, draft: null, versions: [], totalFiles: 0 };
+  const saved = workflow.saved ? entry("figure", "当前保存版本", workflow.savedAt, workflow.saved, FIGURE_SLOTS, { current: true, urlFor }) : null;
+  const draft = workflow.draft ? entry("figure", "未保存初稿", null, workflow.draft, FIGURE_SLOTS, { current: true, draft: true, urlFor }) : null;
+  const current = saved ?? draft;
+  const historical = (workflow.history ?? []).map((version2, index2) => entry("figure", `历史版本 ${index2 + 1}`, version2.savedAt, version2.artifacts, FIGURE_SLOTS, { version: index2 + 1, urlFor }));
+  return {
+    kind: "figure",
+    title,
+    current,
+    draft: saved && draft ? draft : null,
+    versions: historical,
+    totalFiles: (current?.files.length ?? 0) + (saved && draft ? draft.files.length : 0) + historical.reduce((sum, row) => sum + row.files.length, 0)
+  };
+}
+async function locateArtifact(target, { reveal = null, clipboard = null, download = null } = {}) {
+  const file5 = typeof target === "string" ? { path: target } : target;
+  if (!file5?.path) return { ok: false, method: "missing", message: "此产物没有可定位的本地路径。" };
+  let revealError = null;
+  if (typeof reveal === "function") {
+    try {
+      await reveal(file5.path);
+      return { ok: true, method: "reveal", path: file5.path, message: `已在资源管理器中定位：${file5.path}` };
+    } catch (error62) {
+      revealError = String(error62?.message ?? error62);
+    }
+  }
+  if (typeof clipboard === "function") {
+    try {
+      await clipboard(file5.path);
+      return { ok: true, method: "clipboard", path: file5.path, message: `当前宿主无法直接定位，已复制路径：${file5.path}` };
+    } catch {
+    }
+  }
+  if (file5.url && typeof download === "function") {
+    try {
+      await download(file5.url, { silentCancel: true });
+      return { ok: true, method: "download", path: file5.path, message: "当前宿主无法直接定位，已改为下载产物。" };
+    } catch (error62) {
+      return { ok: false, method: "download", path: file5.path, message: `无法定位或下载产物：${String(error62?.message ?? error62)}`, error: revealError };
+    }
+  }
+  return {
+    ok: false,
+    method: "unsupported",
+    path: file5.path,
+    message: `当前宿主不支持定位文件，请手动打开路径：${file5.path}`,
+    error: revealError
+  };
+}
+
+// client/src/plot-output-panel.js
+var button2 = (label2, action2, disabled = false, primary = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: action2, disabled, "data-primary": primary || void 0, ...extra }, label2);
+function ArtifactFileRow({ file: file5, onLocate, onDownload }) {
+  return h(
+    "div",
+    { className: "ib-plot-artifact-file", "data-format": file5.format },
+    h("span", { className: "ib-plot-artifact-badge" }, file5.formatLabel),
+    h(
+      "div",
+      { className: "ib-plot-artifact-copy" },
+      h("b", null, file5.label),
+      h("small", { title: file5.path }, `${file5.fileName} · ${file5.sizeText}`),
+      h("small", { title: file5.path }, file5.path)
+    ),
+    h(
+      "div",
+      { className: "ib-plot-artifact-actions" },
+      button2("定位", () => void onLocate(file5)),
+      file5.url ? button2("下载", () => void onDownload(file5)) : null
+    )
+  );
+}
+function ArtifactBlock({ entry: entry2, onLocate, onDownload }) {
+  if (!entry2) return null;
+  return h(
+    "section",
+    { className: "ib-plot-artifact-version", "data-current": entry2.current || void 0 },
+    h(
+      "header",
+      null,
+      h("b", null, entry2.label),
+      h("small", null, entry2.savedAt ? new Date(entry2.savedAt).toLocaleString("zh-CN", { hour12: false }) : "尚未保存")
+    ),
+    entry2.files.length ? h("div", { className: "ib-plot-artifact-files" }, ...entry2.files.map((file5) => h(ArtifactFileRow, { key: `${entry2.label}:${file5.slot}`, file: file5, onLocate, onDownload }))) : h("p", { className: "ib-plot-muted" }, "这个版本还没有可定位的产物。")
+  );
+}
+function PlotOutputPanel({
+  row,
+  projectId,
+  kind = "figure",
+  spec = null,
+  exportSettings = null,
+  onExportSettingsChange = null,
+  onApplyPreset = null,
+  onClose,
+  onNotice = null,
+  onRequestGuide = null,
+  onOpenGuide = null,
+  urlFor = null,
+  allowTemplates = true,
+  allowExport = true,
+  initialTab = "presets"
+}) {
+  const actualKind = row?.layout ? "layout" : row?.image ? "image" : kind;
+  const tabs = [
+    ...allowTemplates && actualKind === "figure" && spec ? [["presets", "期刊模板"]] : [],
+    ...allowExport ? [["export", "导出设置"]] : [],
+    ["artifacts", "产物与版本"]
+  ];
+  const [tab, setTab] = (0, import_react15.useState)(tabs.some(([id]) => id === initialTab) ? initialTab : tabs[0][0]);
+  const [localSettings, setLocalSettings] = (0, import_react15.useState)(() => normalizeExportSettings(defaultExportSettings(actualKind), { kind: actualKind }));
+  const [error62, setError] = (0, import_react15.useState)("");
+  const [busy, setBusy] = (0, import_react15.useState)(false);
+  const settings = exportSettings ? normalizeExportSettings(exportSettings, { kind: actualKind }) : localSettings;
+  const validation = (0, import_react15.useMemo)(() => validateExportSettings(settings, { kind: actualKind }), [settings.dpi, settings.formats.join(","), actualKind]);
+  const index2 = (0, import_react15.useMemo)(() => buildArtifactIndex(row, { urlFor }), [row, urlFor]);
+  (0, import_react15.useEffect)(() => {
+    onRequestGuide?.("output");
+  }, [onRequestGuide]);
+  (0, import_react15.useEffect)(() => {
+    const escape = (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose?.();
+    };
+    document.addEventListener("keydown", escape, true);
+    return () => document.removeEventListener("keydown", escape, true);
+  }, [onClose]);
+  const updateSettings = (next) => {
+    const normalized = normalizeExportSettings(next, { kind: actualKind });
+    if (onExportSettingsChange) onExportSettingsChange(normalized);
+    else setLocalSettings(normalized);
+    setError("");
+  };
+  const toggleFormat = (format) => {
+    const formats = settings.formats.includes(format) ? settings.formats.filter((id) => id !== format) : [...settings.formats, format];
+    updateSettings({ ...settings, formats });
+  };
+  const applyPreset = (preset) => {
+    try {
+      const result = applyJournalPreset(preset, spec);
+      onApplyPreset?.(result);
+      updateSettings(result.exportSettings);
+      onNotice?.(`已应用 ${preset.name}：${preset.widthCm} × ${preset.heightCm} cm。`);
+      setTab("export");
+    } catch (reason) {
+      setError(String(reason?.message ?? reason));
+    }
+  };
+  const downloadFile = async (file5) => {
+    if (!file5.url) return;
+    setError("");
+    try {
+      await downloadVerifiedBinary(file5.url, { silentCancel: true });
+    } catch (reason) {
+      setError(`下载失败：${String(reason?.message ?? reason)}`);
+    }
+  };
+  const downloadSelected = async () => {
+    const selected = new Set(validation.settings.formats);
+    const source = index2.current?.files ?? index2.draft?.files ?? [];
+    const files = source.filter((file5) => file5.url && selected.has(file5.format));
+    if (!files.length) {
+      setError("当前版本没有所选格式的可下载产物；请先生成并保存对应格式。");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      for (const file5 of files) await downloadVerifiedBinary(file5.url, { silentCancel: true });
+      onNotice?.(`已保存 ${files.length} 个产物。`);
+    } catch (reason) {
+      setError(`导出失败：${String(reason?.message ?? reason)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const locate = async (file5) => {
+    setError("");
+    const clipboard = globalThis.navigator?.clipboard?.writeText ? (path) => globalThis.navigator.clipboard.writeText(path) : null;
+    const result = await locateArtifact(file5, {
+      reveal: (path) => revealSavedPathViaDesktop(path),
+      clipboard,
+      download: downloadVerifiedBinary
+    });
+    if (result.ok) onNotice?.(result.message);
+    else setError(result.message);
+  };
+  const availableFormats = new Set([...index2.current?.files ?? [], ...index2.draft?.files ?? []].map((file5) => file5.format));
+  return h(
+    "div",
+    { className: "ib-plot-backdrop", onClick: (event) => {
+      if (event.target === event.currentTarget) onClose?.();
+    } },
+    h(
+      "section",
+      { className: "ib-plot-wizard ib-plot-output", role: "dialog", "aria-modal": "true", "aria-label": "绘图模板与产物" },
+      h(
+        "header",
+        { className: "ib-plot-wizard-head" },
+        h("div", null, h("b", null, "模板 · 导出 · 产物"), h("small", null, `${index2.title || row?.topic || "科研绘图"} · ${index2.current ? "已有版本" : "尚未生成产物"}`)),
+        h("div", { className: "ib-plot-output-head-actions" }, button2("指引", () => onOpenGuide?.("output")), button2("关闭", onClose))
+      ),
+      h("nav", { className: "ib-plot-output-tabs", "aria-label": "绘图输出设置" }, ...tabs.map(([id, label2]) => h("button", { key: id, type: "button", "data-active": tab === id, "data-plot-guide": `output-tab-${id}`, onClick: () => setTab(id) }, label2))),
+      error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null,
+      tab === "presets" ? h(
+        "div",
+        { className: "ib-plot-output-body" },
+        h("p", { className: "ib-plot-muted" }, "应用模板会调整画布尺寸、字体、字号与页面边距近似值，不改变数据列、图型、坐标轴或标注。"),
+        h("div", { className: "ib-plot-preset-grid" }, ...JOURNAL_PRESETS.map((preset) => h(
+          "article",
+          { key: preset.id, className: "ib-plot-preset", "data-category": preset.category },
+          h("header", null, h("b", null, preset.name), h("span", null, preset.category === "single" ? "单栏" : "双栏")),
+          h("p", null, preset.description),
+          h(
+            "dl",
+            null,
+            h("div", null, h("dt", null, "画布"), h("dd", null, `${preset.widthCm} × ${preset.heightCm} cm`)),
+            h("div", null, h("dt", null, "边距"), h("dd", null, `${preset.marginMm} mm`)),
+            h("div", null, h("dt", null, "字体"), h("dd", null, `${preset.fontFamily} ${preset.fontSize}/${preset.titleSize} pt`)),
+            h("div", null, h("dt", null, "导出"), h("dd", null, `${preset.exportDpi} dpi · ${preset.exportFormats.join(" / ")}`))
+          ),
+          button2("应用此模板", () => applyPreset(preset), !spec)
+        )))
+      ) : null,
+      tab === "export" ? h(
+        "div",
+        { className: "ib-plot-output-body" },
+        h(
+          "div",
+          { className: "ib-plot-export-row" },
+          h("label", null, "目标 DPI", h("select", { value: String(settings.dpi), onChange: (event) => updateSettings({ ...settings, dpi: Number(event.target.value) }) }, ...EXPORT_DPI_OPTIONS.map((dpi) => h("option", { key: dpi, value: String(dpi) }, `${dpi} dpi`)))),
+          button2(busy ? "导出中…" : "下载所选格式", () => void downloadSelected(), busy || !validation.ok)
+        ),
+        validation.errors.length ? h("ul", { className: "ib-plot-export-errors", role: "alert" }, ...validation.errors.map((text) => h("li", { key: text }, text))) : null,
+        h("div", { className: "ib-plot-export-formats" }, ...validation.formats.map((format) => h(
+          "label",
+          { key: format.id, className: "ib-plot-export-format", "data-available": format.available || void 0 },
+          h("input", { type: "checkbox", checked: format.selected, disabled: !format.available, onChange: () => toggleFormat(format.id) }),
+          h("span", null, h("b", null, format.label), h("small", null, format.available ? format.note : format.reason)),
+          availableFormats.has(format.id) ? h("em", null, "当前已有") : null
+        ))),
+        validation.warnings.length ? h("ul", { className: "ib-plot-export-warnings" }, ...validation.warnings.map((text) => h("li", { key: text }, text))) : null,
+        h("p", { className: "ib-plot-muted" }, "下载只使用当前已生成的产物；要改变 DPI 或格式，需要重新生成/保存对应版本。不同格式的限制以列表说明为准。")
+      ) : null,
+      tab === "artifacts" ? h(
+        "div",
+        { className: "ib-plot-output-body" },
+        h("p", { className: "ib-plot-muted" }, "当前版本可直接下载；历史版本保留时间、文件和本地路径，可一键在资源管理器中定位。"),
+        h(ArtifactBlock, { entry: index2.current, onLocate: locate, onDownload: downloadFile }),
+        index2.draft ? h(ArtifactBlock, { entry: index2.draft, onLocate: locate, onDownload: downloadFile }) : null,
+        index2.versions.length ? h("div", { className: "ib-plot-artifact-history" }, h("h3", null, `历史版本（${index2.versions.length}）`), ...index2.versions.map((entry2) => h(ArtifactBlock, { key: entry2.label, entry: entry2, onLocate: locate, onDownload: downloadFile }))) : h("p", { className: "ib-plot-muted" }, "还没有历史版本。保存 Origin 工程后会按版本留档。")
+      ) : null
+    )
+  );
+}
+
 // client/src/plot-layout-editor.js
 var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var clone2 = (v) => structuredClone(v);
 var uid = () => crypto.randomUUID();
 var limit = (v, a, b) => Math.max(a, Math.min(b, v));
-var button2 = (text, action2, disabled = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: action2, disabled, ...extra }, text);
+var button3 = (text, action2, disabled = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: action2, disabled, ...extra }, text);
 var layoutArtifact = (projectId, row, slot, asset) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}${asset ? "&asset=" + encodeURIComponent(asset) : ""}&v=${encodeURIComponent(row.layout?.saved.preview.sha256 || row.image?.saved.preview.sha256 || row.workflow?.saved?.preview.sha256 || row.workflow?.draft?.preview.sha256 || "")}`;
-var num2 = (label2, value, change, min = 0, max = 600, step = 0.1) => h("label", null, label2, h("input", { type: "number", value: Number.isFinite(value) ? Math.round(value * 100) / 100 : "", min, max, step, onChange: (e) => {
+var num2 = (label2, value, change, min = 0, max = 600, step2 = 0.1) => h("label", null, label2, h("input", { type: "number", value: Number.isFinite(value) ? Math.round(value * 100) / 100 : "", min, max, step: step2, onChange: (e) => {
   const v = e.currentTarget.valueAsNumber;
   if (Number.isFinite(v)) change(limit(v, min, max));
 } }));
@@ -21474,7 +22503,7 @@ var bounds = (objects) => {
   return { x, y, w: Math.max(...objects.map((o) => o.x + o.w)) - x, h: Math.max(...objects.map((o) => o.y + o.h)) - y };
 };
 function LayoutPicker({ rows, projectId, onClose, onChoose, adding = false, exclude }) {
-  const [ids, setIds] = (0, import_react13.useState)([]), [name, setName] = (0, import_react13.useState)("组合版面"), [busy, setBusy] = (0, import_react13.useState)(false), [error62, setError] = (0, import_react13.useState)("");
+  const [ids, setIds] = (0, import_react16.useState)([]), [name, setName] = (0, import_react16.useState)("组合版面"), [busy, setBusy] = (0, import_react16.useState)(false), [error62, setError] = (0, import_react16.useState)("");
   const candidates = rows.filter((row) => row.id !== exclude && layoutSource(row));
   const choose = async () => {
     if (busy) return;
@@ -21491,14 +22520,14 @@ function LayoutPicker({ rows, projectId, onClose, onChoose, adding = false, excl
   return h("div", { className: "ib-plot-backdrop" }, h(
     "section",
     { className: "ib-plot-import ib-layout-picker", role: "dialog", "aria-modal": true, "aria-label": adding ? "添加排版图片" : "选择多面板绘图" },
-    h("header", null, h("h3", null, adding ? "添加图片" : "多面板排版"), button2("关闭", onClose, busy)),
+    h("header", null, h("h3", null, adding ? "添加图片" : "多面板排版"), button3("关闭", onClose, busy)),
     h("p", null, "选择现有图片：Origin 成图、导入图片和已有组合版面均可使用。"),
     !adding ? h("label", null, "版面名称", h("input", { value: name, onChange: (e) => setName(e.target.value), maxLength: 160 })) : null,
-    h("div", { className: "ib-layout-picker-actions" }, button2("全选", () => setIds(candidates.map((r) => r.id)), busy), button2("清空选择", () => setIds([]), busy), h("span", null, `已选 ${ids.length} 张`)),
+    h("div", { className: "ib-layout-picker-actions" }, button3("全选", () => setIds(candidates.map((r) => r.id)), busy), button3("清空选择", () => setIds([]), busy), h("span", null, `已选 ${ids.length} 张`)),
     h("div", { className: "ib-layout-candidates" }, ...candidates.map((row) => h("label", { key: row.id, className: "ib-layout-candidate", "data-selected": ids.includes(row.id) }, h("input", { type: "checkbox", checked: ids.includes(row.id), disabled: busy, onChange: () => setIds((old) => old.includes(row.id) ? old.filter((id) => id !== row.id) : [...old, row.id]) }), h("img", { src: layoutArtifact(projectId, row, layoutSource(row).preview), alt: row.topic }), h("span", null, h("b", null, row.topic), h("small", null, layoutSource(row).kind))))),
     !candidates.length ? h("p", null, "尚无成图。请先导入图片，或生成 Origin 初稿。") : null,
     error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null,
-    button2(busy ? "正在准备版面…" : adding ? "保存并添加" : "创建组合版面", () => void choose(), busy || !ids.length, { "data-primary": true })
+    button3(busy ? "正在准备版面…" : adding ? "保存并添加" : "创建组合版面", () => void choose(), busy || !ids.length, { "data-primary": true })
   ));
 }
 function PanelImage({ object: o, asset, source }) {
@@ -21509,9 +22538,9 @@ function PanelImage({ object: o, asset, source }) {
     h("svg", { x: -cw / 2, y: -ch / 2, width: cw, height: ch, viewBox: `${c.x * asset.width} ${c.y * asset.height} ${c.w * asset.width} ${c.h * asset.height}`, preserveAspectRatio: "none", overflow: "hidden" }, h("image", { href: source, x: 0, y: 0, width: asset.width, height: asset.height, preserveAspectRatio: "none" }))
   );
 }
-function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
+function LayoutEditor({ row, rows, projectId, call, onRequestGuide = null, onOpenGuide = null, onSaved, onClose }) {
   const draftKey = "ibm-layout-draft:" + projectId + ":" + row.id;
-  const [doc, setDoc] = (0, import_react13.useState)(() => {
+  const [doc, setDoc] = (0, import_react16.useState)(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(draftKey));
       if (saved?.revision === row.layout.revision) return layoutDocSchema.parse(saved.doc);
@@ -21519,18 +22548,18 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
     }
     return clone2(row.layout.doc);
   });
-  const [name, setName] = (0, import_react13.useState)(row.topic), [dpi, setDpi] = (0, import_react13.useState)(row.layout.dpi), [selected, setSelected] = (0, import_react13.useState)([]), [history, setHistory] = (0, import_react13.useState)([]), [future, setFuture] = (0, import_react13.useState)([]), [busy, setBusy] = (0, import_react13.useState)(false), [error62, setError] = (0, import_react13.useState)(""), [notice, setNotice] = (0, import_react13.useState)(""), [adding, setAdding] = (0, import_react13.useState)(false), [columns, setColumns] = (0, import_react13.useState)(2), [gap, setGap] = (0, import_react13.useState)(6), [reference, setReference] = (0, import_react13.useState)("selection"), [zoom, setZoom] = (0, import_react13.useState)(0), [rulers, setRulers] = (0, import_react13.useState)(true), [marquee, setMarquee] = (0, import_react13.useState)(null), [historyIndex, setHistoryIndex] = (0, import_react13.useState)("");
-  const stage = (0, import_react13.useRef)(null), svg = (0, import_react13.useRef)(null), drag = (0, import_react13.useRef)(null), current = (0, import_react13.useRef)(doc), selection = (0, import_react13.useRef)(selected), inFlight = (0, import_react13.useRef)(false), revision = (0, import_react13.useRef)(row.layout.revision), [size, setSize2] = (0, import_react13.useState)({ w: 700, h: 500 });
+  const [name, setName] = (0, import_react16.useState)(row.topic), [dpi, setDpi] = (0, import_react16.useState)(row.layout.dpi), [selected, setSelected] = (0, import_react16.useState)([]), [history, setHistory] = (0, import_react16.useState)([]), [future, setFuture] = (0, import_react16.useState)([]), [busy, setBusy] = (0, import_react16.useState)(false), [error62, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)(""), [adding, setAdding] = (0, import_react16.useState)(false), [columns, setColumns] = (0, import_react16.useState)(2), [gap, setGap] = (0, import_react16.useState)(6), [reference, setReference] = (0, import_react16.useState)("selection"), [zoom, setZoom] = (0, import_react16.useState)(0), [rulers, setRulers] = (0, import_react16.useState)(true), [marquee, setMarquee] = (0, import_react16.useState)(null), [historyIndex, setHistoryIndex] = (0, import_react16.useState)(""), [outputOpen, setOutputOpen] = (0, import_react16.useState)(false);
+  const stage = (0, import_react16.useRef)(null), svg = (0, import_react16.useRef)(null), drag = (0, import_react16.useRef)(null), current = (0, import_react16.useRef)(doc), selection = (0, import_react16.useRef)(selected), inFlight = (0, import_react16.useRef)(false), revision = (0, import_react16.useRef)(row.layout.revision), [size, setSize2] = (0, import_react16.useState)({ w: 700, h: 500 });
   current.current = doc;
   selection.current = selected;
-  (0, import_react13.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     const node2 = stage.current, fit2 = () => setSize2({ w: node2.clientWidth, h: node2.clientHeight });
     fit2();
     const observer = new ResizeObserver(fit2);
     observer.observe(node2);
     return () => observer.disconnect();
   }, []);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     if (revision.current === row.layout.revision) return;
     revision.current = row.layout.revision;
     current.current = clone2(row.layout.doc);
@@ -21541,14 +22570,14 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
     setFuture([]);
     setSelected((old) => old.filter((id) => current.current.objects.some((o) => o.id === id)));
   }, [row.layout.revision, row.layout.doc, row.topic, row.layout.dpi]);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     try {
       if (same(doc, row.layout.doc)) localStorage.removeItem(draftKey);
       else localStorage.setItem(draftKey, JSON.stringify({ revision: row.layout.revision, doc }));
     } catch {
     }
   }, [doc, row.layout.doc, row.layout.revision, draftKey]);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
@@ -21608,9 +22637,9 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
     localStorage.removeItem(draftKey);
     onClose();
   };
-  const actions = (0, import_react13.useRef)({});
+  const actions = (0, import_react16.useRef)({});
   actions.current = { close, undo, redo, removeSelected };
-  (0, import_react13.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     const key2 = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -21809,13 +22838,14 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
     h(
       "section",
       { className: "ib-plot-wizard ib-layout-editor", role: "dialog", "aria-modal": true, "aria-label": "多图排版编辑器" },
-      h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("input", { "aria-label": "版面名称", value: name, onChange: (e) => setName(e.target.value), disabled: busy }), h("small", null, `${doc.page.w} × ${doc.page.h} mm · ${doc.objects.filter((o) => o.type === "panel").length} 张图片${dirty ? " · 未保存" : ""}`)), button2("关闭", close, busy)),
-      h("div", { className: "ib-plot-canvas-toolbar" }, button2("撤销", undo, busy || !history.length), button2("重做", redo, busy || !future.length), button2("画布设置", () => setSelected([]), busy), button2("添加图片", () => setAdding(true), busy), ...["text", "arrow", "rect", "scale"].map((type) => button2({ text: "＋文字", arrow: "＋箭头", rect: "＋矩形", scale: "＋比例尺" }[type], () => annotate(type), busy)), button2("全选", () => setSelected(doc.objects.map((o) => o.id)), busy), select2("缩放", String(zoom), [["0", "适合画布"], ["1", "100%"], ["1.5", "150%"], ["2", "200%"]], (v) => setZoom(Number(v)))),
+      h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("input", { "aria-label": "版面名称", value: name, onChange: (e) => setName(e.target.value), disabled: busy }), h("small", null, `${doc.page.w} × ${doc.page.h} mm · ${doc.objects.filter((o) => o.type === "panel").length} 张图片${dirty ? " · 未保存" : ""}`)), button3("关闭", close, busy)),
+      busy && row.plotProgress ? h("div", { style: { padding: "0 18px 8px" } }, h(PlotStageProgress, { progress: row.plotProgress })) : null,
+      h("div", { className: "ib-plot-canvas-toolbar" }, button3("撤销", undo, busy || !history.length), button3("重做", redo, busy || !future.length), button3("画布设置", () => setSelected([]), busy), button3("添加图片", () => setAdding(true), busy), ...["text", "arrow", "rect", "scale"].map((type) => button3({ text: "＋文字", arrow: "＋箭头", rect: "＋矩形", scale: "＋比例尺" }[type], () => annotate(type), busy)), button3("全选", () => setSelected(doc.objects.map((o) => o.id)), busy), button3("产物与版本", () => setOutputOpen(true), busy), button3("指引", () => onOpenGuide?.("layout"), busy), select2("缩放", String(zoom), [["0", "适合画布"], ["1", "100%"], ["1.5", "150%"], ["2", "200%"]], (v) => setZoom(Number(v)))),
       h(
         "div",
         { className: "ib-layout-body" },
-        h("aside", { className: "ib-layout-library" }, h("b", null, "版面素材"), ...row.layout.assets.map((a) => h("button", { key: a.id, type: "button", className: "ib-layout-asset", onClick: () => insert(a), disabled: busy, title: "添加一份到版面" }, h("img", { src: layoutArtifact(projectId, row, "layout-asset", a.id), alt: a.title }), h("span", null, a.title))), h("b", null, "图层"), ...doc.objects.map((o, index2) => h("button", { key: o.id, type: "button", className: "ib-layout-layer", "data-selected": selected.includes(o.id), onClick: () => setSelected(expandSelection(doc, [o.id])) }, o.type === "panel" ? panelLabel(doc.objects.slice(0, index2).filter((v) => v.type === "panel").length) + " " + assets.get(o.assetId)?.title : o.text || { arrow: "箭头", rect: "矩形", scale: "比例尺" }[o.type], o.locked ? " 🔒" : ""))),
-        h("div", { className: "ib-layout-stage", ref: stage }, h(
+        h("aside", { className: "ib-layout-library", "data-plot-guide": "layout-assets" }, h("b", null, "版面素材"), ...row.layout.assets.map((a) => h("button", { key: a.id, type: "button", className: "ib-layout-asset", onClick: () => insert(a), disabled: busy, title: "添加一份到版面" }, h("img", { src: layoutArtifact(projectId, row, "layout-asset", a.id), alt: a.title }), h("span", null, a.title))), h("b", null, "图层"), ...doc.objects.map((o, index2) => h("button", { key: o.id, type: "button", className: "ib-layout-layer", "data-selected": selected.includes(o.id), onClick: () => setSelected(expandSelection(doc, [o.id])) }, o.type === "panel" ? panelLabel(doc.objects.slice(0, index2).filter((v) => v.type === "panel").length) + " " + assets.get(o.assetId)?.title : o.text || { arrow: "箭头", rect: "矩形", scale: "比例尺" }[o.type], o.locked ? " 🔒" : ""))),
+        h("div", { className: "ib-layout-stage", "data-plot-guide": "layout-page", ref: stage }, h(
           "svg",
           { className: "ib-layout-page", ref: svg, viewBox: `0 0 ${doc.page.w} ${doc.page.h}`, width: pageWidth, height: pageWidth * doc.page.h / doc.page.w, onPointerDown: (e) => start(e, null), onPointerMove: move, onPointerUp: end, onPointerCancel: end, "aria-label": "毫米排版画布" },
           h("defs", null, h("pattern", { id: "layout-grid-" + row.id, width: doc.page.grid, height: doc.page.grid, patternUnits: "userSpaceOnUse" }, h("path", { d: `M ${doc.page.grid} 0 L 0 0 0 ${doc.page.grid}`, fill: "none", stroke: "#bdd8d0", strokeWidth: 0.08 })), h("marker", { id: "layout-arrow-" + row.id, markerWidth: 8, markerHeight: 8, refX: 7, refY: 4, orient: "auto", markerUnits: "strokeWidth" }, h("path", { d: "M0,0 L8,4 L0,8 Z", fill: "context-stroke" }))),
@@ -21847,7 +22877,7 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
             null,
             h("b", null, `已选 ${selected.length} 个对象`),
             ...["x", "y", "w", "h"].map((key2) => num2({ x: "左侧（mm）", y: "顶部（mm）", w: "宽度（mm）", h: "高度（mm）" }[key2], (bounds(objects) || primary)[key2], geometry(key2), key2 === "w" || key2 === "h" ? 0.1 : 0, 2e3)),
-            primary.type === "panel" ? h("div", null, check3("锁定宽高比", primary.aspectLocked, (v) => changeObjects({ aspectLocked: v })), button2("向右旋转 90°", () => changeObjects((o) => o.type === "panel" ? { rotation: (o.rotation + 90) % 360, w: o.h, h: o.w } : {}, true)), button2("水平翻转", () => changeObjects((o) => o.type === "panel" ? { [o.rotation % 180 ? "flipV" : "flipH"]: !(o.rotation % 180 ? o.flipV : o.flipH) } : {})), h("b", null, "裁剪（% 原图）"), ...["x", "y", "w", "h"].map((key2) => num2({ x: "裁剪左侧", y: "裁剪顶部", w: "裁剪宽度", h: "裁剪高度" }[key2], primary.crop[key2] * 100, (value) => changeObjects((o) => {
+            primary.type === "panel" ? h("div", null, check3("锁定宽高比", primary.aspectLocked, (v) => changeObjects({ aspectLocked: v })), button3("向右旋转 90°", () => changeObjects((o) => o.type === "panel" ? { rotation: (o.rotation + 90) % 360, w: o.h, h: o.w } : {}, true)), button3("水平翻转", () => changeObjects((o) => o.type === "panel" ? { [o.rotation % 180 ? "flipV" : "flipH"]: !(o.rotation % 180 ? o.flipV : o.flipH) } : {})), h("b", null, "裁剪（% 原图）"), ...["x", "y", "w", "h"].map((key2) => num2({ x: "裁剪左侧", y: "裁剪顶部", w: "裁剪宽度", h: "裁剪高度" }[key2], primary.crop[key2] * 100, (value) => changeObjects((o) => {
               if (o.type !== "panel") return {};
               const c = { ...o.crop, [key2]: value / 100 };
               c.x = Math.min(c.x, 1 - 1e-3);
@@ -21861,18 +22891,18 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
             check3("锁定对象", objects.every((o) => o.locked), (v) => changeObjects({ locked: v })),
             check3("固定位置（布局组）", objects.every((o) => o.pinned), (v) => changeObjects({ pinned: v })),
             select2("对齐参照", reference, [["selection", "选区"], ["page", "页面"], ["primary", "主选对象"]], setReference),
-            h("div", { className: "ib-layout-button-grid" }, ...Object.entries({ left: "左对齐", hcenter: "水平居中", right: "右对齐", top: "顶部对齐", vcenter: "垂直居中", bottom: "底部对齐", samew: "等宽", sameh: "等高", hdist: "水平等距", vdist: "垂直等距" }).map(([mode, text]) => button2(text, () => align(mode), mode.endsWith("dist") ? selected.length < 3 : ["samew", "sameh"].includes(mode) && selected.length < 2))),
+            h("div", { className: "ib-layout-button-grid" }, ...Object.entries({ left: "左对齐", hcenter: "水平居中", right: "右对齐", top: "顶部对齐", vcenter: "垂直居中", bottom: "底部对齐", samew: "等宽", sameh: "等高", hdist: "水平等距", vdist: "垂直等距" }).map(([mode, text]) => button3(text, () => align(mode), mode.endsWith("dist") ? selected.length < 3 : ["samew", "sameh"].includes(mode) && selected.length < 2))),
             num2("间距（mm）", gap, setGap, 0, 50, 0.5),
-            button2("应用水平间距", () => align("hgap"), selected.length < 2),
-            button2("应用垂直间距", () => align("vgap"), selected.length < 2),
+            button3("应用水平间距", () => align("hgap"), selected.length < 2),
+            button3("应用垂直间距", () => align("vgap"), selected.length < 2),
             num2("网格列数", columns, (v) => setColumns(Math.round(v)), 1, 12, 1),
-            button2("自动网格排版", () => commit(gridObjects(doc, selected, columns, gap)), !selected.length),
+            button3("自动网格排版", () => commit(gridObjects(doc, selected, columns, gap)), !selected.length),
             h("b", null, "成组与布局约束"),
-            ...["free", "row", "col", "grid"].map((mode) => button2({ free: "成组", row: "编为一行", col: "编为一列", grid: "编为网格" }[mode], () => makeGroup(mode), selected.length < 2)),
-            group ? h("div", null, num2("组间距（mm）", group.gap, (v) => groupPatch({ gap: v }), 0, 50, 0.5), num2("组列数", group.columns, (v) => groupPatch({ columns: Math.round(v) }), 1, 12, 1), select2("组内对齐", group.align, [["start", "起点"], ["center", "居中"], ["end", "末端"]], (v) => groupPatch({ align: v })), select2("统一尺寸", group.uniform, [["none", "保留尺寸"], ["width", "等宽"], ["height", "等高"]], (v) => groupPatch({ uniform: v })), button2("解除成组", () => commit({ ...doc, objects: doc.objects.map((o) => o.groupId === group.id ? { ...o, groupId: void 0 } : o), groups: doc.groups.filter((g) => g.id !== group.id) }))) : null,
-            button2("置于顶层", () => commit({ ...doc, objects: [...doc.objects.filter((o) => !selected.includes(o.id)), ...objects] })),
-            button2("置于底层", () => commit({ ...doc, objects: [...objects, ...doc.objects.filter((o) => !selected.includes(o.id))] })),
-            button2("删除所选对象", removeSelected)
+            ...["free", "row", "col", "grid"].map((mode) => button3({ free: "成组", row: "编为一行", col: "编为一列", grid: "编为网格" }[mode], () => makeGroup(mode), selected.length < 2)),
+            group ? h("div", null, num2("组间距（mm）", group.gap, (v) => groupPatch({ gap: v }), 0, 50, 0.5), num2("组列数", group.columns, (v) => groupPatch({ columns: Math.round(v) }), 1, 12, 1), select2("组内对齐", group.align, [["start", "起点"], ["center", "居中"], ["end", "末端"]], (v) => groupPatch({ align: v })), select2("统一尺寸", group.uniform, [["none", "保留尺寸"], ["width", "等宽"], ["height", "等高"]], (v) => groupPatch({ uniform: v })), button3("解除成组", () => commit({ ...doc, objects: doc.objects.map((o) => o.groupId === group.id ? { ...o, groupId: void 0 } : o), groups: doc.groups.filter((g) => g.id !== group.id) }))) : null,
+            button3("置于顶层", () => commit({ ...doc, objects: [...doc.objects.filter((o) => !selected.includes(o.id)), ...objects] })),
+            button3("置于底层", () => commit({ ...doc, objects: [...objects, ...doc.objects.filter((o) => !selected.includes(o.id))] })),
+            button3("删除所选对象", removeSelected)
           ) : h(
             "div",
             null,
@@ -21890,11 +22920,11 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
             check3("显示网格", doc.page.showGrid, (v) => pageChange({ showGrid: v })),
             check3("自动吸附", doc.page.snap, (v) => pageChange({ snap: v })),
             num2("网格间距（mm）", doc.page.grid, (v) => pageChange({ grid: v }), 0.5, 50, 0.5),
-            button2("添加垂直参考线", () => pageChange({ guidesX: [...doc.page.guidesX, doc.page.w / 2] })),
-            button2("添加水平参考线", () => pageChange({ guidesY: [...doc.page.guidesY, doc.page.h / 2] })),
+            button3("添加垂直参考线", () => pageChange({ guidesX: [...doc.page.guidesX, doc.page.w / 2] })),
+            button3("添加水平参考线", () => pageChange({ guidesY: [...doc.page.guidesY, doc.page.h / 2] })),
             ...doc.page.guidesX.map((x, i) => num2("垂直参考线 " + (i + 1), x, (v) => pageChange({ guidesX: doc.page.guidesX.map((n, j) => j === i ? v : n) }), 0, doc.page.w)),
             ...doc.page.guidesY.map((y, i) => num2("水平参考线 " + (i + 1), y, (v) => pageChange({ guidesY: doc.page.guidesY.map((n, j) => j === i ? v : n) }), 0, doc.page.h)),
-            button2("清除参考线", () => pageChange({ guidesX: [], guidesY: [] })),
+            button3("清除参考线", () => pageChange({ guidesX: [], guidesY: [] })),
             check3("显示 (a)(b)(c) 序号", doc.labels.enabled, (v) => commit({ ...doc, labels: { ...doc.labels, enabled: v } })),
             select2("序号位置", doc.labels.position, [["outside", "图片外上方"], ["inside", "图片内上方"]], (v) => commit({ ...doc, labels: { ...doc.labels, position: v } })),
             num2("序号字号（pt）", doc.labels.size, (v) => commit({ ...doc, labels: { ...doc.labels, size: v } }), 4, 72, 1),
@@ -21902,7 +22932,7 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
             num2("序号边距（mm）", doc.labels.dy, (v) => commit({ ...doc, labels: { ...doc.labels, dy: v } }), 0, 20),
             num2("网格列数", columns, (v) => setColumns(Math.round(v)), 1, 12, 1),
             num2("图片间距（mm）", gap, setGap, 0, 50, 0.5),
-            button2("全部图片自动排版", () => commit(gridObjects(doc, doc.objects.filter((o) => o.type === "panel").map((o) => o.id), columns, gap)))
+            button3("全部图片自动排版", () => commit(gridObjects(doc, doc.objects.filter((o) => o.type === "panel").map((o) => o.id), columns, gap)))
           ))
         )
       ),
@@ -21911,19 +22941,360 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
         { className: "ib-plot-editor-foot" },
         error62 ? h("span", { role: "alert", className: "ib-error" }, error62) : over.length ? h("span", { role: "alert", className: "ib-error" }, `${over.length} 个对象超出页面，请调整。`) : notice ? h("span", { role: "status" }, notice) : null,
         row.layout.history.length ? select2("历史版本", historyIndex, [["", "选择历史版面"], ...row.layout.history.map((v, i) => [String(i), new Date(v.savedAt).toLocaleString()])], setHistoryIndex) : null,
-        row.layout.history.length ? button2("恢复历史原图", () => void restore(), busy || historyIndex === "") : null,
+        row.layout.history.length ? button3("恢复历史原图", () => void restore(), busy || historyIndex === "") : null,
         select2("导出分辨率", String(dpi), [["150", "150 dpi"], ["300", "300 dpi"], ["600", "600 dpi"]], (v) => setDpi(Number(v))),
-        button2("下载 PNG", () => void download("layout-png"), busy),
-        button2("下载 PDF", () => void download("pdf"), busy),
-        button2("下载 TIFF", () => void download("layout-tiff"), busy),
-        button2(busy ? "正在保存…" : "保存版面", () => void save().catch(() => {
-        }), busy || !!over.length, { "data-primary": true }),
+        button3("下载 PNG", () => void download("layout-png"), busy, false, { "data-plot-guide": "layout-export" }),
+        button3("下载 PDF", () => void download("pdf"), busy),
+        button3("下载 TIFF", () => void download("layout-tiff"), busy),
+        button3(busy ? "正在保存…" : "保存版面", () => void save().catch(() => {
+        }), busy || !!over.length, { "data-primary": true, "data-plot-guide": "layout-save" }),
         dirty ? h("small", null, "导出会先保存当前修改。") : null
       )
     ),
-    adding ? (0, import_react_dom2.createPortal)(h(LayoutPicker, { rows, projectId, adding: true, exclude: row.id, onClose: () => setAdding(false), onChoose: (ids) => save(ids) }), document.body) : null
+    adding ? (0, import_react_dom2.createPortal)(h(LayoutPicker, { rows, projectId, adding: true, exclude: row.id, onClose: () => setAdding(false), onChoose: (ids) => save(ids) }), document.body) : null,
+    outputOpen ? h(PlotOutputPanel, { row, projectId, kind: "layout", allowTemplates: false, allowExport: false, initialTab: "artifacts", onRequestGuide, onOpenGuide, onClose: () => setOutputOpen(false), onNotice: setNotice, urlFor: (file5) => file5.current && file5.downloadSlot ? layoutArtifact(projectId, row, file5.downloadSlot) : null }) : null
   );
 }
+
+// client/src/plot-guide.js
+var import_react17 = require("react");
+var import_react_dom3 = require("react-dom");
+
+// src/plot/onboarding.js
+var PLOT_GUIDE_VERSION = 1;
+var PLOT_GUIDE_STORAGE_KEY = "ibm-plot-guide:v1";
+var step = (id, target, title, body, placement = "bottom", fallbackTarget = null) => Object.freeze({ id, target, fallbackTarget, title, body, placement });
+var PLOT_GUIDE_STAGES = Object.freeze({
+  panel: Object.freeze({
+    id: "panel",
+    badge: "新手指引 · 科研绘图",
+    steps: Object.freeze([
+      step("panel-new", '[data-plot-guide="panel-new"]', "从数据或图片开始", "导入 CSV/Excel 生成 Origin 图，或直接拖入 PNG/JPEG/TIFF 等图片进入裁剪编辑。每个文件会生成独立条目，原文件保留。", "bottom", '[data-plot-guide="panel-empty"]'),
+      step("panel-layout", '[data-plot-guide="panel-layout"]', "组合多面板图", "多面板排版可以把已有 Origin 图、导入图片和组合版面放进同一页，统一设置分辨率、参考线和标注。", "bottom"),
+      step("panel-origin", '[data-plot-guide="panel-origin"]', "Origin 环境状态", "绘图最终由本机 Origin 渲染。这里显示桥接连接状态；未连接时先打开 Origin 2025b 并启动 GUI 桥接，再重新检查。", "bottom"),
+      step("panel-startup", '[data-plot-guide="panel-startup"]', "启动自检与修复建议", "启动检测会检查 Origin、Python 与 MCP 桥接，失败只给建议、不阻塞操作。环境未就绪时仍可导入数据并准备图样。", "bottom")
+    ])
+  }),
+  wizard: Object.freeze({
+    id: "wizard",
+    badge: "新手指引 · 绘图向导",
+    steps: Object.freeze([
+      step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步完成一张图", "向导按「导入数据与推荐 → 选择图样式 → 编辑画布与保存」组织流程，已完成的步骤可以随时点回查看。", "bottom"),
+      step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "工作表、表头行和绘图目的会影响列类型识别。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
+      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可编辑的 Origin 初稿", "确认图型与数据列映射后生成初稿。AI 推荐只影响排序，不会限制可选图型，也不会自动做平滑、拟合或统计检验。", "top")
+    ])
+  }),
+  canvas: Object.freeze({
+    id: "canvas",
+    badge: "新手指引 · 画布与预览",
+    steps: Object.freeze([
+      step("canvas-preview", '[data-plot-guide="canvas-preview"]', "草图与 Origin 图的边界", "编辑时先用浏览器内草图即时反馈；Origin 快速图返回后会自动替换。草图只用于排版和样式微调，不替代最终渲染与像素验收。", "bottom"),
+      step("canvas-origin", '[data-plot-guide="canvas-origin"]', "Origin 连接与重试", "这里显示 Origin 桥接状态。若预览失败，可先重试预览；仍失败时确认 Origin 已打开、桥接服务已启动，再刷新图片。", "bottom"),
+      step("canvas-output", '[data-plot-guide="canvas-output"]', "模板、导出与产物", "「模板与产物」提供期刊尺寸/字体预设、DPI 与格式校验，以及当前和历史版本的定位。导出设置只记录生成偏好，不会重写已有文件。", "bottom"),
+      step("canvas-save", '[data-plot-guide="canvas-save"]', "保存 Origin 工程", "保存会把当前设计写入 .opju 工程并留档 JSON 与图像产物。文字重叠或裁切检测未通过时不会替换正式工程。", "top")
+    ])
+  }),
+  output: Object.freeze({
+    id: "output",
+    badge: "新手指引 · 模板与产物",
+    steps: Object.freeze([
+      step("output-presets", '[data-plot-guide="output-tab-presets"]', "按期刊套用模板", "单栏/双栏模板会调整画布尺寸、边距、字体字号和导出偏好，不改变数据列、图型、坐标轴或标注。边距用 pageFit 近似。", "bottom"),
+      step("output-export", '[data-plot-guide="output-tab-export"]', "导出格式与限制", "DPI 支持 150/300/600。SVG 保留矢量，TIFF 必须位图渲染且当前只由多面板版面生成；下载只使用已经生成的版本。", "bottom"),
+      step("output-artifacts", '[data-plot-guide="output-tab-artifacts"]', "定位版本与工程文件", "当前版本可直接下载；历史版本保留时间、路径和校验信息，可通过桌面宿主在资源管理器中定位。没有桌面能力时会降级为复制路径或下载当前版本。", "bottom")
+    ])
+  }),
+  layout: Object.freeze({
+    id: "layout",
+    badge: "新手指引 · 多面板版面",
+    steps: Object.freeze([
+      step("layout-assets", '[data-plot-guide="layout-assets"]', "素材与图层", "左侧列出可复用的成图和图层。点击素材添加一份到版面，重叠时可从图层列表精确选中。", "right"),
+      step("layout-page", '[data-plot-guide="layout-page"]', "毫米画布与对齐", "画布按毫米定位，支持网格、参考线、吸附、缩放和对齐。拖动选框可框选多个对象，Shift 可追加选择。", "left"),
+      step("layout-export", '[data-plot-guide="layout-export"]', "分辨率与导出", "导出前会先保存当前修改。PNG/PDF/TIFF 按所选 150/300/600 dpi 生成；已有版本不会被静默重写。", "top"),
+      step("layout-save", '[data-plot-guide="layout-save"]', "保存并留档", "保存会写入版面文档与全部导出产物，并把上一版加入历史。对象超出页面时不能保存。", "top")
+    ])
+  }),
+  image: Object.freeze({
+    id: "image",
+    badge: "新手指引 · 图片编辑",
+    steps: Object.freeze([
+      step("image-crop", '[data-plot-guide="image-crop"]', "裁剪原始图片", "进入裁剪后在原图上拖动选框或四角手柄。裁剪区域以原图像素记录，不会改写原始文件。", "bottom"),
+      step("image-transform", '[data-plot-guide="image-transform"]', "旋转与翻转", "旋转按 90° 递增，翻转方向会随旋转自动映射。编辑结果另存为 PNG，原始图片仍可随时下载。", "bottom"),
+      step("image-save", '[data-plot-guide="image-save"]', "保存并下载", "保存会递增图片版本并保留旧版本；下载使用当前已保存的导出图，未保存的修改不会出现在文件中。", "top")
+    ])
+  })
+});
+var STAGE_IDS = Object.keys(PLOT_GUIDE_STAGES);
+var memoryState = null;
+function defaultState() {
+  return { version: PLOT_GUIDE_VERSION, completed: {} };
+}
+function normalizeState(raw) {
+  if (!raw || raw.version !== PLOT_GUIDE_VERSION || !raw.completed || typeof raw.completed !== "object") return defaultState();
+  const completed = {};
+  for (const id of STAGE_IDS) if (raw.completed[id] === true) completed[id] = true;
+  return { version: PLOT_GUIDE_VERSION, completed };
+}
+function resolveStorage(storage) {
+  if (storage !== void 0) return storage;
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+function readPlotGuideState(storage) {
+  const store3 = resolveStorage(storage);
+  if (store3) {
+    try {
+      const raw = store3.getItem(PLOT_GUIDE_STORAGE_KEY);
+      if (raw) {
+        memoryState = normalizeState(JSON.parse(raw));
+        return memoryState;
+      }
+    } catch {
+    }
+  }
+  return memoryState ?? defaultState();
+}
+function writePlotGuideState(state2, storage) {
+  const normalized = normalizeState(state2);
+  memoryState = normalized;
+  const store3 = resolveStorage(storage);
+  if (store3) {
+    try {
+      store3.setItem(PLOT_GUIDE_STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+    }
+  }
+  return normalized;
+}
+function markPlotGuideDone(stage, storage) {
+  const current = readPlotGuideState(storage);
+  if (!STAGE_IDS.includes(stage)) return current;
+  return writePlotGuideState({ ...current, completed: { ...current.completed, [stage]: true } }, storage);
+}
+function shouldAutoStartPlotGuide(stage, storage) {
+  if (!STAGE_IDS.includes(stage)) return false;
+  return readPlotGuideState(storage).completed[stage] !== true;
+}
+function resolvePlotGuideSteps(stage, isVisible) {
+  const config2 = PLOT_GUIDE_STAGES[stage];
+  if (!config2) return [];
+  if (typeof isVisible !== "function") return [...config2.steps];
+  const visible = config2.steps.filter((item) => isVisible(item.target) || (item.fallbackTarget ? isVisible(item.fallbackTarget) : false));
+  return visible.length ? visible : [...config2.steps];
+}
+function computePlotGuideLayout(targetRect, viewport, popover, preferred = "bottom") {
+  const vw = Math.max(320, Number(viewport?.width) || 1280);
+  const vh = Math.max(240, Number(viewport?.height) || 800);
+  const pw = Math.min(vw - 24, Math.max(220, Number(popover?.width) || 340));
+  const ph = Math.min(vh - 24, Math.max(140, Number(popover?.height) || 220));
+  const margin = 16;
+  const gap = 14;
+  if (!targetRect || targetRect.width <= 0 || targetRect.height <= 0) {
+    return { top: Math.round(Math.max(margin, (vh - ph) / 2)), left: Math.round(Math.max(margin, (vw - pw) / 2)), placement: "center" };
+  }
+  const clamp3 = (value, min, max) => Math.max(min, Math.min(max, value));
+  const right = targetRect.left + targetRect.width;
+  const bottom = targetRect.top + targetRect.height;
+  const candidates = {
+    bottom: { fits: bottom + gap + ph + margin <= vh, top: bottom + gap, left: targetRect.left + (targetRect.width - pw) / 2 },
+    top: { fits: targetRect.top - gap - ph - margin >= 0, top: targetRect.top - gap - ph, left: targetRect.left + (targetRect.width - pw) / 2 },
+    right: { fits: right + gap + pw + margin <= vw, top: targetRect.top + (targetRect.height - ph) / 2, left: right + gap },
+    left: { fits: targetRect.left - gap - pw - margin >= 0, top: targetRect.top + (targetRect.height - ph) / 2, left: targetRect.left - gap - pw }
+  };
+  const order = [preferred, "bottom", "top", "right", "left"].filter((item, index2, list) => item in candidates && list.indexOf(item) === index2);
+  const chosen = order.find((key2) => candidates[key2].fits) ?? order[0];
+  const pos = candidates[chosen];
+  return {
+    top: Math.round(clamp3(pos.top, margin, Math.max(margin, vh - ph - margin))),
+    left: Math.round(clamp3(pos.left, margin, Math.max(margin, vw - pw - margin))),
+    placement: chosen
+  };
+}
+
+// client/src/plot-guide.js
+function findVisibleElement(selector) {
+  if (!selector || typeof document?.querySelector !== "function") return null;
+  const element = document.querySelector(selector);
+  if (!element || typeof element.getBoundingClientRect !== "function") return null;
+  const style = typeof getComputedStyle === "function" ? getComputedStyle(element) : null;
+  if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return null;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return element;
+}
+function measureStep(step2) {
+  const element = findVisibleElement(step2?.target) || (step2?.fallbackTarget ? findVisibleElement(step2.fallbackTarget) : null);
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  const pad = 6;
+  return {
+    element,
+    rect: { top: Math.max(4, rect.top - pad), left: Math.max(4, rect.left - pad), width: rect.width + pad * 2, height: rect.height + pad * 2 }
+  };
+}
+function PlotGuide({ context, active, onFinish, onSkip }) {
+  const stageConfig = context ? PLOT_GUIDE_STAGES[context] : null;
+  const [index2, setIndex] = (0, import_react17.useState)(0);
+  const [tick, setTick] = (0, import_react17.useState)(0);
+  const [targetRect, setTargetRect] = (0, import_react17.useState)(null);
+  const [viewport, setViewport] = (0, import_react17.useState)(() => ({ width: typeof window === "undefined" ? 1280 : window.innerWidth, height: typeof window === "undefined" ? 800 : window.innerHeight }));
+  const [popoverSize, setPopoverSize] = (0, import_react17.useState)({ width: 368, height: 220 });
+  const cardRef = (0, import_react17.useRef)(null);
+  (0, import_react17.useEffect)(() => {
+    if (active) setIndex(0);
+  }, [active, context]);
+  (0, import_react17.useEffect)(() => {
+    if (!active) return;
+    const first = setTimeout(() => setTick((value) => value + 1), 120);
+    const second = setTimeout(() => setTick((value) => value + 1), 520);
+    return () => {
+      clearTimeout(first);
+      clearTimeout(second);
+    };
+  }, [active, context]);
+  const steps = (0, import_react17.useMemo)(
+    () => active && stageConfig ? resolvePlotGuideSteps(context, (selector) => Boolean(findVisibleElement(selector))) : [],
+    [active, context, stageConfig, tick]
+  );
+  const safeIndex = Math.min(index2, Math.max(0, steps.length - 1));
+  const step2 = steps[safeIndex] ?? null;
+  const syncPosition = (0, import_react17.useCallback)((shouldScroll = false) => {
+    if (!active || !step2) return;
+    const measured = measureStep(step2);
+    if (shouldScroll && measured?.element && typeof measured.element.scrollIntoView === "function") {
+      try {
+        measured.element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      } catch {
+        measured.element.scrollIntoView();
+      }
+    }
+    const after = shouldScroll ? measureStep(step2) : measured;
+    setTargetRect(after ? after.rect : null);
+    if (typeof window !== "undefined") setViewport({ width: window.innerWidth, height: window.innerHeight });
+    if (cardRef.current) {
+      const box = cardRef.current.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) setPopoverSize({ width: box.width, height: box.height });
+    }
+  }, [active, step2]);
+  (0, import_react17.useEffect)(() => {
+    if (!active || !step2) return;
+    syncPosition(true);
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => syncPosition(false));
+    };
+    const settle2 = setTimeout(() => syncPosition(false), 260);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(settle2);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+    };
+  }, [active, step2, syncPosition]);
+  const finish = (0, import_react17.useCallback)(() => {
+    onFinish?.(context);
+  }, [onFinish, context]);
+  const skip = (0, import_react17.useCallback)(() => {
+    onSkip?.(context);
+  }, [onSkip, context]);
+  const next = (0, import_react17.useCallback)(() => {
+    if (safeIndex + 1 >= steps.length) finish();
+    else setIndex((value) => Math.min(steps.length - 1, value + 1));
+  }, [finish, safeIndex, steps.length]);
+  const previous = (0, import_react17.useCallback)(() => setIndex((value) => Math.max(0, value - 1)), []);
+  (0, import_react17.useEffect)(() => {
+    if (!active || !step2) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        skip();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        next();
+      } else if (event.key === "ArrowLeft" && safeIndex > 0) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        previous();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [active, step2, safeIndex, next, previous, skip]);
+  (0, import_react17.useEffect)(() => {
+    if (active && cardRef.current && typeof cardRef.current.focus === "function") cardRef.current.focus({ preventScroll: true });
+  }, [active, safeIndex]);
+  if (!active || !stageConfig || !step2 || typeof document === "undefined") return null;
+  const layout = computePlotGuideLayout(targetRect, viewport, popoverSize, step2.placement);
+  const isLast = safeIndex + 1 >= steps.length;
+  const node2 = h(
+    "div",
+    {
+      className: "ib-plot-guide-layer",
+      "data-plot-guide-context": context,
+      "data-plot-guide-step": step2.id,
+      onClick: (event) => {
+        if (event.target === event.currentTarget) skip();
+      }
+    },
+    targetRect ? h("div", { className: "ib-plot-guide-spotlight", "aria-hidden": true, style: { top: `${targetRect.top}px`, left: `${targetRect.left}px`, width: `${targetRect.width}px`, height: `${targetRect.height}px` } }) : h("div", { className: "ib-plot-guide-backdrop", "aria-hidden": true }),
+    h(
+      "section",
+      {
+        ref: cardRef,
+        className: "ib-plot-guide-card",
+        role: "dialog",
+        "aria-modal": "true",
+        tabIndex: -1,
+        "aria-label": `${stageConfig.badge}：${step2.title}`,
+        "data-placement": layout.placement,
+        style: { top: `${layout.top}px`, left: `${layout.left}px` }
+      },
+      h(
+        "div",
+        { className: "ib-plot-guide-head" },
+        h("span", { className: "ib-plot-guide-badge" }, stageConfig.badge),
+        h(
+          "div",
+          { className: "ib-plot-guide-head-right" },
+          h("span", { className: "ib-plot-guide-count" }, `${safeIndex + 1} / ${steps.length}`),
+          h("button", { type: "button", className: "ib-plot-guide-close", title: "关闭指引", "aria-label": "关闭指引", onClick: skip }, "×")
+        )
+      ),
+      h("h3", { className: "ib-plot-guide-title" }, step2.title),
+      h("p", { className: "ib-plot-guide-body" }, step2.body),
+      h("div", { className: "ib-plot-guide-dots", "aria-hidden": true }, ...steps.map((item, idx) => h("span", { key: item.id, className: "ib-plot-guide-dot", "data-active": idx === safeIndex ? "true" : void 0 }))),
+      h(
+        "div",
+        { className: "ib-plot-guide-foot" },
+        h("button", { type: "button", className: "ib-plot-guide-skip", onClick: skip }, "跳过指引"),
+        h(
+          "div",
+          { className: "ib-plot-guide-actions" },
+          safeIndex > 0 ? h("button", { type: "button", className: "ib-plot-guide-btn", onClick: previous }, "上一步") : null,
+          h("button", { type: "button", className: "ib-plot-guide-btn", "data-primary": "true", onClick: next }, isLast ? "完成" : "下一步")
+        )
+      )
+    )
+  );
+  return (0, import_react_dom3.createPortal)(node2, document.body);
+}
+
+// src/plot/preview.js
+function choosePreviewSurface({ pending = false, hasProfile = false, hasImage = false, hasFinal = false, hasError = false, hasCurrent = false } = {}) {
+  if (hasCurrent) return "origin";
+  if (pending && hasProfile) return "local";
+  if (hasFinal || hasImage) return hasError ? "origin" : pending ? "local" : "origin";
+  if (hasProfile) return "local";
+  return "pending";
+}
+var LOCAL_PREVIEW_BOUNDARY = "本地草图用于即时排版与样式微调，不替代 Origin 渲染；保存与导出以 Origin 工程为准。";
 
 // client/src/components-plotting.js
 var busyStatus = /* @__PURE__ */ new Set(["analyzing", "recommending", "generating", "saving"]);
@@ -21932,7 +23303,7 @@ var chartName = (kind) => chartCatalog.find((row) => row.id === kind)?.name || "
 var dateText = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未保存";
 var typeName = { number: "数值", category: "类别", date: "日期", empty: "空列" };
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var button3 = (label2, click, disabled = false, primary = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: click, disabled, "data-primary": primary || void 0, ...extra }, label2);
+var button4 = (label2, click, disabled = false, primary = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: click, disabled, "data-primary": primary || void 0, ...extra }, label2);
 function ChartGlyph({ kind }) {
   const points = "16,49 29,39 42,43 55,23 70,17";
   return h(
@@ -21946,9 +23317,9 @@ function ChartGlyph({ kind }) {
     kind === "box" ? [23, 42, 61].map((x, i) => h("g", { key: i }, h("path", { d: `M${x} 12v36m-5-36h10m-10 36h10` }), h("rect", { x: x - 6, y: 22 + i * 2, width: 12, height: 15, fill: "var(--ib-panel)" }), h("path", { d: `M${x - 6} 29h12` }))) : null
   );
 }
-function OriginConnection({ projectId, call }) {
-  const [status, setStatus] = (0, import_react14.useState)(null), [checking, setChecking] = (0, import_react14.useState)(false), [details, setDetails] = (0, import_react14.useState)(false), probe = (0, import_react14.useRef)(null);
-  (0, import_react14.useEffect)(() => {
+function OriginConnection({ projectId, call, guideTarget = null }) {
+  const [status, setStatus] = (0, import_react18.useState)(null), [checking, setChecking] = (0, import_react18.useState)(false), [details, setDetails] = (0, import_react18.useState)(false), probe = (0, import_react18.useRef)(null);
+  (0, import_react18.useEffect)(() => {
     let alive = true, timer, pending = false;
     const check4 = async (force = false) => {
       if (pending) return;
@@ -21980,8 +23351,8 @@ function OriginConnection({ projectId, call }) {
   const label2 = !status ? "检查中" : status.connected ? "已连接" : status.busy ? "忙碌，等待响应" : "未连接";
   return h(
     "div",
-    { className: "ib-plot-origin-connection", "data-connected": status?.connected, "aria-label": "Origin 连接状态" },
-    button3("Origin " + label2, () => setDetails((v) => !v), false, false, { "aria-expanded": details, title: "Origin 连接诊断，每 5 秒检查" }),
+    { className: "ib-plot-origin-connection", "data-connected": status?.connected, "data-plot-guide": guideTarget || void 0, "aria-label": "Origin 连接状态" },
+    button4("Origin " + label2, () => setDetails((v) => !v), false, false, { "aria-expanded": details, title: "Origin 连接诊断，每 5 秒检查" }),
     details ? h(
       "div",
       { className: "ib-plot-origin-details", role: "status" },
@@ -21991,29 +23362,49 @@ function OriginConnection({ projectId, call }) {
       status?.busy ? h("p", null, "绘图任务正在执行，响应可能延后。") : null,
       status?.error ? h("p", { className: "ib-error" }, status.error) : null,
       status?.connected === false ? h("p", null, "请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。") : null,
-      button3(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking)
+      button4(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking)
     ) : null
   );
 }
-function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null }) {
-  const [rows, setRows] = (0, import_react14.useState)([]), [legacy, setLegacy] = (0, import_react14.useState)([]), [loading, setLoading] = (0, import_react14.useState)(true), [error62, setError] = (0, import_react14.useState)(""), [notice, setNotice] = (0, import_react14.useState)("");
-  const [layoutPicker, setLayoutPicker] = (0, import_react14.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react14.useState)(false), [openId, setOpenId] = (0, import_react14.useState)(null), [previewId, setPreviewId] = (0, import_react14.useState)(null), [newPlot, setNewPlot] = (0, import_react14.useState)(false), [uploading, setUploading] = (0, import_react14.useState)(false), [drag, setDrag] = (0, import_react14.useState)(false);
-  const [entryMenu, setEntryMenu] = (0, import_react14.useState)(null), deleteLock = (0, import_react14.useRef)(false);
-  (0, import_react14.useEffect)(() => {
+function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null, progressAdapter = null }) {
+  const [rows, setRows] = (0, import_react18.useState)([]), [legacy, setLegacy] = (0, import_react18.useState)([]), [loading, setLoading] = (0, import_react18.useState)(true), [error62, setError] = (0, import_react18.useState)(""), [notice, setNotice] = (0, import_react18.useState)("");
+  const [layoutPicker, setLayoutPicker] = (0, import_react18.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react18.useState)(false), [openId, setOpenId] = (0, import_react18.useState)(null), [previewId, setPreviewId] = (0, import_react18.useState)(null), [newPlot, setNewPlot] = (0, import_react18.useState)(false), [uploading, setUploading] = (0, import_react18.useState)(false), [drag, setDrag] = (0, import_react18.useState)(false);
+  const [entryMenu, setEntryMenu] = (0, import_react18.useState)(null), deleteLock = (0, import_react18.useRef)(false);
+  const [activeGuide, setActiveGuide] = (0, import_react18.useState)(null), guideSeen = (0, import_react18.useRef)(/* @__PURE__ */ new Set()), activeGuideRef = (0, import_react18.useRef)(null);
+  activeGuideRef.current = activeGuide;
+  const openGuide = (0, import_react18.useCallback)((context) => {
+    if (!context) return;
+    guideSeen.current.add(context);
+    setActiveGuide(context);
+  }, []);
+  const requestGuide = (0, import_react18.useCallback)((context) => {
+    if (!context || activeGuideRef.current) return;
+    if (guideSeen.current.has(context) || !shouldAutoStartPlotGuide(context)) return;
+    guideSeen.current.add(context);
+    setTimeout(() => {
+      if (!activeGuideRef.current) setActiveGuide(context);
+    }, 220);
+  }, []);
+  const finishGuide = (0, import_react18.useCallback)(() => {
+    const context = activeGuideRef.current;
+    if (context) markPlotGuideDone(context);
+    setActiveGuide(null);
+  }, []);
+  (0, import_react18.useEffect)(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
   }, [notice]);
-  const fileInput = (0, import_react14.useRef)(null), uploadLock = (0, import_react14.useRef)(false), depth = (0, import_react14.useRef)(0), finalizing = (0, import_react14.useRef)(null), projectRef = (0, import_react14.useRef)(projectId);
+  const fileInput = (0, import_react18.useRef)(null), uploadLock = (0, import_react18.useRef)(false), depth = (0, import_react18.useRef)(0), finalizing = (0, import_react18.useRef)(null), projectRef = (0, import_react18.useRef)(projectId);
   projectRef.current = projectId;
-  const refresh = (0, import_react14.useCallback)(async () => {
+  const refresh = (0, import_react18.useCallback)(async () => {
     const [plots, tasks] = await Promise.all([call("plot_records_list", { request: { projectId } }), call("characterization_list", { request: { projectId } })]);
     if (projectRef.current !== projectId) return;
     setRows(plots.records || []);
     setLegacy((tasks.tasks || []).filter((row) => row.kind === "plot" && !(plots.records || []).some((item) => item.id === row.id)));
     setLoading(false);
   }, [call, projectId]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     let alive = true, timer;
     const poll = async () => {
       try {
@@ -22033,7 +23424,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       clearTimeout(timer);
     };
   }, [refresh]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     setRows([]);
     setLegacy([]);
     setLoading(true);
@@ -22046,8 +23437,10 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setError("");
     setNotice("");
     finalizing.current = null;
+    setActiveGuide(null);
+    guideSeen.current = /* @__PURE__ */ new Set();
   }, [projectId]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const pending = finalizing.current;
     if (!pending) return;
     const row = rows.find((row2) => row2.id === pending.id);
@@ -22164,7 +23557,27 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setOpenId(null);
   };
   const list = [...rows, ...legacy].sort((a, b) => (b.layout?.savedAt || b.image?.savedAt || b.workflow?.savedAt || b.createdAt || "").localeCompare(a.layout?.savedAt || a.image?.savedAt || a.workflow?.savedAt || a.createdAt || ""));
+  const progressFor = (row) => typeof progressAdapter === "function" ? progressAdapter({ row, projectId, call }) : row.workflow?.plotProgress ?? row.plotProgress ?? null;
   const current = rows.find((row) => row.id === openId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+  const guideContext = current ? current.layout ? "layout" : current.image ? "image" : "wizard" : !loading && !newPlot && !layoutPicker && !previewId ? "panel" : null;
+  (0, import_react18.useEffect)(() => {
+    if (!guideContext || activeGuide) return;
+    if (guideSeen.current.has(guideContext)) return;
+    if (!shouldAutoStartPlotGuide(guideContext)) {
+      guideSeen.current.add(guideContext);
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!activeGuideRef.current) {
+        guideSeen.current.add(guideContext);
+        setActiveGuide(guideContext);
+      }
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [guideContext, activeGuide, loading]);
+  (0, import_react18.useEffect)(() => {
+    if (activeGuide === "panel" && (current || newPlot || layoutPicker || previewId)) setActiveGuide(null);
+  }, [activeGuide, current, newPlot, layoutPicker, previewId]);
   const createLayout = async (ids, name) => {
     const result = await call("plot_layout_create", { request: { projectId, ids, name } });
     if (!result.record?.layout) throw Error("未返回有效版面");
@@ -22172,10 +23585,10 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setLayoutPicker(false);
     setOpenId(result.record.id);
   };
-  const actions = h("span", { className: "ib-plot-main-actions" }, h(OriginConnection, { projectId, call }), button3("多面板排版", () => setLayoutPicker(true), uploading), button3(uploading ? "正在导入…" : "＋ 新建绘图", () => {
+  const actions = h("span", { className: "ib-plot-main-actions" }, h(OriginConnection, { projectId, call, guideTarget: "panel-origin" }), button4("指引", () => openGuide(guideContext || "panel")), button4("多面板排版", () => setLayoutPicker(true), uploading, false, { "data-plot-guide": "panel-layout" }), button4(uploading ? "正在导入…" : "＋ 新建绘图", () => {
     setError("");
     setNewPlot(true);
-  }, uploading, true));
+  }, uploading, true, { "data-plot-guide": "panel-new" }));
   return h(
     "section",
     {
@@ -22214,7 +23627,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
         void upload(Array.from(e.dataTransfer.files || []));
       }
     },
-    headerTarget ? (0, import_react_dom3.createPortal)(actions, headerTarget) : h("div", { className: "ib-plot-toolbar" }, h("div", null, h("h2", null, "科研绘图"), h("p", null, "导入数据生成 Origin 图，或拖入图片进行裁剪、旋转与归档。")), actions),
+    headerTarget ? (0, import_react_dom4.createPortal)(actions, headerTarget) : h("div", { className: "ib-plot-toolbar" }, h("div", null, h("h2", null, "科研绘图"), h("p", null, "导入数据生成 Origin 图，或拖入图片进行裁剪、旋转与归档。")), actions),
+    h(PlottingStartupCheck, { call, projectId, guideTarget: "panel-startup" }),
     error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
     notice ? h("p", { className: "ib-plot-notice", role: "status" }, notice) : null,
     h("input", { ref: fileInput, type: "file", hidden: true, multiple: true, accept: ".csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif", onChange: (e) => {
@@ -22222,8 +23636,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       e.target.value = "";
       if (files.length) void upload(files);
     } }),
-    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h("div", { className: "ib-plot-list" }, ...list.map((row) => {
-      const w = row.workflow, processing = busyStatus.has(w?.status), saved = !!w?.saved;
+    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h("div", { className: "ib-plot-list" }, ...list.map((row) => {
+      const w = row.workflow, processing = busyStatus.has(w?.status), saved = !!w?.saved, stageProgress = progressFor(row), showStage = !!stageProgress && (processing || stageProgress.status === "running" || stageProgress.status === "failed" || typeof stageProgress.read === "function");
       const legacyUrl = `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
       return h(
         "article",
@@ -22242,39 +23656,41 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
           h("time", null, row.layout ? "修改时间 " + dateText(row.layout.savedAt) : row.image ? "修改时间 " + dateText(row.image.savedAt) : w?.savedAt ? "绘制时间 " + dateText(w.savedAt) : "创建时间 " + dateText(row.createdAt)),
           h("small", { "data-failed": w?.status === "failed" || void 0 }, row.layout ? `组合版面 · ${row.layout.doc.objects.filter((o) => o.type === "panel").length} 张图片` : row.image ? `${row.image.format} 图片 · ${row.image.saved.width} × ${row.image.saved.height} px` : w?.status === "failed" ? w.error : w?.stage || "历史绘图条目"),
           w?.refinement ? h("small", null, w.refinement.scope + "；位置偏差 " + w.refinement.before.toFixed(3) + " → " + w.refinement.after.toFixed(3)) : null,
+          showStage ? h(PlotStageProgress, { progress: stageProgress, compact: true }) : null,
           processing ? h("span", { className: "ib-plot-progress", role: "status" }, "处理中…") : null
         ),
-        row.layout ? h("div", { className: "ib-plot-entry-files" }, button3("下载 PNG", () => void run(() => downloadVerifiedBinary(layoutArtifact(projectId, row, "layout-png"), { silentCancel: true }))), button3("下载 PDF", () => void run(() => downloadVerifiedBinary(layoutArtifact(projectId, row, "pdf"), { silentCancel: true }))), button3("修改排版", () => modify(row))) : row.image ? h("div", { className: "ib-plot-entry-files" }, button3("原始图片", () => void run(() => downloadVerifiedBinary(imageArtifact(projectId, row, "raw"), { silentCancel: true }))), button3("下载图片", () => void run(() => downloadVerifiedBinary(imageArtifact(projectId, row, "image-export"), { silentCancel: true }))), button3("修改图片", () => modify(row))) : h(
+        row.layout ? h("div", { className: "ib-plot-entry-files" }, button4("下载 PNG", () => void run(() => downloadVerifiedBinary(layoutArtifact(projectId, row, "layout-png"), { silentCancel: true }))), button4("下载 PDF", () => void run(() => downloadVerifiedBinary(layoutArtifact(projectId, row, "pdf"), { silentCancel: true }))), button4("修改排版", () => modify(row))) : row.image ? h("div", { className: "ib-plot-entry-files" }, button4("原始图片", () => void run(() => downloadVerifiedBinary(imageArtifact(projectId, row, "raw"), { silentCancel: true }))), button4("下载图片", () => void run(() => downloadVerifiedBinary(imageArtifact(projectId, row, "image-export"), { silentCancel: true }))), button4("修改图片", () => modify(row))) : h(
           "div",
           { className: "ib-plot-entry-files" },
-          button3("原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })), !w?.raw, false, { "aria-label": "原始数据 " + (row.topic || row.title) }),
-          button3("Origin 工程", () => void run(() => openOfficeArtifact(w ? artifact(projectId, row, saved ? "origin" : w.draft ? "draft-origin" : "data-origin") : legacyUrl, "origin")), w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin, false, { "aria-label": "Origin 工程 " + (row.topic || row.title) }),
-          button3("修改图片", () => void modify(row), !w || processing, false, { "aria-label": "修改图片 " + (row.topic || row.title) })
+          button4("原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })), !w?.raw, false, { "aria-label": "原始数据 " + (row.topic || row.title) }),
+          button4("Origin 工程", () => void run(() => openOfficeArtifact(w ? artifact(projectId, row, saved ? "origin" : w.draft ? "draft-origin" : "data-origin") : legacyUrl, "origin")), w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin, false, { "aria-label": "Origin 工程 " + (row.topic || row.title) }),
+          button4("修改图片", () => void modify(row), !w || processing, false, { "aria-label": "修改图片 " + (row.topic || row.title) })
         )
       );
     })),
     entryMenu ? h(ReadingContextMenu, { menu: entryMenu, label: "绘图条目操作", onClose: () => setEntryMenu(null), onDelete: (ids) => void remove(ids) }) : null,
     drag ? h("div", { className: "ib-plot-drop-hint" }, "松开以导入文件并创建条目") : null,
-    newPlot ? (0, import_react_dom3.createPortal)(h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-import", role: "dialog", "aria-modal": true, "aria-label": "新建绘图" }, h("header", null, h("h3", null, "新建绘图"), button3("关闭", () => setNewPlot(false), uploading)), h("ol", { className: "ib-plot-import-steps" }, h("li", null, "1  导入数据或图片"), h("li", null, "2  数据选图 / 图片编辑"), h("li", null, "3  调整图片 · 保存与导出")), h("button", { className: "ib-plot-upload-zone", disabled: uploading, onClick: () => fileInput.current?.click() }, h(ChartGlyph, { kind: "line_symbol" }), h("strong", null, uploading ? "正在导入文件…" : "拖入数据文件，或点击选择"), h("span", null, "CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB")), error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null, h("p", { className: "ib-muted" }, "数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。"))), document.body) : null,
-    previewId && rows.some((row) => row.id === previewId) ? (0, import_react_dom3.createPortal)(h(PlotImagePreview, { row: rows.find((row) => row.id === previewId), projectId, onClose: () => setPreviewId(null), onEdit: () => {
+    newPlot ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-import", role: "dialog", "aria-modal": true, "aria-label": "新建绘图" }, h("header", null, h("h3", null, "新建绘图"), button4("关闭", () => setNewPlot(false), uploading)), h("ol", { className: "ib-plot-import-steps" }, h("li", null, "1  导入数据或图片"), h("li", null, "2  数据选图 / 图片编辑"), h("li", null, "3  调整图片 · 保存与导出")), h("button", { className: "ib-plot-upload-zone", disabled: uploading, onClick: () => fileInput.current?.click() }, h(ChartGlyph, { kind: "line_symbol" }), h("strong", null, uploading ? "正在导入文件…" : "拖入数据文件，或点击选择"), h("span", null, "CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB")), error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null, h("p", { className: "ib-muted" }, "数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。"))), document.body) : null,
+    previewId && rows.some((row) => row.id === previewId) ? (0, import_react_dom4.createPortal)(h(PlotImagePreview, { row: rows.find((row) => row.id === previewId), projectId, onClose: () => setPreviewId(null), onEdit: () => {
       setPreviewId(null);
       setLayoutOnly(false);
       setOpenId(previewId);
     } }), document.body) : null,
-    layoutPicker ? (0, import_react_dom3.createPortal)(h(LayoutPicker, { rows, projectId, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
-    current ? (0, import_react_dom3.createPortal)(current.layout ? h(LayoutEditor, { key: projectId + current.id, row: current, rows, projectId, call, onClose: () => setOpenId(null), onSaved: (record2) => setRows((old) => old.map((item) => item.id === record2.id ? record2 : item)) }) : current.image ? h(ImageEntryEditor, { key: projectId + current.id, row: current, projectId, call, onClose: () => setOpenId(null), onSaved: (record2) => {
+    layoutPicker ? (0, import_react_dom4.createPortal)(h(LayoutPicker, { rows, projectId, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
+    current ? (0, import_react_dom4.createPortal)(current.layout ? h(LayoutEditor, { key: projectId + current.id, row: current, rows, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => setRows((old) => old.map((item) => item.id === record2.id ? record2 : item)) }) : current.image ? h(ImageEntryEditor, { key: projectId + current.id, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => {
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
       setOpenId(null);
       setNotice("图片已保存。");
-    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onAutoLayout: (spec) => autoLayout(current, spec), onClose: () => {
+    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onAutoLayout: (spec) => autoLayout(current, spec), onClose: () => {
       setOpenId(null);
       setLayoutOnly(false);
-    }, onRefresh: refresh, onRender: (spec) => queue(current.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(current.id, spec, true, localPreviewBase64, confirmRefinement) }), document.body) : null
+    }, onRefresh: refresh, onRender: (spec) => queue(current.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(current.id, spec, true, localPreviewBase64, confirmRefinement) }), document.body) : null,
+    h(PlotGuide, { context: activeGuide, active: !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
   );
 }
 function PlotImagePreview({ row, projectId, onClose, onEdit }) {
-  const [error62, setError] = (0, import_react14.useState)("");
-  (0, import_react14.useEffect)(() => {
+  const [error62, setError] = (0, import_react18.useState)("");
+  (0, import_react18.useEffect)(() => {
     const key2 = (e) => {
       if (e.key === "Escape") onClose();
     };
@@ -22285,26 +23701,26 @@ function PlotImagePreview({ row, projectId, onClose, onEdit }) {
     setError("");
     void downloadVerifiedBinary(artifact(projectId, row, slot), { silentCancel: true }).catch((error63) => setError(error63.message));
   };
-  return h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-wizard ib-plot-image-preview", role: "dialog", "aria-modal": true, "aria-label": "绘图图片预览" }, h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, row.topic), h("small", null, row.workflow.savedAt ? "绘制时间 " + dateText(row.workflow.savedAt) : "初版预览，尚未确认保存")), button3("关闭", onClose)), error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null, h("div", { className: "ib-plot-image-scroll" }, row.workflow.saved || row.workflow.draft ? h("img", { src: artifact(projectId, row, row.workflow.saved ? "preview" : "draft-preview"), alt: row.topic }) : h("div", { className: "ib-plot-local-full" }, h("p", null, "本地草图，非验收图"), h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec: row.workflow.spec, profile: row.workflow.profile, selected: "", onSelect: () => {
+  return h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-wizard ib-plot-image-preview", role: "dialog", "aria-modal": true, "aria-label": "绘图图片预览" }, h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, row.topic), h("small", null, row.workflow.savedAt ? "绘制时间 " + dateText(row.workflow.savedAt) : "初版预览，尚未确认保存")), button4("关闭", onClose)), error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null, h("div", { className: "ib-plot-image-scroll" }, row.workflow.saved || row.workflow.draft ? h("img", { src: artifact(projectId, row, row.workflow.saved ? "preview" : "draft-preview"), alt: row.topic }) : h("div", { className: "ib-plot-local-full" }, h("p", null, "本地草图，非验收图"), h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec: row.workflow.spec, profile: row.workflow.profile, selected: "", onSelect: () => {
   }, change: () => {
-  }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button3("下载 PNG", () => download("preview"), !row.workflow.saved), button3("下载 PDF", () => download("pdf"), !row.workflow.saved), button3("编辑画布", onEdit, false, true))));
+  }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit, false, true))));
 }
-function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, onClose, onRefresh, onRender, onSave }) {
+function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onClose, onRefresh, onRender, onSave }) {
   const w = row.workflow, profile = w.profile, busy = busyStatus.has(w.status);
-  const [step, setStep] = (0, import_react14.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react14.useState)(null), [sheet, setSheet] = (0, import_react14.useState)(w.sheet || ""), [header, setHeader] = (0, import_react14.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react14.useState)(""), [error62, setError] = (0, import_react14.useState)(""), [submitting, setSubmitting] = (0, import_react14.useState)(false);
-  const [topic, setTopic] = (0, import_react14.useState)(row.topic);
-  (0, import_react14.useEffect)(() => {
+  const [step2, setStep] = (0, import_react18.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [sheet, setSheet] = (0, import_react18.useState)(w.sheet || ""), [header, setHeader] = (0, import_react18.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react18.useState)(""), [error62, setError] = (0, import_react18.useState)(""), [submitting, setSubmitting] = (0, import_react18.useState)(false);
+  const [topic, setTopic] = (0, import_react18.useState)(row.topic);
+  (0, import_react18.useEffect)(() => {
     if (w.spec) setStep(3);
     else if (profile) setStep(w.status === "inspected" ? 1 : 2);
   }, [w.spec?.kind, profile?.normalizedPath, w.status === "inspected"]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (profile) setSheet(profile.sheet);
   }, [profile?.sheet]);
   const choices = profile ? manualChartChoices(profile, w.recommendations) : [], recommendationsKey = JSON.stringify(choices);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     setSelected(choices[0] ? { ...choices[0] } : null);
   }, [recommendationsKey]);
-  const lock = (0, import_react14.useRef)(false);
+  const lock = (0, import_react18.useRef)(false);
   const run = async (work) => {
     if (lock.current) return;
     lock.current = true;
@@ -22337,9 +23753,9 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     } else await onRender(defaultSpec(selected));
     setStep(3);
   });
-  const closeRef = (0, import_react14.useRef)(onClose);
+  const closeRef = (0, import_react18.useRef)(onClose);
   closeRef.current = onClose;
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const escape = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -22352,20 +23768,21 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
   return h("div", { className: "ib-plot-backdrop" }, h(
     "section",
     { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "科研绘图向导" },
-    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button3(busy ? "稍后查看" : "关闭", onClose)),
-    !layoutOnly ? h("nav", { className: "ib-plot-steps", "aria-label": "绘图步骤" }, ...["导入数据与推荐", "选择图样式", "编辑画布与保存"].map((label2, i) => h("button", { key: i, "data-active": step === i + 1, disabled: i === 2 && !w.spec, onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
+    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button4(busy ? "稍后查看" : "关闭", onClose)),
+    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["导入数据与推荐", "选择图样式", "编辑画布与保存"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: i === 2 && !w.spec, onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
     w.recommendationWarning ? h("div", { className: "ib-plot-native-warning", role: "status" }, w.recommendationWarning) : null,
     error62 || w.error ? h("div", { className: "ib-error", role: "alert" }, error62 || w.error) : null,
-    busy ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), w.stage, w.status === "recommending" ? button3("跳过 AI，手动选图", () => void run(async () => {
+    busy ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), w.stage, w.status === "recommending" ? button4("跳过 AI，手动选图", () => void run(async () => {
       await call("plot_workspace_recommend", { request: { projectId, id: row.id, manualOnly: true } });
       await onRefresh();
       setStep(2);
     }), submitting) : null) : null,
-    step === 1 ? h(
+    busy && w.plotProgress ? h("div", { style: { padding: "0 22px 10px" } }, h(PlotStageProgress, { progress: w.plotProgress })) : null,
+    step2 === 1 ? h(
       "div",
-      { className: "ib-plot-data" },
+      { className: "ib-plot-data", "data-plot-guide": "wizard-data" },
       h("h3", null, "原始数据"),
-      h("div", { className: "ib-plot-data-file" }, h("b", null, w.raw.fileName), h("span", null, (w.raw.byteLength / 1024).toFixed(1) + " KB"), button3("下载原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })))),
+      h("div", { className: "ib-plot-data-file" }, h("b", null, w.raw.fileName), h("span", null, (w.raw.byteLength / 1024).toFixed(1) + " KB"), button4("下载原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })))),
       h(
         "div",
         { className: "ib-plot-form-grid" },
@@ -22375,17 +23792,17 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       ),
       h("label", { className: "ib-plot-intent" }, "绘图目的（可选）", h("textarea", { value: intent, onChange: (e) => setIntent(e.target.value), disabled: disabled || !!w.draft, placeholder: "例如：比较各样本的分布，或观察随时间的变化趋势" })),
       profile ? h(DataProfile, { profile }) : null,
-      h("footer", null, button3("预览所选数据", () => recommend(true), disabled || !!w.draft), button3("AI 推荐（可选）", () => recommend(false), disabled || !!w.draft || !choices.length || sheet !== profile?.sheet || Number(header) - 1 !== w.headerRow), button3("查看图样式", () => setStep(2), disabled || !choices.length || sheet !== profile?.sheet || Number(header) - 1 !== w.headerRow, true))
+      h("footer", null, button4("预览所选数据", () => recommend(true), disabled || !!w.draft), button4("AI 推荐（可选）", () => recommend(false), disabled || !!w.draft || !choices.length || sheet !== profile?.sheet || Number(header) - 1 !== w.headerRow), button4("查看图样式", () => setStep(2), disabled || !choices.length || sheet !== profile?.sheet || Number(header) - 1 !== w.headerRow, true))
     ) : null,
-    step === 2 ? h(
+    step2 === 2 ? h(
       "div",
-      { className: "ib-plot-choose" },
+      { className: "ib-plot-choose", "data-plot-guide": "wizard-choose" },
       h("div", { className: "ib-plot-choose-head" }, h("h3", null, "全部适用图型（AI 仅作排序参考）"), h("p", null, profile ? `${profile.rows} 行 · ${profile.columns.length} 列 · ${profile.sheet}，${w.recommendationSource === "ai" ? "AI 排序供参考，全部适用图型均可选择" : "可直接手动选择，无需 AI"}` : "正在读取数据结构…")),
       choices.length ? h("div", { className: "ib-plot-recommendations" }, ...choices.map((choice, i) => h("button", { key: choice.kind, className: "ib-plot-choice", "data-selected": selected?.kind === choice.kind, disabled, onClick: () => setSelected({ ...choice }), "aria-pressed": selected?.kind === choice.kind }, h("span", { className: "ib-plot-rank" }, String(i + 1).padStart(2, "0")), h(ChartGlyph, { kind: choice.kind }), h("div", null, h("b", null, chartName(choice.kind)), w.recommendations.some((c) => c.kind === choice.kind) && w.recommendationSource === "ai" ? h("em", null, "AI 推荐") : null, h("p", null, choice.reason)), h("small", null, "样式示意")))) : !busy ? h("div", { className: "ib-plot-empty" }, h("p", null, "未找到适用图型，请返回检查工作表、表头和数值列。")) : null,
       selected && profile ? h("div", { className: "ib-plot-mapping" }, h("h4", null, "确认数据列"), h(ColumnMapping, { profile, spec: selected, disabled, onChange: (patch) => setSelected((old) => ({ ...old, ...patch })) }), h("p", { className: "ib-muted" }, "保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。")) : null,
-      h("footer", null, button3("返回数据", () => setStep(1)), button3(w.draft ? "使用此样式设计" : "生成 Origin 初稿", begin, disabled || !selected, true))
+      h("footer", null, button4("返回数据", () => setStep(1)), button4(w.draft ? "使用此样式设计" : "生成 Origin 初稿", begin, disabled || !selected, true, { "data-plot-guide": "wizard-begin" }))
     ) : null,
-    step === 3 ? h(PlotCanvas, { row, layoutOnly, projectId, call, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
+    step2 === 3 ? h(PlotCanvas, { row, layoutOnly, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
       await call("plot_workspace_restore", { request: { projectId, id: row.id, index: index2, mode, revision: w.revision } });
       await onRefresh();
     }), onDiscard: () => run(async () => {
@@ -22406,30 +23823,49 @@ function ColumnMapping({ profile, spec, onChange, disabled }) {
     { className: "ib-plot-column-map" },
     !distribution ? h("label", null, "X 数据列", h("select", { "aria-label": "X 数据列", value: spec.xCol ?? "", disabled, onChange: (e) => onChange({ xCol: Number(e.target.value), yCols: spec.yCols.filter((i) => i !== Number(e.target.value)) }) }, h("option", { value: "", disabled: true }, "选择 X"), ...allowedX.map((col) => h("option", { key: col.index, value: col.index }, col.name)))) : null,
     h("fieldset", { disabled }, h("legend", null, spec.kind === "histogram" ? "数据列（单选）" : "Y 数据列"), ...numeric2.filter((col) => distribution || col.index !== spec.xCol).map((col) => h("label", { key: col.index }, h("input", { type: spec.kind === "histogram" ? "radio" : "checkbox", name: "plot-y", checked: spec.yCols.includes(col.index), onChange: (e) => onChange({ yCols: spec.kind === "histogram" ? [col.index] : e.target.checked ? [...spec.yCols, col.index] : spec.yCols.filter((i) => i !== col.index) }) }), col.name))),
-    spec.yCols.length > 1 ? h("div", { "aria-label": "绘图系列顺序" }, h("b", null, "绘图顺序"), ...spec.yCols.map((col, index2) => h("div", { key: col }, h("span", null, profile.columns[col]?.name), button3("↑", () => {
+    spec.yCols.length > 1 ? h("div", { "aria-label": "绘图系列顺序" }, h("b", null, "绘图顺序"), ...spec.yCols.map((col, index2) => h("div", { key: col }, h("span", null, profile.columns[col]?.name), button4("↑", () => {
       const next = [...spec.yCols];
       [next[index2 - 1], next[index2]] = [next[index2], next[index2 - 1]];
       onChange({ yCols: next });
-    }, disabled || index2 === 0), button3("↓", () => {
+    }, disabled || index2 === 0), button4("↓", () => {
       const next = [...spec.yCols];
       [next[index2 + 1], next[index2]] = [next[index2], next[index2 + 1]];
       onChange({ yCols: next });
     }, disabled || index2 === spec.yCols.length - 1)))) : null
   );
 }
-function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, onRender, onSave, onDiscard, onRestore, disabled, renderDisabled }) {
+function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onRender, onSave, onDiscard, onRestore, disabled, renderDisabled }) {
   const w = row.workflow;
   const draftKey = "ibm-plot-local:" + projectId + ":" + row.id;
-  const [spec, setSpec] = (0, import_react14.useState)(() => {
+  const [spec, setSpec] = (0, import_react18.useState)(() => {
     try {
       const local = JSON.parse(localStorage.getItem(draftKey) || "null");
       if (local?.revision === w.revision) return plotSpecSchema.parse(local.spec);
     } catch {
     }
     return plotSpecSchema.parse(w.spec || w.savedSpec || { kind: "line", xCol: 0, yCols: [1] });
-  }), [selected, setSelected] = (0, import_react14.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react14.useState)(0), [history, setHistory] = (0, import_react14.useState)([]), [future, setFuture] = (0, import_react14.useState)([]), [error62, setError] = (0, import_react14.useState)("");
-  const viewport = (0, import_react14.useRef)(null), [imageRatio] = (0, import_react14.useState)(1), [fitWidth, setFitWidth] = (0, import_react14.useState)(450);
-  const [autoBusy, setAutoBusy] = (0, import_react14.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react14.useState)(false), editLock = (0, import_react14.useRef)(false), expectedPreview = (0, import_react14.useRef)(null);
+  }), [selected, setSelected] = (0, import_react18.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react18.useState)(0), [history, setHistory] = (0, import_react18.useState)([]), [future, setFuture] = (0, import_react18.useState)([]), [error62, setError] = (0, import_react18.useState)("");
+  const viewport = (0, import_react18.useRef)(null), [imageRatio] = (0, import_react18.useState)(1), [fitWidth, setFitWidth] = (0, import_react18.useState)(450);
+  const [autoBusy, setAutoBusy] = (0, import_react18.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react18.useState)(false), editLock = (0, import_react18.useRef)(false), expectedPreview = (0, import_react18.useRef)(null);
+  const [outputOpen, setOutputOpen] = (0, import_react18.useState)(false), [outputNotice, setOutputNotice] = (0, import_react18.useState)("");
+  const exportKey = "ibm-plot-export:" + projectId + ":" + row.id;
+  const [exportSettings, setExportSettings] = (0, import_react18.useState)(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(exportKey) || "null");
+      if (stored) return normalizeExportSettings(stored, { kind: "figure" });
+    } catch {
+    }
+    return defaultExportSettings("figure");
+  });
+  (0, import_react18.useEffect)(() => {
+    try {
+      localStorage.setItem(exportKey, JSON.stringify(exportSettings));
+    } catch {
+    }
+  }, [exportKey, exportSettings]);
+  (0, import_react18.useEffect)(() => {
+    onRequestGuide?.("canvas");
+  }, [onRequestGuide]);
   disabled = disabled || autoBusy;
   renderDisabled = renderDisabled || autoBusy;
   const lockPreview = () => {
@@ -22446,8 +23882,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     expectedPreview.current = null;
     setPreviewBusy(false);
   };
-  const [version2, setVersion] = (0, import_react14.useState)(""), [specHash, setSpecHash] = (0, import_react14.useState)(null), [nativePixels, setNativePixels] = (0, import_react14.useState)(false), [imageWidth, setImageWidth] = (0, import_react14.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react14.useState)(0);
-  const previewRequest = (0, import_react14.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react14.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react14.useState)(null), currentHash = (0, import_react14.useRef)(null);
+  const [version2, setVersion] = (0, import_react18.useState)(""), [specHash, setSpecHash] = (0, import_react18.useState)(null), [nativePixels, setNativePixels] = (0, import_react18.useState)(false), [imageWidth, setImageWidth] = (0, import_react18.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react18.useState)(0);
+  const previewRequest = (0, import_react18.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react18.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react18.useState)(null), currentHash = (0, import_react18.useRef)(null);
   currentHash.current = specHash;
   let specText;
   try {
@@ -22455,7 +23891,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
   } catch {
     specText = JSON.stringify(spec);
   }
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     let active = true;
     setSpecHash(null);
     if (globalThis.crypto?.subtle) void crypto.subtle.digest("SHA-256", new TextEncoder().encode(specText)).then((bytes) => {
@@ -22465,7 +23901,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       active = false;
     };
   }, [specText]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const request = previewRequest.current;
     if (!request.edited || !specHash || w.pendingRefinement || w.status === "saving" || request.lastHash === specHash) return;
     const timer = setTimeout(() => {
@@ -22501,7 +23937,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     }, 120);
     return () => clearTimeout(timer);
   }, [call, projectId, row.id, specText, specHash, w.pendingRefinement, w.status, retryPreview]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     const node2 = viewport.current;
     if (!node2) return;
     const fit = () => setFitWidth(Math.max(100, Math.min(node2.clientWidth - 40, (node2.clientHeight - 56) * imageRatio)));
@@ -22510,9 +23946,9 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     observer.observe(node2);
     return () => observer.disconnect();
   }, [imageRatio]);
-  const baseline = (0, import_react14.useRef)(w.revision), serverSpec = (0, import_react14.useRef)(w.spec), specRef = (0, import_react14.useRef)(spec);
+  const baseline = (0, import_react18.useRef)(w.revision), serverSpec = (0, import_react18.useRef)(w.spec), specRef = (0, import_react18.useRef)(spec);
   specRef.current = spec;
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     if (baseline.current !== w.revision || !same2(serverSpec.current, w.spec)) {
       baseline.current = w.revision;
       serverSpec.current = w.spec;
@@ -22528,7 +23964,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       }
     }
   }, [w.revision, w.spec]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react18.useEffect)(() => {
     try {
       if (same2(spec, w.spec)) localStorage.removeItem(draftKey);
       else localStorage.setItem(draftKey, JSON.stringify({ revision: w.revision, spec }));
@@ -22553,8 +23989,14 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       setError(reason.issues?.[0]?.message || reason.message);
     }
   };
+  const applyOutputPreset = (result) => {
+    change(result.specPatch);
+    setExportSettings(normalizeExportSettings(result.exportSettings, { kind: "figure" }));
+    setOutputNotice(`已应用 ${result.preset.name}：${result.preset.widthCm} × ${result.preset.heightCm} cm，${result.preset.exportDpi} dpi。`);
+  };
   const image = w.draft || w.saved, meta3 = image?.previewMeta, fresh = !!w.draft && (meta3 ? !!specHash && meta3.specHash === specHash : same2(spec, plotSpecSchema.parse(w.renderedSpec || w.savedSpec || w.spec))), progress = w.workingPreview && specHash === w.workingPreview.specHash ? w.workingPreview : null, currentQuick = !w.pendingRefinement ? cachedPreview?.specHash === specHash ? cachedPreview : w.quickPreview?.specHash === specHash ? w.quickPreview : null : null;
   const quick = currentQuick || (!fresh && !w.pendingRefinement ? cachedPreview || w.quickPreview : null), quickRow = quick ? { ...row, workflow: { ...w, quickPreview: quick } } : row;
+  const surface = choosePreviewSurface({ pending: !w.pendingRefinement && (previewBusy || !image && !progress && !quick), hasProfile: !!w.profile, hasImage: !!(image || progress || quick), hasFinal: !!image, hasError: !!quickError, hasCurrent: !!currentQuick });
   const objectName = selected.startsWith("axis-title:") ? selected.slice(11).toUpperCase() + " 坐标轴标题" : selected.startsWith("ticks:") ? selected.slice(6).toUpperCase() + " 轴数字刻度" : selected.startsWith("series") ? "数据系列" : selected.startsWith("note:") ? "标注" : { canvas: "画布", x: "X 坐标轴", y: "Y 坐标轴", title: "图标题", legend: "图例", annotations: "文字与标注", layout: "多面板排版" }[selected];
   return h(
     "div",
@@ -22562,8 +24004,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     h(
       "div",
       { className: "ib-plot-canvas-toolbar" },
-      h(OriginConnection, { projectId, call }),
-      button3("撤销", () => {
+      h(OriginConnection, { projectId, call, guideTarget: "canvas-origin" }),
+      button4("撤销", () => {
         lockPreview();
         previewRequest.current.edited = true;
         const previous = history.at(-1);
@@ -22571,7 +24013,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
         setSpec(previous);
         setHistory((old) => old.slice(0, -1));
       }, disabled || !history.length),
-      button3("重做", () => {
+      button4("重做", () => {
         lockPreview();
         previewRequest.current.edited = true;
         setHistory((old) => [...old, spec]);
@@ -22579,13 +24021,13 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
         setFuture((old) => old.slice(1));
       }, disabled || !future.length),
       w.history?.length ? h("label", null, "历史版本 ", h("select", { "aria-label": "已保存的绘图版本", value: version2, onChange: (e) => setVersion(e.target.value) }, h("option", { value: "" }, "选择版本"), ...w.history.map((row2, index2) => h("option", { key: index2, value: String(index2) }, dateText(row2.savedAt))))) : null,
-      w.history?.length ? button3("恢复原图", () => onRestore(Number(version2), "original"), renderDisabled || version2 === "") : null,
-      w.history?.length ? button3("按旧配置重绘", () => onRestore(Number(version2), "redraw"), renderDisabled || version2 === "") : null,
+      w.history?.length ? button4("恢复原图", () => onRestore(Number(version2), "original"), renderDisabled || version2 === "") : null,
+      w.history?.length ? button4("按旧配置重绘", () => onRestore(Number(version2), "redraw"), renderDisabled || version2 === "") : null,
       h("label", null, "缩放 ", h("select", { "aria-label": "画布缩放", value: zoom, onChange: (e) => setZoom(Number(e.target.value)) }, h("option", { value: 0 }, "适合画布"), ...[75, 100, 125, 150, 200].map((value) => h("option", { key: value, value }, value + "%")))),
-      h("span", { className: "ib-plot-render-state" }, previewBusy ? "旧图待更新，可继续编辑…" : progress ? "Origin 正在生成图片" : fresh || currentQuick ? "Origin 图片已更新" : "旧图待更新"),
-      button3("原始像素", () => setNativePixels((value) => !value), !image && !quick),
-      button3("刷新图片", () => execute(false), renderDisabled, true),
-      button3(autoBusy ? "Auto…" : "Auto", async () => {
+      h("span", { className: "ib-plot-render-state", "data-plot-guide": "canvas-preview" }, previewBusy ? "旧图待更新，可继续编辑…" : progress ? "Origin 正在生成图片" : fresh || currentQuick ? "Origin 图片已更新" : "旧图待更新"),
+      button4("原始像素", () => setNativePixels((value) => !value), !image && !quick),
+      button4("刷新图片", () => execute(false), renderDisabled, true),
+      button4(autoBusy ? "Auto…" : "Auto", async () => {
         setAutoBusy(true);
         try {
           await onAutoLayout(plotSpecSchema.parse(spec));
@@ -22594,11 +24036,14 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
         } finally {
           setAutoBusy(false);
         }
-      }, renderDisabled || !!w.pendingRefinement || !image, false, { title: "按课题组作图规范自动排版现有元素" })
+      }, renderDisabled || !!w.pendingRefinement || !image, false, { title: "按课题组作图规范自动排版现有元素" }),
+      button4("模板与产物", () => setOutputOpen(true), disabled, false, { "data-plot-guide": "canvas-output" }),
+      button4("指引", () => onOpenGuide?.("canvas"))
     ),
     nativePixels ? h("p", { className: "ib-muted" }, "按图片像素宽度显示；浏览器缩放和设备像素比可能影响屏幕截图，逐像素验证应比较导出文件。") : null,
     error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null,
-    quickError || w.quickStatus?.error ? h("p", { className: "ib-plot-native-warning", role: "status" }, "快速预览不可用：" + (quickError || w.quickStatus.error) + "；保留上次图片。", button3("重试预览", () => {
+    outputNotice ? h("p", { className: "ib-plot-notice", role: "status" }, outputNotice) : null,
+    quickError || w.quickStatus?.error ? h("p", { className: "ib-plot-native-warning", role: "status" }, "快速预览不可用：" + (quickError || w.quickStatus.error) + "；保留上次图片。", button4("重试预览", () => {
       lockPreview();
       setRetryPreview((value) => value + 1);
     }, disabled)) : null,
@@ -22610,7 +24055,11 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       "div",
       { className: "ib-plot-editor-body" },
       h("div", { className: "ib-plot-object-tree", "aria-label": "图形对象" }, h("b", null, "图形对象"), ...(layoutOnly ? [["layout", "多面板排版"]] : [["canvas", "画布"], ["title", "图标题"], ["x", "X 坐标轴"], ["y", "Y 坐标轴"], ["series", "数据系列"], ...spec.yCols.map((col) => ["series:" + col, w.profile?.columns[col]?.name || "系列 " + col]), ["legend", "图例"], ["annotations", "文字与标注"]]).map(([id, name]) => h("button", { key: id, "data-selected": selected === id || ["x", "y"].includes(id) && [id, "ticks:" + id, "axis-title:" + id].includes(selected), onClick: () => setSelected(id) }, name))),
-      h("div", { className: "ib-plot-canvas-scroll", ref: viewport }, h("div", { className: "ib-plot-paper", style: { width: nativePixels ? imageWidth + "px" : zoom ? zoom + "%" : fitWidth + "px" } }, image || progress || quick ? h("figure", null, h("div", { className: "ib-plot-native-frame", style: { filter: previewBusy ? "grayscale(1)" : void 0, opacity: previewBusy ? 0.45 : 1, pointerEvents: void 0 }, "aria-busy": previewBusy }, h("img", { src: artifact(projectId, quick ? quickRow : row, progress ? "working-preview" : quick ? "quick-preview" : w.draft ? "draft-preview" : "preview"), alt: "Origin 绘图", draggable: false, onLoad: (e) => {
+      h("div", { className: "ib-plot-canvas-scroll", ref: viewport }, h("div", { className: "ib-plot-paper", style: { width: nativePixels ? imageWidth + "px" : zoom ? zoom + "%" : fitWidth + "px" } }, surface === "local" ? h("div", { className: "ib-plot-live-surface" }, h("p", { className: "ib-plot-live-note" }, LOCAL_PREVIEW_BOUNDARY), h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec, profile: w.profile, selected, onSelect: layoutOnly ? () => {
+      } : setSelected, change, disabled, onError: (message) => {
+        setQuickError(message);
+        unlockPreview();
+      } })) : image || progress || quick ? h("figure", null, h("div", { className: "ib-plot-native-frame", style: { filter: previewBusy ? "grayscale(1)" : void 0, opacity: previewBusy ? 0.45 : 1, pointerEvents: void 0 }, "aria-busy": previewBusy }, h("img", { src: artifact(projectId, quick ? quickRow : row, progress ? "working-preview" : quick ? "quick-preview" : w.draft ? "draft-preview" : "preview"), alt: "Origin 绘图", draggable: false, onLoad: (e) => {
         setImageWidth(e.currentTarget.naturalWidth || 1800);
         if (expectedPreview.current && new URL(e.currentTarget.src).searchParams.get("r") === expectedPreview.current) unlockPreview();
       }, onError: () => {
@@ -22627,7 +24076,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
         h(BufferedEditorProperties, { selected, spec, change, profile: w.profile, disabled, scene: image?.scene, onSelect: setSelected })
       )
     ),
-    h("footer", { className: "ib-plot-editor-foot" }, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button3(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button3("确认精修候选并保存", () => execute(true, true), renderDisabled, true) : button3("保存 Origin 工程", () => execute(true), renderDisabled, true))
+    h("footer", { className: "ib-plot-editor-foot" }, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true, { "data-plot-guide": "canvas-save" }) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true, { "data-plot-guide": "canvas-save" })),
+    outputOpen ? h(PlotOutputPanel, { row, projectId, kind: "figure", spec, exportSettings, onExportSettingsChange: setExportSettings, onApplyPreset: applyOutputPreset, onRequestGuide, onOpenGuide, onClose: () => setOutputOpen(false), onNotice: setOutputNotice, urlFor: (file5) => file5.current && file5.downloadSlot ? artifact(projectId, row, file5.downloadSlot) : null }) : null
   );
 }
 
@@ -22663,6 +24113,132 @@ var plottingCss = `
 .ib-plot-main-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
 `;
 
+// client/src/plot-progress.css.js
+var plotProgressCss = `
+.ib-plot-progress-card{border:1px solid var(--ib-line);border-radius:10px;padding:10px 12px;background:var(--ib-panel2);display:grid;gap:8px;margin:0 0 12px}
+.ib-plot-progress-card[data-compact=true]{padding:6px 8px;gap:5px;margin:0;background:transparent;border-color:transparent}
+.ib-plot-progress-head{display:flex;align-items:center;gap:8px;justify-content:space-between;min-width:0;font-size:12px;color:var(--ib-muted)}
+.ib-plot-progress-head b{font-size:12px;color:var(--ib-text);font-weight:650}
+.ib-plot-progress-head span{white-space:nowrap}
+.ib-plot-progress-bar{height:5px;border-radius:999px;background:var(--ib-line);overflow:hidden}
+.ib-plot-progress-card[data-compact=true] .ib-plot-progress-bar{height:3px}
+.ib-plot-progress-bar i{display:block;height:100%;border-radius:inherit;background:var(--ib-accent,#248464);transition:width .18s ease}
+.ib-plot-progress-card[data-status=failed] .ib-plot-progress-bar i{background:var(--ib-red,#b54235)}
+.ib-plot-progress-message{font-size:11px;line-height:1.5;color:var(--ib-muted);overflow-wrap:anywhere}
+.ib-plot-progress-stages{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.ib-plot-progress-card[data-compact=true] .ib-plot-progress-stages{display:none}
+.ib-plot-progress-stage{display:grid;grid-template-columns:16px 96px minmax(0,1fr) auto;align-items:center;gap:6px;font-size:11px;color:var(--ib-muted);min-width:0}
+.ib-plot-progress-stage i{width:12px;height:12px;border-radius:50%;border:1px solid var(--ib-line);display:grid;place-items:center;font-style:normal;font-size:8px;line-height:1;color:transparent;background:var(--ib-panel)}
+.ib-plot-progress-stage[data-status=running] i{border-color:var(--ib-accent,#248464);border-top-color:transparent;animation:ib-plot-progress-spin .9s linear infinite}
+.ib-plot-progress-stage[data-status=done] i{border-color:var(--ib-accent,#248464);background:var(--ib-accent,#248464);color:#fff}
+.ib-plot-progress-stage[data-status=failed] i{border-color:var(--ib-red,#b54235);background:var(--ib-red,#b54235);color:#fff}
+.ib-plot-progress-stage b{color:var(--ib-text);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-plot-progress-stage span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-plot-progress-stage small{font-size:10px;color:var(--ib-muted)}
+.ib-plot-progress-stage[data-status=failed] span,.ib-plot-progress-stage[data-status=failed] small{color:var(--ib-red,#b54235)}
+.ib-plot-startup-check{border:1px solid var(--ib-line);border-radius:10px;padding:9px 12px;margin:0 0 12px;display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.55;background:var(--ib-panel)}
+.ib-plot-startup-check[data-status=ready]{border-color:var(--ib-accent,#248464);background:var(--ib-accent-soft,#daf0e8)}
+.ib-plot-startup-check[data-status=blocked],.ib-plot-startup-check[data-status=error]{border-color:var(--ib-red,#b54235);background:#b542350d}
+.ib-plot-startup-check[data-status=degraded]{border-color:#c58a1a;background:#c58a1a0d}
+.ib-plot-startup-check[data-status=pending]{color:var(--ib-muted)}
+.ib-plot-startup-icon{flex:none;width:18px;height:18px;display:grid;place-items:center;border-radius:50%;font-size:11px;font-weight:700;background:var(--ib-panel2);color:var(--ib-accent,#248464)}
+.ib-plot-startup-check[data-status=blocked] .ib-plot-startup-icon,.ib-plot-startup-check[data-status=error] .ib-plot-startup-icon{background:var(--ib-red,#b54235);color:#fff}
+.ib-plot-startup-check[data-status=degraded] .ib-plot-startup-icon{background:#c58a1a;color:#fff}
+.ib-plot-startup-body{min-width:0;display:grid;gap:4px;flex:1}
+.ib-plot-startup-body strong{font-size:12px;color:var(--ib-text)}
+.ib-plot-startup-body p{margin:0;color:var(--ib-muted);overflow-wrap:anywhere}
+.ib-plot-startup-suggestions{margin:2px 0 0;padding-left:18px;color:var(--ib-muted);display:grid;gap:2px}
+.ib-plot-startup-suggestions li{overflow-wrap:anywhere}
+.ib-plot-startup-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ib-plot-startup-actions .ib-btn{font-size:11px;padding:4px 8px}
+.ib-plot-live-surface{background:#fff;min-width:0}
+.ib-plot-live-note{margin:0;padding:5px 10px;font-size:11px;line-height:1.45;color:#8c5a00;background:#fff8e8;border-bottom:1px solid #eadcae}
+.ib-plot-live-surface svg[data-live-preview]{width:100%;height:auto}
+@keyframes ib-plot-progress-spin{to{transform:rotate(360deg)}}
+@media(max-width:700px){.ib-plot-progress-stage{grid-template-columns:16px 80px minmax(0,1fr)}.ib-plot-progress-stage small{display:none}}
+`;
+
+// client/src/plot-output.css.js
+var plotOutputCss = `
+.ib-plot-output{width:min(1050px,100%);height:min(820px,100%)}
+.ib-plot-output-head-actions{display:flex;gap:8px;flex:none}
+.ib-plot-output-tabs{display:flex;gap:6px;padding:10px 22px;border-bottom:1px solid var(--ib-line);flex:none;flex-wrap:wrap}
+.ib-plot-output-tabs button{border:1px solid transparent;background:transparent;color:var(--ib-muted);padding:7px 12px;border-radius:7px;font:inherit;font-size:13px;cursor:pointer}
+.ib-plot-output-tabs button[data-active]{border-color:var(--ib-line);background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}
+.ib-plot-output>.ib-error{flex:none;margin:8px 20px;max-height:100px;overflow:auto}
+.ib-plot-output-body{flex:1;min-height:0;overflow:auto;padding:18px 22px;display:grid;gap:14px;align-content:start}
+.ib-plot-output-body h3{font-size:15px;margin:8px 0 0}
+.ib-plot-muted{color:var(--ib-muted);font-size:12px;line-height:1.65;margin:0}
+.ib-plot-preset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.ib-plot-preset{border:1px solid var(--ib-line);border-radius:10px;padding:12px;display:grid;gap:8px;background:var(--ib-panel)}
+.ib-plot-preset header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ib-plot-preset header b{font-size:14px}
+.ib-plot-preset header span{font-size:11px;border:1px solid var(--ib-line);border-radius:999px;padding:2px 7px;color:var(--ib-muted)}
+.ib-plot-preset p{margin:0;color:var(--ib-muted);font-size:12px;line-height:1.55}
+.ib-plot-preset dl{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin:0}
+.ib-plot-preset dl>div{display:grid;gap:1px;min-width:0}
+.ib-plot-preset dt{font-size:10px;color:var(--ib-muted)}
+.ib-plot-preset dd{margin:0;font-size:12px;overflow-wrap:anywhere}
+.ib-plot-preset>.ib-btn{justify-self:start;font-size:12px;padding:5px 9px}
+.ib-plot-export-row{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+.ib-plot-export-row label{display:grid;gap:5px;font-size:12px;color:var(--ib-muted)}
+.ib-plot-export-row select{min-width:130px}
+.ib-plot-export-formats{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
+.ib-plot-export-format{display:flex!important;flex-direction:row!important;align-items:flex-start;gap:8px;border:1px solid var(--ib-line);border-radius:8px;padding:9px;background:var(--ib-panel);cursor:pointer}
+.ib-plot-export-format[data-available=false]{opacity:.65;cursor:not-allowed;background:var(--ib-panel2)}
+.ib-plot-export-format input{width:auto!important;margin-top:3px;accent-color:var(--ib-accent,#248464)}
+.ib-plot-export-format>span{display:grid;gap:3px;min-width:0;flex:1}
+.ib-plot-export-format b{font-size:13px;color:var(--ib-text)}
+.ib-plot-export-format small{font-size:11px;line-height:1.5;color:var(--ib-muted)}
+.ib-plot-export-format em{font-size:10px;font-style:normal;color:var(--ib-accent,#248464);white-space:nowrap}
+.ib-plot-export-errors{margin:0;padding-left:20px;color:var(--ib-red,#b54235);font-size:12px;line-height:1.6}
+.ib-plot-export-warnings{margin:0;padding-left:20px;color:#8c5a00;font-size:12px;line-height:1.6}
+.ib-plot-artifact-version{border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel);overflow:hidden}
+.ib-plot-artifact-version[data-current=true]{border-color:var(--ib-accent,#248464)}
+.ib-plot-artifact-version>header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:var(--ib-panel2);border-bottom:1px solid var(--ib-line)}
+.ib-plot-artifact-version>header b{font-size:13px}
+.ib-plot-artifact-version>header small{font-size:11px;color:var(--ib-muted)}
+.ib-plot-artifact-files{display:grid}
+.ib-plot-artifact-file{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--ib-line);min-width:0}
+.ib-plot-artifact-file:last-child{border-bottom:0}
+.ib-plot-artifact-badge{font-size:10px;text-align:center;border:1px solid var(--ib-line);border-radius:5px;padding:3px 4px;color:var(--ib-muted);text-transform:uppercase}
+.ib-plot-artifact-copy{display:grid;gap:2px;min-width:0}
+.ib-plot-artifact-copy b{font-size:12px;color:var(--ib-text);font-weight:600}
+.ib-plot-artifact-copy small{font-size:10px;color:var(--ib-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-plot-artifact-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.ib-plot-artifact-actions .ib-btn{font-size:11px;padding:4px 8px}
+.ib-plot-artifact-history{display:grid;gap:8px}
+.ib-plot-artifact-history>h3{margin:8px 0 0;font-size:13px;color:var(--ib-muted)}
+@media(max-width:700px){.ib-plot-output{width:100%;height:100%;border-radius:0}.ib-plot-output-body{padding:12px}.ib-plot-preset-grid,.ib-plot-export-formats{grid-template-columns:1fr}.ib-plot-artifact-file{grid-template-columns:50px minmax(0,1fr);align-items:start}.ib-plot-artifact-actions{grid-column:1/-1;justify-content:flex-start}.ib-plot-output-tabs{padding:8px}}
+`;
+
+// client/src/plot-guide.css.js
+var plotGuideCss = `
+.ib-plot-guide-layer{position:fixed;inset:0;z-index:10030;pointer-events:auto;font-family:inherit;color:var(--ib-text,#0f172a)}
+.ib-plot-guide-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.56)}
+.ib-plot-guide-spotlight{position:fixed;border-radius:12px;border:2px solid var(--ib-accent,#248464);box-shadow:0 0 0 9999px rgba(15,23,42,.56),0 0 0 4px color-mix(in srgb,var(--ib-accent,#248464) 28%,transparent);pointer-events:none;transition:top .22s ease,left .22s ease,width .22s ease,height .22s ease}
+.ib-plot-guide-card{position:fixed;width:min(368px,calc(100vw - 32px));box-sizing:border-box;border:1px solid var(--ib-line,#d8e4e0);border-radius:14px;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);padding:16px 18px 15px;box-shadow:0 22px 56px rgba(15,23,42,.28);outline:none;transition:top .22s ease,left .22s ease}
+.ib-plot-guide-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.ib-plot-guide-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--ib-accent-soft,#e7f8f1);color:var(--ib-accent-ink,#155a42);font-size:12px;font-weight:650;line-height:1.3}
+.ib-plot-guide-head-right{display:flex;align-items:center;gap:8px;flex:none}
+.ib-plot-guide-count{font-size:12px;color:var(--ib-muted,#64748b);font-variant-numeric:tabular-nums}
+.ib-plot-guide-close{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--ib-line,#d8e4e0);border-radius:8px;background:transparent;color:var(--ib-muted,#64748b);cursor:pointer;font-size:15px;line-height:1;padding:0}
+.ib-plot-guide-close:hover{background:var(--ib-panel2,rgba(15,23,42,.05));color:var(--ib-text,#0f172a)}
+.ib-plot-guide-title{margin:0 0 7px;font-size:17px;font-weight:700;line-height:1.35}
+.ib-plot-guide-body{margin:0;font-size:13px;line-height:1.75;color:var(--ib-muted,#475569)}
+.ib-plot-guide-dots{display:flex;gap:5px;margin:13px 0 12px}
+.ib-plot-guide-dot{width:6px;height:6px;border-radius:50%;background:var(--ib-line,#cbd5e1)}
+.ib-plot-guide-dot[data-active=true]{background:var(--ib-accent,#248464);width:16px;border-radius:99px}
+.ib-plot-guide-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.ib-plot-guide-skip{border:0;background:transparent;color:var(--ib-muted,#64748b);font:inherit;font-size:12px;cursor:pointer;padding:5px 0;text-decoration:underline;text-underline-offset:3px}
+.ib-plot-guide-actions{display:flex;gap:7px}
+.ib-plot-guide-btn{border:1px solid var(--ib-line,#d8e4e0);border-radius:7px;background:var(--ib-panel,#fff);color:var(--ib-text,#0f172a);font:inherit;font-size:12px;padding:6px 11px;cursor:pointer}
+.ib-plot-guide-btn[data-primary=true]{background:var(--ib-fill,var(--ib-accent,#248464));border-color:transparent;color:var(--ib-fill-ink,#fff)}
+.ib-plot-guide-btn:focus-visible,.ib-plot-guide-close:focus-visible,.ib-plot-guide-skip:focus-visible{outline:2px solid var(--ib-accent,#248464);outline-offset:2px}
+@media(max-width:520px){.ib-plot-guide-card{padding:14px 14px 12px}.ib-plot-guide-title{font-size:16px}.ib-plot-guide-body{font-size:12.5px}}
+@media(prefers-reduced-motion:reduce){.ib-plot-guide-spotlight,.ib-plot-guide-card{transition:none}}
+`;
+
 // client/src/entry.js
 var inject = [];
 function PlottingWorkbenchSeat() {
@@ -22670,6 +24246,9 @@ function PlottingWorkbenchSeat() {
 }
 function apply(ctx) {
   ctx.effect(() => injectStyle("ib-plotting-plugin-styles", plottingCss), "plotting.css");
+  ctx.effect(() => injectStyle("ib-plotting-progress-styles", plotProgressCss), "plotting.progress.css");
+  ctx.effect(() => injectStyle("ib-plotting-output-styles", plotOutputCss), "plotting.output.css");
+  ctx.effect(() => injectStyle("ib-plotting-guide-styles", plotGuideCss), "plotting.guide.css");
   ctx.effect(() => registerProjectPanel({
     id: "plotting",
     pluginId: "plotting",

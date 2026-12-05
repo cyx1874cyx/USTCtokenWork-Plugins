@@ -50,6 +50,9 @@ test("服务域定义与 RPC 方法形状保持", async () => {
 	const { plotWorkspaceMethods } = await import("../lib/plot-workspace.js");
 	for (const method of [
 		"plotConnection",
+		"plotProgress",
+		"plotOriginDiagnostics",
+		"plotArtifactIndex",
 		"plotRecommend",
 		"plotPreview",
 		"plotRender",
@@ -154,18 +157,17 @@ test("关键 schema 默认值与图表目录保持", async () => {
 	assert.equal(record.source, "manual");
 });
 
-test("迁移源码与母插件逐行一致，仅替换跨包 import", () => {
+test("未改动的迁移源码与母插件逐行一致，仅替换跨包 import", () => {
 	const normalize = (value) => value.replaceAll("\r\n", "\n");
+	// E5 有意改动了 plot-records / plot-workspace / plot-layouts 以接入四阶段进度，
+	// 其余迁移文件继续保持 E2 的逐行一致契约。
 	const files = [
 		["lib/origin-mcp.js", [['"./capabilities.js"', '"dsh-lab-agent/capabilities"']]],
 		["lib/plotting-tool.js", [
 			["'./project-context.js'", "'dsh-lab-agent/project-context'"],
 			["'../src/json-boundary.js'", "'dsh-lab-agent/json-boundary'"]
 		]],
-		["lib/plot-records.js", []],
-		["lib/plot-workspace.js", [["'./convert.js'", "'dsh-lab-agent/convert'"]]],
 		["lib/plot-images.js", []],
-		["lib/plot-layouts.js", []],
 		["src/plot/models.js", [['"../goal-profile.js"', '"dsh-lab-agent/goal-profile"']]],
 		["src/plot/workspace.js", []],
 		["src/plot/editor.js", []],
