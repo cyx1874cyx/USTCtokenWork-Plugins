@@ -6,6 +6,7 @@ import {
 	projectReadingReport,
 	projectSearchTask
 } from "../lib/progress/projections.js";
+import { collectProjectTaskProgress } from "../lib/progress/snapshot.js";
 import { normalizeBatch } from "../lib/progress/batch.js";
 
 const at = (msAgo = 0, now = Date.now()) => new Date(now - msAgo).toISOString();
@@ -102,4 +103,28 @@ test("normalizeBatch rejects malformed batch markers", () => {
 	assert.equal(batch.index, 1);
 	assert.equal(batch.extra, undefined);
 	assert.ok(batch.at);
+});
+
+test("snapshot aggregates capture queue from the same task views", async () => {
+	const now = Date.parse("2026-01-01T01:00:00.000Z");
+	const rows = [
+		{ task: { id: "cap-1", projectId: "p1", status: "armed", expiresAt: "2026-01-01T01:10:00.000Z", createdAt: "2026-01-01T00:50:00.000Z", updatedAt: "2026-01-01T00:55:00.000Z" }, view: { phase: "downloading", progress: { percent: 40 } } },
+		{ task: { id: "cap-2", projectId: "p1", status: "completed", bundleTitle: "Paper", createdAt: "2026-01-01T00:30:00.000Z", updatedAt: "2026-01-01T00:59:00.000Z" }, view: { phase: "completed" } }
+	];
+	const service = {
+		ctx: { ibmCore: {}, get: (name) => name === "labCapture" ? { listTaskViews: () => rows } : undefined },
+		listSearchRuns: () => [],
+		listBundles: () => [],
+		listReadingReports: () => [],
+		listPresentationRuns: () => [],
+		reviewStore: async () => ({ reviews: {}, workPackages: {}, workerRuns: {}, steps: {}, sections: {} })
+	};
+	const tasks = await collectProjectTaskProgress(service, "p1", { now });
+	const ids = tasks.map((task) => task.id);
+	assert.ok(ids.includes("capture:cap-1"));
+	assert.ok(ids.includes("capture:cap-2"));
+	const queue = tasks.find((task) => task.id === "capture-queue:p1");
+	assert.ok(queue);
+	assert.equal(queue.progress.completed, 1);
+	assert.equal(queue.meta.items.length, 1);
 });
