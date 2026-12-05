@@ -42,6 +42,8 @@ export function PlotOutputPanel({
 	onApplyPreset = null,
 	onClose,
 	onNotice = null,
+	onRequestGuide = null,
+	onOpenGuide = null,
 	urlFor = null,
 	allowTemplates = true,
 	allowExport = true,
@@ -60,6 +62,7 @@ export function PlotOutputPanel({
 	const settings = exportSettings ? normalizeExportSettings(exportSettings, { kind: actualKind }) : localSettings;
 	const validation = useMemo(() => validateExportSettings(settings, { kind: actualKind }), [settings.dpi, settings.formats.join(","), actualKind]);
 	const index = useMemo(() => buildArtifactIndex(row, { urlFor }), [row, urlFor]);
+	useEffect(() => { onRequestGuide?.("output"); }, [onRequestGuide]);
 	useEffect(() => {
 		const escape = (event) => {
 			if (event.key !== "Escape") return;
@@ -125,8 +128,8 @@ export function PlotOutputPanel({
 		h("section", { className: "ib-plot-wizard ib-plot-output", role: "dialog", "aria-modal": "true", "aria-label": "绘图模板与产物" },
 			h("header", { className: "ib-plot-wizard-head" },
 				h("div", null, h("b", null, "模板 · 导出 · 产物"), h("small", null, `${index.title || row?.topic || "科研绘图"} · ${index.current ? "已有版本" : "尚未生成产物"}`)),
-				button("关闭", onClose)),
-			h("nav", { className: "ib-plot-output-tabs", "aria-label": "绘图输出设置" }, ...tabs.map(([id, label]) => h("button", { key: id, type: "button", "data-active": tab === id, onClick: () => setTab(id) }, label))),
+				h("div",{className:"ib-plot-output-head-actions"},button("指引",()=>onOpenGuide?.("output")),button("关闭",onClose))),
+			h("nav", { className: "ib-plot-output-tabs", "aria-label": "绘图输出设置" }, ...tabs.map(([id, label]) => h("button", { key: id, type: "button", "data-active": tab === id, "data-plot-guide": `output-tab-${id}`, onClick: () => setTab(id) }, label))),
 			error ? h("p", { className: "ib-error", role: "alert" }, error) : null,
 			tab === "presets" ? h("div", { className: "ib-plot-output-body" },
 				h("p", { className: "ib-plot-muted" }, "应用模板会调整画布尺寸、字体、字号与页面边距近似值，不改变数据列、图型、坐标轴或标注。"),
