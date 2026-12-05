@@ -8,6 +8,7 @@ const root = new URL("../", import.meta.url);
 const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
 const path = (relative) => fileURLToPath(new URL(relative, root));
 const source = (relative) => readFileSync(path(relative), "utf8");
+const normalize = (value) => value.replaceAll("\r\n", "\n");
 
 const PACKAGE_NAME = "@ibm-lab/plotting";
 const SELF_SPECIFIERS = [
@@ -22,6 +23,7 @@ const SELF_SPECIFIERS = [
 	`${PACKAGE_NAME}/plot/refinement`,
 	`${PACKAGE_NAME}/plot/consistency`,
 	`${PACKAGE_NAME}/origin-mcp`,
+	`${PACKAGE_NAME}/origin-diagnostics`,
 	`${PACKAGE_NAME}/tools`,
 	`${PACKAGE_NAME}/cordis.patch.yml`,
 	`${PACKAGE_NAME}/client`,
@@ -47,11 +49,12 @@ test("peerDependencies 锁定母插件与宿主运行时兼容范围", () => {
 	assert.equal(pkg.dependencies.zod, "^4.0.0");
 });
 
-test("exports 预留 E2/E3 计划入口", () => {
+test("exports 预留迁移与桥接诊断入口", () => {
 	assert.equal(pkg.exports["."], "./lib/index.js");
 	assert.equal(pkg.exports["./plot-records"], "./lib/plot-records.js");
 	assert.equal(pkg.exports["./plot/*"], "./src/plot/*.js");
 	assert.equal(pkg.exports["./origin-mcp"], "./lib/origin-mcp.js");
+	assert.equal(pkg.exports["./origin-diagnostics"], "./lib/origin-diagnostics.js");
 	assert.equal(pkg.exports["./tools"], "./lib/plotting-tool.js");
 	assert.equal(pkg.exports["./cordis.patch.yml"], "./cordis.patch.yml");
 	assert.equal(pkg.exports["./client"], "./client/index.js");
@@ -63,12 +66,15 @@ test("导出目标与构建入口文件存在", () => {
 		"./lib/index.js",
 		"./lib/plot-records.js",
 		"./lib/origin-mcp.js",
+		"./lib/origin-diagnostics.js",
 		"./lib/plotting-tool.js",
 		"./src/plot/index.js",
 		"./cordis.patch.yml",
 		"./client/index.js",
 		"./client/src/entry.js",
 		"./scripts/build-client.mjs",
+		"./skills/ibm-plot-auto-layout/SKILL.md",
+		"./skills/ibm-plot-auto-layout/references/source-text.md",
 		"./package.json"
 	]) {
 		assert.equal(existsSync(path(relative)), true, `缺少 ${relative}`);
@@ -90,12 +96,13 @@ test("客户端产物符合单文件注册契约", () => {
 	assert.ok(bundle.includes("exports.inject = inject"));
 });
 
-test("包入口已切换到 E3 前端迁移阶段", async () => {
+test("包入口已切换到 E4 桥接诊断阶段", async () => {
 	const entry = await import("../lib/index.js");
 	assert.equal(entry.name, "lab-plotting");
 	assert.deepEqual(entry.inject, []);
 	assert.equal(typeof entry.apply, "function");
-	assert.equal(entry.PLOTTING_PACKAGE.stage, "E3-client");
+	assert.equal(entry.PLOTTING_PACKAGE.stage, "E4-diagnostics");
+	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/origin-diagnostics"));
 
 	assert.match(source("./lib/plot-records.js"), /class LabPlotRecordsService/);
 	assert.match(source("./lib/plot-workspace.js"), /plotWorkspaceMethods/);
@@ -103,10 +110,22 @@ test("包入口已切换到 E3 前端迁移阶段", async () => {
 	assert.match(source("./lib/plot-layouts.js"), /plotLayoutMethods/);
 	assert.match(source("./lib/plotting-tool.js"), /registerPlotEditorTools/);
 	assert.match(source("./lib/origin-mcp.js"), /export async function apply/);
+	assert.match(source("./lib/origin-diagnostics.js"), /export async function diagnoseOriginEnvironment/);
+	assert.match(source("./lib/origin-diagnostics.js"), /BRIDGE_PORT_OCCUPIED/);
 	assert.match(source("./src/plot/models.js"), /plotRecordSchema/);
 	assert.match(source("./src/plot/workspace.js"), /plotSpecSchema/);
 	assert.match(source("./client/src/components-plotting.js"), /export function PlottingPanel/);
 	assert.match(source("./client/src/entry.js"), /registerWorkbenchModule/);
+});
+
+test("Auto Layout Skill 资源随包迁移并与母插件一致", () => {
+	assert.ok(pkg.files.includes("skills"));
+	for (const relative of [
+		"skills/ibm-plot-auto-layout/SKILL.md",
+		"skills/ibm-plot-auto-layout/references/source-text.md"
+	]) {
+		assert.equal(normalize(source(`./${relative}`)), normalize(source(`../dsh-lab-agent/${relative}`)), `${relative} 与母插件不一致`);
+	}
 });
 
 test("Cordis patch 只挂空插件，不提前挂业务入口", () => {

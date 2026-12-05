@@ -10,6 +10,7 @@
     "./plot-records": "./lib/plot-records.js",
     "./plot/*": "./src/plot/*.js",
     "./origin-mcp": "./lib/origin-mcp.js",
+    "./origin-diagnostics": "./lib/origin-diagnostics.js",
     "./tools": "./lib/plotting-tool.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./client": "./client/index.js",
