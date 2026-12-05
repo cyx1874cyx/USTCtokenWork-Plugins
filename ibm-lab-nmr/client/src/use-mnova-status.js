@@ -27,6 +27,9 @@ export function useMnovaStatus() {
 		try {
 			setReport(await readStatus(deep, force, controller.signal));
 		} catch (reason) {
+			// 刷新失败时不能沿用旧报告：degraded 的旧快照会持续禁用动作，
+			// 使用户修好环境后也无法重试；清空后按 unknown 失败开放处理。
+			setReport(null);
 			setError(reason?.name === "AbortError" ? "Mnova 状态检测超时" : reason.message);
 		} finally {
 			clearTimeout(timer);

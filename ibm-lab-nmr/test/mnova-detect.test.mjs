@@ -26,6 +26,19 @@ test("Mnova 安装路径候选包含环境变量与 Program Files", () => {
 	assert.equal(findMnovaExecutable({ platform: "linux", env: {}, exists: () => false }), undefined);
 });
 
+test("PATH 安装与默认 Program Files 也能被识别（与母包启动逻辑一致）", () => {
+	const env = { PATH: "C:/Tools/bin;C:/Apps/MestReNova", Path: "D:/Other" };
+	const candidates = mnovaExecutableCandidates({ platform: "win32", env });
+	const paths = candidates.map((item) => item.path.replaceAll("\\", "/"));
+	assert.ok(paths.includes("C:/Apps/MestReNova/MestReNova.exe"));
+	assert.ok(paths.includes("C:/Program Files/Mestrelab Research S.L/MestReNova/MestReNova.exe"));
+	assert.equal(findMnovaExecutable({
+		platform: "win32",
+		env,
+		exists: (path) => path.replaceAll("\\", "/") === "C:/Apps/MestReNova/MestReNova.exe"
+	})?.source, "PATH");
+});
+
 test("bridge.qs 合成桥标记可独立检测", () => {
 	const withMarker = inspectMnovaBridgeAsset({
 		env: { MNOVA_MCP_BRIDGE_SCRIPT: "C:/bridge.qs" },

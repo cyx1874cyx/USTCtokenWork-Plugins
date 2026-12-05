@@ -3045,6 +3045,7 @@ function useMnovaStatus() {
     try {
       setReport(await readStatus(deep, force, controller.signal));
     } catch (reason) {
+      setReport(null);
       setError(reason?.name === "AbortError" ? "Mnova 状态检测超时" : reason.message);
     } finally {
       clearTimeout(timer);

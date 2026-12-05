@@ -28,8 +28,14 @@ export function mnovaExecutableCandidates({ env = process.env, platform = proces
 	push(env.MNOVA_EXE, "MNOVA_EXE");
 	push(env.IBM_MNOVA_EXE, "IBM_MNOVA_EXE");
 	if (platform === "win32") {
-		for (const key of ["ProgramFiles", "ProgramFiles(x86)"]) {
-			if (env[key]) push(join(env[key], ...WINDOWS_MNOVA_SUBPATH), key);
+		for (const key of ["ProgramFiles", "ProgramFiles(x86)", "C:/Program Files"]) {
+			const root = key === "C:/Program Files" ? key : env[key];
+			if (root) push(join(root, ...WINDOWS_MNOVA_SUBPATH), key === "C:/Program Files" ? "default" : key);
+		}
+		// 与母包 electron-next/mnova-open.mjs 保持一致：PATH 中的安装目录也属于
+		// 受支持的安装方式，不能因为未配置 MNOVA_EXE 就误报缺失。
+		for (const root of String(env.PATH || env.Path || "").split(";")) {
+			if (root.trim()) push(join(root.trim(), "MestReNova.exe"), "PATH");
 		}
 	}
 	return candidates;
