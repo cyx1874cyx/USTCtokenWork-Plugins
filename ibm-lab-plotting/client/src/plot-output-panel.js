@@ -61,9 +61,14 @@ export function PlotOutputPanel({
 	const validation = useMemo(() => validateExportSettings(settings, { kind: actualKind }), [settings.dpi, settings.formats.join(","), actualKind]);
 	const index = useMemo(() => buildArtifactIndex(row, { urlFor }), [row, urlFor]);
 	useEffect(() => {
-		const escape = (event) => { if (event.key === "Escape") onClose?.(); };
-		document.addEventListener("keydown", escape);
-		return () => document.removeEventListener("keydown", escape);
+		const escape = (event) => {
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			event.stopPropagation();
+			onClose?.();
+		};
+		document.addEventListener("keydown", escape, true);
+		return () => document.removeEventListener("keydown", escape, true);
 	}, [onClose]);
 	const updateSettings = (next) => {
 		const normalized = normalizeExportSettings(next, { kind: actualKind });

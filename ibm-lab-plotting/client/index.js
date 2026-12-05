@@ -22342,10 +22342,13 @@ function PlotOutputPanel({
   const index2 = (0, import_react15.useMemo)(() => buildArtifactIndex(row, { urlFor }), [row, urlFor]);
   (0, import_react15.useEffect)(() => {
     const escape = (event) => {
-      if (event.key === "Escape") onClose?.();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose?.();
     };
-    document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
+    document.addEventListener("keydown", escape, true);
+    return () => document.removeEventListener("keydown", escape, true);
   }, [onClose]);
   const updateSettings = (next) => {
     const normalized = normalizeExportSettings(next, { kind: actualKind });
