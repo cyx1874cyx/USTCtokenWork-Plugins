@@ -20,6 +20,8 @@ import {cancelNmrProgress,useNmrProgress} from './progress/use-nmr-progress.js';
 import {NmrProgressTray} from './progress/nmr-progress.js';
 import {NmrAssistantDialog,NmrJournalDialog} from './journal/nmr-journal-dialog.js';
 import {assistantGate,journalRows} from './journal/state.js';
+import {NmrOnboarding} from './onboarding/nmr-onboarding.js';
+import {browserStorage,readOnboardingState,shouldShowOnboarding,writeOnboardingState} from './onboarding/state.js';
 
 const dataDrag=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
 const artifactUrl=(projectId,row,slot)=>`/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=${slot}`;
@@ -52,6 +54,8 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  const [deleteMode,setDeleteMode]=useState('all');
  const [journal,setJournal]=useState(null);
  const [assistant,setAssistant]=useState(null);
+ const [onboardingStorage]=useState(()=>browserStorage());
+ const [onboarding,setOnboarding]=useState(null);
  const [tasks,setTasks]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(true);
  const [form,setForm]=useState(null),[preview,setPreview]=useState(null),[drawing,setDrawing]=useState(false),[busy,setBusy]=useState(false),[busyLabel,setBusyLabel]=useState(''),[dragging,setDragging]=useState(false),[menu,setMenu]=useState(null);
  const lock=useRef(false),dragDepth=useRef(0);
@@ -63,6 +67,11 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
   void poll();return()=>{alive=false;clearTimeout(timer);};
  },[projectId,call]);
  useEffect(()=>{setForm(null);setPreview(null);setMenu(null);setDeleteRow(null);setJournal(null);setAssistant(null);},[projectId]);
+ useEffect(()=>{
+  if(!projectId){setOnboarding(null);return;}
+  setOnboarding(shouldShowOnboarding(readOnboardingState(onboardingStorage,projectId))?{help:false}:null);
+ },[projectId,onboardingStorage]);
+ const closeOnboarding=status=>{if(status)writeOnboardingState(onboardingStorage,projectId,status);setOnboarding(null);};
  const run=async(work,label='')=>{if(lock.current)return;lock.current=true;setBusy(true);setBusyLabel(label);setError('');try{await work();}catch(reason){setError(reason.message);}finally{lock.current=false;setBusy(false);setBusyLabel('');}};
  const upload=async file=>{
   if(!file.size||file.size>25*1024*1024)throw Error('文件为空或超过 25 MB');
@@ -149,7 +158,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
   onDragOver:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='copy';}},
   onDragLeave:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();if(--dragDepth.current<=0){dragDepth.current=0;setDragging(false);}}},
   onDrop:event=>{if(!dataDrag(event))return;event.preventDefault();event.stopPropagation();dragDepth.current=0;setDragging(false);const target=tasks.find(row=>row.id===event.target.closest?.('[data-nmr-id]')?.dataset.nmrId&&row.status==='draft');const files=nmrDropFiles(event.dataTransfer);void ingest(files,target);}
- },h('div',{className:'ib-group-head'},h('h3',null,'核磁解析'),h('button',{className:'ib-act',disabled:busy,onClick:()=>setForm(newForm())},'+ 新建条目'),h('button',{className:'ib-act',disabled:busy||!exportRows.length,title:exportRows.length?'把已登记峰表汇总为期刊格式文本':'还没有登记峰表的条目',onClick:()=>setJournal({mode:'dataset'})},'期刊格式 · 全部'),h('span',{className:'ib-group-count'},`${rows.length} 条`)),
+ },h('div',{className:'ib-group-head'},h('h3',null,'核磁解析'),h('button',{className:'ib-act',disabled:busy,onClick:()=>setForm(newForm())},'+ 新建条目'),h('button',{className:'ib-act',disabled:busy,onClick:()=>setOnboarding({help:true})},'新手指引'),h('button',{className:'ib-act',disabled:busy||!exportRows.length,title:exportRows.length?'把已登记峰表汇总为期刊格式文本':'还没有登记峰表的条目',onClick:()=>setJournal({mode:'dataset'})},'期刊格式 · 全部'),h('span',{className:'ib-group-count'},`${rows.length} 条`)),
  h('div',{className:'ib-nmr-mnova-status','data-state':mnova.phase,'data-ibm-nmr-mnova-status':true,role:'status'},
   h('span',{className:'ib-nmr-mnova-dot','aria-hidden':true}),
   h('div',{className:'ib-nmr-mnova-copy'},h('b',null,mnova.banner),h('span',null,mnova.detail)),
@@ -202,6 +211,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  preview?createPortal(h('div',{className:'ib-overlay ib-nmr-modal-backdrop',onClick:event=>{if(event.target===event.currentTarget)setPreview(null);}},h('section',{className:'ib-nmr-preview',role:'dialog','aria-modal':true,'aria-label':preview.kind==='structure'?'输入结构式预览':'标峰报告预览'},h('header',null,h('b',null,preview.row.compound?.name||preview.row.title),h('button',{className:'ib-act',onClick:()=>setPreview(null)},'关闭')),preview.kind==='structure'?h(NmrStructure,{row:preview.row,projectId,call,large:true}):h('iframe',{title:'核磁标峰报告',src:artifactUrl(projectId,preview.row,'report')+'&preview=1&v='+encodeURIComponent(preview.row.updatedAt||'current')}))),document.body):null,
  journal?createPortal(h(NmrJournalDialog,{key:`journal-${journal.mode}-${journal.row?.id||'all'}`,mode:journal.mode,row:journal.row,rows,onClose:()=>setJournal(null),notify:setNotice}),document.body):null,
  assistant?createPortal(h(NmrAssistantDialog,{key:`assistant-${assistant.id}`,projectId,row:assistant,onSubmitTask,onOpenConversation,onClose:()=>setAssistant(null),notify:setNotice}),document.body):null,
+ onboarding?createPortal(h(NmrOnboarding,{projectId,mnova,help:onboarding.help,onClose:closeOnboarding}),document.body):null,
  menu?h(ReadingContextMenu,{menu,onClose:closeMenu,onDelete:ids=>remove(ids,'all'),onDeleteOutputs:ids=>remove(ids,'outputs'),label:'核磁条目操作'}):null
  );
 }
