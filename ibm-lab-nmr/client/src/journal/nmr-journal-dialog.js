@@ -9,7 +9,7 @@ import {
 	journalPreview
 } from "./state.js";
 
-function FrequencyField({ nucleus, value, onChange, disabled }) {
+function FrequencyField({ nucleus, value, onChange, disabled, placeholder }) {
 	const label = nucleus === "13C" ? "¹³C 频率（MHz）" : "¹H 频率（MHz）";
 	return h("label", { className: "ib-field" },
 		h("span", null, label),
@@ -19,6 +19,7 @@ function FrequencyField({ nucleus, value, onChange, disabled }) {
 			max: 2000,
 			step: nucleus === "13C" ? 1 : 1,
 			value,
+			placeholder,
 			disabled,
 			onChange: (event) => onChange(nucleus, event.target.value)
 		}));
@@ -81,6 +82,7 @@ export function NmrJournalDialog({ mode = "entry", row, rows = [], onClose, noti
 					key: nucleus,
 					nucleus,
 					value: frequencies[nucleus] ?? "",
+					placeholder: mode === "dataset" && frequencies[nucleus] === "" ? "留空则逐条使用登记频率" : undefined,
 					disabled: false,
 					onChange: (key, value) => setFrequencies((old) => ({ ...old, [key]: value }))
 				})),

@@ -39,8 +39,10 @@ export function journalConfigFor(rows) {
 	const nuclei = [...new Set(data.map((entry) => entry.nucleus))];
 	const frequencies = {};
 	for (const nucleus of nuclei) {
-		const first = data.find((entry) => entry.nucleus === nucleus);
-		frequencies[nucleus] = first?.frequencyMHz ?? defaultFrequency(nucleus);
+		// 同一谱核存在不同登记频率时留空，让每条记录保留自己的频率；
+		// 只有频率一致时才预填，避免把第一条的频率误施加给整个数据集。
+		const values = [...new Set(data.filter((entry) => entry.nucleus === nucleus).map((entry) => entry.frequencyMHz).filter((value) => Number.isFinite(value)))];
+		frequencies[nucleus] = values.length === 1 ? values[0] : "";
 	}
 	const solvents = [...new Set(data.map((entry) => entry.solvent).filter(Boolean))];
 	return {
