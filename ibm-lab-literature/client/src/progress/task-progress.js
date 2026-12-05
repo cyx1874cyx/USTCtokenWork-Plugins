@@ -264,6 +264,7 @@ function TaskRow({ task, now, actions }) {
 	const metaText = stage || (state === "waiting" ? "等待后续处理" : "正在执行");
 	const batch = task.meta?.batch;
 	const batchText = batch?.total && Number.isInteger(Number(batch.index)) ? `批次 ${Number(batch.index) + 1}/${batch.total}` : "";
+	const roundText = Number.isInteger(Number(task.meta?.round)) ? `第 ${Number(task.meta.round)} 轮` : "";
 	const expiresAt = task.meta?.expiresAt;
 	const listening = expiresAt && !["succeeded", "failed", "cancelled"].includes(state) ? countdownText(expiresAt, now) : "";
 
@@ -279,6 +280,7 @@ function TaskRow({ task, now, actions }) {
 			h("span", null, elapsedText(task, now)),
 			summary ? h("span", null, summary) : null,
 			batchText ? h("span", null, batchText) : null,
+			roundText ? h("span", null, roundText) : null,
 			listening ? h("span", { title: "文献浏览器监听剩余时间" }, `监听 ${listening}`) : null,
 			state === "running" && !stalled && progressAge > 5000 ? h("span", { title: "最近一次真实进展" }, `${relativeAge(progressAge)}有进展`) : null
 		),
