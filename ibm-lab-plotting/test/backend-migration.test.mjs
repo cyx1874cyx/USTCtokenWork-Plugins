@@ -84,18 +84,23 @@ test("Agent 工具注册函数保留工具名、参数和超时", async () => {
 		"lab_plot_editor_state",
 		"lab_plot_origin_refine"
 	]);
+	// 使用本地替身时 parameters 是原始属性表；CI 中真实 defineTool 会编译成 JSON Schema。
+	const parameter = (schema, name) => schema.properties ? schema.properties[name] : schema[name];
+	const required = (schema, name) => schema.properties
+		? (schema.required ?? []).includes(name)
+		: parameter(schema, name)?.required === true;
 
 	const state = byName.get("lab_plot_editor_state");
-	assert.equal(state.parameters.recordId.required, undefined);
+	assert.equal(required(state.parameters, "recordId"), false);
 	assert.equal(state.timeoutMs, 120000);
 
 	const apply = byName.get("lab_plot_editor_apply");
-	assert.equal(apply.parameters.recordId.required, true);
-	assert.equal(apply.parameters.patch.required, true);
+	assert.equal(required(apply.parameters, "recordId"), true);
+	assert.equal(required(apply.parameters, "patch"), true);
 	assert.equal(apply.timeoutMs, 120000);
 
 	const refine = byName.get("lab_plot_origin_refine");
-	assert.equal(refine.parameters.recordId.required, true);
+	assert.equal(required(refine.parameters, "recordId"), true);
 	assert.equal(refine.timeoutMs, 300000);
 });
 
