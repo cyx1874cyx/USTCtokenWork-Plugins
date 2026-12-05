@@ -175,6 +175,7 @@ test("review projection derives work-package progress and retry from failed pack
 	};
 	const raw = {
 		workPackages: {
+			wp0: { id: "wp0", reviewId: "review-1", status: "blocked", error: { message: "依赖未完成" } },
 			wp1: { id: "wp1", reviewId: "review-1", status: "succeeded" },
 			wp2: { id: "wp2", reviewId: "review-1", status: "failed", error: { message: "worker 超时" } }
 		},
@@ -186,7 +187,7 @@ test("review projection derives work-package progress and retry from failed pack
 	const task = projectReview(review, raw);
 	assert.equal(task.kind, "review");
 	assert.equal(task.state, "running");
-	assert.equal(task.progress.percent, 50);
+	assert.equal(task.progress.percent, 33);
 	assert.equal(task.error.message, "worker 超时");
 	assert.equal(task.actions.retry, true);
 	assert.equal(task.refs.workPackageId, "wp2");
