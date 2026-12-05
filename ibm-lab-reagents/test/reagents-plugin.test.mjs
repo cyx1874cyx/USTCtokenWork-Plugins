@@ -13,11 +13,46 @@ import {
 	formatReagentClipboardText,
 	formatSourceTime
 } from "../client/src/reagents-helpers.js";
-import { genericRecordStableKey, inferHeuristicSchema, validateSchema } from "../lib/generic-catalog.js";
+import { genericRecordStableKey, inferHeuristicSchema, recordUsedStatus, validateSchema } from "../lib/generic-catalog.js";
 import { parseGenericWorkbook, isSectionHeading } from "../lib/generic-workbook.js";
+import { classifyStock, parseQuantity } from "../lib/stock.js";
 import { LabCloudProvider, validateCloudEndpoint } from "../lib/lab-cloud-provider.js";
 import { ReagentsBackend } from "../lib/service.js";
 import { createReagentSearchToolDefinition, formatReagentSearchSummary } from "../lib/tool-core.js";
+
+async function createCasDateWorkbookBuffer() {
+	const zip = new JSZip();
+	zip.file("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="CAS表" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`);
+	zip.file("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>`);
+	zip.file("xl/styles.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs>
+</styleSheet>`);
+	zip.file("xl/worksheets/sheet1.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1">
+      <c r="A1" t="inlineStr"><is><t>名称</t></is></c>
+      <c r="B1" t="inlineStr"><is><t>CAS</t></is></c>
+    </row>
+    <row r="2">
+      <c r="A2" t="inlineStr"><is><t>乙醇</t></is></c>
+      <c r="B2" s="1"><v>20000</v></c>
+    </row>
+    <row r="3">
+      <c r="A3" t="inlineStr"><is><t>甲醇</t></is></c>
+      <c r="B3" t="inlineStr"><is><t>67-56-1</t></is></c>
+    </row>
+  </sheetData>
+</worksheet>`);
+	return zip.generateAsync({ type: "nodebuffer" });
+}
 
 async function createCustomWorkbookBuffer(extraTopRow = false) {
 	const zip = new JSZip();
@@ -93,6 +128,14 @@ test("收藏夹按课题隔离持久化与摘要格式化", () => {
 	assert.match(text, /名称：重组蛋白 A/);
 	assert.match(text, /编号：S-001/);
 	assert.match(text, /存放位置：-80℃冰箱-A2/);
+	const explicit = formatReagentClipboardText({
+		title: "甲醇",
+		values: { CAS: "67-56-1", 货号: "M-001", 存放位置: "通风柜-A" },
+		badges: []
+	});
+	assert.match(explicit, /CAS：67-56-1/);
+	assert.match(explicit, /货号：M-001/);
+	assert.match(explicit, /存放位置：通风柜-A/);
 	assert.equal(formatSourceTime(""), "");
 
 	const room1 = genericRecordStableKey({ sourceLabel: "清单", sheet: "房间一", values: { 名称: "乙醇", CAS: "64-17-5" } });
@@ -119,6 +162,13 @@ test("Schema 校验会过滤模型幻觉列名并保留启发式兜底", () => {
 	assert.equal(validated.titleColumn, "物料名称");
 	assert.deepEqual(validated.badgeColumns, ["编号", "分类"]);
 	assert.deepEqual(validated.filterColumns, ["分类"]);
+});
+
+test("数量/库存列中的数字 1 不会被误判为已用完", () => {
+	assert.equal(recordUsedStatus({ 库存: "1" }, "1", "库存"), false);
+	assert.equal(recordUsedStatus({ 数量: "1" }, "1", "数量"), false);
+	assert.equal(recordUsedStatus({ 已用完: "1" }, "1", "已用完"), true);
+	assert.equal(recordUsedStatus({ 状态: "已用完" }, "已用完", "状态"), true);
 });
 
 test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号顺移收藏与移除", async () => {
@@ -160,15 +210,52 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(explored.schema.mode, "agent");
 		assert.match(explored.schema.summary, /蛋白样品/);
 
+		const manual = await service.search({
+			op: "update_schema",
+			sourceId: imported.sourceId,
+			schema: {
+				titleColumn: imported.columns[1],
+				badgeColumns: [imported.columns[0]],
+				locationColumn: imported.columns[3],
+				statusColumn: imported.columns[4],
+				filterColumns: [imported.columns[2]]
+			}
+		});
+		assert.equal(manual.updated, true);
+		assert.equal(manual.schema.mode, "manual");
+
 		const all = await service.search({});
 		assert.equal(all.total, 2);
 		assert.equal(all.records[0].title, "重组蛋白 A");
 		assert.equal(all.availableFilters.length, 1);
 		assert.equal(all.availableFilters[0].column, "分类");
+		assert.equal(all.counts.all, 2);
+		assert.equal(all.counts[imported.sourceId], 2);
+		assert.ok(all.locations.includes("-80℃冰箱-A2"));
 
 		const filtered = await service.search({ filters: { 分类: "耗材" } });
 		assert.equal(filtered.total, 1);
 		assert.equal(filtered.records[0].title, "聚丙烯离心管 15mL");
+
+		// 旧面板仍可能传入 kind/location/status；新后端需要兼容而不是静默忽略。
+		const byKind = await service.search({ kind: imported.sourceId });
+		assert.equal(byKind.total, 2);
+		const byLocation = await service.search({ location: "-80℃冰箱-A2" });
+		assert.equal(byLocation.total, 1);
+		assert.equal(byLocation.records[0].title, "重组蛋白 A");
+		const used = await service.search({ status: "used" });
+		assert.equal(used.total, 1);
+		assert.equal(used.records[0].title, "聚丙烯离心管 15mL");
+		const unmarked = await service.search({ status: "unmarked" });
+		assert.equal(unmarked.total, 1);
+		assert.equal(unmarked.records[0].title, "重组蛋白 A");
+		const emptyStock = await service.search({ stockLevel: "empty" });
+		assert.equal(emptyStock.total, 1);
+		assert.equal(emptyStock.records[0].title, "聚丙烯离心管 15mL");
+		const normalStock = await service.search({ stockLevel: "normal" });
+		assert.equal(normalStock.total, 1);
+		assert.equal(normalStock.records[0].title, "重组蛋白 A");
+		assert.equal((await service.search({ stockLevel: "low" })).total, 0);
 
 		// 顶部插入新行后，stableKey 收藏仍精确命中“重组蛋白 A”
 		const proteinKey = reagentFavoriteKey(all.records[0]);
@@ -177,6 +264,16 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(afterShift.total, 1);
 		assert.equal(afterShift.records[0].title, "重组蛋白 A");
 		assert.equal(afterShift.records[0].row, 3);
+
+		const cleared = await service.search({
+			op: "update_schema",
+			sourceId: imported.sourceId,
+			schema: { titleColumn: imported.columns[1], badgeColumns: [], filterColumns: [] }
+		});
+		assert.deepEqual(cleared.schema.badgeColumns, []);
+		assert.deepEqual(cleared.schema.filterColumns, []);
+		const afterClear = await service.search({ sourceId: imported.sourceId });
+		assert.deepEqual(afterClear.availableFilters, []);
 
 		const opened = await service.openSource({ id: imported.sourceId });
 		assert.deepEqual(opened, { opened: true, path: xlsxPath });
@@ -191,6 +288,91 @@ test("开放通用模式支持任意结构 Excel 导入、Agent 探索、行号�
 		assert.equal(removed.removed, true);
 		const empty = await service.search({});
 		assert.equal(empty.total, 0);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("库存语义解析数量、单位、用完关键词与低库存阈值", () => {
+	assert.deepEqual(parseQuantity("3 瓶"), { value: 3, unit: "瓶" });
+	assert.deepEqual(parseQuantity("500 mL"), { value: 500, unit: "mL" });
+	assert.equal(parseQuantity("充足"), null);
+	assert.equal(classifyStock({ statusText: "已用完" }).level, "empty");
+	assert.equal(classifyStock({ statusText: "0 瓶" }).level, "empty");
+	assert.equal(classifyStock({ statusText: "1 瓶", threshold: 1 }).level, "low");
+	assert.equal(classifyStock({ statusText: "5 管", threshold: 1 }).level, "normal");
+	assert.equal(classifyStock({ statusText: "充足", threshold: 1 }).level, "unknown");
+	assert.equal(classifyStock({ values: { 数量: "2 盒" }, statusColumn: "数量", threshold: 2 }).level, "low");
+	assert.equal(classifyStock({ statusText: "1", statusColumn: "库存", values: { 库存: "1" } }).level, "low");
+	assert.equal(classifyStock({ values: { 已用完: "1", 数量: "5" } }).level, "empty");
+	assert.equal(recordUsedStatus({ 库存: "1" }, "1", "库存"), false);
+	assert.equal(recordUsedStatus({ 已用完: "1" }, "1", "已用完"), true);
+});
+
+test("解析诊断会标记 CAS 日期并返回 warnings", async () => {
+	const parsed = await parseGenericWorkbook(await createCasDateWorkbookBuffer(), {
+		id: "cas-date",
+		label: "CAS 表",
+		fileName: "cas-date.xlsx"
+	});
+	assert.equal(parsed.records[0].title, undefined);
+	assert.equal(parsed.records[0].values["CAS"], "1954-10-03");
+	assert.equal(parsed.records[0].casAsDate, true);
+	assert.equal(parsed.records[1].casAsDate, undefined);
+	assert.match(parsed.warnings.join("\n"), /CAS 列有 1 个单元格被 Excel 识别为日期/);
+});
+
+test("Agent 探索期间保存的手动映射不会被过期结果覆盖", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-schema-race-"));
+	try {
+		const xlsxPath = join(dir, "race.xlsx");
+		writeFileSync(xlsxPath, await createCustomWorkbookBuffer(false));
+		let imported;
+		const service = new ReagentsBackend(createFakeContext(), {
+			reagentsRoot: join(dir, "store"),
+			explorer: async () => {
+				await service.search({
+					op: "update_schema",
+					sourceId: imported.sourceId,
+					schema: { titleColumn: imported.columns[1], badgeColumns: [], filterColumns: [] }
+				});
+				return {
+					upgraded: true,
+					reason: "ok",
+					schema: {
+						mode: "agent",
+						titleColumn: imported.columns[0],
+						badgeColumns: [imported.columns[0]],
+						filterColumns: [imported.columns[2]]
+					}
+				};
+			}
+		});
+		imported = await service.chooseSource({ path: xlsxPath });
+		const explored = await service.search({ op: "explore_schema", sourceId: imported.sourceId });
+		assert.equal(explored.upgraded, false);
+		assert.equal(explored.reason, "schema-changed");
+		const latest = await service.search({ sourceId: imported.sourceId });
+		assert.equal(latest.sources[0].schema.mode, "manual");
+		assert.deepEqual(latest.sources[0].schema.badgeColumns, []);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("旧版三分类 id 的 choose_source 仍映射为中文来源标签", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-legacy-id-"));
+	try {
+		const xlsxPath = join(dir, "legacy-inventory.xlsx");
+		writeFileSync(xlsxPath, await createCustomWorkbookBuffer(false));
+		const service = new ReagentsBackend(createFakeContext(), { reagentsRoot: join(dir, "store") });
+		const imported = await service.chooseSource({ id: "chemical", path: xlsxPath });
+		assert.equal(imported.configured, true);
+		assert.equal(imported.sourceId, "chemical");
+		assert.equal(imported.label, "化学试剂");
+		const result = await service.search({ kind: "chemical" });
+		assert.equal(result.total, 2);
+		assert.equal(result.counts.chemical, 2);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -417,6 +599,26 @@ test("云端检索透传 sourceId 并返回 Excel 文件来源列表", async () 
 		assert.equal(result.records[0].fileName, "iBM-化学试剂清单.xlsx");
 		const searchRequest = requests.find(item => item.url.endsWith("/search"));
 		assert.equal(searchRequest.body.sourceId, "cloud-file-x");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("旧版云端服务端未识别 stockLevel 时明确提示升级", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "ibm-reagents-cloud-stock-legacy-"));
+	try {
+		const provider = new LabCloudProvider(dir, {
+			fetchImpl: async url => {
+				if (url.endsWith("/auth/match")) {
+					return { ok: true, status: 200, json: async () => ({ matched: true, labName: "iBM Lab 实验室库存" }) };
+				}
+				return { ok: true, status: 200, json: async () => ({ total: 2, records: [{ id: "cloud-1", title: "A", statusText: "1 瓶" }, { id: "cloud-2", title: "B", statusText: "5 瓶" }] }) };
+			}
+		});
+		await assert.rejects(
+			() => provider.search({ userName: "张三", stockLevel: "low" }),
+			/不支持库存状态筛选.*升级/
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
