@@ -9,7 +9,9 @@ import {PlottingStartupCheck} from './plot-startup-diagnostics.js';
 import {NativeSceneOverlay} from './plot-native-scene.js';
 import {ImageEntryEditor,imageArtifact} from './plot-image-editor.js';
 import {LayoutPicker,LayoutEditor,layoutArtifact} from './plot-layout-editor.js';
+import {PlotOutputPanel} from './plot-output-panel.js';
 import {choosePreviewSurface,LOCAL_PREVIEW_BOUNDARY} from '../../src/plot/preview.js';
+import {defaultExportSettings,normalizeExportSettings} from '../../src/plot/export.js';
 
 const busyStatus=new Set(['analyzing','recommending','generating','saving']);
 const artifact=(projectId,row,slot)=>`/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(['quick-preview','quick-scene'].includes(slot)?row.workflow?.quickPreview?.sha256||'':slot==='working-preview'?row.workflow?.workingPreview?.sha256||'':slot.startsWith('draft-')?row.workflow?.draft?.preview.sha256||'':row.workflow?.saved?.preview.sha256||'')}${['quick-preview','quick-scene'].includes(slot)?'&r='+encodeURIComponent(row.workflow?.quickPreview?.renderId||''):''}`;
@@ -220,6 +222,10 @@ function PlotCanvas({row,layoutOnly=false,projectId,call,onAutoLayout,onRender,o
  const [spec,setSpec]=useState(()=>{try{const local=JSON.parse(localStorage.getItem(draftKey)||'null');if(local?.revision===w.revision)return plotSpecSchema.parse(local.spec);}catch{/* An invalid local draft falls back to the archived spec. */}return plotSpecSchema.parse(w.spec||w.savedSpec||{kind:'line',xCol:0,yCols:[1]});}),[selected,setSelected]=useState(layoutOnly?'layout':'canvas'),[zoom,setZoom]=useState(0),[history,setHistory]=useState([]),[future,setFuture]=useState([]),[error,setError]=useState('');
  const viewport=useRef(null),[imageRatio]=useState(1),[fitWidth,setFitWidth]=useState(450);
  const [autoBusy,setAutoBusy]=useState(false),[previewBusy,setPreviewBusy]=useState(false),editLock=useRef(false),expectedPreview=useRef(null);
+ const [outputOpen,setOutputOpen]=useState(false),[outputNotice,setOutputNotice]=useState('');
+ const exportKey='ibm-plot-export:'+projectId+':'+row.id;
+ const [exportSettings,setExportSettings]=useState(()=>{try{const stored=JSON.parse(localStorage.getItem(exportKey)||'null');if(stored)return normalizeExportSettings(stored,{kind:'figure'});}catch{/* Invalid local export settings fall back to defaults. */}return defaultExportSettings('figure');});
+ useEffect(()=>{try{localStorage.setItem(exportKey,JSON.stringify(exportSettings));}catch{/* Storage quota/privacy settings must not interrupt editing. */}},[exportKey,exportSettings]);
  disabled=disabled||autoBusy;renderDisabled=renderDisabled||autoBusy;
  const lockPreview=()=>{editLock.current=true;expectedPreview.current=null;previewRequest.current.seq++;previewRequest.current.edited=true;previewRequest.current.lastHash='';setQuickError('');setPreviewBusy(true);};
  const unlockPreview=()=>{editLock.current=false;expectedPreview.current=null;setPreviewBusy(false);};
@@ -250,6 +256,7 @@ function PlotCanvas({row,layoutOnly=false,projectId,call,onAutoLayout,onRender,o
   try{const parsed=plotSpecSchema.parse(spec);if(!parsed.yCols.length)throw Error('至少选择一个 Y 数据列');setError('');await (save?onSave(parsed,undefined,confirmRefinement):onRender(parsed));}
   catch(reason){setError(reason.issues?.[0]?.message||reason.message);}
  };
+ const applyOutputPreset=result=>{change(result.specPatch);setExportSettings(normalizeExportSettings(result.exportSettings,{kind:'figure'}));setOutputNotice(`已应用 ${result.preset.name}：${result.preset.widthCm} × ${result.preset.heightCm} cm，${result.preset.exportDpi} dpi。`);};
  const image=w.draft||w.saved,meta=image?.previewMeta,fresh=!!w.draft&&(meta?!!specHash&&meta.specHash===specHash:same(spec,plotSpecSchema.parse(w.renderedSpec||w.savedSpec||w.spec))),progress=w.workingPreview&&specHash===w.workingPreview.specHash?w.workingPreview:null,currentQuick=!w.pendingRefinement?(cachedPreview?.specHash===specHash?cachedPreview:w.quickPreview?.specHash===specHash?w.quickPreview:null):null;
  // Keep the last completed render on screen while the next edit is pending.
  // A preview for the current spec still takes precedence over the final image.
@@ -265,9 +272,10 @@ function PlotCanvas({row,layoutOnly=false,projectId,call,onAutoLayout,onRender,o
   w.history?.length?button('恢复原图',()=>onRestore(Number(version),'original'),renderDisabled||version===''):null,
   w.history?.length?button('按旧配置重绘',()=>onRestore(Number(version),'redraw'),renderDisabled||version===''):null,
   h('label',null,'缩放 ',h('select',{'aria-label':'画布缩放',value:zoom,onChange:e=>setZoom(Number(e.target.value))},h('option',{value:0},'适合画布'),...[75,100,125,150,200].map(value=>h('option',{key:value,value},value+'%')))),
-  h('span',{className:'ib-plot-render-state'},previewBusy?'旧图待更新，可继续编辑…':progress?'Origin 正在生成图片':fresh||currentQuick?'Origin 图片已更新':'旧图待更新'),button('原始像素',()=>setNativePixels(value=>!value),!image&&!quick),button('刷新图片',()=>execute(false),renderDisabled,true),button(autoBusy?'Auto…':'Auto',async()=>{setAutoBusy(true);try{await onAutoLayout(plotSpecSchema.parse(spec));}catch(reason){setError(reason.message);}finally{setAutoBusy(false);}},renderDisabled||!!w.pendingRefinement||!image,false,{title:'按课题组作图规范自动排版现有元素'})),
+  h('span',{className:'ib-plot-render-state'},previewBusy?'旧图待更新，可继续编辑…':progress?'Origin 正在生成图片':fresh||currentQuick?'Origin 图片已更新':'旧图待更新'),button('原始像素',()=>setNativePixels(value=>!value),!image&&!quick),button('刷新图片',()=>execute(false),renderDisabled,true),button(autoBusy?'Auto…':'Auto',async()=>{setAutoBusy(true);try{await onAutoLayout(plotSpecSchema.parse(spec));}catch(reason){setError(reason.message);}finally{setAutoBusy(false);}},renderDisabled||!!w.pendingRefinement||!image,false,{title:'按课题组作图规范自动排版现有元素'}),button('模板与产物',()=>setOutputOpen(true),disabled)),
   nativePixels?h('p',{className:'ib-muted'},'按图片像素宽度显示；浏览器缩放和设备像素比可能影响屏幕截图，逐像素验证应比较导出文件。'):null,
   error?h('p',{className:'ib-error',role:'alert'},error):null,
+  outputNotice?h('p',{className:'ib-plot-notice',role:'status'},outputNotice):null,
   quickError||w.quickStatus?.error?h('p',{className:'ib-plot-native-warning',role:'status'},'快速预览不可用：'+(quickError||w.quickStatus.error)+'；保留上次图片。',button('重试预览',()=>{lockPreview();setRetryPreview(value=>value+1);},disabled)):null,
   image?.pixelVerification?.equal===false?h('p',{className:'ib-plot-native-warning',role:'status'},'本次进度图与最终图的像素不同；请以最终导出图为准。'):null,
   image?.readback?.layoutFallback?h('p',{className:'ib-plot-native-warning',role:'status'},image.readback.layoutFallback):null,
@@ -279,5 +287,6 @@ function PlotCanvas({row,layoutOnly=false,projectId,call,onAutoLayout,onRender,o
    h('div',{className:'ib-plot-canvas-scroll',ref:viewport},h('div',{className:'ib-plot-paper',style:{width:nativePixels?imageWidth+'px':zoom?zoom+'%':fitWidth+'px'}},surface==='local'?h('div',{className:'ib-plot-live-surface'},h('p',{className:'ib-plot-live-note'},LOCAL_PREVIEW_BOUNDARY),h(LivePlotPreview,{url:artifact(projectId,row,'data'),spec,profile:w.profile,selected,onSelect:layoutOnly?()=>{}:setSelected,change,disabled,onError:message=>{setQuickError(message);unlockPreview();}})):(image||progress||quick)?h('figure',null,h('div',{className:'ib-plot-native-frame',style:{filter:previewBusy?'grayscale(1)':undefined,opacity:previewBusy?.45:1,pointerEvents:undefined},'aria-busy':previewBusy},h('img',{src:artifact(projectId,quick?quickRow:row,progress?'working-preview':quick?'quick-preview':w.draft?'draft-preview':'preview'),alt:'Origin 绘图',draggable:false,onLoad:e=>{setImageWidth(e.currentTarget.naturalWidth||1800);if(expectedPreview.current&&new URL(e.currentTarget.src).searchParams.get('r')===expectedPreview.current)unlockPreview();},onError:()=>{if(editLock.current){setQuickError('Origin 图片加载失败，请重试');unlockPreview();}},style:{width:'100%',height:'auto'}}),!nativePixels&&!progress&&!w.pendingRefinement&&(quick?.scene||image?.scene)?.layers?.length?h(NativeSceneOverlay,{url:artifact(projectId,quick?quickRow:row,quick?.svg?'quick-scene':w.draft?'draft-scene':'scene'),scene:quick?.scene||image.scene,canvas:quick?.canvas||(!quick?image.canvas:undefined),spec,selected,onSelect:layoutOnly?()=>{}:setSelected,change,disabled,panelEditing:layoutOnly}):null)):h('p',{role:'status'},'Origin 正在生成图片…'))),
    h('aside',{className:'ib-plot-properties'},h('h4',null,objectName),h(BufferedEditorProperties,{selected,spec,change,profile:w.profile,disabled,scene:image?.scene,onSelect:setSelected}),
    )),
-  h('footer',{className:'ib-plot-editor-foot'},w.status==='failed'&&w.error?h('span',{className:'ib-error',role:'alert'},'保存 / 绘图失败：'+w.error):null,h('span',null,w.savedAt?'上次保存 '+dateText(w.savedAt):'初版尚未确认保存'),button(w.saved?'放弃本次修改':'重新选择图样式',onDiscard,renderDisabled),w.pendingRefinement&&fresh?button('确认精修候选并保存',()=>execute(true,true),renderDisabled,true):button('保存 Origin 工程',()=>execute(true),renderDisabled,true)));
+  h('footer',{className:'ib-plot-editor-foot'},w.status==='failed'&&w.error?h('span',{className:'ib-error',role:'alert'},'保存 / 绘图失败：'+w.error):null,h('span',null,w.savedAt?'上次保存 '+dateText(w.savedAt):'初版尚未确认保存'),button(w.saved?'放弃本次修改':'重新选择图样式',onDiscard,renderDisabled),w.pendingRefinement&&fresh?button('确认精修候选并保存',()=>execute(true,true),renderDisabled,true):button('保存 Origin 工程',()=>execute(true),renderDisabled,true)),
+  outputOpen?h(PlotOutputPanel,{row,projectId,kind:'figure',spec,exportSettings,onExportSettingsChange:setExportSettings,onApplyPreset:applyOutputPreset,onClose:()=>setOutputOpen(false),onNotice:setOutputNotice,urlFor:file=>file.current&&file.downloadSlot?artifact(projectId,row,file.downloadSlot):null}):null);
 }

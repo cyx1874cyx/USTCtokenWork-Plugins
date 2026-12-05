@@ -52,6 +52,7 @@ test("服务域定义与 RPC 方法形状保持", async () => {
 		"plotConnection",
 		"plotProgress",
 		"plotOriginDiagnostics",
+		"plotArtifactIndex",
 		"plotRecommend",
 		"plotPreview",
 		"plotRender",

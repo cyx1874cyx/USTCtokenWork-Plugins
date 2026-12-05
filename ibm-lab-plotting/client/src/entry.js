@@ -2,6 +2,7 @@ import { injectStyle, registerProjectPanel, registerWorkbenchModule } from "dsh-
 import { PlottingPanel } from "./components-plotting.js";
 import { plottingCss } from "./plotting.css.js";
 import { plotProgressCss } from "./plot-progress.css.js";
+import { plotOutputCss } from "./plot-output.css.js";
 
 export const inject = [];
 
@@ -17,6 +18,7 @@ function PlottingWorkbenchSeat() {
 export function apply(ctx) {
 	ctx.effect(() => injectStyle("ib-plotting-plugin-styles", plottingCss), "plotting.css");
 	ctx.effect(() => injectStyle("ib-plotting-progress-styles", plotProgressCss), "plotting.progress.css");
+	ctx.effect(() => injectStyle("ib-plotting-output-styles", plotOutputCss), "plotting.output.css");
 	ctx.effect(() => registerProjectPanel({
 		id: "plotting",
 		pluginId: "plotting",
