@@ -271,7 +271,9 @@ export function projectReadingReport(report, now = Date.now()) {
 	const waiting = state === "waiting"
 		? waitingOf("human-review", stageLabel, "去审核")
 		: undefined;
-	const phase = documentPhase(tp, state, { previewError: report.previewError });
+	let phase = documentPhase(tp, state, { previewError: report.previewError });
+	// 预览失败后 validate 会把阶段写成 review；时间线仍应把预览标红，而不是误报审核失败。
+	if (report.previewError && phase === "review" && state !== "succeeded") phase = "preview";
 	const previewReady = Boolean(report.previewPdfPath) && !report.previewError;
 	return createTaskProgress({
 		id: `reading-report:${report.id}`,
@@ -313,7 +315,8 @@ export function projectPresentation(presentation, report, now = Date.now()) {
 	const waiting = state === "waiting"
 		? waitingOf("human-review", stageLabel, "去审核")
 		: undefined;
-	const phase = documentPhase(tp, state, { previewError: presentation.previewError });
+	let phase = documentPhase(tp, state, { previewError: presentation.previewError });
+	if (presentation.previewError && phase === "review" && state !== "succeeded") phase = "preview";
 	const previewReady = Boolean(presentation.previewPdfPath) && !presentation.previewError;
 	return createTaskProgress({
 		id: `presentation:${presentation.id}`,

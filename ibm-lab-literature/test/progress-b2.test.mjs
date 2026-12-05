@@ -57,6 +57,7 @@ test("reading report timeline follows render/preview/review phases", () => {
 		bundleId: "bundle-1",
 		status: "under-review",
 		previewError: "soffice 不可用",
+		taskProgress: { state: "waiting", phase: "review", stage: { key: "human-review", label: "等待人工审核" } },
 		updatedAt: at(1_000, now)
 	}, now);
 	assert.equal(previewFailed.meta.previewReady, false);
