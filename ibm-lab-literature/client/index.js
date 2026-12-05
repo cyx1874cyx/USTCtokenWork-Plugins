@@ -51356,7 +51356,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   };
   const openProgressSession = (task) => {
     const identity = task?.kind === "reading-report" && task.refs?.reportId ? { kind: "reading", reportId: task.refs.reportId, bundleId: task.refs.bundleId } : null;
-    openEntryConversation(task?.session?.id, identity);
+    Promise.resolve(onOpenConversation?.(task?.session?.id, identity, { reveal: true })).catch((reason) => notify?.("无法定位科研助手会话：" + (reason?.message ?? reason)));
   };
   const openProgressTask = (task) => {
     if (!task) return;

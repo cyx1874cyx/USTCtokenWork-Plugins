@@ -954,7 +954,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 			const openEntryConversation=(sessionId,entryIdentity)=>{Promise.resolve(onOpenConversation?.(sessionId,entryIdentity,{reveal:false})).catch(reason=>notify?.('无法切换科研助手对话：'+(reason?.message??reason)));};
 			const openProgressSession=(task)=>{
 				const identity=task?.kind==='reading-report'&&task.refs?.reportId?{kind:'reading',reportId:task.refs.reportId,bundleId:task.refs.bundleId}:null;
-				openEntryConversation(task?.session?.id,identity);
+				Promise.resolve(onOpenConversation?.(task?.session?.id,identity,{reveal:true})).catch(reason=>notify?.('无法定位科研助手会话：'+(reason?.message??reason)));
 			};
 			const openProgressTask=(task)=>{
 				if(!task)return;
