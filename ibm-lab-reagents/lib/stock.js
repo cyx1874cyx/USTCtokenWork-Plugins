@@ -6,6 +6,7 @@ const NUMBER = /(-?\d+(?:\.\d+)?)/;
 const UNIT = /(瓶|盒|支|包|管|袋|个|桶|罐|片|板|块|套|卷|毫升|升|mL|ml|L|kg|g|mg|μg|ug|µL|uL|μL|次)/i;
 const STOCK_KEY = /(?:数量|库存|余量|剩余|存量|qty|quantity|stock|remain|count)/i;
 const STATUS_KEY = /(?:状态|用完|used|status)/i;
+const SPEC_KEY = /^(?:规格|型号|包装|包装规格|规格型号|净含量|含量)$/i;
 
 export function isUsedText(value, allowBooleanMark = false) {
 	const raw = String(value ?? "").trim();
@@ -27,22 +28,37 @@ export function parseQuantity(value) {
 }
 
 function candidateTexts(values, statusText, statusColumn) {
-	const list = [];
-	const push = (value, allowBoolean) => {
+	const statuses = [];
+	const quantities = [];
+	const column = String(statusColumn || "").trim();
+	const columnIsUsed = Boolean(column && /用完|used/i.test(column));
+	const columnIsStock = Boolean(column && STOCK_KEY.test(column));
+	const columnIsSpec = Boolean(column && SPEC_KEY.test(column));
+	const addStatus = (value, allowBoolean) => {
 		const raw = String(value ?? "").trim();
-		if (raw) list.push({ text: raw, allowBoolean });
+		if (raw && !statuses.some(item => item.text === raw && item.allowBoolean === allowBoolean)) {
+			statuses.push({ text: raw, allowBoolean });
+		}
 	};
-	if (statusText) push(statusText, /用完|used/i.test(String(statusColumn || "")));
-	if (statusColumn && values?.[statusColumn]) push(values[statusColumn], /用完|used/i.test(String(statusColumn)));
-	for (const [label, value] of Object.entries(values || {})) {
-		if (STOCK_KEY.test(label) || STATUS_KEY.test(label)) push(value, /用完|used/i.test(label));
+	const addQuantity = value => {
+		const raw = String(value ?? "").trim();
+		if (raw && !quantities.includes(raw)) quantities.push(raw);
+	};
+	if (statusText) {
+		if (columnIsUsed) addStatus(statusText, true);
+		else if (columnIsStock) addQuantity(statusText);
+		else if (!column) {
+			addStatus(statusText, false);
+			addQuantity(statusText);
+		}
+		// 规格/型号等展示文本不是库存，不能据此推断余量。
 	}
-	const seen = new Set();
-	return list.filter(item => {
-		if (seen.has(item.text)) return false;
-		seen.add(item.text);
-		return true;
-	});
+	for (const [label, value] of Object.entries(values || {})) {
+		if (/用完|used/i.test(label)) addStatus(value, true);
+		else if (STOCK_KEY.test(label)) addQuantity(value);
+		else if (STATUS_KEY.test(label)) addStatus(value, false);
+	}
+	return { statuses, quantities };
 }
 
 /**
@@ -54,12 +70,13 @@ function candidateTexts(values, statusText, statusColumn) {
  */
 export function classifyStock({ statusText = "", values = {}, statusColumn = "", threshold = 1 } = {}) {
 	const limit = Number.isFinite(Number(threshold)) && Number(threshold) >= 0 ? Number(threshold) : 1;
-	const texts = candidateTexts(values, statusText, statusColumn);
-	for (const item of texts) {
+	const { statuses, quantities } = candidateTexts(values, statusText, statusColumn);
+	for (const item of statuses) {
 		if (isUsedText(item.text, item.allowBoolean)) return { level: "empty", value: 0, unit: "" };
 	}
-	for (const item of texts) {
-		const parsed = parseQuantity(item.text);
+	for (const text of quantities) {
+		if (isUsedText(text, false)) return { level: "empty", value: 0, unit: "" };
+		const parsed = parseQuantity(text);
 		if (!parsed) continue;
 		if (parsed.value <= 0) return { level: "empty", value: parsed.value, unit: parsed.unit };
 		if (parsed.value <= limit) return { level: "low", value: parsed.value, unit: parsed.unit };

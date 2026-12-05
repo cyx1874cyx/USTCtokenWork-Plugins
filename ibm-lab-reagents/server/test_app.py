@@ -145,6 +145,33 @@ class CloudApiTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    def test_stock_level_distinguishes_spec_and_boolean_flags(self):
+        inventory = (
+            "名称,规格,数量,已用完,存放位置\n"
+            "H,500mL,0,,柜H\n"
+            "I,500mL,,,柜I\n"
+            "J,1mL,1,,柜J\n"
+            "K,5mL,5,0,柜K\n"
+            "L,,5,1,柜L\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = ServerHarness(tmp, allowlist=[{"name": "张三", "email": "zhangsan@mail.ustc.edu.cn"}], inventory=inventory)
+            try:
+                _, payload, _ = harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+                headers = {"Authorization": "Bearer " + payload["accessToken"]}
+                status, result, _ = harness.request("POST", "/search", {}, headers)
+                self.assertEqual(status, 200)
+                levels = {row["title"]: row["stockLevel"] for row in result["records"]}
+                self.assertEqual(levels, {
+                    "H": "empty", "I": "unknown", "J": "low", "K": "normal", "L": "empty"
+                })
+                status, empty, _ = harness.request("POST", "/search", {"stockLevel": "empty"}, headers)
+                self.assertEqual({row["title"] for row in empty["records"]}, {"H", "L"})
+                status, low, _ = harness.request("POST", "/search", {"stockLevel": "low"}, headers)
+                self.assertEqual({row["title"] for row in low["records"]}, {"J"})
+            finally:
+                harness.close()
+
     def test_search_requires_token(self):
         status, payload, _ = self.harness.request("POST", "/search", {})
         self.assertEqual(status, 401)
