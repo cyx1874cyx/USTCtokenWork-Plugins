@@ -90,12 +90,12 @@ test("客户端产物符合单文件注册契约", () => {
 	assert.ok(bundle.includes("exports.inject = inject"));
 });
 
-test("包入口已切换到 E2 后端迁移阶段", async () => {
+test("包入口已切换到 E3 前端迁移阶段", async () => {
 	const entry = await import("../lib/index.js");
 	assert.equal(entry.name, "lab-plotting");
 	assert.deepEqual(entry.inject, []);
 	assert.equal(typeof entry.apply, "function");
-	assert.equal(entry.PLOTTING_PACKAGE.stage, "E2-backend");
+	assert.equal(entry.PLOTTING_PACKAGE.stage, "E3-client");
 
 	assert.match(source("./lib/plot-records.js"), /class LabPlotRecordsService/);
 	assert.match(source("./lib/plot-workspace.js"), /plotWorkspaceMethods/);
@@ -105,6 +105,8 @@ test("包入口已切换到 E2 后端迁移阶段", async () => {
 	assert.match(source("./lib/origin-mcp.js"), /export async function apply/);
 	assert.match(source("./src/plot/models.js"), /plotRecordSchema/);
 	assert.match(source("./src/plot/workspace.js"), /plotSpecSchema/);
+	assert.match(source("./client/src/components-plotting.js"), /export function PlottingPanel/);
+	assert.match(source("./client/src/entry.js"), /registerWorkbenchModule/);
 });
 
 test("Cordis patch 只挂空插件，不提前挂业务入口", () => {
@@ -126,4 +128,7 @@ test("与发布登记和插件开关保持一致", () => {
 
 	const settings = source("../dsh-lab-agent/lib/plugin-settings.js");
 	assert.match(settings, /id:\s*"plotting",[^\n]*package:\s*"@ibm-lab\/plotting"/);
+
+	const ci = source("../.github/workflows/ci.yml");
+	assert.match(ci, /package:\s*\[[^\]]*ibm-lab-plotting[^\]]*\]/);
 });

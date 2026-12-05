@@ -1,15 +1,14 @@
 /**
  * @ibm-lab/plotting 0.1.0 包入口。
  *
- * E2 已迁入绘图记录服务、Agent 工具、Origin MCP 入口和 src/plot 共享模型；
- * Cordis 实际挂载点与客户端面板接管仍等待 A4/A5 定稿。
+ * E3 已迁入前端科研绘图面板与客户端注册；Cordis 实际挂载点仍等待 A4/A5 定稿。
  */
 
 export const PLOTTING_PACKAGE = Object.freeze({
 	id: "plotting",
 	package: "@ibm-lab/plotting",
 	version: "0.1.0",
-	stage: "E2-backend"
+	stage: "E3-client"
 });
 
 export const PLANNED_ENTRIES = Object.freeze([
