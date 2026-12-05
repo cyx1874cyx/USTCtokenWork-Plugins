@@ -380,7 +380,7 @@ function injectStyle(id, css) {
 }
 
 // client/src/components-plotting.js
-var import_react14 = require("react");
+var import_react16 = require("react");
 var import_react_dom3 = require("react-dom");
 
 // node_modules/zod/v4/classic/external.js
@@ -20534,7 +20534,27 @@ function parsePlotCsv(source) {
 }
 var palette = ["#000000", "#0000FF", "#800020", "#008B8B", "#E08000", "#8000A0"];
 var dash = ["", "14 8", "3 6", "14 6 3 6", "14 5 3 5 3 5"];
+var CSV_CACHE_LIMIT = 12;
+var csvCache = /* @__PURE__ */ new Map();
 var number4 = (value) => value === "" || value === void 0 ? NaN : Number(value);
+function loadPlotCsv(url2) {
+  const cached2 = csvCache.get(url2);
+  if (cached2) return cached2;
+  const task = fetch(url2).then((response) => {
+    if (!response.ok) throw Error("绘图数据加载失败");
+    return response.text();
+  }).then((text) => {
+    const rows = parsePlotCsv(text);
+    csvCache.set(url2, Promise.resolve(rows));
+    return rows;
+  });
+  csvCache.set(url2, task);
+  if (csvCache.size > CSV_CACHE_LIMIT) csvCache.delete(csvCache.keys().next().value);
+  task.catch(() => {
+    if (csvCache.get(url2) === task) csvCache.delete(url2);
+  });
+  return task;
+}
 var ticks = (a, b, step) => {
   const d = step > 0 ? step : (b - a) / 5, out = [];
   for (let v = Math.ceil(a / d) * d; v <= b + d * 1e-3 && out.length < 100; v += d) out.push(v);
@@ -20576,19 +20596,20 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
     setSelectionBox({ x: (left - r.left) / r.width * v.width, y: (top - r.top) / r.height * v.height, w: (right - left) / r.width * v.width, h: (bottom - top) / r.height * v.height });
   }, [selected, spec, moving, rows]);
   (0, import_react10.useEffect)(() => {
-    const abort = new AbortController();
+    let alive = true;
     setRows(null);
     setError("");
-    fetch(url2, { signal: abort.signal }).then((r) => {
-      if (!r.ok) throw Error("绘图数据加载失败");
-      return r.text();
-    }).then((text2) => setRows(parsePlotCsv(text2))).catch((e) => {
-      if (e.name !== "AbortError") {
+    loadPlotCsv(url2).then((rows2) => {
+      if (alive) setRows(rows2);
+    }).catch((e) => {
+      if (alive) {
         setError(e.message);
         onError?.(e.message);
       }
     });
-    return () => abort.abort();
+    return () => {
+      alive = false;
+    };
   }, [url2]);
   const data = (0, import_react10.useMemo)(() => rows?.map((row) => row.map(number4)), [rows]);
   if (error62) return h("p", { role: "alert" }, error62);
@@ -20786,11 +20807,357 @@ function LivePlotPreview({ url: url2, spec, profile, selected, onSelect, change,
     const box = selectionBox, bw = Math.min(width - 16, Math.max(220, name.length * 29 + 32)), bx = Math.max(8, Math.min(width - bw - 8, box.x)), by = Math.max(8, box.y - 80);
     elements.push(h("g", { key: "selection-feedback", pointerEvents: "none", "data-selection-tooltip": true }, h("rect", { x: box.x - 6, y: box.y - 6, width: Math.max(12, box.w + 12), height: Math.max(12, box.h + 12), fill: "none", stroke: "#0B9B87", strokeWidth: 3, strokeDasharray: "10 7" }), h("rect", { x: bx, y: by, width: bw, height: 62, rx: 10, fill: "#F0FFFB", stroke: "#0B9B87", strokeWidth: 2 }), h("text", { x: bx + 16, y: by + 40, fontSize: 30, fontFamily: "Arial,Microsoft YaHei,sans-serif", fill: "#075E50" }, "已选中：" + name)));
   }
-  return h("svg", { ref: svg, viewBox: `0 0 ${width} ${height}`, width: "100%", role: "img", "aria-label": "本地操作草图，非验收图", style: { display: "block", background: spec.background, touchAction: "none" }, "data-live-preview": true, "data-sketch": "1" }, ...elements);
+  return h("svg", { ref: svg, viewBox: `0 0 ${width} ${height}`, width: "100%", role: "img", "aria-label": "本地操作草图，非验收图", style: { display: "block", background: spec.background, touchAction: "none" }, "data-live-preview": true, "data-sketch": "1", "data-layout": spec.layout.mode, "data-panels": panels.length }, ...elements);
+}
+
+// client/src/plot-progress-view.js
+var import_react11 = require("react");
+
+// src/plot/progress.js
+var PLOT_PROGRESS_VERSION = 1;
+var PLOT_PROGRESS_EVENT = "plot-progress";
+var PLOT_PROGRESS_STAGE_IDS = Object.freeze(["parse", "template", "render", "compose"]);
+var PLOT_PROGRESS_STAGE_STATUSES = Object.freeze(["idle", "running", "done", "failed"]);
+var PLOT_PROGRESS_STAGES = Object.freeze([
+  Object.freeze({ id: "parse", label: "数据表解析" }),
+  Object.freeze({ id: "template", label: "模板/脚本生成" }),
+  Object.freeze({ id: "render", label: "渲染导出" }),
+  Object.freeze({ id: "compose", label: "拼图排版" })
+]);
+var STAGE_BY_ID = new Map(PLOT_PROGRESS_STAGES.map((stage) => [stage.id, stage]));
+var STATUS_SET = new Set(PLOT_PROGRESS_STAGE_STATUSES);
+var JOB_STATUSES = /* @__PURE__ */ new Set(["idle", "running", "done", "failed"]);
+var clamp = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+var isStageId = (value) => STAGE_BY_ID.has(value);
+function overallPlotProgress(stages = []) {
+  if (!stages.length) return 0;
+  const total = stages.reduce((sum, stage) => {
+    if (stage?.status === "done") return sum + 1;
+    if (stage?.status === "failed") return sum + clamp(stage.progress);
+    return sum + clamp(stage?.progress);
+  }, 0);
+  return Number((total / stages.length).toFixed(4));
+}
+function emptyStage(id, now) {
+  const definition = STAGE_BY_ID.get(id) ?? { id, label: id };
+  return {
+    id: definition.id,
+    label: definition.label,
+    status: "idle",
+    progress: 0,
+    message: "",
+    error: null,
+    startedAt: null,
+    finishedAt: null
+  };
+}
+function normalizePlotProgress(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  if (value.workflow && typeof value.workflow === "object") return progressFromWorkflow(value.workflow);
+  const incoming = new Map(Array.isArray(value.stages) ? value.stages.filter((stage) => stage && isStageId(stage.id)).map((stage) => [stage.id, stage]) : []);
+  if (!incoming.size && value.type !== PLOT_PROGRESS_EVENT) return null;
+  const stages = PLOT_PROGRESS_STAGE_IDS.map((id) => {
+    const base2 = emptyStage(id);
+    const stage = incoming.get(id);
+    if (!stage) return base2;
+    const status = STATUS_SET.has(stage.status) ? stage.status : "idle";
+    return {
+      ...base2,
+      status,
+      progress: status === "done" ? 1 : clamp(stage.progress),
+      message: typeof stage.message === "string" ? stage.message.slice(0, 500) : "",
+      error: stage.error == null ? null : String(stage.error).slice(0, 1e3),
+      startedAt: typeof stage.startedAt === "string" ? stage.startedAt : null,
+      finishedAt: typeof stage.finishedAt === "string" ? stage.finishedAt : null
+    };
+  });
+  return {
+    type: PLOT_PROGRESS_EVENT,
+    version: PLOT_PROGRESS_VERSION,
+    jobId: value.jobId ?? null,
+    projectId: value.projectId ?? null,
+    recordId: value.recordId ?? null,
+    status: JOB_STATUSES.has(value.status) ? value.status : "running",
+    stage: isStageId(value.stage) ? value.stage : stages.find((stage) => stage.status === "running")?.id ?? null,
+    progress: overallPlotProgress(stages),
+    stages,
+    message: typeof value.message === "string" ? value.message.slice(0, 500) : "",
+    error: value.error == null ? null : String(value.error).slice(0, 1e3),
+    updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : null,
+    fallback: value.fallback === true
+  };
+}
+function progressFromWorkflow(workflow) {
+  if (!workflow || typeof workflow !== "object") return null;
+  const explicit = workflow.plotProgress;
+  if (explicit && explicit.type === PLOT_PROGRESS_EVENT) return normalizePlotProgress(explicit);
+  const status = workflow.status;
+  const stageText = String(workflow.stage || workflow.error || "");
+  const parse3 = emptyStage("parse"), template = emptyStage("template"), render = emptyStage("render"), compose = emptyStage("compose");
+  let jobStatus = "running", active = null;
+  if (status === "analyzing") {
+    Object.assign(parse3, { status: "running", progress: 0.35, message: stageText || "正在解析数据表" });
+    active = "parse";
+  } else if (status === "inspected") {
+    return null;
+  } else if (status === "recommending") {
+    Object.assign(parse3, { status: "done", progress: 1 });
+    Object.assign(template, { status: "running", progress: 0.4, message: stageText || "AI 正在推荐图样式" });
+    active = "template";
+  } else if (status === "recommended") {
+    return null;
+  } else if (status === "generating" || status === "saving") {
+    Object.assign(parse3, { status: "done", progress: 1 });
+    Object.assign(template, { status: "done", progress: 1 });
+    Object.assign(render, { status: "running", progress: status === "saving" ? 0.72 : 0.45, message: stageText || "Origin 正在渲染" });
+    if (status === "saving") Object.assign(compose, { status: "running", progress: 0.25, message: "正在回写并保存 Origin 工程" });
+    active = "render";
+  } else if (status === "failed") {
+    const failedParse = /识别|解析|数据/.test(stageText), failedTemplate = /推荐|样式|模板|脚本/.test(stageText);
+    if (failedParse) Object.assign(parse3, { status: "failed", progress: 0.2, error: workflow.error || stageText });
+    else {
+      Object.assign(parse3, { status: "done", progress: 1 });
+      if (failedTemplate) Object.assign(template, { status: "failed", progress: 0.2, error: workflow.error || stageText });
+      else {
+        Object.assign(template, { status: "done", progress: 1 });
+        Object.assign(render, { status: "failed", progress: 0.2, error: workflow.error || stageText });
+      }
+    }
+    jobStatus = "failed";
+    active = parse3.status === "failed" ? "parse" : template.status === "failed" ? "template" : "render";
+  } else {
+    return null;
+  }
+  const stages = [parse3, template, render, compose];
+  return {
+    type: PLOT_PROGRESS_EVENT,
+    version: PLOT_PROGRESS_VERSION,
+    jobId: workflow.operation ?? null,
+    projectId: null,
+    recordId: null,
+    status: jobStatus,
+    stage: active,
+    progress: overallPlotProgress(stages),
+    stages,
+    message: stageText,
+    error: workflow.error ?? null,
+    updatedAt: null,
+    fallback: true
+  };
+}
+
+// client/src/plot-progress-view.js
+function PlotStageProgress({ progress = null, source = null, compact = false, className = "" }) {
+  const resolvedSource = source ?? (typeof progress?.read === "function" && typeof progress?.subscribe === "function" ? progress : null);
+  const [sourceSnapshot, setSourceSnapshot] = (0, import_react11.useState)(() => resolvedSource ? normalizePlotProgress(resolvedSource.read()) : null);
+  (0, import_react11.useEffect)(() => {
+    if (!resolvedSource) return void 0;
+    const update = () => setSourceSnapshot(normalizePlotProgress(resolvedSource.read()));
+    update();
+    return typeof resolvedSource.subscribe === "function" ? resolvedSource.subscribe(update) : void 0;
+  }, [resolvedSource]);
+  const snapshot = resolvedSource ? sourceSnapshot : normalizePlotProgress(progress);
+  if (!snapshot) return null;
+  const percent = Math.round(snapshot.progress * 100);
+  const active = snapshot.stages.find((stage) => stage.status === "running") ?? snapshot.stages.find((stage) => stage.status === "failed");
+  const label2 = snapshot.status === "failed" ? "绘图失败" : snapshot.status === "done" ? "绘图完成" : active?.label ?? "绘图任务";
+  return h(
+    "section",
+    {
+      className: `ib-plot-progress-card ${className}`.trim(),
+      "data-compact": compact ? "true" : void 0,
+      "data-status": snapshot.status,
+      "aria-label": "绘图阶段进度",
+      "aria-live": "polite"
+    },
+    h(
+      "div",
+      { className: "ib-plot-progress-head" },
+      h("b", null, label2),
+      h("span", null, `${percent}%`)
+    ),
+    h("div", { className: "ib-plot-progress-bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": percent }, h("i", { style: { width: `${percent}%` } })),
+    !compact && snapshot.message ? h("div", { className: "ib-plot-progress-message" }, snapshot.message) : null,
+    !compact && snapshot.error ? h("div", { className: "ib-plot-progress-message", role: "alert" }, snapshot.error) : null,
+    h("ol", { className: "ib-plot-progress-stages" }, ...snapshot.stages.map((stage) => h(
+      "li",
+      { key: stage.id, className: "ib-plot-progress-stage", "data-status": stage.status },
+      h("i", { "aria-hidden": true }, stage.status === "done" ? "✓" : stage.status === "failed" ? "!" : ""),
+      h("b", null, stage.label),
+      h("span", { title: stage.message }, stage.message || (stage.status === "idle" ? "等待" : stage.status === "running" ? "进行中" : stage.status === "done" ? "已完成" : stage.error || "失败")),
+      h("small", null, stage.status === "idle" ? "" : `${Math.round((stage.status === "done" ? 1 : stage.progress) * 100)}%`)
+    )))
+  );
+}
+
+// client/src/plot-startup-diagnostics.js
+var import_react12 = require("react");
+var STARTUP_CACHE = /* @__PURE__ */ new Map();
+var CACHE_TTL_MS = 5 * 60 * 1e3;
+var STATUS_TEXT = { ready: "就绪", degraded: "部分可用", blocked: "不可用", unknown: "未检查" };
+var BRIDGE_TEXT = { ready: "已连接", not_running: "未启动", port_occupied: "端口被占用", auth_failed: "认证失败", unhealthy: "连接异常", unknown: "未知" };
+function withTimeout(promise2, timeoutMs) {
+  if (!(timeoutMs > 0)) return promise2;
+  let timer;
+  return Promise.race([
+    promise2,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("启动诊断超时")), timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+function normalizeStartupDiagnostics(result, { projectId = null, source = "diagnostics" } = {}) {
+  const report = result?.report ?? result;
+  if (report?.diagnostic) return normalizeStartupDiagnostics(report.diagnostic, { projectId, source: "diagnostics" });
+  if (report && ["ready", "degraded", "blocked"].includes(report.status)) {
+    return {
+      projectId,
+      source,
+      status: report.status,
+      ok: report.ok === true,
+      summary: String(report.summary ?? STATUS_TEXT[report.status] ?? "Origin 环境检查完成"),
+      primaryIssue: report.primaryIssue ?? null,
+      issues: Array.isArray(report.issues) ? report.issues : [],
+      suggestions: Array.isArray(report.suggestions) ? report.suggestions.filter(Boolean).slice(0, 6) : [],
+      checkedAt: report.checkedAt ?? null,
+      origin: report.origin ?? null,
+      python: report.python ?? null,
+      bridge: report.bridge ?? null
+    };
+  }
+  if (report && typeof report.connected === "boolean") {
+    const ready = report.connected === true;
+    const blocked = report.connected === false && report.busy !== true;
+    const status = ready ? "ready" : blocked ? "blocked" : "degraded";
+    return {
+      projectId,
+      source: "connection",
+      status,
+      ok: ready,
+      summary: ready ? `Origin 已连接${report.bridgeVersion ? ` · 桥接 ${report.bridgeVersion}` : ""}` : report.busy ? "Origin 正在执行绘图任务，连接状态暂时无法确认" : `Origin 未连接${report.error ? `：${report.error}` : ""}`,
+      primaryIssue: null,
+      issues: [],
+      suggestions: ready ? [] : report.busy ? ["等待当前绘图任务结束后重新检测。"] : ["打开 Origin 2025b 并启动 GUI 桥接服务，然后重新检测。"],
+      checkedAt: report.checkedAt ?? null,
+      origin: null,
+      python: null,
+      bridge: { state: ready ? "ready" : "unknown", bridgeVersion: report.bridgeVersion ?? null }
+    };
+  }
+  return {
+    projectId,
+    source,
+    status: "unknown",
+    ok: false,
+    summary: report?.error ? `启动诊断未完成：${report.error}` : "尚未获得 Origin 环境状态",
+    primaryIssue: null,
+    issues: [],
+    suggestions: ["稍后重新检测；若持续失败，请查看诊断与更新中的详细报告。"],
+    checkedAt: report?.checkedAt ?? null,
+    origin: null,
+    python: null,
+    bridge: null
+  };
+}
+async function loadPlotStartupDiagnostics({
+  call,
+  projectId,
+  trigger = "startup",
+  timeoutMs = 15e3,
+  invoke = null,
+  useCache = true
+} = {}) {
+  const cacheKey = `${projectId ?? ""}:${trigger}`;
+  if (useCache && STARTUP_CACHE.has(cacheKey)) {
+    const cached2 = STARTUP_CACHE.get(cacheKey);
+    if (Date.now() - cached2.time < CACHE_TTL_MS) return cached2.report;
+  }
+  const invokeCall = typeof invoke === "function" ? invoke : call;
+  if (typeof invokeCall !== "function") return normalizeStartupDiagnostics(null, { projectId, source: "unavailable" });
+  const request = (method, args) => withTimeout(Promise.resolve().then(() => invokeCall(method, args)), timeoutMs);
+  try {
+    const report = await request("plot_origin_diagnostics", { request: { projectId, trigger } });
+    const normalized = normalizeStartupDiagnostics(report, { projectId, source: "diagnostics" });
+    if (normalized.status !== "unknown") {
+      if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+      return normalized;
+    }
+  } catch {
+  }
+  try {
+    const connection = await request("plot_origin_connection", { request: { projectId, diagnostic: true } });
+    const normalized = normalizeStartupDiagnostics(connection, { projectId, source: "connection" });
+    if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+    return normalized;
+  } catch (reason) {
+    const normalized = normalizeStartupDiagnostics({ error: String(reason?.message ?? reason) }, { projectId, source: "error" });
+    if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+    return normalized;
+  }
+}
+function originLabel(report) {
+  const product = report.origin?.product;
+  const bridge = report.bridge?.state;
+  if (!product && !bridge) return "";
+  return [product ? `Origin ${product}` : "Origin", bridge ? `MCP ${BRIDGE_TEXT[bridge] ?? bridge}` : ""].filter(Boolean).join(" · ");
+}
+function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDiagnostics, onOpenDiagnostics = null, onRetry = null }) {
+  const [state2, setState] = (0, import_react12.useState)({ pending: true, report: null });
+  const [dismissed, setDismissed] = (0, import_react12.useState)(false);
+  const request = (0, import_react12.useRef)(0);
+  const run = async ({ force = false } = {}) => {
+    const id = ++request.current;
+    setState((previous) => ({ pending: true, report: previous.report }));
+    const report2 = await load2({ call, projectId, trigger: force ? "retry" : "startup", useCache: !force });
+    if (id !== request.current) return;
+    setState({ pending: false, report: report2 });
+    onRetry?.(report2);
+  };
+  (0, import_react12.useEffect)(() => {
+    setDismissed(false);
+    void run();
+    return () => {
+      request.current += 1;
+    };
+  }, [call, projectId]);
+  if (dismissed) return null;
+  const report = state2.report;
+  if (state2.pending && !report) {
+    return h(
+      "div",
+      { className: "ib-plot-startup-check", "data-status": "pending", role: "status" },
+      h("span", { className: "ib-plot-startup-icon", "aria-hidden": true }, "…"),
+      h("div", { className: "ib-plot-startup-body" }, h("strong", null, "正在检查 Origin 与 MCP 环境"), h("p", null, "检测在后台进行，不会启动 Origin，也不会阻塞绘图操作。"))
+    );
+  }
+  if (!report) return null;
+  const status = report.status ?? "unknown";
+  const label2 = STATUS_TEXT[status] ?? status;
+  const details = originLabel(report);
+  return h(
+    "div",
+    { className: "ib-plot-startup-check", "data-status": status, role: "status", "aria-live": "polite" },
+    h("span", { className: "ib-plot-startup-icon", "aria-hidden": true }, status === "ready" ? "✓" : status === "degraded" ? "!" : "×"),
+    h(
+      "div",
+      { className: "ib-plot-startup-body" },
+      h("strong", null, `Origin / MCP：${label2}`),
+      h("p", null, report.summary),
+      details ? h("p", null, details) : null,
+      report.suggestions?.length ? h("ul", { className: "ib-plot-startup-suggestions" }, ...report.suggestions.slice(0, 4).map((text, index2) => h("li", { key: `${index2}:${text}` }, text))) : null,
+      h(
+        "div",
+        { className: "ib-plot-startup-actions" },
+        h("button", { type: "button", className: "ib-btn", disabled: state2.pending, onClick: () => void run({ force: true }) }, state2.pending ? "检测中…" : "重新检测"),
+        onOpenDiagnostics ? h("button", { type: "button", className: "ib-btn", onClick: onOpenDiagnostics }, "查看诊断与更新") : null,
+        status === "ready" ? h("button", { type: "button", className: "ib-btn", onClick: () => setDismissed(true) }, "收起") : null
+      )
+    )
+  );
 }
 
 // client/src/plot-native-scene.js
-var import_react11 = require("react");
+var import_react13 = require("react");
 var numeric = (value) => value !== null && /^[\d\s.,eE+\-%]+$/.test(value);
 var safeTransform = (value) => value && /^(?:\s*(?:matrix|translate|scale|rotate|skewX|skewY)\s*\([\d\s.,eE+\-]+\)\s*)+$/.test(value);
 function typography(node2) {
@@ -20880,8 +21247,8 @@ function originHitGeometry(source) {
   return shapes;
 }
 function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change, disabled, panelEditing = true }) {
-  const [shapes, setShapes] = (0, import_react11.useState)([]), drag = (0, import_react11.useRef)(null), [ghost, setGhost] = (0, import_react11.useState)(null), root = (0, import_react11.useRef)(null), [bounds2, setBounds] = (0, import_react11.useState)(null);
-  (0, import_react11.useLayoutEffect)(() => {
+  const [shapes, setShapes] = (0, import_react13.useState)([]), drag = (0, import_react13.useRef)(null), [ghost, setGhost] = (0, import_react13.useState)(null), root = (0, import_react13.useRef)(null), [bounds2, setBounds] = (0, import_react13.useState)(null);
+  (0, import_react13.useLayoutEffect)(() => {
     const node2 = root.current;
     if (!node2) return;
     const all = [...node2.querySelectorAll("[data-native-key]")].filter((n) => n.getAttribute("data-native-key") === selected).map((n) => inkRect(n));
@@ -20892,7 +21259,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
     const r = node2.getBoundingClientRect();
     setBounds({ x: (Math.min(...all.map((b) => b.left)) - r.left) / r.width, y: (Math.min(...all.map((b) => b.top)) - r.top) / r.height, width: (Math.max(...all.map((b) => b.right)) - Math.min(...all.map((b) => b.left))) / r.width, height: (Math.max(...all.map((b) => b.bottom)) - Math.min(...all.map((b) => b.top))) / r.height });
   }, [selected, shapes, scene]);
-  (0, import_react11.useEffect)(() => {
+  (0, import_react13.useEffect)(() => {
     const abort = new AbortController();
     setShapes([]);
     setBounds(null);
@@ -21027,7 +21394,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
   );
 }
 function PanelHandles({ spec, scene, change, onSelect, disabled }) {
-  const drag = (0, import_react11.useRef)(null), [moving, setMoving] = (0, import_react11.useState)(null), frames = spec.layout.panels.length ? spec.layout.panels : scene.panelGeometry || [];
+  const drag = (0, import_react13.useRef)(null), [moving, setMoving] = (0, import_react13.useState)(null), frames = spec.layout.panels.length ? spec.layout.panels : scene.panelGeometry || [];
   const native = (index2) => scene.layers.find((row) => row.index === index2);
   const begin = (e, panel, resize) => {
     if (disabled) return;
@@ -21062,7 +21429,7 @@ function PanelHandles({ spec, scene, change, onSelect, disabled }) {
 }
 
 // client/src/plot-image-editor.js
-var import_react12 = require("react");
+var import_react14 = require("react");
 
 // src/plot/image.js
 var file3 = external_exports.object({ path: external_exports.string(), fileName: external_exports.string(), byteLength: external_exports.number().nonnegative(), sha256: external_exports.string() });
@@ -21089,13 +21456,13 @@ var imageRecordSchema = external_exports.object({
 // client/src/plot-image-editor.js
 var imageArtifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(row.image.saved.preview.sha256)}`;
 var equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+var clamp2 = (n, a, b) => Math.max(a, Math.min(b, n));
 var button = (label2, onClick, disabled = false, props = {}) => h("button", { type: "button", className: "ib-btn", onClick, disabled, ...props }, label2);
 function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
-  const image = row.image, [spec, setSpec] = (0, import_react12.useState)(image.spec), [history, setHistory] = (0, import_react12.useState)([]), [future, setFuture] = (0, import_react12.useState)([]), [cropping, setCropping] = (0, import_react12.useState)(false), [busy, setBusy] = (0, import_react12.useState)(false), [error62, setError] = (0, import_react12.useState)(""), [source, setSource] = (0, import_react12.useState)(null), [loadKey, setLoadKey] = (0, import_react12.useState)(0);
-  const canvas = (0, import_react12.useRef)(null), stage = (0, import_react12.useRef)(null), cropStage = (0, import_react12.useRef)(null), drag = (0, import_react12.useRef)(null), specRef = (0, import_react12.useRef)(spec), saving = (0, import_react12.useRef)(false), [stageSize, setStageSize] = (0, import_react12.useState)({ width: 600, height: 400 });
+  const image = row.image, [spec, setSpec] = (0, import_react14.useState)(image.spec), [history, setHistory] = (0, import_react14.useState)([]), [future, setFuture] = (0, import_react14.useState)([]), [cropping, setCropping] = (0, import_react14.useState)(false), [busy, setBusy] = (0, import_react14.useState)(false), [error62, setError] = (0, import_react14.useState)(""), [source, setSource] = (0, import_react14.useState)(null), [loadKey, setLoadKey] = (0, import_react14.useState)(0);
+  const canvas = (0, import_react14.useRef)(null), stage = (0, import_react14.useRef)(null), cropStage = (0, import_react14.useRef)(null), drag = (0, import_react14.useRef)(null), specRef = (0, import_react14.useRef)(spec), saving = (0, import_react14.useRef)(false), [stageSize, setStageSize] = (0, import_react14.useState)({ width: 600, height: 400 });
   specRef.current = spec;
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     const node2 = stage.current;
     const fit = () => setStageSize({ width: node2.clientWidth, height: node2.clientHeight });
     fit();
@@ -21104,7 +21471,7 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     return () => observer.disconnect();
   }, []);
   const sourceUrl = imageArtifact(projectId, row, "image-source");
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     let alive = true;
     const node2 = new Image();
     setSource(null);
@@ -21121,7 +21488,7 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
       node2.onerror = null;
     };
   }, [sourceUrl, loadKey]);
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     if (!source || cropping || !canvas.current) return;
     const { x, y, w, h: h2 } = spec.crop, fullW = image.width, fullH = image.height;
     const round = (n) => {
@@ -21154,9 +21521,9 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     if (!equal(specRef.current, image.spec) && !window.confirm("放弃尚未保存的图片修改？")) return;
     onClose();
   };
-  const closeRef = (0, import_react12.useRef)(close);
+  const closeRef = (0, import_react14.useRef)(close);
   closeRef.current = close;
-  (0, import_react12.useEffect)(() => {
+  (0, import_react14.useEffect)(() => {
     const key2 = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -21197,15 +21564,15 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     let left = c.x, top = c.y, right = c.x + c.w, bottom = c.y + c.h;
     const minW = 1 / image.width, minH = 1 / image.height;
     if (d.kind === "move") {
-      left = clamp(c.x + dx, 0, 1 - c.w);
-      top = clamp(c.y + dy, 0, 1 - c.h);
+      left = clamp2(c.x + dx, 0, 1 - c.w);
+      top = clamp2(c.y + dy, 0, 1 - c.h);
       right = left + c.w;
       bottom = top + c.h;
     } else {
-      if (d.kind.includes("w")) left = clamp(c.x + dx, 0, right - minW);
-      if (d.kind.includes("e")) right = clamp(c.x + c.w + dx, left + minW, 1);
-      if (d.kind.includes("n")) top = clamp(c.y + dy, 0, bottom - minH);
-      if (d.kind.includes("s")) bottom = clamp(c.y + c.h + dy, top + minH, 1);
+      if (d.kind.includes("w")) left = clamp2(c.x + dx, 0, right - minW);
+      if (d.kind.includes("e")) right = clamp2(c.x + c.w + dx, left + minW, 1);
+      if (d.kind.includes("n")) top = clamp2(c.y + dy, 0, bottom - minH);
+      if (d.kind.includes("s")) bottom = clamp2(c.y + c.h + dy, top + minH, 1);
     }
     const next = { ...d.initial, crop: { x: left, y: top, w: right - left, h: bottom - top } };
     specRef.current = next;
@@ -21231,10 +21598,10 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
     if (!Number.isFinite(value)) return;
     const c = { ...pixels2 };
     c[key2] = Math.round(value);
-    c.x = clamp(c.x, 0, image.width - 1);
-    c.y = clamp(c.y, 0, image.height - 1);
-    c.w = clamp(c.w, 1, image.width - c.x);
-    c.h = clamp(c.h, 1, image.height - c.y);
+    c.x = clamp2(c.x, 0, image.width - 1);
+    c.y = clamp2(c.y, 0, image.height - 1);
+    c.w = clamp2(c.w, 1, image.width - c.x);
+    c.h = clamp2(c.h, 1, image.height - c.y);
     edit({ crop: { x: c.x / image.width, y: c.y / image.height, w: c.w / image.width, h: c.h / image.height } });
   };
   return h("div", { className: "ib-plot-backdrop" }, h(
@@ -21288,7 +21655,7 @@ function ImageEntryEditor({ row, projectId, call, onSaved, onClose }) {
 }
 
 // client/src/plot-layout-editor.js
-var import_react13 = require("react");
+var import_react15 = require("react");
 var import_react_dom2 = require("react-dom");
 
 // src/plot/layout.js
@@ -21474,7 +21841,7 @@ var bounds = (objects) => {
   return { x, y, w: Math.max(...objects.map((o) => o.x + o.w)) - x, h: Math.max(...objects.map((o) => o.y + o.h)) - y };
 };
 function LayoutPicker({ rows, projectId, onClose, onChoose, adding = false, exclude }) {
-  const [ids, setIds] = (0, import_react13.useState)([]), [name, setName] = (0, import_react13.useState)("组合版面"), [busy, setBusy] = (0, import_react13.useState)(false), [error62, setError] = (0, import_react13.useState)("");
+  const [ids, setIds] = (0, import_react15.useState)([]), [name, setName] = (0, import_react15.useState)("组合版面"), [busy, setBusy] = (0, import_react15.useState)(false), [error62, setError] = (0, import_react15.useState)("");
   const candidates = rows.filter((row) => row.id !== exclude && layoutSource(row));
   const choose = async () => {
     if (busy) return;
@@ -21511,7 +21878,7 @@ function PanelImage({ object: o, asset, source }) {
 }
 function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
   const draftKey = "ibm-layout-draft:" + projectId + ":" + row.id;
-  const [doc, setDoc] = (0, import_react13.useState)(() => {
+  const [doc, setDoc] = (0, import_react15.useState)(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(draftKey));
       if (saved?.revision === row.layout.revision) return layoutDocSchema.parse(saved.doc);
@@ -21519,18 +21886,18 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
     }
     return clone2(row.layout.doc);
   });
-  const [name, setName] = (0, import_react13.useState)(row.topic), [dpi, setDpi] = (0, import_react13.useState)(row.layout.dpi), [selected, setSelected] = (0, import_react13.useState)([]), [history, setHistory] = (0, import_react13.useState)([]), [future, setFuture] = (0, import_react13.useState)([]), [busy, setBusy] = (0, import_react13.useState)(false), [error62, setError] = (0, import_react13.useState)(""), [notice, setNotice] = (0, import_react13.useState)(""), [adding, setAdding] = (0, import_react13.useState)(false), [columns, setColumns] = (0, import_react13.useState)(2), [gap, setGap] = (0, import_react13.useState)(6), [reference, setReference] = (0, import_react13.useState)("selection"), [zoom, setZoom] = (0, import_react13.useState)(0), [rulers, setRulers] = (0, import_react13.useState)(true), [marquee, setMarquee] = (0, import_react13.useState)(null), [historyIndex, setHistoryIndex] = (0, import_react13.useState)("");
-  const stage = (0, import_react13.useRef)(null), svg = (0, import_react13.useRef)(null), drag = (0, import_react13.useRef)(null), current = (0, import_react13.useRef)(doc), selection = (0, import_react13.useRef)(selected), inFlight = (0, import_react13.useRef)(false), revision = (0, import_react13.useRef)(row.layout.revision), [size, setSize2] = (0, import_react13.useState)({ w: 700, h: 500 });
+  const [name, setName] = (0, import_react15.useState)(row.topic), [dpi, setDpi] = (0, import_react15.useState)(row.layout.dpi), [selected, setSelected] = (0, import_react15.useState)([]), [history, setHistory] = (0, import_react15.useState)([]), [future, setFuture] = (0, import_react15.useState)([]), [busy, setBusy] = (0, import_react15.useState)(false), [error62, setError] = (0, import_react15.useState)(""), [notice, setNotice] = (0, import_react15.useState)(""), [adding, setAdding] = (0, import_react15.useState)(false), [columns, setColumns] = (0, import_react15.useState)(2), [gap, setGap] = (0, import_react15.useState)(6), [reference, setReference] = (0, import_react15.useState)("selection"), [zoom, setZoom] = (0, import_react15.useState)(0), [rulers, setRulers] = (0, import_react15.useState)(true), [marquee, setMarquee] = (0, import_react15.useState)(null), [historyIndex, setHistoryIndex] = (0, import_react15.useState)("");
+  const stage = (0, import_react15.useRef)(null), svg = (0, import_react15.useRef)(null), drag = (0, import_react15.useRef)(null), current = (0, import_react15.useRef)(doc), selection = (0, import_react15.useRef)(selected), inFlight = (0, import_react15.useRef)(false), revision = (0, import_react15.useRef)(row.layout.revision), [size, setSize2] = (0, import_react15.useState)({ w: 700, h: 500 });
   current.current = doc;
   selection.current = selected;
-  (0, import_react13.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     const node2 = stage.current, fit2 = () => setSize2({ w: node2.clientWidth, h: node2.clientHeight });
     fit2();
     const observer = new ResizeObserver(fit2);
     observer.observe(node2);
     return () => observer.disconnect();
   }, []);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     if (revision.current === row.layout.revision) return;
     revision.current = row.layout.revision;
     current.current = clone2(row.layout.doc);
@@ -21541,14 +21908,14 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
     setFuture([]);
     setSelected((old) => old.filter((id) => current.current.objects.some((o) => o.id === id)));
   }, [row.layout.revision, row.layout.doc, row.topic, row.layout.dpi]);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     try {
       if (same(doc, row.layout.doc)) localStorage.removeItem(draftKey);
       else localStorage.setItem(draftKey, JSON.stringify({ revision: row.layout.revision, doc }));
     } catch {
     }
   }, [doc, row.layout.doc, row.layout.revision, draftKey]);
-  (0, import_react13.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
@@ -21608,9 +21975,9 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
     localStorage.removeItem(draftKey);
     onClose();
   };
-  const actions = (0, import_react13.useRef)({});
+  const actions = (0, import_react15.useRef)({});
   actions.current = { close, undo, redo, removeSelected };
-  (0, import_react13.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     const key2 = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -21810,6 +22177,7 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
       "section",
       { className: "ib-plot-wizard ib-layout-editor", role: "dialog", "aria-modal": true, "aria-label": "多图排版编辑器" },
       h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("input", { "aria-label": "版面名称", value: name, onChange: (e) => setName(e.target.value), disabled: busy }), h("small", null, `${doc.page.w} × ${doc.page.h} mm · ${doc.objects.filter((o) => o.type === "panel").length} 张图片${dirty ? " · 未保存" : ""}`)), button2("关闭", close, busy)),
+      busy && row.plotProgress ? h("div", { style: { padding: "0 18px 8px" } }, h(PlotStageProgress, { progress: row.plotProgress })) : null,
       h("div", { className: "ib-plot-canvas-toolbar" }, button2("撤销", undo, busy || !history.length), button2("重做", redo, busy || !future.length), button2("画布设置", () => setSelected([]), busy), button2("添加图片", () => setAdding(true), busy), ...["text", "arrow", "rect", "scale"].map((type) => button2({ text: "＋文字", arrow: "＋箭头", rect: "＋矩形", scale: "＋比例尺" }[type], () => annotate(type), busy)), button2("全选", () => setSelected(doc.objects.map((o) => o.id)), busy), select2("缩放", String(zoom), [["0", "适合画布"], ["1", "100%"], ["1.5", "150%"], ["2", "200%"]], (v) => setZoom(Number(v)))),
       h(
         "div",
@@ -21925,6 +22293,15 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
   );
 }
 
+// src/plot/preview.js
+function choosePreviewSurface({ pending = false, hasProfile = false, hasImage = false, hasFinal = false, hasError = false } = {}) {
+  if (pending && hasProfile) return "local";
+  if (hasFinal || hasImage) return hasError ? "origin" : pending ? "local" : "origin";
+  if (hasProfile) return "local";
+  return "pending";
+}
+var LOCAL_PREVIEW_BOUNDARY = "本地草图用于即时排版与样式微调，不替代 Origin 渲染；保存与导出以 Origin 工程为准。";
+
 // client/src/components-plotting.js
 var busyStatus = /* @__PURE__ */ new Set(["analyzing", "recommending", "generating", "saving"]);
 var artifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(["quick-preview", "quick-scene"].includes(slot) ? row.workflow?.quickPreview?.sha256 || "" : slot === "working-preview" ? row.workflow?.workingPreview?.sha256 || "" : slot.startsWith("draft-") ? row.workflow?.draft?.preview.sha256 || "" : row.workflow?.saved?.preview.sha256 || "")}${["quick-preview", "quick-scene"].includes(slot) ? "&r=" + encodeURIComponent(row.workflow?.quickPreview?.renderId || "") : ""}`;
@@ -21947,8 +22324,8 @@ function ChartGlyph({ kind }) {
   );
 }
 function OriginConnection({ projectId, call }) {
-  const [status, setStatus] = (0, import_react14.useState)(null), [checking, setChecking] = (0, import_react14.useState)(false), [details, setDetails] = (0, import_react14.useState)(false), probe = (0, import_react14.useRef)(null);
-  (0, import_react14.useEffect)(() => {
+  const [status, setStatus] = (0, import_react16.useState)(null), [checking, setChecking] = (0, import_react16.useState)(false), [details, setDetails] = (0, import_react16.useState)(false), probe = (0, import_react16.useRef)(null);
+  (0, import_react16.useEffect)(() => {
     let alive = true, timer, pending = false;
     const check4 = async (force = false) => {
       if (pending) return;
@@ -21995,25 +22372,25 @@ function OriginConnection({ projectId, call }) {
     ) : null
   );
 }
-function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null }) {
-  const [rows, setRows] = (0, import_react14.useState)([]), [legacy, setLegacy] = (0, import_react14.useState)([]), [loading, setLoading] = (0, import_react14.useState)(true), [error62, setError] = (0, import_react14.useState)(""), [notice, setNotice] = (0, import_react14.useState)("");
-  const [layoutPicker, setLayoutPicker] = (0, import_react14.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react14.useState)(false), [openId, setOpenId] = (0, import_react14.useState)(null), [previewId, setPreviewId] = (0, import_react14.useState)(null), [newPlot, setNewPlot] = (0, import_react14.useState)(false), [uploading, setUploading] = (0, import_react14.useState)(false), [drag, setDrag] = (0, import_react14.useState)(false);
-  const [entryMenu, setEntryMenu] = (0, import_react14.useState)(null), deleteLock = (0, import_react14.useRef)(false);
-  (0, import_react14.useEffect)(() => {
+function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null, progressAdapter = null }) {
+  const [rows, setRows] = (0, import_react16.useState)([]), [legacy, setLegacy] = (0, import_react16.useState)([]), [loading, setLoading] = (0, import_react16.useState)(true), [error62, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)("");
+  const [layoutPicker, setLayoutPicker] = (0, import_react16.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react16.useState)(false), [openId, setOpenId] = (0, import_react16.useState)(null), [previewId, setPreviewId] = (0, import_react16.useState)(null), [newPlot, setNewPlot] = (0, import_react16.useState)(false), [uploading, setUploading] = (0, import_react16.useState)(false), [drag, setDrag] = (0, import_react16.useState)(false);
+  const [entryMenu, setEntryMenu] = (0, import_react16.useState)(null), deleteLock = (0, import_react16.useRef)(false);
+  (0, import_react16.useEffect)(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
   }, [notice]);
-  const fileInput = (0, import_react14.useRef)(null), uploadLock = (0, import_react14.useRef)(false), depth = (0, import_react14.useRef)(0), finalizing = (0, import_react14.useRef)(null), projectRef = (0, import_react14.useRef)(projectId);
+  const fileInput = (0, import_react16.useRef)(null), uploadLock = (0, import_react16.useRef)(false), depth = (0, import_react16.useRef)(0), finalizing = (0, import_react16.useRef)(null), projectRef = (0, import_react16.useRef)(projectId);
   projectRef.current = projectId;
-  const refresh = (0, import_react14.useCallback)(async () => {
+  const refresh = (0, import_react16.useCallback)(async () => {
     const [plots, tasks] = await Promise.all([call("plot_records_list", { request: { projectId } }), call("characterization_list", { request: { projectId } })]);
     if (projectRef.current !== projectId) return;
     setRows(plots.records || []);
     setLegacy((tasks.tasks || []).filter((row) => row.kind === "plot" && !(plots.records || []).some((item) => item.id === row.id)));
     setLoading(false);
   }, [call, projectId]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     let alive = true, timer;
     const poll = async () => {
       try {
@@ -22033,7 +22410,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       clearTimeout(timer);
     };
   }, [refresh]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     setRows([]);
     setLegacy([]);
     setLoading(true);
@@ -22047,7 +22424,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setNotice("");
     finalizing.current = null;
   }, [projectId]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     const pending = finalizing.current;
     if (!pending) return;
     const row = rows.find((row2) => row2.id === pending.id);
@@ -22164,6 +22541,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setOpenId(null);
   };
   const list = [...rows, ...legacy].sort((a, b) => (b.layout?.savedAt || b.image?.savedAt || b.workflow?.savedAt || b.createdAt || "").localeCompare(a.layout?.savedAt || a.image?.savedAt || a.workflow?.savedAt || a.createdAt || ""));
+  const progressFor = (row) => typeof progressAdapter === "function" ? progressAdapter({ row, projectId, call }) : row.workflow?.plotProgress ?? row.plotProgress ?? null;
   const current = rows.find((row) => row.id === openId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
   const createLayout = async (ids, name) => {
     const result = await call("plot_layout_create", { request: { projectId, ids, name } });
@@ -22215,6 +22593,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       }
     },
     headerTarget ? (0, import_react_dom3.createPortal)(actions, headerTarget) : h("div", { className: "ib-plot-toolbar" }, h("div", null, h("h2", null, "科研绘图"), h("p", null, "导入数据生成 Origin 图，或拖入图片进行裁剪、旋转与归档。")), actions),
+    h(PlottingStartupCheck, { call, projectId }),
     error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
     notice ? h("p", { className: "ib-plot-notice", role: "status" }, notice) : null,
     h("input", { ref: fileInput, type: "file", hidden: true, multiple: true, accept: ".csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif", onChange: (e) => {
@@ -22223,7 +22602,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       if (files.length) void upload(files);
     } }),
     loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h("div", { className: "ib-plot-list" }, ...list.map((row) => {
-      const w = row.workflow, processing = busyStatus.has(w?.status), saved = !!w?.saved;
+      const w = row.workflow, processing = busyStatus.has(w?.status), saved = !!w?.saved, stageProgress = progressFor(row), showStage = !!stageProgress && (processing || stageProgress.status === "running" || stageProgress.status === "failed" || typeof stageProgress.read === "function");
       const legacyUrl = `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
       return h(
         "article",
@@ -22242,6 +22621,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
           h("time", null, row.layout ? "修改时间 " + dateText(row.layout.savedAt) : row.image ? "修改时间 " + dateText(row.image.savedAt) : w?.savedAt ? "绘制时间 " + dateText(w.savedAt) : "创建时间 " + dateText(row.createdAt)),
           h("small", { "data-failed": w?.status === "failed" || void 0 }, row.layout ? `组合版面 · ${row.layout.doc.objects.filter((o) => o.type === "panel").length} 张图片` : row.image ? `${row.image.format} 图片 · ${row.image.saved.width} × ${row.image.saved.height} px` : w?.status === "failed" ? w.error : w?.stage || "历史绘图条目"),
           w?.refinement ? h("small", null, w.refinement.scope + "；位置偏差 " + w.refinement.before.toFixed(3) + " → " + w.refinement.after.toFixed(3)) : null,
+          showStage ? h(PlotStageProgress, { progress: stageProgress, compact: true }) : null,
           processing ? h("span", { className: "ib-plot-progress", role: "status" }, "处理中…") : null
         ),
         row.layout ? h("div", { className: "ib-plot-entry-files" }, button3("下载 PNG", () => void run(() => downloadVerifiedBinary(layoutArtifact(projectId, row, "layout-png"), { silentCancel: true }))), button3("下载 PDF", () => void run(() => downloadVerifiedBinary(layoutArtifact(projectId, row, "pdf"), { silentCancel: true }))), button3("修改排版", () => modify(row))) : row.image ? h("div", { className: "ib-plot-entry-files" }, button3("原始图片", () => void run(() => downloadVerifiedBinary(imageArtifact(projectId, row, "raw"), { silentCancel: true }))), button3("下载图片", () => void run(() => downloadVerifiedBinary(imageArtifact(projectId, row, "image-export"), { silentCancel: true }))), button3("修改图片", () => modify(row))) : h(
@@ -22273,8 +22653,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   );
 }
 function PlotImagePreview({ row, projectId, onClose, onEdit }) {
-  const [error62, setError] = (0, import_react14.useState)("");
-  (0, import_react14.useEffect)(() => {
+  const [error62, setError] = (0, import_react16.useState)("");
+  (0, import_react16.useEffect)(() => {
     const key2 = (e) => {
       if (e.key === "Escape") onClose();
     };
@@ -22291,20 +22671,20 @@ function PlotImagePreview({ row, projectId, onClose, onEdit }) {
 }
 function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, onClose, onRefresh, onRender, onSave }) {
   const w = row.workflow, profile = w.profile, busy = busyStatus.has(w.status);
-  const [step, setStep] = (0, import_react14.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react14.useState)(null), [sheet, setSheet] = (0, import_react14.useState)(w.sheet || ""), [header, setHeader] = (0, import_react14.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react14.useState)(""), [error62, setError] = (0, import_react14.useState)(""), [submitting, setSubmitting] = (0, import_react14.useState)(false);
-  const [topic, setTopic] = (0, import_react14.useState)(row.topic);
-  (0, import_react14.useEffect)(() => {
+  const [step, setStep] = (0, import_react16.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react16.useState)(null), [sheet, setSheet] = (0, import_react16.useState)(w.sheet || ""), [header, setHeader] = (0, import_react16.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react16.useState)(""), [error62, setError] = (0, import_react16.useState)(""), [submitting, setSubmitting] = (0, import_react16.useState)(false);
+  const [topic, setTopic] = (0, import_react16.useState)(row.topic);
+  (0, import_react16.useEffect)(() => {
     if (w.spec) setStep(3);
     else if (profile) setStep(w.status === "inspected" ? 1 : 2);
   }, [w.spec?.kind, profile?.normalizedPath, w.status === "inspected"]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     if (profile) setSheet(profile.sheet);
   }, [profile?.sheet]);
   const choices = profile ? manualChartChoices(profile, w.recommendations) : [], recommendationsKey = JSON.stringify(choices);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     setSelected(choices[0] ? { ...choices[0] } : null);
   }, [recommendationsKey]);
-  const lock = (0, import_react14.useRef)(false);
+  const lock = (0, import_react16.useRef)(false);
   const run = async (work) => {
     if (lock.current) return;
     lock.current = true;
@@ -22337,9 +22717,9 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     } else await onRender(defaultSpec(selected));
     setStep(3);
   });
-  const closeRef = (0, import_react14.useRef)(onClose);
+  const closeRef = (0, import_react16.useRef)(onClose);
   closeRef.current = onClose;
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     const escape = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -22361,6 +22741,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       await onRefresh();
       setStep(2);
     }), submitting) : null) : null,
+    busy && w.plotProgress ? h("div", { style: { padding: "0 22px 10px" } }, h(PlotStageProgress, { progress: w.plotProgress })) : null,
     step === 1 ? h(
       "div",
       { className: "ib-plot-data" },
@@ -22420,16 +22801,16 @@ function ColumnMapping({ profile, spec, onChange, disabled }) {
 function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, onRender, onSave, onDiscard, onRestore, disabled, renderDisabled }) {
   const w = row.workflow;
   const draftKey = "ibm-plot-local:" + projectId + ":" + row.id;
-  const [spec, setSpec] = (0, import_react14.useState)(() => {
+  const [spec, setSpec] = (0, import_react16.useState)(() => {
     try {
       const local = JSON.parse(localStorage.getItem(draftKey) || "null");
       if (local?.revision === w.revision) return plotSpecSchema.parse(local.spec);
     } catch {
     }
     return plotSpecSchema.parse(w.spec || w.savedSpec || { kind: "line", xCol: 0, yCols: [1] });
-  }), [selected, setSelected] = (0, import_react14.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react14.useState)(0), [history, setHistory] = (0, import_react14.useState)([]), [future, setFuture] = (0, import_react14.useState)([]), [error62, setError] = (0, import_react14.useState)("");
-  const viewport = (0, import_react14.useRef)(null), [imageRatio] = (0, import_react14.useState)(1), [fitWidth, setFitWidth] = (0, import_react14.useState)(450);
-  const [autoBusy, setAutoBusy] = (0, import_react14.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react14.useState)(false), editLock = (0, import_react14.useRef)(false), expectedPreview = (0, import_react14.useRef)(null);
+  }), [selected, setSelected] = (0, import_react16.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react16.useState)(0), [history, setHistory] = (0, import_react16.useState)([]), [future, setFuture] = (0, import_react16.useState)([]), [error62, setError] = (0, import_react16.useState)("");
+  const viewport = (0, import_react16.useRef)(null), [imageRatio] = (0, import_react16.useState)(1), [fitWidth, setFitWidth] = (0, import_react16.useState)(450);
+  const [autoBusy, setAutoBusy] = (0, import_react16.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react16.useState)(false), editLock = (0, import_react16.useRef)(false), expectedPreview = (0, import_react16.useRef)(null);
   disabled = disabled || autoBusy;
   renderDisabled = renderDisabled || autoBusy;
   const lockPreview = () => {
@@ -22446,8 +22827,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     expectedPreview.current = null;
     setPreviewBusy(false);
   };
-  const [version2, setVersion] = (0, import_react14.useState)(""), [specHash, setSpecHash] = (0, import_react14.useState)(null), [nativePixels, setNativePixels] = (0, import_react14.useState)(false), [imageWidth, setImageWidth] = (0, import_react14.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react14.useState)(0);
-  const previewRequest = (0, import_react14.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react14.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react14.useState)(null), currentHash = (0, import_react14.useRef)(null);
+  const [version2, setVersion] = (0, import_react16.useState)(""), [specHash, setSpecHash] = (0, import_react16.useState)(null), [nativePixels, setNativePixels] = (0, import_react16.useState)(false), [imageWidth, setImageWidth] = (0, import_react16.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react16.useState)(0);
+  const previewRequest = (0, import_react16.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react16.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react16.useState)(null), currentHash = (0, import_react16.useRef)(null);
   currentHash.current = specHash;
   let specText;
   try {
@@ -22455,7 +22836,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
   } catch {
     specText = JSON.stringify(spec);
   }
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     let active = true;
     setSpecHash(null);
     if (globalThis.crypto?.subtle) void crypto.subtle.digest("SHA-256", new TextEncoder().encode(specText)).then((bytes) => {
@@ -22465,7 +22846,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       active = false;
     };
   }, [specText]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     const request = previewRequest.current;
     if (!request.edited || !specHash || w.pendingRefinement || w.status === "saving" || request.lastHash === specHash) return;
     const timer = setTimeout(() => {
@@ -22501,7 +22882,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     }, 120);
     return () => clearTimeout(timer);
   }, [call, projectId, row.id, specText, specHash, w.pendingRefinement, w.status, retryPreview]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     const node2 = viewport.current;
     if (!node2) return;
     const fit = () => setFitWidth(Math.max(100, Math.min(node2.clientWidth - 40, (node2.clientHeight - 56) * imageRatio)));
@@ -22510,9 +22891,9 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
     observer.observe(node2);
     return () => observer.disconnect();
   }, [imageRatio]);
-  const baseline = (0, import_react14.useRef)(w.revision), serverSpec = (0, import_react14.useRef)(w.spec), specRef = (0, import_react14.useRef)(spec);
+  const baseline = (0, import_react16.useRef)(w.revision), serverSpec = (0, import_react16.useRef)(w.spec), specRef = (0, import_react16.useRef)(spec);
   specRef.current = spec;
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     if (baseline.current !== w.revision || !same2(serverSpec.current, w.spec)) {
       baseline.current = w.revision;
       serverSpec.current = w.spec;
@@ -22528,7 +22909,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       }
     }
   }, [w.revision, w.spec]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react16.useEffect)(() => {
     try {
       if (same2(spec, w.spec)) localStorage.removeItem(draftKey);
       else localStorage.setItem(draftKey, JSON.stringify({ revision: w.revision, spec }));
@@ -22555,6 +22936,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
   };
   const image = w.draft || w.saved, meta3 = image?.previewMeta, fresh = !!w.draft && (meta3 ? !!specHash && meta3.specHash === specHash : same2(spec, plotSpecSchema.parse(w.renderedSpec || w.savedSpec || w.spec))), progress = w.workingPreview && specHash === w.workingPreview.specHash ? w.workingPreview : null, currentQuick = !w.pendingRefinement ? cachedPreview?.specHash === specHash ? cachedPreview : w.quickPreview?.specHash === specHash ? w.quickPreview : null : null;
   const quick = currentQuick || (!fresh && !w.pendingRefinement ? cachedPreview || w.quickPreview : null), quickRow = quick ? { ...row, workflow: { ...w, quickPreview: quick } } : row;
+  const surface = choosePreviewSurface({ pending: !w.pendingRefinement && (previewBusy || !image && !progress && !quick), hasProfile: !!w.profile, hasImage: !!(image || progress || quick), hasFinal: !!image, hasError: !!quickError });
   const objectName = selected.startsWith("axis-title:") ? selected.slice(11).toUpperCase() + " 坐标轴标题" : selected.startsWith("ticks:") ? selected.slice(6).toUpperCase() + " 轴数字刻度" : selected.startsWith("series") ? "数据系列" : selected.startsWith("note:") ? "标注" : { canvas: "画布", x: "X 坐标轴", y: "Y 坐标轴", title: "图标题", legend: "图例", annotations: "文字与标注", layout: "多面板排版" }[selected];
   return h(
     "div",
@@ -22610,7 +22992,11 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
       "div",
       { className: "ib-plot-editor-body" },
       h("div", { className: "ib-plot-object-tree", "aria-label": "图形对象" }, h("b", null, "图形对象"), ...(layoutOnly ? [["layout", "多面板排版"]] : [["canvas", "画布"], ["title", "图标题"], ["x", "X 坐标轴"], ["y", "Y 坐标轴"], ["series", "数据系列"], ...spec.yCols.map((col) => ["series:" + col, w.profile?.columns[col]?.name || "系列 " + col]), ["legend", "图例"], ["annotations", "文字与标注"]]).map(([id, name]) => h("button", { key: id, "data-selected": selected === id || ["x", "y"].includes(id) && [id, "ticks:" + id, "axis-title:" + id].includes(selected), onClick: () => setSelected(id) }, name))),
-      h("div", { className: "ib-plot-canvas-scroll", ref: viewport }, h("div", { className: "ib-plot-paper", style: { width: nativePixels ? imageWidth + "px" : zoom ? zoom + "%" : fitWidth + "px" } }, image || progress || quick ? h("figure", null, h("div", { className: "ib-plot-native-frame", style: { filter: previewBusy ? "grayscale(1)" : void 0, opacity: previewBusy ? 0.45 : 1, pointerEvents: void 0 }, "aria-busy": previewBusy }, h("img", { src: artifact(projectId, quick ? quickRow : row, progress ? "working-preview" : quick ? "quick-preview" : w.draft ? "draft-preview" : "preview"), alt: "Origin 绘图", draggable: false, onLoad: (e) => {
+      h("div", { className: "ib-plot-canvas-scroll", ref: viewport }, h("div", { className: "ib-plot-paper", style: { width: nativePixels ? imageWidth + "px" : zoom ? zoom + "%" : fitWidth + "px" } }, surface === "local" ? h("div", { className: "ib-plot-live-surface" }, h("p", { className: "ib-plot-live-note" }, LOCAL_PREVIEW_BOUNDARY), h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec, profile: w.profile, selected, onSelect: layoutOnly ? () => {
+      } : setSelected, change, disabled, onError: (message) => {
+        setQuickError(message);
+        unlockPreview();
+      } })) : image || progress || quick ? h("figure", null, h("div", { className: "ib-plot-native-frame", style: { filter: previewBusy ? "grayscale(1)" : void 0, opacity: previewBusy ? 0.45 : 1, pointerEvents: void 0 }, "aria-busy": previewBusy }, h("img", { src: artifact(projectId, quick ? quickRow : row, progress ? "working-preview" : quick ? "quick-preview" : w.draft ? "draft-preview" : "preview"), alt: "Origin 绘图", draggable: false, onLoad: (e) => {
         setImageWidth(e.currentTarget.naturalWidth || 1800);
         if (expectedPreview.current && new URL(e.currentTarget.src).searchParams.get("r") === expectedPreview.current) unlockPreview();
       }, onError: () => {
@@ -22663,6 +23049,51 @@ var plottingCss = `
 .ib-plot-main-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
 `;
 
+// client/src/plot-progress.css.js
+var plotProgressCss = `
+.ib-plot-progress-card{border:1px solid var(--ib-line);border-radius:10px;padding:10px 12px;background:var(--ib-panel2);display:grid;gap:8px;margin:0 0 12px}
+.ib-plot-progress-card[data-compact=true]{padding:6px 8px;gap:5px;margin:0;background:transparent;border-color:transparent}
+.ib-plot-progress-head{display:flex;align-items:center;gap:8px;justify-content:space-between;min-width:0;font-size:12px;color:var(--ib-muted)}
+.ib-plot-progress-head b{font-size:12px;color:var(--ib-text);font-weight:650}
+.ib-plot-progress-head span{white-space:nowrap}
+.ib-plot-progress-bar{height:5px;border-radius:999px;background:var(--ib-line);overflow:hidden}
+.ib-plot-progress-card[data-compact=true] .ib-plot-progress-bar{height:3px}
+.ib-plot-progress-bar i{display:block;height:100%;border-radius:inherit;background:var(--ib-accent,#248464);transition:width .18s ease}
+.ib-plot-progress-card[data-status=failed] .ib-plot-progress-bar i{background:var(--ib-red,#b54235)}
+.ib-plot-progress-message{font-size:11px;line-height:1.5;color:var(--ib-muted);overflow-wrap:anywhere}
+.ib-plot-progress-stages{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.ib-plot-progress-card[data-compact=true] .ib-plot-progress-stages{display:none}
+.ib-plot-progress-stage{display:grid;grid-template-columns:16px 96px minmax(0,1fr) auto;align-items:center;gap:6px;font-size:11px;color:var(--ib-muted);min-width:0}
+.ib-plot-progress-stage i{width:12px;height:12px;border-radius:50%;border:1px solid var(--ib-line);display:grid;place-items:center;font-style:normal;font-size:8px;line-height:1;color:transparent;background:var(--ib-panel)}
+.ib-plot-progress-stage[data-status=running] i{border-color:var(--ib-accent,#248464);border-top-color:transparent;animation:ib-plot-progress-spin .9s linear infinite}
+.ib-plot-progress-stage[data-status=done] i{border-color:var(--ib-accent,#248464);background:var(--ib-accent,#248464);color:#fff}
+.ib-plot-progress-stage[data-status=failed] i{border-color:var(--ib-red,#b54235);background:var(--ib-red,#b54235);color:#fff}
+.ib-plot-progress-stage b{color:var(--ib-text);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-plot-progress-stage span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-plot-progress-stage small{font-size:10px;color:var(--ib-muted)}
+.ib-plot-progress-stage[data-status=failed] span,.ib-plot-progress-stage[data-status=failed] small{color:var(--ib-red,#b54235)}
+.ib-plot-startup-check{border:1px solid var(--ib-line);border-radius:10px;padding:9px 12px;margin:0 0 12px;display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.55;background:var(--ib-panel)}
+.ib-plot-startup-check[data-status=ready]{border-color:var(--ib-accent,#248464);background:var(--ib-accent-soft,#daf0e8)}
+.ib-plot-startup-check[data-status=blocked],.ib-plot-startup-check[data-status=error]{border-color:var(--ib-red,#b54235);background:#b542350d}
+.ib-plot-startup-check[data-status=degraded]{border-color:#c58a1a;background:#c58a1a0d}
+.ib-plot-startup-check[data-status=pending]{color:var(--ib-muted)}
+.ib-plot-startup-icon{flex:none;width:18px;height:18px;display:grid;place-items:center;border-radius:50%;font-size:11px;font-weight:700;background:var(--ib-panel2);color:var(--ib-accent,#248464)}
+.ib-plot-startup-check[data-status=blocked] .ib-plot-startup-icon,.ib-plot-startup-check[data-status=error] .ib-plot-startup-icon{background:var(--ib-red,#b54235);color:#fff}
+.ib-plot-startup-check[data-status=degraded] .ib-plot-startup-icon{background:#c58a1a;color:#fff}
+.ib-plot-startup-body{min-width:0;display:grid;gap:4px;flex:1}
+.ib-plot-startup-body strong{font-size:12px;color:var(--ib-text)}
+.ib-plot-startup-body p{margin:0;color:var(--ib-muted);overflow-wrap:anywhere}
+.ib-plot-startup-suggestions{margin:2px 0 0;padding-left:18px;color:var(--ib-muted);display:grid;gap:2px}
+.ib-plot-startup-suggestions li{overflow-wrap:anywhere}
+.ib-plot-startup-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ib-plot-startup-actions .ib-btn{font-size:11px;padding:4px 8px}
+.ib-plot-live-surface{background:#fff;min-width:0}
+.ib-plot-live-note{margin:0;padding:5px 10px;font-size:11px;line-height:1.45;color:#8c5a00;background:#fff8e8;border-bottom:1px solid #eadcae}
+.ib-plot-live-surface svg[data-live-preview]{width:100%;height:auto}
+@keyframes ib-plot-progress-spin{to{transform:rotate(360deg)}}
+@media(max-width:700px){.ib-plot-progress-stage{grid-template-columns:16px 80px minmax(0,1fr)}.ib-plot-progress-stage small{display:none}}
+`;
+
 // client/src/entry.js
 var inject = [];
 function PlottingWorkbenchSeat() {
@@ -22670,6 +23101,7 @@ function PlottingWorkbenchSeat() {
 }
 function apply(ctx) {
   ctx.effect(() => injectStyle("ib-plotting-plugin-styles", plottingCss), "plotting.css");
+  ctx.effect(() => injectStyle("ib-plotting-progress-styles", plotProgressCss), "plotting.progress.css");
   ctx.effect(() => registerProjectPanel({
     id: "plotting",
     pluginId: "plotting",

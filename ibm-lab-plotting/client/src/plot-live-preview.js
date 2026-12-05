@@ -13,7 +13,24 @@ export function parsePlotCsv(source){
 }
 const palette=['#000000','#0000FF','#800020','#008B8B','#E08000','#8000A0'];
 const dash=['','14 8','3 6','14 6 3 6','14 5 3 5 3 5'];
+const CSV_CACHE_LIMIT=12,csvCache=new Map();
 const number=value=>value===''||value===undefined?NaN:Number(value);
+
+/**
+ * 本地草图的数据缓存：同一 URL 的 CSV 只拉取/解析一次。
+ * 用户在“本地草图 → Origin 快速图 → 本地草图”之间切换时不再重复请求数据，
+ * 多面板和局部样式微调可以立即重绘。
+ */
+export function clearPlotCsvCache(){csvCache.clear();}
+function loadPlotCsv(url){
+ const cached=csvCache.get(url);
+ if(cached)return cached;
+ const task=fetch(url).then(response=>{if(!response.ok)throw Error('绘图数据加载失败');return response.text();}).then(text=>{const rows=parsePlotCsv(text);csvCache.set(url,Promise.resolve(rows));return rows;});
+ csvCache.set(url,task);
+ if(csvCache.size>CSV_CACHE_LIMIT)csvCache.delete(csvCache.keys().next().value);
+ task.catch(()=>{if(csvCache.get(url)===task)csvCache.delete(url);});
+ return task;
+}
 const ticks=(a,b,step)=>{const d=step>0?step:(b-a)/5,out=[];for(let v=Math.ceil(a/d)*d;v<=b+d*.001&&out.length<100;v+=d)out.push(v);return out;};
 export function previewDomain(values,settings={}){let lo=Infinity,hi=-Infinity;for(const v of values)if(Number.isFinite(v)&&(settings.scale!=='log10'||v>0)){lo=Math.min(lo,v);hi=Math.max(hi,v);}if(lo===Infinity){lo=0;hi=1;}if(lo===hi){lo-=.5;hi+=.5;}lo=settings.min??lo;hi=settings.max??hi;if(settings.scale==='log10'&&lo<=0)lo=.1;return [lo,hi];}
 
@@ -21,7 +38,7 @@ export function LivePlotPreview({url,spec,profile,selected,onSelect,change,disab
  const clipPrefix='ibm'+useId().replace(/[^a-zA-Z0-9]/g,'');
  const [rows,setRows]=useState(null),[error,setError]=useState(''),drag=useRef(null),[moving,setMoving]=useState(null),svg=useRef(null),[selectionBox,setSelectionBox]=useState(null);
  useLayoutEffect(()=>{const root=svg.current;if(!root)return;const nodes=[...root.querySelectorAll('[data-select-key]')].filter(n=>n.getAttribute('data-select-key')===selected);if(!nodes.length){setSelectionBox(null);return;}const r=root.getBoundingClientRect(),v=root.viewBox.baseVal,boxes=nodes.map(n=>n.getBoundingClientRect()).filter(b=>b.width||b.height);if(!boxes.length)return;const left=Math.min(...boxes.map(b=>b.left)),right=Math.max(...boxes.map(b=>b.right)),top=Math.min(...boxes.map(b=>b.top)),bottom=Math.max(...boxes.map(b=>b.bottom));setSelectionBox({x:(left-r.left)/r.width*v.width,y:(top-r.top)/r.height*v.height,w:(right-left)/r.width*v.width,h:(bottom-top)/r.height*v.height});},[selected,spec,moving,rows]);
- useEffect(()=>{const abort=new AbortController();setRows(null);setError('');fetch(url,{signal:abort.signal}).then(r=>{if(!r.ok)throw Error('绘图数据加载失败');return r.text();}).then(text=>setRows(parsePlotCsv(text))).catch(e=>{if(e.name!=='AbortError'){setError(e.message);onError?.(e.message);}});return()=>abort.abort();},[url]);
+ useEffect(()=>{let alive=true;setRows(null);setError('');loadPlotCsv(url).then(rows=>{if(alive)setRows(rows);}).catch(e=>{if(alive){setError(e.message);onError?.(e.message);}});return()=>{alive=false;};},[url]);
  const data=useMemo(()=>rows?.map(row=>row.map(number)),[rows]);
  if(error)return h('p',{role:'alert'},error);if(!data)return h('p',{role:'status'},'正在加载本地绘图数据…');
  const width=1200,height=1100*spec.heightCm/spec.widthCm*9/8,panels=spec.layout.mode==='panels'?spec.yCols.map(c=>[c]):[spec.yCols],cols=spec.layout.mode==='panels'?Math.min(spec.layout.columns,panels.length):1,rs=Math.ceil(panels.length/cols);
@@ -98,5 +115,5 @@ export function LivePlotPreview({url,spec,profile,selected,onSelect,change,disab
   const box=selectionBox,bw=Math.min(width-16,Math.max(220,name.length*29+32)),bx=Math.max(8,Math.min(width-bw-8,box.x)),by=Math.max(8,box.y-80);
   elements.push(h('g',{key:'selection-feedback',pointerEvents:'none','data-selection-tooltip':true},h('rect',{x:box.x-6,y:box.y-6,width:Math.max(12,box.w+12),height:Math.max(12,box.h+12),fill:'none',stroke:'#0B9B87',strokeWidth:3,strokeDasharray:'10 7'}),h('rect',{x:bx,y:by,width:bw,height:62,rx:10,fill:'#F0FFFB',stroke:'#0B9B87',strokeWidth:2}),h('text',{x:bx+16,y:by+40,fontSize:30,fontFamily:'Arial,Microsoft YaHei,sans-serif',fill:'#075E50'},'已选中：'+name)));
  }
- return h('svg',{ref:svg,viewBox:`0 0 ${width} ${height}`,width:'100%',role:'img','aria-label':'本地操作草图，非验收图',style:{display:'block',background:spec.background,touchAction:'none'},'data-live-preview':true,'data-sketch':'1'},...elements);
+ return h('svg',{ref:svg,viewBox:`0 0 ${width} ${height}`,width:'100%',role:'img','aria-label':'本地操作草图，非验收图',style:{display:'block',background:spec.background,touchAction:'none'},'data-live-preview':true,'data-sketch':'1','data-layout':spec.layout.mode,'data-panels':panels.length},...elements);
 }

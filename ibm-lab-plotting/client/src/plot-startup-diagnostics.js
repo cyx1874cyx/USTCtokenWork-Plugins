@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from 'react';
+import { h } from 'dsh-lab-agent/client-sdk';
+
+const STARTUP_CACHE = new Map();
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+const STATUS_TEXT = { ready: '就绪', degraded: '部分可用', blocked: '不可用', unknown: '未检查' };
+const BRIDGE_TEXT = { ready: '已连接', not_running: '未启动', port_occupied: '端口被占用', auth_failed: '认证失败', unhealthy: '连接异常', unknown: '未知' };
+
+function withTimeout(promise, timeoutMs) {
+	if (!(timeoutMs > 0)) return promise;
+	let timer;
+	return Promise.race([
+		promise,
+		new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('启动诊断超时')), timeoutMs); })
+	]).finally(() => clearTimeout(timer));
+}
+
+/** 把 E4 诊断报告或旧连接状态收敛成启动提示所需的最小结构。 */
+export function normalizeStartupDiagnostics(result, { projectId = null, source = 'diagnostics' } = {}) {
+	const report = result?.report ?? result;
+	if (report?.diagnostic) return normalizeStartupDiagnostics(report.diagnostic, { projectId, source: 'diagnostics' });
+	if (report && ['ready', 'degraded', 'blocked'].includes(report.status)) {
+		return {
+			projectId,
+			source,
+			status: report.status,
+			ok: report.ok === true,
+			summary: String(report.summary ?? STATUS_TEXT[report.status] ?? 'Origin 环境检查完成'),
+			primaryIssue: report.primaryIssue ?? null,
+			issues: Array.isArray(report.issues) ? report.issues : [],
+			suggestions: Array.isArray(report.suggestions) ? report.suggestions.filter(Boolean).slice(0, 6) : [],
+			checkedAt: report.checkedAt ?? null,
+			origin: report.origin ?? null,
+			python: report.python ?? null,
+			bridge: report.bridge ?? null
+		};
+	}
+	if (report && typeof report.connected === 'boolean') {
+		const ready = report.connected === true;
+		const blocked = report.connected === false && report.busy !== true;
+		const status = ready ? 'ready' : blocked ? 'blocked' : 'degraded';
+		return {
+			projectId,
+			source: 'connection',
+			status,
+			ok: ready,
+			summary: ready
+				? `Origin 已连接${report.bridgeVersion ? ` · 桥接 ${report.bridgeVersion}` : ''}`
+				: report.busy
+					? 'Origin 正在执行绘图任务，连接状态暂时无法确认'
+					: `Origin 未连接${report.error ? `：${report.error}` : ''}`,
+			primaryIssue: null,
+			issues: [],
+			suggestions: ready ? [] : report.busy ? ['等待当前绘图任务结束后重新检测。'] : ['打开 Origin 2025b 并启动 GUI 桥接服务，然后重新检测。'],
+			checkedAt: report.checkedAt ?? null,
+			origin: null,
+			python: null,
+			bridge: { state: ready ? 'ready' : 'unknown', bridgeVersion: report.bridgeVersion ?? null }
+		};
+	}
+	return {
+		projectId,
+		source,
+		status: 'unknown',
+		ok: false,
+		summary: report?.error ? `启动诊断未完成：${report.error}` : '尚未获得 Origin 环境状态',
+		primaryIssue: null,
+		issues: [],
+		suggestions: ['稍后重新检测；若持续失败，请查看诊断与更新中的详细报告。'],
+		checkedAt: report?.checkedAt ?? null,
+		origin: null,
+		python: null,
+		bridge: null
+	};
+}
+
+/**
+ * 前端启动检测：优先调用 E4 的 `startOriginDiagnostics` 后端 RPC；
+ * 宿主尚未暴露该 RPC 时退回到既有 `plot_origin_connection`，任何失败都只
+ * 返回可展示的提示，不抛出、不阻塞绘图主流程。
+ */
+export async function loadPlotStartupDiagnostics({
+	call,
+	projectId,
+	trigger = 'startup',
+	timeoutMs = 15_000,
+	invoke = null,
+	useCache = true
+} = {}) {
+	const cacheKey = `${projectId ?? ''}:${trigger}`;
+	if (useCache && STARTUP_CACHE.has(cacheKey)) {
+		const cached = STARTUP_CACHE.get(cacheKey);
+		if (Date.now() - cached.time < CACHE_TTL_MS) return cached.report;
+	}
+	const invokeCall = typeof invoke === 'function' ? invoke : call;
+	if (typeof invokeCall !== 'function') return normalizeStartupDiagnostics(null, { projectId, source: 'unavailable' });
+	const request = (method, args) => withTimeout(Promise.resolve().then(() => invokeCall(method, args)), timeoutMs);
+	try {
+		const report = await request('plot_origin_diagnostics', { request: { projectId, trigger } });
+		const normalized = normalizeStartupDiagnostics(report, { projectId, source: 'diagnostics' });
+		if (normalized.status !== 'unknown') {
+			if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+			return normalized;
+		}
+	} catch {
+		// 宿主尚未注册 E4 RPC；继续尝试已有的连接状态接口。
+	}
+	try {
+		const connection = await request('plot_origin_connection', { request: { projectId, diagnostic: true } });
+		const normalized = normalizeStartupDiagnostics(connection, { projectId, source: 'connection' });
+		if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+		return normalized;
+	} catch (reason) {
+		const normalized = normalizeStartupDiagnostics({ error: String(reason?.message ?? reason) }, { projectId, source: 'error' });
+		if (useCache) STARTUP_CACHE.set(cacheKey, { time: Date.now(), report: normalized });
+		return normalized;
+	}
+}
+
+export function clearPlotStartupDiagnosticsCache() {
+	STARTUP_CACHE.clear();
+}
+
+function originLabel(report) {
+	const product = report.origin?.product;
+	const bridge = report.bridge?.state;
+	if (!product && !bridge) return '';
+	return [product ? `Origin ${product}` : 'Origin', bridge ? `MCP ${BRIDGE_TEXT[bridge] ?? bridge}` : ''].filter(Boolean).join(' · ');
+}
+
+/**
+ * 嵌入式启动提示。失败只显示建议，不阻断页面；`load` 与 `call` 都可替换，
+ * 便于后续接入宿主事件总线或不同诊断通道。
+ */
+export function PlottingStartupCheck({ call, projectId, load = loadPlotStartupDiagnostics, onOpenDiagnostics = null, onRetry = null }) {
+	const [state, setState] = useState({ pending: true, report: null });
+	const [dismissed, setDismissed] = useState(false);
+	const request = useRef(0);
+	const run = async ({ force = false } = {}) => {
+		const id = ++request.current;
+		setState((previous) => ({ pending: true, report: previous.report }));
+		const report = await load({ call, projectId, trigger: force ? 'retry' : 'startup', useCache: !force });
+		if (id !== request.current) return;
+		setState({ pending: false, report });
+		onRetry?.(report);
+	};
+	useEffect(() => { setDismissed(false); void run(); return () => { request.current += 1; }; }, [call, projectId]);
+	if (dismissed) return null;
+	const report = state.report;
+	if (state.pending && !report) {
+		return h('div', { className: 'ib-plot-startup-check', 'data-status': 'pending', role: 'status' },
+			h('span', { className: 'ib-plot-startup-icon', 'aria-hidden': true }, '…'),
+			h('div', { className: 'ib-plot-startup-body' }, h('strong', null, '正在检查 Origin 与 MCP 环境'), h('p', null, '检测在后台进行，不会启动 Origin，也不会阻塞绘图操作。')));
+	}
+	if (!report) return null;
+	const status = report.status ?? 'unknown';
+	const label = STATUS_TEXT[status] ?? status;
+	const details = originLabel(report);
+	return h('div', { className: 'ib-plot-startup-check', 'data-status': status, role: 'status', 'aria-live': 'polite' },
+		h('span', { className: 'ib-plot-startup-icon', 'aria-hidden': true }, status === 'ready' ? '✓' : status === 'degraded' ? '!' : '×'),
+		h('div', { className: 'ib-plot-startup-body' },
+			h('strong', null, `Origin / MCP：${label}`),
+			h('p', null, report.summary),
+			details ? h('p', null, details) : null,
+			report.suggestions?.length ? h('ul', { className: 'ib-plot-startup-suggestions' }, ...report.suggestions.slice(0, 4).map((text, index) => h('li', { key: `${index}:${text}` }, text))) : null,
+			h('div', { className: 'ib-plot-startup-actions' },
+				h('button', { type: 'button', className: 'ib-btn', disabled: state.pending, onClick: () => void run({ force: true }) }, state.pending ? '检测中…' : '重新检测'),
+				onOpenDiagnostics ? h('button', { type: 'button', className: 'ib-btn', onClick: onOpenDiagnostics }, '查看诊断与更新') : null,
+				status === 'ready' ? h('button', { type: 'button', className: 'ib-btn', onClick: () => setDismissed(true) }, '收起') : null)));
+}

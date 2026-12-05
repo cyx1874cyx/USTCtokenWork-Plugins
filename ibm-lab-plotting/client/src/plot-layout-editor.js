@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {h,downloadVerifiedBinary} from 'dsh-lab-agent/client-sdk';
 import {createPortal} from 'react-dom';
 import {layoutDocSchema,layoutObjectSchema,layoutSource,panelLabel,labelPosition,arrowPoints,gridObjects,resizeObject,arrangeObjects,reflowGroups,snapMove,expandSelection,outsidePage} from '../../src/plot/layout.js';
+import {PlotStageProgress} from './plot-progress-view.js';
 
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),clone=v=>structuredClone(v),uid=()=>crypto.randomUUID(),limit=(v,a,b)=>Math.max(a,Math.min(b,v));
 const button=(text,action,disabled=false,extra={})=>h('button',{type:'button',className:'ib-btn',onClick:action,disabled,...extra},text);
@@ -92,6 +93,7 @@ export function LayoutEditor({row,rows,projectId,call,onSaved,onClose}){
  let panelIndex=0;
  return h('div',{className:'ib-plot-backdrop'},h('section',{className:'ib-plot-wizard ib-layout-editor',role:'dialog','aria-modal':true,'aria-label':'多图排版编辑器'},
   h('header',{className:'ib-plot-wizard-head'},h('div',null,h('input',{'aria-label':'版面名称',value:name,onChange:e=>setName(e.target.value),disabled:busy}),h('small',null,`${doc.page.w} × ${doc.page.h} mm · ${doc.objects.filter(o=>o.type==='panel').length} 张图片${dirty?' · 未保存':''}`)),button('关闭',close,busy)),
+  busy&&row.plotProgress?h('div',{style:{padding:'0 18px 8px'}},h(PlotStageProgress,{progress:row.plotProgress})):null,
   h('div',{className:'ib-plot-canvas-toolbar'},button('撤销',undo,busy||!history.length),button('重做',redo,busy||!future.length),button('画布设置',()=>setSelected([]),busy),button('添加图片',()=>setAdding(true),busy),...['text','arrow','rect','scale'].map(type=>button({text:'＋文字',arrow:'＋箭头',rect:'＋矩形',scale:'＋比例尺'}[type],()=>annotate(type),busy)),button('全选',()=>setSelected(doc.objects.map(o=>o.id)),busy),select('缩放',String(zoom),[['0','适合画布'],['1','100%'],['1.5','150%'],['2','200%']],v=>setZoom(Number(v)))),
   h('div',{className:'ib-layout-body'},h('aside',{className:'ib-layout-library'},h('b',null,'版面素材'),...row.layout.assets.map(a=>h('button',{key:a.id,type:'button',className:'ib-layout-asset',onClick:()=>insert(a),disabled:busy,title:'添加一份到版面'},h('img',{src:layoutArtifact(projectId,row,'layout-asset',a.id),alt:a.title}),h('span',null,a.title))),h('b',null,'图层'),...doc.objects.map((o,index)=>h('button',{key:o.id,type:'button',className:'ib-layout-layer','data-selected':selected.includes(o.id),onClick:()=>setSelected(expandSelection(doc,[o.id]))},o.type==='panel'?panelLabel(doc.objects.slice(0,index).filter(v=>v.type==='panel').length)+' '+assets.get(o.assetId)?.title:o.text||{arrow:'箭头',rect:'矩形',scale:'比例尺'}[o.type],o.locked?' 🔒':''))),
    h('div',{className:'ib-layout-stage',ref:stage},h('svg',{className:'ib-layout-page',ref:svg,viewBox:`0 0 ${doc.page.w} ${doc.page.h}`,width:pageWidth,height:pageWidth*doc.page.h/doc.page.w,onPointerDown:e=>start(e,null),onPointerMove:move,onPointerUp:end,onPointerCancel:end,'aria-label':'毫米排版画布'},
