@@ -9,7 +9,10 @@
  *
  * 保存和导出始终以 Origin 最终工程/导出图为准；本地草图不参与像素验收。
  */
-export function choosePreviewSurface({ pending = false, hasProfile = false, hasImage = false, hasFinal = false, hasError = false } = {}) {
+export function choosePreviewSurface({ pending = false, hasProfile = false, hasImage = false, hasFinal = false, hasError = false, hasCurrent = false } = {}) {
+	// 当前 spec 的 Origin 预览一旦返回，就必须切回 Origin 图层；否则
+	// pending 期间本地草图会卸载 Origin 图片，onLoad 永远无法解除 pending。
+	if (hasCurrent) return 'origin';
 	if (pending && hasProfile) return 'local';
 	if (hasFinal || hasImage) return hasError ? 'origin' : pending ? 'local' : 'origin';
 	if (hasProfile) return 'local';

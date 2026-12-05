@@ -22949,7 +22949,8 @@ function LayoutEditor({ row, rows, projectId, call, onSaved, onClose }) {
 }
 
 // src/plot/preview.js
-function choosePreviewSurface({ pending = false, hasProfile = false, hasImage = false, hasFinal = false, hasError = false } = {}) {
+function choosePreviewSurface({ pending = false, hasProfile = false, hasImage = false, hasFinal = false, hasError = false, hasCurrent = false } = {}) {
+  if (hasCurrent) return "origin";
   if (pending && hasProfile) return "local";
   if (hasFinal || hasImage) return hasError ? "origin" : pending ? "local" : "origin";
   if (hasProfile) return "local";
@@ -23612,7 +23613,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onAutoLayout, on
   };
   const image = w.draft || w.saved, meta3 = image?.previewMeta, fresh = !!w.draft && (meta3 ? !!specHash && meta3.specHash === specHash : same2(spec, plotSpecSchema.parse(w.renderedSpec || w.savedSpec || w.spec))), progress = w.workingPreview && specHash === w.workingPreview.specHash ? w.workingPreview : null, currentQuick = !w.pendingRefinement ? cachedPreview?.specHash === specHash ? cachedPreview : w.quickPreview?.specHash === specHash ? w.quickPreview : null : null;
   const quick = currentQuick || (!fresh && !w.pendingRefinement ? cachedPreview || w.quickPreview : null), quickRow = quick ? { ...row, workflow: { ...w, quickPreview: quick } } : row;
-  const surface = choosePreviewSurface({ pending: !w.pendingRefinement && (previewBusy || !image && !progress && !quick), hasProfile: !!w.profile, hasImage: !!(image || progress || quick), hasFinal: !!image, hasError: !!quickError });
+  const surface = choosePreviewSurface({ pending: !w.pendingRefinement && (previewBusy || !image && !progress && !quick), hasProfile: !!w.profile, hasImage: !!(image || progress || quick), hasFinal: !!image, hasError: !!quickError, hasCurrent: !!currentQuick });
   const objectName = selected.startsWith("axis-title:") ? selected.slice(11).toUpperCase() + " 坐标轴标题" : selected.startsWith("ticks:") ? selected.slice(6).toUpperCase() + " 轴数字刻度" : selected.startsWith("series") ? "数据系列" : selected.startsWith("note:") ? "标注" : { canvas: "画布", x: "X 坐标轴", y: "Y 坐标轴", title: "图标题", legend: "图例", annotations: "文字与标注", layout: "多面板排版" }[selected];
   return h(
     "div",

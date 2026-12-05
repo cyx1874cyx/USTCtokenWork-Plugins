@@ -262,7 +262,7 @@ function PlotCanvas({row,layoutOnly=false,projectId,call,onAutoLayout,onRender,o
  // A preview for the current spec still takes precedence over the final image.
  const quick=currentQuick||(!fresh&&!w.pendingRefinement?(cachedPreview||w.quickPreview):null),quickRow=quick?{...row,workflow:{...w,quickPreview:quick}}:row;
  // 局部样式/排版修改时先显示浏览器内草图；Origin 快速图返回后自动替换。
- const surface=choosePreviewSurface({pending:!w.pendingRefinement&&(previewBusy||(!image&&!progress&&!quick)),hasProfile:!!w.profile,hasImage:!!(image||progress||quick),hasFinal:!!image,hasError:!!quickError});
+ const surface=choosePreviewSurface({pending:!w.pendingRefinement&&(previewBusy||(!image&&!progress&&!quick)),hasProfile:!!w.profile,hasImage:!!(image||progress||quick),hasFinal:!!image,hasError:!!quickError,hasCurrent:!!currentQuick});
  const objectName=selected.startsWith('axis-title:')?selected.slice(11).toUpperCase()+' 坐标轴标题':selected.startsWith('ticks:')?selected.slice(6).toUpperCase()+' 轴数字刻度':selected.startsWith('series')?'数据系列':selected.startsWith('note:')?'标注':{canvas:'画布',x:'X 坐标轴',y:'Y 坐标轴',title:'图标题',legend:'图例',annotations:'文字与标注',layout:'多面板排版'}[selected];
  return h('div',{className:'ib-plot-editor','data-native-pixels':nativePixels||undefined,'aria-busy':previewBusy},h('div',{className:'ib-plot-canvas-toolbar'},
   h(OriginConnection,{projectId,call}),

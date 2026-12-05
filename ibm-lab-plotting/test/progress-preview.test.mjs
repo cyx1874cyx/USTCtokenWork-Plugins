@@ -121,6 +121,7 @@ test("运行时桥接按 action 映射阶段并消费 preview 进度", async () 
 test("本地预览与 Origin 渲染边界选择", async () => {
 	const { choosePreviewSurface, LOCAL_PREVIEW_BOUNDARY } = await import("../src/plot/preview.js");
 	assert.equal(choosePreviewSurface({ pending: true, hasProfile: true, hasImage: true }), "local");
+	assert.equal(choosePreviewSurface({ pending: true, hasProfile: true, hasImage: true, hasCurrent: true }), "origin");
 	assert.equal(choosePreviewSurface({ pending: true, hasImage: true, hasError: true }), "origin");
 	assert.equal(choosePreviewSurface({ pending: false, hasImage: true, hasFinal: true }), "origin");
 	assert.equal(choosePreviewSurface({ pending: false, hasProfile: true }), "local");
