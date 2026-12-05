@@ -12,6 +12,14 @@ import {
 
 const CLOUD_SOURCE_ID = "lab-cloud";
 const SEARCH_DEBOUNCE_MS = 280;
+const STOCK_FILTERS = Object.freeze([
+	["all", "全部库存状态"],
+	["low", "低库存"],
+	["empty", "已用完"],
+	["normal", "有库存"],
+	["unknown", "未识别"]
+]);
+const STOCK_LABELS = Object.freeze({ empty: "已用完", low: "低库存", normal: "有库存", unknown: "未识别" });
 
 function isCloudSourceId(value) {
 	const id = String(value ?? "");
@@ -196,6 +204,7 @@ export function ReagentPanel({ call, project, ctx }) {
 	const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
 	const [sourceId, setSourceId] = useProjectViewValue("_lab", "reagents-source", "all");
 	const [filters, setFilters] = useState({});
+	const [stockLevel, setStockLevel] = useState("all");
 	const [onlyFavorites, setOnlyFavorites] = useState(false);
 	const [favorites, setFavorites] = useState(() => loadFavoriteReagentIds(projectId));
 	const [offset, setOffset] = useState(0);
@@ -327,7 +336,7 @@ export function ReagentPanel({ call, project, ctx }) {
 			try {
 				const request = isCloudActive
 					? { query: "", sourceId: "all", filters: {}, offset: 0, limit: 1, refresh }
-					: { query, sourceId: localSourceId, filters, offset, limit: 50, refresh };
+					: { query, sourceId: localSourceId, filters, stockLevel: stockLevel === "all" ? undefined : stockLevel, offset, limit: 50, refresh };
 				if (!isCloudActive && onlyFavorites) request.ids = [...favorites];
 				const result = await call("reagents_search", { request });
 				if (active && id === sequence) {
@@ -352,7 +361,7 @@ export function ReagentPanel({ call, project, ctx }) {
 			clearTimeout(initial);
 			clearInterval(timer);
 		};
-	}, [call, isCloudActive, localSourceId, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+	}, [call, isCloudActive, localSourceId, query, filtersKey, stockLevel, offset, onlyFavorites, favoriteIdsKey, revision]);
 
 	// 加载实验室云端库存
 	useEffect(() => {
@@ -371,6 +380,7 @@ export function ReagentPanel({ call, project, ctx }) {
 					query,
 					sourceId: sourceId === CLOUD_SOURCE_ID ? undefined : sourceId,
 					filters,
+					stockLevel: stockLevel === "all" ? undefined : stockLevel,
 					offset,
 					limit: 50
 				};
@@ -392,7 +402,7 @@ export function ReagentPanel({ call, project, ctx }) {
 		};
 		const initial = setTimeout(loadCloud, SEARCH_DEBOUNCE_MS);
 		return () => { active = false; clearTimeout(initial); };
-	}, [call, isCloudActive, sourceId, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+	}, [call, isCloudActive, sourceId, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, stockLevel, offset, onlyFavorites, favoriteIdsKey, revision]);
 
 	useEffect(() => {
 		if (!selected) return undefined;
@@ -703,7 +713,15 @@ export function ReagentPanel({ call, project, ctx }) {
 						}
 					},
 						h("option", { value: "" }, `全部${filterDef.column}`),
-						filterDef.options.map(option => h("option", { key: option, value: option }, option)))))),
+						filterDef.options.map(option => h("option", { key: option, value: option }, option))))),
+				h("label", { className: "ib-reagent-stock-filter", "data-reagents-guide": "filters" },
+					h("span", null, "库存状态"),
+					h("select", {
+						"aria-label": "库存状态",
+						value: stockLevel,
+						onChange: event => { setStockLevel(event.target.value); setOffset(0); }
+					},
+						STOCK_FILTERS.map(([value, label]) => h("option", { key: value, value }, label))))),
 
 			// Agent 探索提示条 / 选中清单操作条
 			!isCloudActive && (agentNotice || activeSource) ? h("div", { className: "ib-reagent-agent-bar", "data-reagents-guide": "mapping" },
@@ -755,7 +773,8 @@ export function ReagentPanel({ call, project, ctx }) {
 							h("span", null, row.location || "—")),
 						h("div", { className: "ib-reagent-stock" },
 							row.statusText ? h("small", null, "库存/状态") : null,
-							h("span", null, row.statusText || "—")),
+							h("span", null, row.statusText || "—"),
+							row.stockLevel ? h("small", { className: "ib-reagent-stock-badge", "data-level": row.stockLevel }, STOCK_LABELS[row.stockLevel] || "未识别") : null),
 						h("div", { className: "ib-reagent-row-actions" },
 							h("button", { className: "ib-act", type: "button", onClick: () => void handleCopy(row) }, copied ? "已复制" : "复制"),
 							h("button", { className: "ib-act", type: "button", onClick: () => setSelected(row), "aria-label": `查看 ${row.title} 详情` }, "详情")));

@@ -229,15 +229,28 @@ function toggleFavoriteId(current, id) {
   else next.add(id);
   return next;
 }
+function findReagentField(row, pattern) {
+  const candidates = [];
+  for (const [label, value] of Object.entries(row?.values || {})) candidates.push({ label, value });
+  for (const badge of row?.badges || []) candidates.push({ label: badge?.label || "", value: badge?.value || "" });
+  for (const field of row?.fields || []) candidates.push({ label: field?.label || "", value: field?.value || "" });
+  return candidates.find((item) => pattern.test(String(item.label).trim()) && String(item.value).trim()) || null;
+}
 function formatReagentClipboardText(row) {
   if (!row || typeof row !== "object") return "";
-  const badges = (row.badges || []).map((b) => b.label ? `${b.label}：${b.value}` : b.value);
+  const cas = findReagentField(row, /^CAS(?:号)?$/i);
+  const catalogNumber = findReagentField(row, /^(?:货号|产品编号|编号|试剂编号)$/);
+  const location2 = row.location || findReagentField(row, /^(?:位置|存放位置|存储位置|储存位置|库位)$/)?.value || "";
+  const statusText = row.statusText || findReagentField(row, /^(?:数量|库存|库存数量|余量|状态|余量状态)$/)?.value || "";
+  const extraBadges = (row.badges || []).filter((badge) => !/^CAS(?:号)?$/i.test(String(badge?.label || "")) && !/^(?:货号|产品编号|编号|试剂编号)$/.test(String(badge?.label || ""))).map((badge) => badge.label ? `${badge.label}：${badge.value}` : badge.value);
   const parts = [
     row.title || row.name ? `名称：${row.title || row.name}` : "",
     row.subtitle ? `说明：${row.subtitle}` : "",
-    ...badges,
-    row.location ? `存放位置：${row.location}` : "",
-    row.statusText ? `库存/状态：${row.statusText}` : ""
+    cas ? `CAS：${cas.value}` : "",
+    catalogNumber ? `${catalogNumber.label}：${catalogNumber.value}` : "",
+    location2 ? `存放位置：${location2}` : "",
+    statusText ? `库存/状态：${statusText}` : "",
+    ...extraBadges
   ].filter(Boolean);
   if (parts.length > 0) return parts.join(" | ");
   return (row.fields || []).map((f) => `${f.label}：${f.value}`).join(" | ");
@@ -251,6 +264,14 @@ function formatSourceTime(value) {
 // client/src/reagents-panel.js
 var CLOUD_SOURCE_ID = "lab-cloud";
 var SEARCH_DEBOUNCE_MS = 280;
+var STOCK_FILTERS = Object.freeze([
+  ["all", "全部库存状态"],
+  ["low", "低库存"],
+  ["empty", "已用完"],
+  ["normal", "有库存"],
+  ["unknown", "未识别"]
+]);
+var STOCK_LABELS = Object.freeze({ empty: "已用完", low: "低库存", normal: "有库存", unknown: "未识别" });
 function isCloudSourceId(value) {
   const id = String(value ?? "");
   return id === CLOUD_SOURCE_ID || id.startsWith("cloud-file-");
@@ -462,6 +483,7 @@ function ReagentPanel({ call, project, ctx }) {
   const [query, setQuery] = useProjectViewValue("_lab", "reagents-query", "");
   const [sourceId, setSourceId] = useProjectViewValue("_lab", "reagents-source", "all");
   const [filters, setFilters] = (0, import_react9.useState)({});
+  const [stockLevel, setStockLevel] = (0, import_react9.useState)("all");
   const [onlyFavorites, setOnlyFavorites] = (0, import_react9.useState)(false);
   const [favorites, setFavorites] = (0, import_react9.useState)(() => loadFavoriteReagentIds(projectId));
   const [offset, setOffset] = (0, import_react9.useState)(0);
@@ -568,7 +590,7 @@ function ReagentPanel({ call, project, ctx }) {
       const refresh = force.current;
       force.current = false;
       try {
-        const request = isCloudActive ? { query: "", sourceId: "all", filters: {}, offset: 0, limit: 1, refresh } : { query, sourceId: localSourceId, filters, offset, limit: 50, refresh };
+        const request = isCloudActive ? { query: "", sourceId: "all", filters: {}, offset: 0, limit: 1, refresh } : { query, sourceId: localSourceId, filters, stockLevel: stockLevel === "all" ? void 0 : stockLevel, offset, limit: 50, refresh };
         if (!isCloudActive && onlyFavorites) request.ids = [...favorites];
         const result = await call("reagents_search", { request });
         if (active && id === sequence) {
@@ -592,7 +614,7 @@ function ReagentPanel({ call, project, ctx }) {
       clearTimeout(initial);
       clearInterval(timer);
     };
-  }, [call, isCloudActive, localSourceId, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+  }, [call, isCloudActive, localSourceId, query, filtersKey, stockLevel, offset, onlyFavorites, favoriteIdsKey, revision]);
   (0, import_react9.useEffect)(() => {
     if (!isCloudActive) return void 0;
     let active = true;
@@ -609,6 +631,7 @@ function ReagentPanel({ call, project, ctx }) {
           query,
           sourceId: sourceId === CLOUD_SOURCE_ID ? void 0 : sourceId,
           filters,
+          stockLevel: stockLevel === "all" ? void 0 : stockLevel,
           offset,
           limit: 50
         };
@@ -633,7 +656,7 @@ function ReagentPanel({ call, project, ctx }) {
       active = false;
       clearTimeout(initial);
     };
-  }, [call, isCloudActive, sourceId, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, offset, onlyFavorites, favoriteIdsKey, revision]);
+  }, [call, isCloudActive, sourceId, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, stockLevel, offset, onlyFavorites, favoriteIdsKey, revision]);
   (0, import_react9.useEffect)(() => {
     if (!selected) return void 0;
     const onEscape = (event) => {
@@ -986,7 +1009,24 @@ function ReagentPanel({ call, project, ctx }) {
             h("option", { value: "" }, `全部${filterDef.column}`),
             filterDef.options.map((option) => h("option", { key: option, value: option }, option))
           )
-        ))
+        )),
+        h(
+          "label",
+          { className: "ib-reagent-stock-filter", "data-reagents-guide": "filters" },
+          h("span", null, "库存状态"),
+          h(
+            "select",
+            {
+              "aria-label": "库存状态",
+              value: stockLevel,
+              onChange: (event) => {
+                setStockLevel(event.target.value);
+                setOffset(0);
+              }
+            },
+            STOCK_FILTERS.map(([value, label]) => h("option", { key: value, value }, label))
+          )
+        )
       ),
       // Agent 探索提示条 / 选中清单操作条
       !isCloudActive && (agentNotice || activeSource) ? h(
@@ -1074,7 +1114,8 @@ function ReagentPanel({ call, project, ctx }) {
               "div",
               { className: "ib-reagent-stock" },
               row.statusText ? h("small", null, "库存/状态") : null,
-              h("span", null, row.statusText || "—")
+              h("span", null, row.statusText || "—"),
+              row.stockLevel ? h("small", { className: "ib-reagent-stock-badge", "data-level": row.stockLevel }, STOCK_LABELS[row.stockLevel] || "未识别") : null
             ),
             h(
               "div",
@@ -1228,6 +1269,10 @@ var reagentsCss = `
 .ib-overlay .ib-reagent-inline-warning{font-size:12px;color:#9a5b00;background:#fff4d6;border:1px solid #f0d28a;border-radius:6px;padding:4px 8px;margin-top:4px;line-height:1.45}
 .ib-overlay .ib-reagent-detail dl>div[data-warning=true]{background:#fff8e6}
 .ib-overlay .ib-reagent-detail dl>div[data-warning=true] dd small{color:#9a5b00}
+.ib-overlay .ib-reagent-stock-badge{display:inline-flex;width:max-content;padding:1px 7px;border-radius:999px;border:1px solid var(--ib-hair);background:var(--ib-row-alt);color:var(--ib-soft);font-size:12px;line-height:1.5}
+.ib-overlay .ib-reagent-stock-badge[data-level=low]{color:#9a5b00;background:#fff4d6;border-color:#f0d28a}
+.ib-overlay .ib-reagent-stock-badge[data-level=empty]{color:#a12626;background:#ffe9e9;border-color:#f2bcbc}
+.ib-overlay .ib-reagent-stock-badge[data-level=normal]{color:#0f766e;background:#e7f8f1;border-color:#b7e5d7}
 .ib-overlay .ib-reagent-mapping{width:min(860px,100%)}
 .ib-overlay .ib-reagent-mapping-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
 .ib-overlay .ib-reagent-mapping-field{display:grid;gap:6px;font-size:14px;min-width:0;margin:0;padding:0;border:0}
