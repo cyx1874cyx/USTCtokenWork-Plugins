@@ -305,6 +305,10 @@ test("库存语义解析数量、单位、用完关键词与低库存阈值", ()
 	assert.equal(classifyStock({ values: { 数量: "2 盒" }, statusColumn: "数量", threshold: 2 }).level, "low");
 	assert.equal(classifyStock({ statusText: "1", statusColumn: "库存", values: { 库存: "1" } }).level, "low");
 	assert.equal(classifyStock({ values: { 已用完: "1", 数量: "5" } }).level, "empty");
+	assert.equal(classifyStock({ statusText: "1", statusColumn: "数量", values: { 数量: "1", 已用完: "1" } }).level, "empty");
+	assert.equal(classifyStock({ values: { 已用完: "0", 数量: "5" } }).level, "normal");
+	assert.equal(classifyStock({ statusText: "500mL", statusColumn: "规格", values: { 规格: "500mL", 数量: "0" } }).level, "empty");
+	assert.equal(classifyStock({ statusText: "500mL", statusColumn: "规格", values: { 规格: "500mL" } }).level, "unknown");
 	assert.equal(recordUsedStatus({ 库存: "1" }, "1", "库存"), false);
 	assert.equal(recordUsedStatus({ 已用完: "1" }, "1", "已用完"), true);
 });
