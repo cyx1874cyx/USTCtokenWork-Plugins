@@ -18,17 +18,22 @@ const legacyLabel=id=>REAGENT_KINDS[id]||String(id||'');
  */
 export class ReagentCatalog{
  constructor(root){this.root=root;this.configPath=join(root,'sources.json');this.genericConfigPath=join(root,'generic-sources.json');this.cache=new Map();}
- async #genericSources(){
+ async #readGenericConfig(){
   try{
    const data=JSON.parse(await readFile(this.genericConfigPath,'utf8'));
    if(!Array.isArray(data.sources))return null;
-   return data.sources
-    .filter(row=>row&&typeof row.id==='string'&&typeof row.path==='string')
-    .map(row=>({id:row.id,path:sourcePath(row.path),label:typeof row.label==='string'&&row.label.trim()?row.label.trim():legacyLabel(row.id)}));
+   return data;
   }catch(error){
    if(error.code==='ENOENT')return null;
    throw error;
   }
+ }
+ async #genericSources(){
+  const data=await this.#readGenericConfig();
+  if(!data)return null;
+  return data.sources
+   .filter(row=>row&&typeof row.id==='string'&&typeof row.path==='string')
+   .map(row=>({id:row.id,path:sourcePath(row.path),label:typeof row.label==='string'&&row.label.trim()?row.label.trim():legacyLabel(row.id)}));
  }
  async config(){
   const generic=await this.#genericSources();
@@ -51,10 +56,10 @@ export class ReagentCatalog{
   if(typeof id!=='string'||!id.trim())throw Error('未知清单类型');
   sourcePath(path);
   await this.readSource({id,path},true); // Validate before replacing a working source.
-  const generic=await this.#genericSources();
+  const generic=await this.#readGenericConfig();
   if(generic){
-   const existing=generic.find(row=>row.id===id);
-   const next=[...generic.filter(row=>row.id!==id),{...existing,id,path,label:existing?.label||legacyLabel(id)}];
+   const existing=generic.sources.find(row=>row&&row.id===id);
+   const next=[...generic.sources.filter(row=>row?.id!==id),{...existing,id,path,label:existing?.label||legacyLabel(id)}];
    await this.#writeGeneric(next);
    this.cache.delete(id);
    return {configured:true};
