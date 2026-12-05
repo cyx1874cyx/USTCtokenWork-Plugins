@@ -87,7 +87,7 @@ export class LabNmrProgressService extends Service {
 		const operations = this.registry.list(projectId, { now });
 		const tasks = [];
 		for (const row of rows) {
-			const taskOperation = this.registry.activeFor(projectId, row.id, ["import", "preflight", "process", "prepare", "annotate"]);
+			const taskOperation = this.registry.activeFor(projectId, row.id, ["import", "preflight", "process", "prepare", "annotate"], { activeOnly: true });
 			const task = taskEntry(row, taskOperation, now);
 			if (task?.visible) tasks.push(task);
 			const simulationOperation = this.registry.activeFor(projectId, row.id, ["simulation"]);

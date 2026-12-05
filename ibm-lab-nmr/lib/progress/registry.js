@@ -166,13 +166,14 @@ export class NmrProgressRegistry {
 		return sortProgress(entries);
 	}
 
-	/** 给任务投影找到匹配的最新操作。 */
-	activeFor(projectId, taskId, kinds) {
+	/** 给任务投影找到匹配的最新操作；activeOnly 用于任务行运行时的阶段覆盖。 */
+	activeFor(projectId, taskId, kinds, { activeOnly = false } = {}) {
 		const wanted = kinds ? new Set(kinds) : undefined;
 		let found;
 		for (const operation of this.operations.values()) {
 			if (operation.projectId !== projectId || operation.taskId !== taskId) continue;
 			if (wanted && !wanted.has(operation.kind)) continue;
+			if (activeOnly && !["running", "queued"].includes(operation.state)) continue;
 			if (!found || operation.updatedAt > found.updatedAt) found = operation;
 		}
 		return found;

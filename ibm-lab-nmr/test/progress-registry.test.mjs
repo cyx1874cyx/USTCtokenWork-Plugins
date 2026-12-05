@@ -52,6 +52,15 @@ test("按任务与类型取消只影响匹配操作", () => {
 	assert.equal(registry.get("proj-1", other.id).state, "running");
 });
 
+test("activeOnly 不把已结束的操作当成任务当前阶段", () => {
+	const now = Date.parse("2026-12-05T12:00:00.000Z");
+	const registry = registryAt(now);
+	const operation = registry.begin({ projectId: "proj-1", taskId: "task-1", kind: "import", title: "导入" });
+	registry.succeed("proj-1", operation.id);
+	assert.equal(registry.activeFor("proj-1", "task-1", ["import"]).id, operation.id);
+	assert.equal(registry.activeFor("proj-1", "task-1", ["import"], { activeOnly: true }), undefined);
+});
+
 test("会话关联用于把无 taskId 的 Mnova 工具挂回任务", () => {
 	const now = Date.parse("2026-12-05T12:00:00.000Z");
 	const registry = registryAt(now);

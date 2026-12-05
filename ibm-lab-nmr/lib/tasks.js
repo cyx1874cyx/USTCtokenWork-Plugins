@@ -25,6 +25,7 @@ import { runMnova, runSyntheticNmrFid } from "./mnova-runtime.js";
 import { combineSignals } from "./abort.js";
 import { nmrCancelPlan } from "./progress/cancel.js";
 import { stagePlan } from "./progress/model.js";
+import { canTransitionSimulation } from "./progress/simulation-state.js";
 
 const hash = (buffer) => createHash("sha256").update(buffer).digest("hex");
 const nowIso = () => new Date().toISOString();
@@ -479,8 +480,8 @@ export class LabNmrTasksService extends Service {
 		const taskId = options.taskId || (options.sessionId ? progress?.taskForSession(projectId, options.sessionId) : undefined);
 		const spec = MNOVA_OPERATIONS[tool];
 		let operation;
-		if (taskId && spec) {
-			const task = this.requireTable().get(taskId);
+		const task = taskId ? this.requireTable().get(taskId) : undefined;
+		if (task && spec) {
 			operation = this.trackBegin({
 				projectId,
 				taskId,
@@ -551,13 +552,9 @@ export class LabNmrTasksService extends Service {
 			const row = this.get(taskId, projectId);
 			const job = row.simulationJob;
 			if (!job || job.id !== jobId) throw new Error("模拟任务已过期");
-			if (status === "running" && !["queued", "failed"].includes(job.status)) throw new Error("模拟任务状态不允许此操作");
-			if (status === "failed" && job.status !== "running") throw new Error("模拟任务状态不允许此操作");
-			if (status === "cancelled") {
-				if (job.status === "cancelled") return row;
-				if (!["queued", "running"].includes(job.status)) throw new Error("模拟任务状态不允许此操作");
-			}
-			if (!["running", "failed", "cancelled"].includes(status)) throw new Error("无效模拟任务状态");
+			if (status === "cancelled" && job.status === "cancelled") return row;
+			if (!["running", "failed", "cancelled", "completed"].includes(status)) throw new Error("无效模拟任务状态");
+			if (!canTransitionSimulation(job.status, status)) throw new Error("模拟任务状态不允许此操作");
 			const attempt = (job.attempt || 1) + (status === "running" && job.status === "failed" ? 1 : 0);
 			const history = status === "running" && job.status === "failed"
 				? [...(job.history || []), { attempt: job.attempt || 1, error: job.error || "任务失败", retriedAt: nowIso() }]
