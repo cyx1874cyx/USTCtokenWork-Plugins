@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { MNOVA_STATUS_URL, mnovaUiState } from "./mnova-state.js";
 
-async function readStatus(deep, signal) {
-	const url = deep ? `${MNOVA_STATUS_URL}?deep=1` : MNOVA_STATUS_URL;
+async function readStatus(deep, force, signal) {
+	const params = [];
+	if (deep) params.push("deep=1");
+	if (force) params.push("force=1");
+	const url = params.length ? `${MNOVA_STATUS_URL}?${params.join("&")}` : MNOVA_STATUS_URL;
 	const response = await fetch(url, { cache: "no-store", signal });
 	const data = await response.json().catch(() => null);
 	if (!response.ok) throw new Error(data?.error || `检测接口返回 ${response.status}`);
@@ -16,13 +19,13 @@ export function useMnovaStatus() {
 	const [loading, setLoading] = useState(true);
 	const [testing, setTesting] = useState(false);
 
-	const run = useCallback(async (deep = false) => {
+	const run = useCallback(async (deep = false, force = false) => {
 		deep ? setTesting(true) : setLoading(true);
 		setError("");
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), deep ? 45000 : 20000);
 		try {
-			setReport(await readStatus(deep, controller.signal));
+			setReport(await readStatus(deep, force, controller.signal));
 		} catch (reason) {
 			setError(reason?.name === "AbortError" ? "Mnova 状态检测超时" : reason.message);
 		} finally {
@@ -43,7 +46,7 @@ export function useMnovaStatus() {
 		error,
 		loading,
 		testing,
-		refresh: () => run(false),
-		testBridge: () => run(true)
+		refresh: () => run(false, true),
+		testBridge: () => run(true, true)
 	};
 }

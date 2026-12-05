@@ -9,9 +9,9 @@
   `GET /api/lab-nmr-mnova-status`，不写工程文件、不启动 Mnova。
 - 探测：`lib/mnova-probe.js` 解耦 Cordis，可单测/本机实测：
   - 浅检测：确认 `MestReNova.exe` 常见路径 / `MNOVA_EXE`，并探测可导入
-    `mnova_mcp` 的 Python；结果缓存 60 秒。
+    `mnova_mcp` 的 Python；结果缓存 60 秒，「重新检测」带 `force=1` 绕过缓存。
   - 深度检测（`?deep=1`）：额外执行 `runner.probe_runtime` 检查与一次只读
-    `mnova_status`，返回 Mnova 版本、Python 版本与 bridge 路径。
+    `mnova_status`，返回 Mnova 版本、Python 版本与 bridge 路径；深度检测同样绕过缓存。
 - 纯映射：`lib/mnova-detect.js` 生成 `level / degraded / capabilities / issues /
   guidance`；`client/src/mnova-state.js` 把状态映射成面板文案与禁用规则。
 

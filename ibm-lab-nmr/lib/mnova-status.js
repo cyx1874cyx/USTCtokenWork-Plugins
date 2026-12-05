@@ -55,9 +55,10 @@ export class LabNmrEnvironmentService extends Service {
 	async handle(req, res) {
 		const url = new URL(req.url ?? MNOVA_STATUS_PATH, "http://localhost");
 		const deep = url.searchParams.get("deep") === "1";
+		const force = url.searchParams.get("force") === "1";
 		let report;
 		try {
-			report = await this.detect({ deep, force: deep });
+			report = await this.detect({ deep, force: force || deep });
 		} catch (error) {
 			report = { ok: false, schema: "ibm-lab-nmr/mnova-status/v1", error: error.message, checkedAt: new Date().toISOString() };
 		}
