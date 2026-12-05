@@ -40,7 +40,12 @@ export async function collectProjectTaskProgress(service, projectId, { now = Dat
 
 	try {
 		const store = await listSearchTasks(core, projectId);
-		for (const task of store.tasks ?? []) pushVisible(tasks, projectSearchTask(task, now), now);
+		for (const task of store.tasks ?? []) {
+			// 只展示真正启动过的检索任务，避免把所有草稿任务都当成“排队中”。
+			const progressState = task.taskProgress?.state;
+			if (progressState === "queued" || (!progressState && task.status === "draft")) continue;
+			pushVisible(tasks, projectSearchTask(task, now), now);
+		}
 	} catch {
 		// 检索任务存储暂时不可读时，其它任务仍应显示。
 	}
@@ -52,12 +57,18 @@ export async function collectProjectTaskProgress(service, projectId, { now = Dat
 
 	for (const bundle of bundles) {
 		if (bundle.pdfIntake) pushVisible(tasks, projectPdfIntake(bundle, now), now);
-		const prepareActive = ["pending", "running", "failed"].includes(bundle.status) || bundle.taskProgress?.startedAt;
+		// 默认 pending 的 bundle 不应产生“等待解析”噪声；只展示已启动/失败/刚完成的任务。
+		const prepareActive = ["running", "failed", "succeeded"].includes(bundle.status) || Boolean(bundle.taskProgress?.startedAt);
 		if (prepareActive) pushVisible(tasks, projectPreparePaper(bundle, now), now);
 		for (const row of bundle.translations ?? []) pushVisible(tasks, projectTranslation(bundle, row, now), now);
 	}
 
-	for (const report of reports) pushVisible(tasks, projectReadingReport(report, now), now);
+	for (const report of reports) {
+		// ensureReadingEntry 会为每篇上传文献建一条 pending 报告；未启动的精读不进入任务进度。
+		const queuedOnly = !report.taskProgress || report.taskProgress.state === "queued";
+		const active = ["running", "under-review", "failed"].includes(report.status);
+		if (!queuedOnly || active) pushVisible(tasks, projectReadingReport(report, now), now);
+	}
 	for (const presentation of service.listPresentationRuns(projectId)) {
 		pushVisible(tasks, projectPresentation(presentation, reportsById.get(presentation.reportId), now), now);
 	}
