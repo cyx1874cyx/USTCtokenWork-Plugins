@@ -258,7 +258,7 @@ export const readingReportsMethods = {
 		if (!bundle) throw new Error(`source bundle '${resolvedBundleId}' not found`);
 		if (bundle.projectId !== projectId) throw new Error(`source bundle '${resolvedBundleId}' belongs to another project`);
 		if (!report) report = this.listReadingReports(projectId).find((row) => row.bundleId === resolvedBundleId && !row.paperCardPath);
-		if (report) {
+		if (report && !["succeeded", "failed", "cancelled", "under-review"].includes(report.status)) {
 			const running = { ...report };
 			stampTaskProgress(running, {
 				state: "running",
