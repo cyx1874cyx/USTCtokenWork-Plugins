@@ -332,22 +332,25 @@ class Inventory:
     def _stock_level(self, values):
         stock_keys = ("数量", "库存", "库存数量", "余量", "剩余", "存量", "qty", "quantity", "stock", "remain", "count")
         status_keys = ("状态", "用完", "used", "status")
-        candidates = []
-        seen = set()
+        status_candidates = []
+        quantity_candidates = []
         for key, value in values.items():
             label = _clean(key)
-            if label in seen:
+            text = _clean(value)
+            if not text:
                 continue
-            seen.add(label)
-            if any(token.lower() in label.lower() for token in stock_keys + status_keys):
-                text = _clean(value)
-                if text:
-                    allow_boolean = ("用完" in label) or ("used" in label.lower())
-                    candidates.append((text, allow_boolean))
-        for text, allow_boolean in candidates:
+            if ("用完" in label) or ("used" in label.lower()):
+                status_candidates.append((text, True))
+            elif any(token.lower() in label.lower() for token in stock_keys):
+                quantity_candidates.append(text)
+            elif any(token.lower() in label.lower() for token in status_keys):
+                status_candidates.append((text, False))
+        for text, allow_boolean in status_candidates:
             if _used_text(text, allow_boolean):
                 return "empty", 0, ""
-        for text, _allow_boolean in candidates:
+        for text in quantity_candidates:
+            if _used_text(text, False):
+                return "empty", 0, ""
             match = re.search(r"(-?\d+(?:\.\d+)?)", text.replace(",", ""))
             if not match:
                 continue
