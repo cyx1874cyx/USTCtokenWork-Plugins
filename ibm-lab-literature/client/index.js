@@ -50650,7 +50650,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     const done = rows.filter((row) => row.status === "completed").length;
     const failed = rows.filter((row) => ["failed", "rejected"].includes(row.status));
     const active2 = rows.filter((row) => ["queued", "running"].includes(row.status)).length;
-    if (!active2 && !failed.length) return null;
+    if (!active2 && (!failed.length || Date.now() - latest.at > 2 * 60 * 60 * 1e3)) return null;
     return { id: latest.id, total: latest.total, done, failed, active: active2 };
   })();
   const readingInteraction = useReadingInteractions2({ projectId, reports: readingReports, visibleReports: filteredReports, bundles: bundleById, root: literatureRoot, call, notify, onChanged, onContextMenu: setEntryMenu, setFolder: setSelectedFolder, onLocate: (report) => {

@@ -337,7 +337,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				const done=rows.filter(row=>row.status==='completed').length;
 				const failed=rows.filter(row=>['failed','rejected'].includes(row.status));
 				const active=rows.filter(row=>['queued','running'].includes(row.status)).length;
-				if(!active&&!failed.length)return null;
+				if(!active&&(!failed.length||Date.now()-latest.at>2*60*60*1000))return null;
 				return {id:latest.id,total:latest.total,done,failed,active};
 			})();
 			const readingInteraction=useReadingInteractions({projectId,reports:readingReports,visibleReports:filteredReports,bundles:bundleById,root:literatureRoot,call,notify,onChanged,onContextMenu:setEntryMenu,setFolder:setSelectedFolder,onLocate:report=>{if(report)setLocateRequest({bundleId:report.bundleId,nonce:crypto.randomUUID()});}});
