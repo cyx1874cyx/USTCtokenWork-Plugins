@@ -61,8 +61,8 @@ export const reviewCss = `
 .ib-review-btn{height:34px;padding:0 12px;border:1px solid var(--ib-hair);border-radius:8px;background:var(--ib-bg);color:var(--ib-text);font-size:14px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none}
 .ib-review-btn:hover:enabled{border-color:var(--ib-accent-line);background:var(--ib-hover)}
 .ib-review-btn:disabled{opacity:.5;cursor:not-allowed}
-.ib-review-btn[data-primary=true]{background:var(--ib-accent);border-color:transparent;color:#fff}
-.ib-review-btn[data-primary=true]:hover:enabled{background:var(--ib-accent-ink);color:#fff}
+.ib-review-btn[data-primary=true]{background:var(--ib-fill,var(--ib-accent));border-color:transparent;color:var(--ib-fill-ink,#fff)}
+.ib-review-btn[data-primary=true]:hover:enabled{background:var(--ib-fill-hover,var(--ib-accent-ink));color:var(--ib-fill-ink,#fff)}
 .ib-review-btn[data-danger=true]{color:var(--rv-danger)}
 .ib-review-btn[data-ghost=true]{border-color:transparent;background:transparent}
 .ib-review-btn[data-ghost=true]:hover:enabled{background:var(--ib-hover)}

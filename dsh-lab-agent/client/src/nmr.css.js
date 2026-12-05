@@ -31,10 +31,10 @@ export const nmrCss=`
 .ib-overlay .ib-nmr-identity small{display:flex;align-items:center;gap:7px;color:var(--ib-soft);font-size:14px}
 .ib-overlay .ib-nmr-date{color:var(--ib-soft);font-size:14px;line-height:1.5}
 .ib-overlay .ib-nmr-identity small[data-status=failed]{color:var(--ib-red)}
-.ib-overlay .ib-nmr-analysis{display:flex;align-items:center;justify-self:start;gap:7px;border:1px solid var(--ib-accent);border-radius:7px;background:var(--ib-accent);color:#fff;padding:7px 12px;font:inherit;font-size:14px;cursor:pointer}
+.ib-overlay .ib-nmr-analysis{display:flex;align-items:center;justify-self:start;gap:7px;border:1px solid var(--ib-fill);border-radius:7px;background:var(--ib-fill);color:var(--ib-fill-ink);padding:7px 12px;font:inherit;font-size:14px;cursor:pointer}
 .ib-overlay .ib-nmr-analysis[data-active=true]{color:var(--ib-accent-ink);background:var(--ib-accent-soft)}
 .ib-overlay .ib-nmr-analysis:disabled{opacity:.6;cursor:wait}
-.ib-overlay .ib-nmr-analysis:hover:enabled{filter:brightness(.94)}
+.ib-overlay .ib-nmr-analysis:hover:enabled{background:var(--ib-fill-hover);border-color:var(--ib-fill-hover)}
 .ib-overlay .ib-nmr-actions{display:flex;gap:8px;flex-wrap:nowrap;width:auto;max-width:100%;overflow-x:auto;align-items:center}
 .ib-overlay .ib-nmr-actions .ib-icon-btn{box-sizing:border-box;flex:none}
 .ib-overlay .ib-nmr-actions .ib-icon-btn[aria-label="模拟谱 · Mnova"][data-ready=false]{color:#858b8e;background:#eceeef;border-color:#c9ced0;opacity:1}
