@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { resolveToolProjectId } from "dsh-lab-agent/project-context";
 import { cleanJson } from "dsh-lab-agent/json-boundary";
 import { probeNmrPython, pathInside } from "./preflight.js";
+import { stagePlan } from "./progress/model.js";
 
 const string = (required = false) => ({ type: "string", ...(required ? { required: true } : {}) });
 const boolean = { type: "boolean" };
@@ -22,6 +23,31 @@ const assessmentSchema = {
 		verdict: { type: "string", enum: ["match", "mismatch", "inconclusive"] },
 		confidence: { type: "string", enum: ["high", "medium", "low"] },
 		summary: { type: "string" }
+	}
+};
+const journalDataSchema = {
+	type: "object",
+	additionalProperties: false,
+	required: ["peaks"],
+	properties: {
+		nucleus: { type: "string", enum: ["1H", "13C"] },
+		solvent: { type: "string" },
+		frequencyMHz: { type: "number" },
+		peaks: {
+			type: "array",
+			items: {
+				type: "object",
+				additionalProperties: false,
+				required: ["shiftPpm"],
+				properties: {
+					shiftPpm: { type: "number" },
+					multiplicity: { type: "string" },
+					jHz: { type: "array", items: { type: "number" } },
+					integral: { type: "number" },
+					label: { type: "string" }
+				}
+			}
+		}
 	}
 };
 
@@ -43,6 +69,18 @@ function resolveProject(ctx, args, exec) {
 	const target = resolveToolProjectId(ctx, args, exec);
 	if (target.error) throw new Error(target.error);
 	return target.projectId;
+}
+
+function progressOf(ctx) {
+	return ctx.get?.("labNmrProgress") ?? ctx.labNmrProgress;
+}
+
+function track(fn) {
+	try {
+		return fn();
+	} catch {
+		return undefined;
+	}
 }
 
 export function registerNmrTools(ctx) {
@@ -110,14 +148,31 @@ export function registerNmrTools(ctx) {
 		},
 		timeoutMs: 120000,
 		async execute(args, exec) {
+			let operation;
 			try {
 				const projectId = resolveProject(ctx, args, exec);
 				const task = service(ctx).get(args.taskId, projectId);
 				if (task.kind !== "nmr") throw new Error("该任务不是核磁任务");
+				const progress = progressOf(ctx);
+				progress?.associateSession(projectId, exec?.agent?.session?.id, task.id);
+				operation = track(() => progress?.begin({
+					projectId,
+					taskId: task.id,
+					kind: "preflight",
+					title: "核磁环境预检",
+					stages: stagePlan("preflight"),
+					attempt: task.attempt
+				}));
 				const workspace = await ctx.ibmCore.ensureProjectWorkspace(projectId);
 				const { selected, attempts } = await probeNmrPython({ inputPath: task.inputPath, signal: exec?.signal });
-				if (!selected) return cleanJson({ ok: false, error: "未找到同时具备 numpy、scipy、matplotlib、nmrglue 的 Python", attempts });
+				if (!selected) {
+					track(() => operation && progress?.fail(projectId, operation.id, "未找到同时具备 numpy、scipy、matplotlib、nmrglue 的 Python"));
+					return cleanJson({ ok: false, error: "未找到同时具备 numpy、scipy、matplotlib、nmrglue 的 Python", attempts });
+				}
+				track(() => operation && progress?.advance(projectId, operation.id, "dataset"));
 				const mnovaWorkspace = process.env.IBM_LAB_MNOVA_WORKSPACE || null;
+				track(() => operation && progress?.advance(projectId, operation.id, "mnova"));
+				track(() => operation && progress?.succeed(projectId, operation.id));
 				return cleanJson({
 					ok: true,
 					taskId: task.id,
@@ -138,6 +193,7 @@ export function registerNmrTools(ctx) {
 					attempts
 				});
 			} catch (error) {
+				track(() => operation && progressOf(ctx)?.fail(operation.projectId, operation.id, error.message));
 				return { ok: false, error: error.message };
 			}
 		}
@@ -147,7 +203,7 @@ export function registerNmrTools(ctx) {
 		ctx.tools.register(defineTool({
 			name: `lab_characterization_${action}`,
 			description: action === "complete"
-				? "核磁/Mnova 任务完成后必须调用：验证真实产物并自动归档回填课题条目。必须同时提交结构吻合结论与 high/medium/low 置信度；报告可传 .md，系统自动生成 DOCX。"
+				? "核磁/Mnova 任务完成后必须调用：验证真实产物并自动归档回填课题条目。必须同时提交结构吻合结论与 high/medium/low 置信度；报告可传 .md，系统自动生成 DOCX。若可可靠读取 Mnova 实测峰表，同时传 journalData 供期刊格式导出。"
 				: action === "recomplete"
 					? "已完成的核磁产物返工后重新登记：保存旧版产物记录，重算哈希并用新产物和核磁判断更新条目。"
 					: "更新核磁任务状态为 running 或 failed；失败必须记录原因。",
@@ -163,7 +219,8 @@ export function registerNmrTools(ctx) {
 				deuteratedSolvent: { type: "string" },
 				date: { type: "string" },
 				assessment: assessmentSchema,
-				compound: compoundSchema
+				compound: compoundSchema,
+				journalData: journalDataSchema
 			},
 			output: {
 				schema: { type: "object", additionalProperties: false, properties: { ok: { type: "boolean", required: true }, error: { type: "string" }, taskId: { type: "string" }, status: { type: "string" } } },
@@ -177,6 +234,7 @@ export function registerNmrTools(ctx) {
 				try {
 					const projectId = resolveProject(ctx, args, exec);
 					const task = await service(ctx)[action](args.taskId, projectId, { ...args, sessionId: exec?.agent?.session?.id });
+					progressOf(ctx)?.associateSession(projectId, exec?.agent?.session?.id, task.id);
 					return cleanJson({ ok: true, taskId: task.id, status: task.status });
 				} catch (error) {
 					return { ok: false, error: error.message };
@@ -189,7 +247,7 @@ export function registerNmrTools(ctx) {
 		ctx.tools.register(defineTool({
 			name,
 			description: `${description} 需要本机已安装 MestReNova 与具备 mnova_mcp 的 Python。`,
-			parameters: { projectId: { type: "string" }, ...parameters },
+			parameters: { projectId: { type: "string" }, taskId: { type: "string" }, ...parameters },
 			timeoutMs: 360000,
 			output: {
 				schema: { type: "object", additionalProperties: true },
@@ -201,8 +259,12 @@ export function registerNmrTools(ctx) {
 			async execute(args, exec) {
 				try {
 					const projectId = resolveProject(ctx, args, exec);
-					const { projectId: _projectId, ...fields } = args;
-					const value = await service(ctx).mnova(projectId, name, fields, { signal: exec?.signal });
+					const { projectId: _projectId, taskId, ...fields } = args;
+					const value = await service(ctx).mnova(projectId, name, fields, {
+						signal: exec?.signal,
+						taskId,
+						sessionId: exec?.agent?.session?.id
+					});
 					return { ok: true, ...value };
 				} catch (error) {
 					return { ok: false, error: error.message };

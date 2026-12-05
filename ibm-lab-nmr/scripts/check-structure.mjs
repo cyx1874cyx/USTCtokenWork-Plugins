@@ -29,9 +29,13 @@ export const REQUIRED_EXPORT_KEYS = Object.freeze([
 	"./store",
 	"./tasks",
 	"./nmr",
+	"./mnova-detect",
+	"./mnova-status",
 	"./characterization-compat",
 	"./analysis-compat",
 	"./tools",
+	"./progress",
+	"./journal",
 	"./contracts",
 	"./cordis.patch.yml",
 	"./client",
@@ -66,7 +70,11 @@ const DOC_PATH = join("docs", "D1-拆包方案.md");
 const DOC_PATHS = Object.freeze([
 	DOC_PATH,
 	join("docs", "D2-迁移与验证.md"),
-	join("docs", "D3-前端迁移与注册.md")
+	join("docs", "D3-前端迁移与注册.md"),
+	join("docs", "D4-Mnova检测与降级.md"),
+	join("docs", "D5-进度与取消重试.md"),
+	join("docs", "D6-期刊格式导出与助手追问.md"),
+	join("docs", "D7-新手指引与助手联动.md")
 ]);
 
 /** D3 必需的前端源码（打包前由 esbuild 合并为单文件 bundle）。 */
@@ -77,7 +85,17 @@ export const REQUIRED_CLIENT_FILES = Object.freeze([
 	"nmr-input-zone.js",
 	"nmr-delete-dialog.js",
 	"nmr-simulation-settings.js",
-	"nmr.css.js"
+	"nmr.css.js",
+	"mnova-state.js",
+	"use-mnova-status.js",
+	"progress/state.js",
+	"progress/use-nmr-progress.js",
+	"progress/nmr-progress.js",
+	"progress/nmr-progress.css.js",
+	"journal/state.js",
+	"journal/nmr-journal-dialog.js",
+	"onboarding/state.js",
+	"onboarding/nmr-onboarding.js"
 ]);
 
 function readJson(file) {
@@ -215,6 +233,16 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		["lib/tasks.js", '"labNmrTasks"', "任务服务名必须是 labNmrTasks"],
 		["lib/characterization-compat.js", '"labCharacterization"', "兼容壳必须提供 labCharacterization"],
 		["lib/analysis-compat.js", '"ibmAnalysis"', "兼容壳必须提供 ibmAnalysis"],
+		["lib/mnova-detect.js", 'MNOVA_STATUS_PATH = "/api/lab-nmr-mnova-status"', "Mnova 状态路由常量缺失"],
+		["lib/mnova-detect.js", '"IBM_SYNTHETIC_FID_BRIDGE_V1"', "必须检测合成桥标记"],
+		["lib/mnova-status.js", '"labNmrEnvironment"', "环境服务名必须是 labNmrEnvironment"],
+		["lib/progress/model.js", 'NMR_PROGRESS_PATH = "/api/lab-nmr-progress"', "进度路由常量缺失"],
+		["lib/progress/service.js", '"labNmrProgress"', "进度服务名必须是 labNmrProgress"],
+		["lib/progress/registry.js", '"cancelled"', "进度账本必须支持取消状态"],
+		["src/task-schema.js", "'cancelled'", "模拟任务 schema 必须允许 cancelled"],
+		["src/task-schema.js", "journalData", "任务 schema 必须登记期刊格式峰表"],
+		["lib/journal.js", "journalDataFromSimulation", "期刊导出层必须支持模拟峰表"],
+		["src/journal/format.js", "formatJournalDataset", "期刊格式化必须支持整个数据集"],
 		["scripts/fetch-mnova-mcp.mjs", "e015c3424e7165dc9aa518d63d8195f643f4f169", "mnova-mcp 必须锁定 0.3.1 的 commit"],
 		["scripts/fetch-mnova-mcp.mjs", '"0.3.1"', "mnova-mcp 版本必须为 0.3.1"]
 	];
@@ -273,6 +301,19 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		if (!bundle.includes('id: "characterization"')) fail("client bundle 未注册 characterization 面板");
 		if (!bundle.includes('pluginId: "nmr"')) fail("client bundle 未把面板绑定到 nmr 插件开关");
 		if (!bundle.includes('injectStyle("ib-nmr-plugin-styles"')) fail("client bundle 未注入核磁样式");
+		if (!bundle.includes("ib-nmr-mnova-status")) fail("client bundle 未包含 Mnova 状态条");
+		if (!bundle.includes("data-ibm-nmr-mnova-status")) fail("client bundle 未标注 Mnova 状态节点");
+		if (!bundle.includes("data-ibm-nmr-progress")) fail("client bundle 未包含统一进度托盘");
+		if (!bundle.includes("NmrProgressTray")) fail("client bundle 未包含进度组件");
+		if (!bundle.includes("/api/lab-nmr-progress")) fail("client bundle 未接入进度接口");
+		if (!bundle.includes('injectStyle("ib-nmr-progress-styles"')) fail("client bundle 未注入进度样式");
+		if (!bundle.includes("data-ibm-nmr-journal")) fail("client bundle 未包含期刊格式导出入口");
+		if (!bundle.includes("NmrJournalDialog")) fail("client bundle 未包含期刊格式对话框");
+		if (!bundle.includes("NmrAssistantDialog")) fail("client bundle 未包含科研助手追问对话框");
+		if (!bundle.includes("onSubmitTask(prompt, { taskId")) fail("client bundle 未按条目身份提交助手追问");
+		if (!bundle.includes("data-ibm-nmr-onboarding")) fail("client bundle 未包含新手指引");
+		if (!bundle.includes("NmrOnboarding")) fail("client bundle 未包含新手指引组件");
+		if (!bundle.includes("ibm-lab-nmr:onboarding:v1")) fail("client bundle 未使用本地指引状态键");
 	}
 
 	// 8. 测试与方案文档

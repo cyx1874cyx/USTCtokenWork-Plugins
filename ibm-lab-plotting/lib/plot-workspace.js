@@ -8,24 +8,57 @@ import {checkOriginConsistency} from '../src/plot/consistency.js';
 import {decodeUploadBase64} from 'dsh-lab-agent/convert';
 import {plotSpecSchema,chartIds,eligibleCharts,recommendationPrompt,validatePlotSelection,initialPlot,materializeNumericAxes,manualChartChoices} from '../src/plot/workspace.js';
 import {imageExtensions} from '../src/plot/image.js';
+import {normalizePlotProgress,progressFromWorkflow} from '../src/plot/progress.js';
+import {buildArtifactIndex} from '../src/plot/artifacts.js';
+import {createPlotRuntimeProgress} from './plot-runtime-progress.js';
+import {startOriginDiagnostics} from './origin-diagnostics.js';
 
 const busy=new Set(['analyzing','recommending','generating','saving']);
 const digest=data=>createHash('sha256').update(data).digest('hex');
 const recommendationsSchema=z.object({recommendations:z.array(z.object({kind:z.enum(chartIds),reason:z.string().trim().min(2).max(600),xCol:z.number().int().nonnegative().nullish().transform(value=>value??undefined),yCols:z.array(z.number().int().nonnegative()).min(1).max(16)})).min(1).max(7)});
 
 export const plotWorkspaceMethods={
- async plotConnection({projectId,force=false}){
+ async plotConnection({projectId,force=false,diagnostic=false}){
   this.ctx.ibmCore.requireProject(projectId);
-  if(this.plotConnectionPending)return this.plotConnectionPending;
-  if(!force&&this.plotConnectionCache&&Date.now()-this.plotConnectionCache.time<5000)return this.plotConnectionCache.result;
+  if(!diagnostic&&this.plotConnectionPending)return this.plotConnectionPending;
+  if(!diagnostic&&!force&&this.plotConnectionCache&&Date.now()-this.plotConnectionCache.time<5000)return this.plotConnectionCache.result;
   const work=async()=>{
    const started=Date.now(),busy=this.plotJobs.size>0||[...this.plotPreviews.values()].some(state=>state.job);
    let result;
    try{const runtime=this.ctx.get('ibmRuntime');if(!runtime)throw Error('科学运行环境尚未就绪');const info=await runtime.plot(projectId,'status',{});result={connected:true,bridgeVersion:String(info.bridgeVersion??''),originPid:info.originPid,busy,latencyMs:Date.now()-started};}
    catch(error){result={connected:busy?null:false,busy,error:error.message,latencyMs:Date.now()-started};}
-   result.checkedAt=new Date().toISOString();this.plotConnectionCache={time:Date.now(),result};return result;
+   result.checkedAt=new Date().toISOString();
+   if(diagnostic){
+    try{const workspace=await this.ctx.ibmCore.ensureProjectWorkspace(projectId);result.diagnostic=await startOriginDiagnostics({workdir:workspace?.path,trigger:'startup',expectedProducts:['2025b']});}
+    catch(error){result.diagnostic={status:'unknown',ok:false,summary:'启动诊断未完成：'+String(error.message||error).slice(0,300),suggestions:['稍后重试启动检测，或打开诊断与更新查看详细报告。']};}
+   }
+   this.plotConnectionCache={time:Date.now(),result};return result;
   };
   this.plotConnectionPending=work();try{return await this.plotConnectionPending;}finally{this.plotConnectionPending=null;}
+ },
+ /** 当前（或最近一次）四阶段进度的稳定快照；旧记录回退到 workflow 推导值。 */
+ async plotProgress({projectId,id}){
+  this.ctx.ibmCore.requireProject(projectId);
+  const row=await this.get(id);
+  if(!row||row.projectId!==projectId)throw Error('绘图条目不存在或不属于当前课题');
+  const stored=this.plotProgressState?.get(id);
+  return {progress:normalizePlotProgress(stored??progressFromWorkflow(row.workflow))};
+ },
+ /** 当前与历史产物的服务端索引；路径只在本机宿主内使用，不返回文件内容。 */
+ async plotArtifactIndex({projectId,id}){
+  this.ctx.ibmCore.requireProject(projectId);
+  const row=await this.get(id);
+  if(!row||row.projectId!==projectId)throw Error('绘图条目不存在或不属于当前课题');
+  return {index:buildArtifactIndex(row)};
+ },
+ /**
+  * 前端启动检测调用的 E4 诊断入口。诊断本身不启动 Origin，也不会因为单段
+  * 探测失败而抛出；项目工作目录作为可写性探针路径。
+  */
+ async plotOriginDiagnostics({projectId,trigger='manual'}={}){
+  const project=this.ctx.ibmCore.requireProject(projectId);
+  const workspace=await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
+  return startOriginDiagnostics({workdir:workspace?.path||project?.workspacePath,trigger,expectedProducts:['2025b']});
  },
  plotInvalidatePreview(id){const state=this.plotPreviews.get(id);if(state){state.token=randomUUID();state.pending=null;state.current=null;state.error=undefined;}},
  async plotAutoLayout({projectId,id,spec,revision}){
@@ -82,9 +115,21 @@ export const plotWorkspaceMethods={
   const row=await this.plotEntry(projectId,id);
   if(this.plotJobs.has(id)||busy.has(row.workflow.status))throw Error('此条目正在处理，请等待完成');
   const token=randomUUID(),revision=row.workflow.revision+1;
+  const progress=createPlotRuntimeProgress({action:status==='analyzing'?'inspect':'prepare',jobId:token,projectId,recordId:id});
+  this.plotProgressState??=new Map();
+  this.plotProgressState.set(id,progress.snapshot());
+  progress.subscribe(event=>{
+   const current=this.plotProgressState?.get(id);
+   if(current&&current.jobId!==event.jobId)return;
+   this.plotProgressState?.set(id,event);
+  });
   const record=await this.plotStore(id,{...fields,workingPreview:undefined,status,stage:status==='analyzing'?'正在识别数据':status==='saving'?'正在回写并保存 Origin 工程':'Origin 正在绘制预览',error:undefined,operation:token,revision});
   const controller=new AbortController();
-  const job=Promise.resolve().then(()=>work(controller.signal)).catch(async error=>{
+  const job=Promise.resolve().then(()=>work(controller.signal,progress)).then(result=>{
+   if(this.plotProgressState?.get(id)?.jobId===token){progress.finish();this.plotProgressState.set(id,progress.snapshot());}
+   return result;
+  }).catch(async error=>{
+   if(this.plotProgressState?.get(id)?.jobId===token){progress.fail(error);this.plotProgressState.set(id,progress.snapshot());}
    if(!this.plotClosed&&(await this.get(id))?.workflow?.operation===token)await this.plotStore(id,{workingPreview:undefined,status:'failed',stage:'操作未完成',error:error instanceof z.ZodError?'AI 推荐格式不完整，请重新推荐或调整数据列':String(error.message||error).slice(0,1800)});
   }).finally(()=>this.plotJobs.delete(id));
   this.plotJobs.set(id,{job,controller});
@@ -98,18 +143,23 @@ export const plotWorkspaceMethods={
    if(!row.workflow.profile||!eligibleCharts(row.workflow.profile).length)throw Error('请先预览有效数据');
    const job=this.plotJobs.get(id);
    if(job){if(row.workflow.status!=='recommending')throw Error('请等待数据预览完成');job.controller.abort(Error('已切换为手动选图'));await job.job;}
+   this.plotProgressState?.delete(id);
    return {record:await this.plotStore(id,{status:'recommended',stage:'请选择任意适用图型',recommendations:[],recommendationSource:'rules',recommendationWarning:undefined,error:undefined})};
   }
   if(headerRow!==undefined&&(!Number.isInteger(headerRow)||headerRow< -1||headerRow>100))throw Error('表头行无效');
-  return this.plotQueue(projectId,id,'analyzing',async signal=>{
+  return this.plotQueue(projectId,id,'analyzing',async(signal,progress)=>{
+   progress?.start('parse','正在解析工作表与数据列');
    const runtime=this.ctx.get('ibmRuntime');if(!runtime)throw Error('科学运行环境尚未就绪');
    const directory=await this.plotDirectory(projectId,id),source=await this.plotSafePath(projectId,row.workflow.raw.path);
    if(digest(await readFile(source))!==row.workflow.raw.sha256)throw Error('原始数据已在外部修改，请新建绘图导入修改后的数据');
    const profile=await runtime.plot(projectId,'inspect',{path:source,output:join(directory,'数据副本'),sheet,headerRow:headerRow??row.workflow.headerRow},{signal});
+   progress?.done('parse','数据表解析完成');
    await this.plotStore(id,{profile,sheet:profile.sheet,headerRow:headerRow??row.workflow.headerRow,originData:undefined,recommendations:[],recommendationWarning:undefined});
    if(inspectOnly||!eligibleCharts(profile).length){
+    progress?.start('template','正在整理可选图型');progress?.done('template','数据预览已就绪');
     await this.plotStore(id,{status:'inspected',stage:eligibleCharts(profile).length?'数据预览已就绪，可手动选择图型或请求 AI 推荐':'请选择含数值数据的工作表和表头',recommendations:[]});return;
    }
+   progress?.start('template','正在生成 Origin 数据工程与绘图脚本');
    const prior=this.plotOriginQueue||Promise.resolve();let release;this.plotOriginQueue=new Promise(resolve=>{release=resolve;});let originData;
    try{
     await prior;signal.throwIfAborted();
@@ -121,6 +171,7 @@ export const plotWorkspaceMethods={
    await this.plotStore(id,{originData});
    {
     const provisional=initialPlot(profile);let choices=[provisional.choice],warning;
+    progress?.update('template',{status:'running',progress:0.62,message:'AI 正在推荐图样式'});
     await this.plotStore(id,{profile,sheet:profile.sheet,headerRow:headerRow??row.workflow.headerRow,status:'recommending',stage:'AI 正在推荐图样式',recommendations:[]});
     try{
      const result=recommendationsSchema.parse(await this.plotAskModel(profile,intent,signal,projectId));const allowed=new Set(eligibleCharts(profile).map(c=>c.id)),seen=new Set();
@@ -128,6 +179,7 @@ export const plotWorkspaceMethods={
      if(!valid.length)throw Error('AI 未返回有效图样式');choices=valid;
 
     }catch(error){signal.throwIfAborted();warning='AI 推荐不可用，暂用数据列规则生成粗图：'+String(error.message||error).slice(0,300);}
+    progress?.done('template',warning?'规则推荐已生成':'图样式推荐完成');
     await this.plotStore(id,{status:'recommended',stage:warning?'请确认规则推荐的图样式':'AI 推荐完成，请选择图样式和数据列',recommendations:choices,recommendationSource:warning?'rules':'ai',recommendationWarning:warning});return;
    }
   });
@@ -157,8 +209,9 @@ export const plotWorkspaceMethods={
   if(typeof clientId!=='string'||!/^[a-zA-Z0-9-]{1,80}$/.test(clientId)||!Number.isSafeInteger(requestSeq)||requestSeq<1)throw Error('预览请求标识无效');
   spec=materializeNumericAxes(validatePlotSelection(plotSpecSchema.parse(spec),w.profile),w.profile);
   let state=this.plotPreviews.get(id);
-  if(!state){state={controller:new AbortController(),lastSeq:new Map(),current:null,pending:null,job:null};this.plotPreviews.set(id,state);}
+  if(!state){state={controller:new AbortController(),lastSeq:new Map(),current:null,pending:null,job:null,progress:null};this.plotPreviews.set(id,state);}
   const last=state.lastSeq.get(clientId)||0;if(requestSeq<=last)return {queued:false,stale:true};state.lastSeq.set(clientId,requestSeq);
+  if(state.progress?.snapshot().status==='running'){state.progress.fail('预览已被新的请求替换');this.plotProgressState?.set(id,state.progress.snapshot());state.progress=null;}
   const specHash=digest(Buffer.from(JSON.stringify(spec))),token=randomUUID();state.token=token;state.pending=null;state.error=undefined;
   const source=await this.plotSafePath(projectId,w.profile.normalizedPath),sourceBytes=await readFile(source),sourceHash=digest(sourceBytes);
   if(w.profile.normalizedSha256&&sourceHash!==w.profile.normalizedSha256)throw Error('绘图数据副本已被修改');
@@ -183,13 +236,20 @@ export const plotWorkspaceMethods={
       const directory=await this.plotDirectory(work.projectId,work.id),output=join(directory,'预览缓存',randomUUID()),renderId=randomUUID();
       const dataOrigin=current.workflow.originData;
       if(dataOrigin&&digest(await readFile(await this.plotSafePath(work.projectId,dataOrigin.path)))!==dataOrigin.sha256)throw Error('Origin 数据工程已在外部修改');
-      const result=await this.ctx.get('ibmRuntime').plot(work.projectId,'render',{path:source,output,spec:work.spec,tier:'preview',...(dataOrigin?{dataOrigin:dataOrigin.path}:{})},{signal:state.controller.signal});
+      const progress=createPlotRuntimeProgress({action:'render',jobId:renderId,projectId:work.projectId,recordId:work.id});
+      state.progress=progress;this.plotProgressState??=new Map();this.plotProgressState.set(work.id,progress.snapshot());
+      progress.subscribe(event=>{
+       const current=this.plotProgressState?.get(work.id);
+       if(current&&current.jobId!==event.jobId)return;
+       this.plotProgressState?.set(work.id,event);
+      });
+      const result=await this.ctx.get('ibmRuntime').plot(work.projectId,'render',{path:source,output,spec:work.spec,tier:'preview',...(dataOrigin?{dataOrigin:dataOrigin.path}:{})},{signal:state.controller.signal,onProgress:preview=>progress.preview(preview)});
       if(state.token!==work.token||state.controller.signal.aborted)continue;
       const path=await this.plotSafePath(work.projectId,join(output,'quick.png')),image=await readFile(path);
       if(image.length!==result.preview.byteLength||digest(image)!==result.preview.sha256||!image.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')))throw Error('Origin 快速预览校验失败');
       const preview={...result.preview,path,...result.pixels,specHash:work.specHash,renderId,tier:'quick',...(result.svg?{svg:result.svg,scene:result.scene,canvas:result.canvas}:{})};
-      if((await this.get(work.id))?.workflow&&state.token===work.token){state.current=preview;this.plotPreviewCache.set(cacheKey,preview);if(this.plotPreviewCache.size>20)this.plotPreviewCache.delete(this.plotPreviewCache.keys().next().value);}
-     }catch(error){if(state.token===work.token&&!state.controller.signal.aborted)state.error=String(error.message||error).slice(0,300);}
+      if((await this.get(work.id))?.workflow&&state.token===work.token){state.current=preview;progress.finish('快速预览已更新');this.plotProgressState.set(work.id,progress.snapshot());this.plotPreviewCache.set(cacheKey,preview);if(this.plotPreviewCache.size>20)this.plotPreviewCache.delete(this.plotPreviewCache.keys().next().value);}
+     }catch(error){if(state.token===work.token&&!state.controller.signal.aborted){state.error=String(error.message||error).slice(0,300);state.progress?.fail(error);if(state.progress&&this.plotProgressState)this.plotProgressState.set(work.id,state.progress.snapshot());}}
      finally{release?.();}
     }
    }).finally(()=>{state.job=null;if(state.pending&&!this.plotClosed&&!state.controller.signal.aborted)start();});
@@ -215,7 +275,8 @@ export const plotWorkspaceMethods={
    const record=await this.plotStore(id,{draft,saved:draft,savedSpec:spec,spec,originSpec:confirmRefinement?workflow.pendingRefinement.originSpec:undefined,refinement:confirmRefinement?workflow.pendingRefinement.refinement:undefined,pendingRefinement:undefined,savedAt:new Date().toISOString(),history,status:'completed',stage:'已核对并保存 Origin 工程',revision:workflow.revision+1});
    await this.update(id,{artifactPath:record.workflow.saved.origin.path});return {record};
   }
-  return this.plotQueue(projectId,id,save?'saving':'generating',async signal=>{
+  return this.plotQueue(projectId,id,save?'saving':'generating',async(signal,progress)=>{
+   progress?.start('template','正在准备 Origin 数据工程与绘图脚本');
    await this.plotStore(id,{spec});
    // Origin's active folder/window is global: serialize our renderer invocations.
    const prior=this.plotOriginQueue||Promise.resolve();
@@ -228,6 +289,7 @@ export const plotWorkspaceMethods={
     const runtime=this.ctx.get('ibmRuntime');if(!runtime)throw Error('科学运行环境尚未就绪');
     const operation=(await this.get(id)).workflow.operation,renderId=randomUUID(),specHash=digest(Buffer.from(JSON.stringify(spec)));
     const onProgress=async preview=>{
+     progress?.preview(preview);
      if(signal.aborted||preview.renderId!==renderId||preview.specHash!==specHash||preview.tier!=='progress')return;
      const expected=await this.plotSafePath(projectId,join(output,'layout-probe-2.png'));
      if(String(preview.path).replaceAll('\\','/').toLowerCase()!==expected.replaceAll('\\','/').toLowerCase())return;
@@ -238,7 +300,11 @@ export const plotWorkspaceMethods={
     let dataOrigin=workflow.originData;
     if(!dataOrigin){dataOrigin=await runtime.plot(projectId,'prepare',{path,output:join(directory,'数据工程',randomUUID())},{signal});await this.plotStore(id,{originData:dataOrigin});}
     if(dataOrigin&&digest(await readFile(await this.plotSafePath(projectId,dataOrigin.path)))!==dataOrigin.sha256)throw Error('Origin 数据工程已在外部修改');
+    progress?.done('template','数据工程与绘图脚本已就绪');
+    progress?.start('render','Origin 正在渲染并导出图片');
     const result=await runtime.plot(projectId,'render',{path,output,spec,renderId,specHash,...(dataOrigin?{dataOrigin:dataOrigin.path}:{})},{signal,onProgress});
+    progress?.done('render','Origin 图片与工程已导出');
+    progress?.start('compose',spec.layout.mode==='panels'?'正在校验多面板排版与最终产物':'正在校验最终产物');
     if(result.pixelVerification?.final)result.previewMeta={...result.pixelVerification.final,specHash,renderId,tier:'final'};
     if(localBytes){const previewPath=join(output,'local-preview.png');await writeFile(previewPath,localBytes,{flag:'wx'});result.localPreview={path:previewPath,fileName:'本地预览.png',sha256:digest(localBytes),byteLength:localBytes.length};}
     signal.throwIfAborted();
@@ -249,6 +315,7 @@ export const plotWorkspaceMethods={
      if(data.length!==result[slot].byteLength||digest(data)!==result[slot].sha256)throw Error('绘图产物校验失败：'+slot);
     }
     await writeFile(join(output,'绘图配置.json'),JSON.stringify({spec,sourceSha256:workflow.raw.sha256,sheet:workflow.sheet,headerRow:workflow.headerRow,createdAt:new Date().toISOString()},null,2),'utf8');
+    progress?.done('compose',spec.layout.mode==='panels'?'多面板排版与产物校验完成':'最终产物校验完成');
     const fields={draft:result,renderedSpec:spec,workingPreview:undefined,pendingRefinement:undefined,status:'editing',stage:'Origin 最终图已生成，请核对',error:undefined};
     if(save&&result.readback?.collision?.status==='detected'){
      fields.stage='检测到坐标轴文字重叠或裁切，修改后重新生成';fields.error='文字区域估算发现重叠或裁切；正式工程未替换。请在并排核对中调整并重新生成。';
@@ -289,7 +356,8 @@ export const plotWorkspaceMethods={
   if(w.pendingRefinement)throw Error('请先核对或放弃当前精修候选');
   if(JSON.stringify(w.spec)!==JSON.stringify(w.savedSpec)||w.draft?.origin?.sha256!==w.saved.origin.sha256)throw Error('存在尚未保存的绘图修改，请先保存或放弃后再精修');
   const target=w.savedSpec,before=positionDeviation(w.saved.readback,target);if(!before.rows.length)throw Error('工程没有可用的位置读回数据，无法自动精修；请先重新生成 Origin 图');
-  return this.plotQueue(projectId,id,'generating',async signal=>{
+  return this.plotQueue(projectId,id,'generating',async(signal,progress)=>{
+   progress?.start('template','Agent 正在分析配置与 Origin 位置差异');
    await this.plotStore(id,{stage:'Agent 正在根据配置与 Origin 读回分析位置差异'});
    const images=w.saved.localPreview?{local:(await this.plotArtifactFile(id,projectId,'local-preview')).buffer,origin:(await this.plotArtifactFile(id,projectId,'preview')).buffer}:undefined;
    const outcome=await this.plotAskRefiner(projectId,target,before,signal,images),{spec:originSpec,plan}=applyOriginRefinement(w.originSpec||target,outcome.proposal||outcome),visual=outcome.visual===true;
@@ -300,7 +368,9 @@ export const plotWorkspaceMethods={
    try{await prior;signal.throwIfAborted();const directory=await this.plotDirectory(projectId,id),output=join(directory,'版本',randomUUID()),path=await this.plotSafePath(projectId,w.profile.normalizedPath);
     if(w.profile.normalizedSha256&&digest(await readFile(path))!==w.profile.normalizedSha256)throw Error('绘图数据副本已被修改');
     const renderId=randomUUID(),renderSpecHash=digest(Buffer.from(JSON.stringify(originSpec))),targetHash=digest(Buffer.from(JSON.stringify(target)));
+    progress?.done('template','精修脚本已生成');progress?.start('render','Origin 正在生成精修候选');
     const result=await this.ctx.get('ibmRuntime').plot(projectId,'render',{path,output,spec:originSpec,referenceSpec:target,renderId,specHash:renderSpecHash},{signal});signal.throwIfAborted();
+    progress?.done('render','精修候选已导出');progress?.start('compose','正在校验精修候选与产物');
     if(result.readback?.collision?.status==='detected')throw Error('精修候选存在坐标轴文字重叠或裁切，原工程已保留');
     if(result.pixelVerification?.final)result.previewMeta={...result.pixelVerification.final,specHash:targetHash,renderSpecHash,renderId,tier:'final'};
     for(const slot of ['preview','pdf','origin']){const bytes=await readFile(await this.plotSafePath(projectId,result[slot].path));if(bytes.length!==result[slot].byteLength||digest(bytes)!==result[slot].sha256)throw Error('精修产物校验失败：'+slot);}
@@ -308,6 +378,7 @@ export const plotWorkspaceMethods={
     result.localPreview=w.saved.localPreview;result.readback={...result.readback,consistency:checkOriginConsistency(target,result)};
     await writeFile(join(output,'绘图配置.json'),JSON.stringify({spec:target,originSpec,refinement:plan,sourceSha256:w.raw.sha256},null,2),'utf8');
     const refinement={reason:describeRefinementAdjustments(plan.adjustments),before:before.score,after:after.score,scope:visual?'附带两张预览辅助分析；位置读回不代表视觉可读性':'根据配置及 Origin 位置读回生成，未自动检查文字重叠'};
+    progress?.done('compose','精修候选与产物校验完成');
     await this.plotStore(id,{draft:result,spec:target,renderedSpec:target,pendingRefinement:{originSpec,baseOriginSha256:w.saved.origin.sha256,refinement},status:'editing',stage:'精修候选已生成，请并排核对后决定是否保存',error:undefined});
    }finally{release();}
   });
@@ -316,13 +387,14 @@ export const plotWorkspaceMethods={
   const row=await this.plotEntry(projectId,id),w=row.workflow;
   if(this.plotJobs.has(id)||busy.has(w.status))throw Error('请等待当前操作完成');
   if(revision!==w.revision)throw Error('条目已更新，请重新打开');
-  this.plotInvalidatePreview(id);
+  this.plotInvalidatePreview(id);this.plotProgressState?.delete(id);
   return {record:await this.plotStore(id,{draft:w.saved,spec:w.savedSpec,renderedSpec:w.savedSpec,pendingRefinement:undefined,status:w.saved?'completed':'recommended',stage:w.saved?'已保存 Origin 工程':'请选择图样式',error:undefined,revision:w.revision+1})};
  },
  async plotEdit({projectId,id,spec,revision}){
   const row=await this.plotEntry(projectId,id),w=row.workflow;
   if(revision!==w.revision||this.plotJobs.has(id))throw Error('条目正在更新，请稍后重试');
   spec=validatePlotSelection(spec,w.profile);
+  this.plotProgressState?.delete(id);
   return {record:await this.plotStore(id,{spec,status:'editing',stage:'本地配置已更新，待 Origin 核对',revision:w.revision+1})};
  },
  async plotRestore({projectId,id,index,revision,mode='config'}){
@@ -336,10 +408,10 @@ export const plotWorkspaceMethods={
     const bytes=await readFile(await this.plotSafePath(projectId,file.path));if(bytes.length!==file.byteLength||digest(bytes)!==file.sha256)throw Error('历史版本文件已在外部修改，无法恢复原图');
    }
    if((await this.get(id)).workflow.revision!==revision)throw Error('条目已更新，请重试');
-   this.plotInvalidatePreview(id);
+   this.plotInvalidatePreview(id);this.plotProgressState?.delete(id);
    return {record:await this.plotStore(id,{spec:version.spec,renderedSpec:version.spec,draft:version.artifacts,pendingRefinement:undefined,workingPreview:undefined,error:undefined,status:'editing',stage:'已恢复历史原图；确认保存后替换当前版本',revision:revision+1})};
   }
-  this.plotInvalidatePreview(id);
+  this.plotInvalidatePreview(id);this.plotProgressState?.delete(id);
   return this.plotEdit({projectId,id,spec:version.spec,revision});
  },
  async plotArtifactFile(id,projectId,slot,expectedSha){
