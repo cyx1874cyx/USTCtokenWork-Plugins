@@ -2,6 +2,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {layoutDocSchema,layoutSource,gridObjects,outsidePage} from '../src/plot/layout.js';
+import {createPlotRuntimeProgress} from './plot-runtime-progress.js';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const idsOf=ids=>{if(!Array.isArray(ids)||!ids.length||ids.length>60||ids.some(id=>typeof id!=='string'))throw Error('请选择 1–60 张图片');return [...new Set(ids)];};
 const panel=(asset,index)=>({id:'panel-'+randomUUID(),type:'panel',assetId:asset.id,x:5,y:5,w:60*asset.width/Math.max(asset.width,asset.height),h:60*asset.height/Math.max(asset.width,asset.height)});
@@ -31,20 +32,26 @@ export const plotLayoutMethods={
  async plotLayoutCreate({projectId,ids,name='组合版面'}){
   this.ctx.ibmCore.requireProject(projectId);ids=idsOf(ids);const id='plot-'+randomUUID(),directory=await this.plotDirectory(projectId,id),assets=await this.plotLayoutSnapshot(projectId,ids,directory);
   let doc=layoutDocSchema.parse({objects:assets.map(panel)});doc=gridObjects(doc,doc.objects.map(o=>o.id),Math.min(2,assets.length),6);doc=layoutDocSchema.parse(doc);
-  const result=await this.plotLayoutOutput(projectId,directory,doc,assets,300),layout={version:1,revision:1,doc,assets,saved:result.saved,savedAt:new Date().toISOString(),dpi:300,history:[]};
-  await this.create({id,projectId,topic:String(name).trim().slice(0,160)||'组合版面',source:'layout'});return {record:await this.update(id,{layout,artifactPath:layout.saved.png.path})};
+  const progress=createPlotRuntimeProgress({action:'layout',jobId:id,projectId,recordId:id});this.plotProgressState??=new Map();this.plotProgressState.set(id,progress.snapshot());
+  try{
+   const result=await this.plotLayoutOutput(projectId,directory,doc,assets,300),layout={version:1,revision:1,doc,assets,saved:result.saved,savedAt:new Date().toISOString(),dpi:300,history:[]};
+   progress.finish('多面板版面已生成');this.plotProgressState.set(id,progress.snapshot());
+   await this.create({id,projectId,topic:String(name).trim().slice(0,160)||'组合版面',source:'layout'});return {record:await this.update(id,{layout,artifactPath:layout.saved.png.path})};
+  }catch(error){progress.fail(error);this.plotProgressState.set(id,progress.snapshot());throw error;}
  },
  async plotLayoutSave({projectId,id,revision,doc,dpi=300,name,addIds=[]}){
   this.ctx.ibmCore.requireProject(projectId);const row=await this.get(id);if(!row?.layout||row.projectId!==projectId)throw Error('排版不存在或不属于当前课题');
   if(row.layout.revision!==revision)throw Error('排版已更新，请重新打开');if(this.plotJobs.has(id))throw Error('排版正在保存，请等待完成');doc=layoutDocSchema.parse(doc);
-  const controller=new AbortController(),job=Promise.resolve().then(async()=>{
+  const controller=new AbortController(),progress=createPlotRuntimeProgress({action:'layout',jobId:'layout-'+randomUUID(),projectId,recordId:id});this.plotProgressState??=new Map();this.plotProgressState.set(id,progress.snapshot());
+  const job=Promise.resolve().then(async()=>{
    const directory=await this.plotDirectory(projectId,id),extra=addIds.length?await this.plotLayoutSnapshot(projectId,idsOf(addIds),directory):[],assets=[...row.layout.assets,...extra];
    if(assets.length>100)throw Error('每份版面最多保留 100 个素材版本，请另建版面');
    if(extra.length){const objects=extra.map(panel).map(o=>{const k=Math.min(1,(doc.page.w-2*doc.page.margin)/o.w,(doc.page.h-2*doc.page.margin)/o.h);return {...o,x:doc.page.margin,y:doc.page.margin,w:o.w*k,h:o.h*k};});doc=layoutDocSchema.parse({...doc,objects:[...doc.objects,...objects]});}
    const result=await this.plotLayoutOutput(projectId,directory,doc,assets,dpi,controller.signal);controller.signal.throwIfAborted();if((await this.get(id))?.layout?.revision!==revision)throw Error('排版已更新，请重试');
    const history=[...row.layout.history,{doc:row.layout.doc,saved:row.layout.saved,savedAt:row.layout.savedAt,dpi:row.layout.dpi}].slice(-20),layout={...row.layout,assets,doc,dpi,saved:result.saved,savedAt:new Date().toISOString(),revision:revision+1,history};
+   progress.finish('多面板排版已保存');this.plotProgressState.set(id,progress.snapshot());
    return {record:await this.update(id,{...(typeof name==='string'&&name.trim()?{topic:name.trim().slice(0,160)}:{}),layout,artifactPath:layout.saved.png.path})};
-  }).finally(()=>this.plotJobs.delete(id));this.plotJobs.set(id,{job,controller});return job;
+  }).catch(error=>{progress.fail(error);this.plotProgressState.set(id,progress.snapshot());throw error;}).finally(()=>this.plotJobs.delete(id));this.plotJobs.set(id,{job,controller});return job;
  },
  async plotLayoutRestore({projectId,id,revision,index}){
   this.ctx.ibmCore.requireProject(projectId);const row=await this.get(id);if(!row?.layout||row.projectId!==projectId)throw Error('排版不存在或不属于当前课题');if(row.layout.revision!==revision||this.plotJobs.has(id))throw Error('排版正在更新，请重试');
