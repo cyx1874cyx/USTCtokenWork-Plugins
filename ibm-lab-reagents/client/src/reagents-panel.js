@@ -551,6 +551,9 @@ export function ReagentPanel({ call, project, ctx }) {
 		try {
 			await call("reagents_search", { request: { op: "update_schema", sourceId: source.id, schema: draft } });
 			setMappingOpen(false);
+			// 新映射可能移除了某个筛选列；清空旧筛选，避免下拉消失后仍残留隐藏谓词。
+			setFilters({});
+			setOffset(0);
 			setAgentNotice(`已保存「${source.label || source.fileName}」的手动字段映射`);
 			setRevision(old => old + 1);
 		} catch (reason) {
@@ -736,7 +739,12 @@ export function ReagentPanel({ call, project, ctx }) {
 						disabled: Boolean(agentExploringId),
 						onClick: () => void runAgentExplore(activeSource.id, activeSource.label)
 					}, agentExploringId === activeSource.id ? "识别中…" : "重新识别"),
-					h("button", { type: "button", className: "ib-act", onClick: () => { setMappingError(""); setMappingOpen(true); } }, "字段映射"),
+					h("button", {
+						type: "button",
+						className: "ib-act",
+						disabled: Boolean(agentExploringId),
+						onClick: () => { setMappingError(""); setMappingOpen(true); }
+					}, "字段映射"),
 					h("button", { type: "button", className: "ib-act", onClick: () => void handleOpenSource(activeSource.id) }, "打开原表"),
 					h("button", { type: "button", className: "ib-act", onClick: () => void handleRemoveSource(activeSource.id) }, "移除")) : null) : null,
 
