@@ -51347,6 +51347,10 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const openEntryConversation = (sessionId, entryIdentity) => {
     Promise.resolve(onOpenConversation?.(sessionId, entryIdentity, { reveal: false })).catch((reason) => notify?.("无法切换科研助手对话：" + (reason?.message ?? reason)));
   };
+  const openProgressSession = (task) => {
+    const identity = task?.kind === "reading-report" && task.refs?.reportId ? { kind: "reading", reportId: task.refs.reportId, bundleId: task.refs.bundleId } : null;
+    openEntryConversation(task?.session?.id, identity);
+  };
   const openProgressTask = (task) => {
     if (!task) return;
     if (["reading-report", "presentation"].includes(task.kind) && task.refs?.reportId) {
@@ -51511,7 +51515,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           } }, "检索记录 ", h("span", null, searchTaskCount)),
           h("button", { type: "button", className: "ib-lit-tab", "data-active": litTab === "review" ? "true" : void 0, onClick: () => setActiveLitTab("review") }, "文献综述 ", h(ReviewTabCount, { projectId, call }))
         ),
-        h(TaskProgressTray, { projectId, call, active, notify, maxVisible: 3, onOpenSession: (task) => openEntryConversation(task.session?.id, null), onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask }),
+        h(TaskProgressTray, { projectId, call, active, notify, maxVisible: 3, onOpenSession: openProgressSession, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask }),
         h("div", { hidden: litTab !== "search" }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onShowChat, onStartSearchChat, onOpenEntryConversation: (task) => openEntryConversation(null, { kind: "search", taskId: task.id }), onOpenReviewEntry: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }) })),
         litTab === "review" ? h(ReviewPanel, { projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }), onOpenReadingFolder: (folderId) => {
           readingInteraction.clear();
