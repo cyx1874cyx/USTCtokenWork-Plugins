@@ -30790,7 +30790,7 @@ function adaptGenericReagentRecord(record2) {
     brand,
     location: location2,
     quantity,
-    unit: text(record2.unit),
+    unit: text(record2.unit) || fieldValue(record2, /^(?:单位|计量单位)$/),
     owner: text(record2.owner) || fieldValue(record2, /^(?:购买人|负责人)$/),
     date: text(record2.date) || fieldValue(record2, /^日期$/),
     used,

@@ -47,6 +47,16 @@ test("通用试剂记录可投影为旧面板字段", () => {
 	});
 	assert.equal(specMirroredStatus.spec, "500mL");
 	assert.equal(specMirroredStatus.quantity, "3");
+
+	const splitUnit = adaptGenericReagentRecord({
+		id: "s5",
+		sourceId: "chemical",
+		title: "乙醇",
+		fields: [],
+		values: { 名称: "乙醇", 数量: "3", 单位: "L" }
+	});
+	assert.equal(splitUnit.quantity, "3");
+	assert.equal(splitUnit.unit, "L");
 	const explicitUsed = adaptGenericReagentRecord({
 		id: "s3",
 		sourceId: "chemical",
