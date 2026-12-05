@@ -51420,10 +51420,10 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
         return;
       }
       case "reading-report":
-        await onRequestArtifact?.(`请重试精读文献「${task.title}」（bundleId: ${task.refs?.bundleId || "未登记"}，reportId: ${task.refs?.reportId}）。先读取本课题已归档的 PDF/SI 和当前阅读笔记模板，按模板完成精读报告，并调用 lab_tasks_register_report 登记到该 reportId。`, true);
+        await onRequestArtifact?.(`请重试精读文献「${task.title}」（bundleId: ${task.refs?.bundleId || "未登记"}，reportId: ${task.refs?.reportId}）。先读取本课题已归档的 PDF/SI 和当前阅读笔记模板，按模板完成精读报告，并调用 lab_tasks_register_report 登记到该 reportId。`, true, void 0, void 0, { reportId: task.refs?.reportId });
         return;
       case "presentation":
-        await onRequestArtifact?.(`请为文献「${task.title}」（reportId: ${task.refs?.reportId}）重新制作汇报 PPT。先读取已归档 PDF/SI、已有精读报告和当前 PPT 模板，按模板生成 PPTX，并调用 lab_tasks_register_presentation 登记。`, true);
+        await onRequestArtifact?.(`请为文献「${task.title}」（reportId: ${task.refs?.reportId}）重新制作汇报 PPT。先读取已归档 PDF/SI、已有精读报告和当前 PPT 模板，按模板生成 PPTX，并调用 lab_tasks_register_presentation 登记。`, true, void 0, void 0, { reportId: task.refs?.reportId });
         return;
       case "capture":
         await call("manual_capture_recreate", { request: { taskId: task.refs?.captureId, reason: "用户在任务进度中点击重试" } });
