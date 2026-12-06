@@ -26,6 +26,16 @@ on:
           - plotting
           - all
         default: auto
+      subplugins:
+        description: '逗号分隔子插件 id（如 nmr,plotting）；非空时覆盖 target 的隐式子集选择'
+        type: string
+        required: false
+        default: ''
+      dry_run:
+        description: '只解析并打印 plan/选中子插件，不构建、不发布'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -66,6 +76,8 @@ jobs:
         id: scope
         env:
           TARGET: ${{ inputs.target || 'auto' }}
+          SUBPLUGINS_INPUT: ${{ inputs.subplugins }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           curl -fsSL --max-time 20 "https://git.ustc.edu.cn/qbdeng2025/ibm-lab-tokenworks-plugins/-/raw/main/catalogs/latest.json" -o latest-subplugins.json 2>/dev/null \
@@ -74,7 +86,7 @@ jobs:
 
           node --input-type=module <<'EOF'
           import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-          import { SUBPLUGIN_REGISTRY, compareSemver, inferMotherChannel } from './.github/release/build-assets.mjs';
+          import { SUBPLUGIN_REGISTRY, compareSemver, inferMotherChannel, parseSubpluginIds } from './.github/release/build-assets.mjs';
 
           const mother = JSON.parse(readFileSync('dsh-lab-agent/package.json', 'utf8')).version;
           const refType = process.env.GITHUB_REF_TYPE || '';
@@ -92,6 +104,12 @@ jobs:
             localSubplugins.push({ ...spec, version });
           }
           const byId = new Map(localSubplugins.map((item) => [item.id, item]));
+          const explicitSubpluginIds = parseSubpluginIds(process.env.SUBPLUGINS_INPUT || '');
+          const explicitSubplugins = explicitSubpluginIds.map((id) => {
+            const item = byId.get(id);
+            if (!item) throw new Error(`仓库中不存在子插件目录 ${SUBPLUGIN_REGISTRY[id].dir}`);
+            return item;
+          });
 
           let mode = '';
           let channel = '';
@@ -136,7 +154,10 @@ jobs:
 
             channel = inferMotherChannel(mother);
 
-            if (target === 'mother') {
+            if (explicitSubplugins.length > 0) {
+              selectedSubplugins = explicitSubplugins;
+              console.log(`显式子集=${explicitSubpluginIds.join(',')}，跳过 target=${target} 的隐式选择`);
+            } else if (target === 'mother') {
               selectedSubplugins = [];
             } else if (target === 'all') {
               selectedSubplugins = localSubplugins;
@@ -179,11 +200,24 @@ jobs:
           ].join('\n') + '\n';
           appendFileSync(process.env.GITHUB_OUTPUT, out);
           console.log(`模式=${mode} 通道=${channel} 构建列表=${JSON.stringify(packages)} 标签=${tag}`);
+          console.log(`selectedSubplugins=${JSON.stringify(subpluginsOutput)}`);
+          if (process.env.DRY_RUN === 'true') console.log('dry_run=true：仅解析，不构建、不写 catalog、不打 tag、不上传产物');
           EOF
+
+      - name: Dry run summary
+        if: inputs.dry_run
+        run: |
+          echo "dry_run=true"
+          echo "mode=${{ steps.scope.outputs.mode }}"
+          echo "channel=${{ steps.scope.outputs.channel }}"
+          echo "tag=${{ steps.scope.outputs.tag }}"
+          echo "mother=${{ steps.scope.outputs.mother }}"
+          echo "selectedSubplugins=${{ steps.scope.outputs.subplugins }}"
 
   build:
     name: ${{ matrix.package }} / package
     needs: plan
+    if: ${{ !inputs.dry_run }}
     runs-on: windows-2025
     timeout-minutes: 40
     strategy:
@@ -370,7 +404,7 @@ jobs:
   publish:
     name: Publish
     needs: [plan, build]
-    if: github.ref_type == 'tag' || inputs.publish
+    if: ${{ !inputs.dry_run && (github.ref_type == 'tag' || inputs.publish) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

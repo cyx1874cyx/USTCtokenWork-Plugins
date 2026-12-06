@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildAssets, extractReleaseSection, inferMotherChannel, releaseSummary, sha256File } from './build-assets.mjs';
+import { buildAssets, extractReleaseSection, inferMotherChannel, motherCompatFromPeer, parseSubpluginIds, releaseSummary, sha256File } from './build-assets.mjs';
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'release-assets-'));
@@ -279,4 +279,92 @@ test('支持母包与多个子插件联合发布（如 preview.1 同时发 liter
     'ibm-literature-capture-edge-0.11.0.zip',
     'subplugins.catalog.json',
   ].sort());
+});
+
+test('解析逗号分隔子插件输入并拒绝未知 id', () => {
+  assert.deepEqual(parseSubpluginIds(' nmr, plotting,nmr '), ['nmr', 'plotting']);
+  assert.deepEqual(parseSubpluginIds(''), []);
+  assert.deepEqual(parseSubpluginIds(undefined), []);
+  assert.throws(() => parseSubpluginIds('nmr,unknown'), /不支持的子插件标识/);
+});
+
+test('从 peer 范围解析 mother 兼容窗口并处理 union 与排他上界', () => {
+  assert.deepEqual(
+    motherCompatFromPeer('>=0.10.0-preview.1 <0.11.0', '0.10.0-preview.3'),
+    { min: '0.10.0-preview.1', max: '0.11.0-0' }
+  );
+  assert.deepEqual(
+    motherCompatFromPeer('>=0.8.0-rc.20 <0.9.0 || >=0.10.0-preview.1 <0.11.0', '0.8.0-rc.30'),
+    { min: '0.8.0-rc.20', max: '0.9.0-0' }
+  );
+  assert.throws(
+    () => motherCompatFromPeer('>=0.10.0-preview.1 <0.11.0', '9.9.9'),
+    /不满足子插件 peer 范围/
+  );
+});
+
+test('联合发布写入 mother 兼容窗口，保留未选中条目与更高版本', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-mother-compat-'));
+  const motherFile = join(dir, 'dsh-lab-agent-0.10.0-preview.3.tgz');
+  const literatureFile = join(dir, 'ibm-lab-literature-0.3.0.tgz');
+  const nmrFile = join(dir, 'ibm-lab-nmr-0.1.0.tgz');
+  const extensionFile = join(dir, 'ibm-literature-capture-edge-0.11.0.zip');
+  writeFileSync(motherFile, 'mother-preview-3');
+  writeFileSync(literatureFile, 'literature-0.3.0');
+  writeFileSync(nmrFile, 'nmr-0.1.0');
+  writeFileSync(extensionFile, 'extension');
+
+  const existingCatalog = {
+    schema: 1,
+    plugins: {
+      reagents: {
+        package: '@ibm-lab/reagents',
+        version: '0.2.1',
+        mother: { min: '0.10.0-preview.1', max: '0.11.0-0' },
+        sources: [{ id: 'github', url: 'https://example.com/reagents-0.2.1.tgz' }],
+      },
+    },
+  };
+
+  const assets = buildAssets({
+    mother: '0.10.0-preview.3',
+    baseRc: '0.8.0-rc.30',
+    extension: '0.11.0',
+    tag: 'v0.10.0-preview.3-tokenworks',
+    previous: '0.10.0-preview.2',
+    hostMin: '0.2.0-rc.1',
+    publishedAt: '2026-12-06T08:00:00.000Z',
+    motherFile,
+    extensionFile,
+    subplugins: [
+      { id: 'literature', version: '0.3.0', file: literatureFile },
+      { id: 'nmr', version: '0.1.0', file: nmrFile },
+    ],
+    existingCatalog,
+    notesMarkdown: '# 发布说明\n',
+  });
+
+  const latest = JSON.parse(assets['catalogs/latest.json']);
+  const perMother = JSON.parse(assets['catalogs/0.10.0-preview.3.json']);
+  const subplugins = JSON.parse(assets['subplugins.catalog.json']);
+  const expected = { min: '0.10.0-preview.1', max: '0.11.0-0' };
+
+  assert.deepEqual(latest.plugins.literature.mother, expected);
+  assert.deepEqual(latest.plugins.nmr.mother, expected);
+  assert.deepEqual(perMother.plugins.literature.mother, expected);
+  assert.deepEqual(perMother.plugins.nmr.mother, expected);
+  assert.deepEqual(subplugins.plugins.literature.mother, expected);
+  assert.deepEqual(subplugins.plugins.nmr.mother, expected);
+  assert.deepEqual(latest.plugins.reagents.mother, expected);
+  assert.deepEqual(perMother.plugins.reagents.mother, expected);
+});
+
+test('release workflow 提供子集输入与无副作用 dry_run 闸门', () => {
+  const workflow = readFileSync(new URL('../workflows/release.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /subplugins:\n\s+description:[\s\S]*?type:\s*string/);
+  assert.match(workflow, /dry_run:\n\s+description:[\s\S]*?type:\s*boolean[\s\S]*?default:\s*false/);
+  assert.match(workflow, /parseSubpluginIds/);
+  assert.match(workflow, /if:\s*\$\{\{\s*!inputs\.dry_run\s*\}\}/);
+  assert.match(workflow, /!inputs\.dry_run && \(github\.ref_type == 'tag' \|\| inputs\.publish\)/);
+  assert.match(workflow, /selectedSubplugins=/);
 });
