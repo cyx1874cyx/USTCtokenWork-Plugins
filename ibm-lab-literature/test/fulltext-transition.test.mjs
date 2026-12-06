@@ -123,7 +123,8 @@ test("reviewStartFulltext persists config, maps papers, retires proposal package
 	});
 	const proposal = createReviewProposal(PROJECT, {
 		reviewId: review.id,
-		status: "generated",
+		// 编辑后的申请书会回到 draft，但 proposalState=completed 仍代表定稿阶段。
+		status: "draft",
 		sections: [{ sectionId: root.id, keyPaperIds: [paperA.id] }]
 	});
 	const raw = {

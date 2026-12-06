@@ -254,8 +254,8 @@ export const reviewFulltextTransitionMethods = {
 			throw new ReviewError("INVALID_ARGUMENT", "申请书尚未定稿；请先完成跨方向综合并导出申请书，再进入全文写作");
 		}
 		const previewProposal = latestProposal(preview, reviewId);
-		if (!previewProposal || previewProposal.status !== "generated") {
-			throw new ReviewError("INVALID_ARGUMENT", "申请书尚未生成定稿；请先完成综合并导出申请书 DOCX/Markdown");
+		if (!previewProposal) {
+			throw new ReviewError("INVALID_ARGUMENT", "尚无申请书；请先完成跨方向综合生成申请书");
 		}
 		const normalized = normalizeFulltextConfig(config, previewReview.requirements ?? {});
 		const startedAt = new Date().toISOString();
@@ -265,7 +265,7 @@ export const reviewFulltextTransitionMethods = {
 			if (reviewStage(review) !== "proposal") throw new ReviewError("INVALID_ARGUMENT", "当前任务已进入全文写作阶段，不能重复转场");
 			if (review.proposalState !== "completed") throw new ReviewError("INVALID_ARGUMENT", "申请书尚未定稿，不能进入全文写作");
 			const proposal = latestProposal(raw, reviewId);
-			if (!proposal || proposal.status !== "generated") throw new ReviewError("INVALID_ARGUMENT", "申请书尚未生成定稿，不能进入全文写作");
+			if (!proposal) throw new ReviewError("INVALID_ARGUMENT", "尚无申请书，不能进入全文写作");
 			const sections = Object.values(raw.sections ?? {}).filter((row) => row.reviewId === reviewId && !row.deleted);
 			const reports = Object.values(raw.directionReports ?? {}).filter((row) => row.reviewId === reviewId && row.status === "submitted");
 			const existingWorkPackages = Object.values(raw.workPackages ?? {}).filter((row) => row.reviewId === reviewId && !row.deleted);
