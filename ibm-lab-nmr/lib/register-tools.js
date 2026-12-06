@@ -28,19 +28,18 @@ const assessmentSchema = {
 const journalDataSchema = {
 	type: "object",
 	additionalProperties: false,
-	required: ["peaks"],
 	properties: {
 		nucleus: { type: "string", enum: ["1H", "13C"] },
 		solvent: { type: "string" },
 		frequencyMHz: { type: "number" },
 		peaks: {
 			type: "array",
+			required: true,
 			items: {
 				type: "object",
 				additionalProperties: false,
-				required: ["shiftPpm"],
 				properties: {
-					shiftPpm: { type: "number" },
+					shiftPpm: { type: "number", required: true },
 					multiplicity: { type: "string" },
 					jHz: { type: "array", items: { type: "number" } },
 					integral: { type: "number" },
