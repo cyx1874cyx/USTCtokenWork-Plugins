@@ -144,6 +144,14 @@ export function validateCitationRefs(raw, reviewId, refs) {
  * 全文已读判定（纯函数）：材料须 ready 且为全文级；精读状态过期一律视为未读；
  * 通用精读报告完成，或存在当前材料版本的非弃用全文级证据（无需复核），视为已读。
  */
+/**
+ * 用户显式摘要降级：unavailable/skipped 是待下载清单里的人工决定，允许以摘要级证据
+ * 继续写作；与系统失败（parse_failed）和默认未获取（missing）严格区分。
+ */
+export function isExplicitAbstractFallback(material) {
+	return material?.status === "unavailable" || material?.status === "skipped";
+}
+
 export function fulltextReadState({ material, reportReady, evidenceRows, readingState, requirementsVersion }) {
 	if (material?.status === "parse_failed") return { read: false, reason: "全文解析失败" };
 	if (material?.status !== "ready" || effectiveSourceLevel(material) !== "fulltext") return { read: false, reason: "尚未获取全文" };
@@ -170,6 +178,8 @@ export const reviewRevisionMethods = {
 		for (const paperId of citedIds) {
 			const paper = raw.papers?.[paperId];
 			if (!paper) continue;
+			// 用户显式摘要降级：允许以摘要级证据写作，不再要求全文精读。
+			if (isExplicitAbstractFallback(paper.material)) continue;
 			// 与 M05 刷新同一回填判定：精读面板上传的 PDF（唯一强标识）不因缺绑定被误拒。
 			let effective = paper;
 			if (!paper.bundleId) {

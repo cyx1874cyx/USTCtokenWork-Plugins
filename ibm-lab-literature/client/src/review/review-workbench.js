@@ -17,6 +17,7 @@ import { PaperPreview } from "./review-paper.js";
 import { MarkdownView } from "./markdown-view.js";
 import { PapersPanel } from "./papers-panel.js";
 import { SkeletonReferenceEntry } from "./review-proposal-workbench.js";
+import { MaterialBacklogDialog } from "./material-backlog.js";
 
 const TONES = { running: "run", waiting_material: "warn", failed: "danger", completed: "ok" };
 
@@ -123,7 +124,7 @@ function SourceCard({ number, paper, highlighted, cardRef, onOpenOriginal, busy 
 				h("button", { type: "button", className: "ib-rw-link-btn", disabled: busy, onClick: onOpenOriginal }, "查看原文", h(Icon, { name: "external", size: 12 })))));
 }
 
-function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCount, sources, waitingCount, highlight, cardRefs, onOpenChat, onOpenFolder, onOpenOriginal, onGetMaterials, busyPaper }) {
+function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCount, sources, waitingCount, highlight, cardRefs, onOpenChat, onOpenFolder, onOpenOriginal, onGetMaterials, onOpenBacklog, busyPaper }) {
 	return h("aside", { className: "ib-rw-pane ib-rw-links", "aria-label": "章节关联" },
 		h("div", { className: "ib-rw-links-head" },
 			h("b", null, "章节关联"),
@@ -147,7 +148,8 @@ function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCo
 						})))),
 			waitingCount > 0 ? h("div", { className: "ib-rw-waiting" },
 				h("span", { className: "ib-rw-waiting-label" }, h(Icon, { name: "book", size: 16 }), `待获取全文 ${waitingCount} 篇`),
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: onGetMaterials }, "获取文献")) : null));
+				h("button", { type: "button", className: "ib-rw-btn", onClick: onGetMaterials }, "获取文献"),
+				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: onOpenBacklog }, "批量补全")) : null));
 }
 
 function ExportDialog({ review, api, notify, onClose }) {
@@ -298,6 +300,7 @@ export function ReviewWorkbench({
 			h("h2", { className: "ib-rw-title", title: review?.title }, review?.title || "正在读取…"),
 			review ? h("span", { className: "ib-rw-chip", "data-tone": TONES[review.runStatus] ?? "run" }, PHASE_LABELS[review.phase] ?? RUN_STATUS_LABELS[review.runStatus] ?? review.phase) : null,
 			h("div", { className: "ib-rw-topbar-actions" },
+				h("button", { type: "button", className: "ib-rw-btn", disabled: !review, onClick: () => setModal("backlog") }, h(Icon, { name: "book", size: 16 }), "缺失全文"),
 				h("button", { type: "button", className: "ib-rw-btn", disabled: !review, onClick: () => setModal("export") }, h(Icon, { name: "export", size: 16 }), "导出"),
 				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: chatBusy || createBusy || !review, onClick: () => void onTalk() }, h(Icon, { name: "sparkle", size: 16 }), chatBusy ? "打开中…" : "科研助手"))),
 		taskError ? h("div", { className: "ib-rw-error", role: "alert" }, h("span", null, taskError), h("button", { type: "button", className: "ib-rw-btn", "data-small": true, onClick: () => void onRetry() }, "重试")) : null,
@@ -321,13 +324,14 @@ export function ReviewWorkbench({
 				chapter: selectedChapter, chapterNum, status, workPackage, readCount, wordCount,
 				sources, waitingCount: waitingItems.length, highlight, cardRefs, busyPaper,
 				onOpenChat: openChat, onOpenFolder: () => onOpenReadingFolder?.(selectedChapter.folderId),
-				onOpenOriginal: openOriginal, onGetMaterials: () => setModal("papers")
+				onOpenOriginal: openOriginal, onGetMaterials: () => setModal("papers"), onOpenBacklog: () => setModal("backlog")
 			}) : h("aside", { className: "ib-rw-pane ib-rw-links" })),
 		modal === "architecture" ? h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "大纲架构", onClick: event => { if (event.target === event.currentTarget) setModal(null); } },
 			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 				h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "大纲架构"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: () => setModal(null) }, h(Icon, { name: "close" }))),
 				h("div", { className: "ib-rw-architecture" }, h(MarkdownView, { text: outlineMarkdown(chapters), className: "ib-review-md" })))) : null,
 		modal === "export" && review ? h(ExportDialog, { review, api, notify, onClose: () => setModal(null) }) : null,
+		modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null,
 		modal === "papers" && review ? h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "获取文献", onClick: event => { if (event.target === event.currentTarget) setModal(null); } },
 			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 				h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "获取文献"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: () => setModal(null) }, h(Icon, { name: "close" }))),
