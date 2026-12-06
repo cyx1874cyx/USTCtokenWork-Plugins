@@ -83,6 +83,69 @@ export function compareSemver(left, right) {
   return 0;
 }
 
+export function parseSubpluginIds(value, registry = SUBPLUGIN_REGISTRY) {
+  const ids = [...new Set(String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean))];
+  for (const id of ids) {
+    if (!registry[id]) throw new Error(`不支持的子插件标识: ${id}`);
+  }
+  return ids;
+}
+
+/**
+ * Resolve an optional `dsh-lab-agent` peer range to the inclusive min / max
+ * compatibility window written into the subplugin catalogs.
+ *
+ * `max` is inclusive in the host installer, so `< X` is represented as `X-0`.
+ * Union ranges select the branch that contains the current mother version.
+ */
+export function motherCompatFromPeer(peerRange, motherVersion) {
+  const raw = String(peerRange ?? '').trim();
+  if (!raw || raw === '*') return undefined;
+  for (const branch of raw.split('||').map((item) => item.trim()).filter(Boolean)) {
+    if (branch === '*') return undefined;
+    let min;
+    let minInclusive = true;
+    let max;
+    let maxInclusive = false;
+    for (const token of branch.split(/\s+/).filter(Boolean)) {
+      const match = /^(>=|>|<=|<)\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(token);
+      if (!match) throw new Error(`不支持的 peer 范围片段: ${token}（${raw}）`);
+      const [, operator, version] = match;
+      if (operator === '>=' || operator === '>') {
+        if (min === undefined || compareSemver(version, min) > 0) {
+          min = version;
+          minInclusive = operator === '>=';
+        }
+      } else if (max === undefined || compareSemver(version, max) < 0) {
+        max = version;
+        maxInclusive = operator === '<=';
+      }
+    }
+    if (min === undefined) throw new Error(`peer 范围缺少下界: ${branch}（${raw}）`);
+    const minOk = minInclusive
+      ? compareSemver(motherVersion, min) >= 0
+      : compareSemver(motherVersion, min) > 0;
+    const maxOk = max === undefined
+      ? true
+      : maxInclusive
+        ? compareSemver(motherVersion, max) <= 0
+        : compareSemver(motherVersion, max) < 0;
+    if (minOk && maxOk) {
+      return { min, ...(max === undefined ? {} : { max: maxInclusive ? max : `${max}-0` }) };
+    }
+  }
+  throw new Error(`母包版本 ${motherVersion} 不满足子插件 peer 范围 ${raw}`);
+}
+
+function readPeerRange(spec) {
+  try {
+    const pkg = JSON.parse(readFileSync(join(spec.dir, 'package.json'), 'utf8'));
+    return pkg.peerDependencies?.['dsh-lab-agent'];
+  } catch {
+    return undefined;
+  }
+}
+
 function mergeLatestPluginEntry(existingEntry, nextEntry) {
   if (existingEntry?.version && compareSemver(existingEntry.version, nextEntry.version) > 0) {
     return existingEntry;
@@ -152,6 +215,7 @@ function normalizeSubpluginItems({ subplugins, literature, literatureFile }) {
       title: spec.title,
       version: String(raw.version),
       file: String(raw.file),
+      peerRange: raw.peerRange ? String(raw.peerRange) : readPeerRange(spec),
     });
   }
   if (literature && literatureFile && !seen.has('literature')) {
@@ -164,6 +228,7 @@ function normalizeSubpluginItems({ subplugins, literature, literatureFile }) {
       title: spec.title,
       version: String(literature),
       file: String(literatureFile),
+      peerRange: readPeerRange(spec),
     });
   }
   return items;
@@ -313,9 +378,14 @@ export function buildAssets(options) {
       const tgzName = `${item.tgzPrefix}-${item.version}.tgz`;
       expect(item.file, tgzName);
       const itemMeta = meta(item.file);
+      const motherCompat = motherCompatFromPeer(item.peerRange, mother);
+      if (!motherCompat?.min) {
+        throw new Error(`子插件 ${item.id} 缺少可用的 dsh-lab-agent peer 范围，不能写入 mother 兼容断言`);
+      }
       const nextEntry = {
         package: item.package,
         version: item.version,
+        mother: motherCompat,
         sources: artifactUrls(mother, tag, tgzName),
       };
       perMotherPlugins[item.id] = nextEntry;
@@ -323,6 +393,7 @@ export function buildAssets(options) {
       releasePlugins[item.id] = {
         package: item.package,
         version: item.version,
+        mother: motherCompat,
         sources: [{ id: 'release', url: `./${tgzName}` }],
       };
       checksumPairs.push([tgzName, itemMeta.sha256]);
