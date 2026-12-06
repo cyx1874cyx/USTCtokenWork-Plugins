@@ -396,6 +396,18 @@ export function createReviewApi(call, projectId) {
 		retryMaterialParse(reviewId, paperId, expectedRevision) {
 			return invoke("review_retry_material_parse", { reviewId, paperId, expectedRevision });
 		},
+		/** 项目级缺失全文清单（B4）：跨综述汇总仍缺正文/补充材料的论文与等待章节。 */
+		materialBacklog(reviewId) {
+			return invoke("review_material_backlog", reviewId ? { reviewId } : {});
+		},
+		/** 摘要降级（批量）：标记 skipped/unavailable、登记缺口并唤醒等待章节。 */
+		batchSkipMaterials(reviewId, paperIds, { reason, skip = true } = {}) {
+			return invoke("review_batch_skip_materials", { reviewId, paperIds, reason, skip });
+		},
+		/** 浏览器批量捕获（复用宿主 manual_capture_browser_batch），返回 handoffUrl/batch/skipped。 */
+		batchBrowserCapture(bundleIds) {
+			return call("manual_capture_browser_batch", { request: { projectId, bundleIds } });
+		},
 
 		/* ── M06 证据（evidence.js） ── */
 		async listEvidence(reviewId, filters = {}) {

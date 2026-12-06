@@ -31,7 +31,8 @@ export const REVIEW_REMOTE_METHOD_NAMES = Object.freeze([
 	"review_list_direction_reports", "review_get_direction_report", "review_delete_direction_report",
 	"review_get_proposal", "review_save_proposal", "review_synthesize_proposal", "review_export_proposal",
 	"review_validate_proposal", "review_attach_proposal_docx",
-	"review_list_skeletons", "review_get_skeleton", "review_set_skeleton"
+	"review_list_skeletons", "review_get_skeleton", "review_set_skeleton",
+	"review_material_backlog", "review_batch_skip_materials"
 ]);
 
 export function reviewServiceName(remoteName) {

@@ -210,6 +210,8 @@ export const reviewWorkbenchCss = `
 .ib-rw-check input{width:16px;height:16px;accent-color:var(--rw-teal);flex:none}
 .ib-rw-export-results{display:flex;flex-direction:column;gap:6px}
 .ib-rw-export-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border:1px solid var(--ib-hair);border-radius:8px;font-size:13px}
+.ib-rw-dropzone{padding:14px;border:1.5px dashed var(--rw-teal-line);border-radius:10px;text-align:center;font-size:12.5px;color:var(--rw-muted);cursor:pointer;background:var(--rw-teal-soft)}
+.ib-rw-dropzone[data-active=true]{border-color:var(--rw-teal);background:var(--rw-teal-line);color:var(--rw-teal-ink)}
 .ib-rw-architecture{overflow:auto;font-size:14px}
 .ib-rw-papers{overflow:auto}
 
