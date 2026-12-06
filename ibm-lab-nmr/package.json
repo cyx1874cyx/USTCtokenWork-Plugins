@@ -29,6 +29,7 @@
     "test",
     "scripts",
     "docs",
+    "!docs/RELEASE-NOTES-*",
     "vendor/mnova-mcp",
     "vendor/mnova-mcp.lock.json",
     "cordis.patch.yml",
