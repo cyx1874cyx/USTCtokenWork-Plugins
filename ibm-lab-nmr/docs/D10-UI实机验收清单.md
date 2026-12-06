@@ -3,10 +3,46 @@
 > 状态：待执行。本文只定义 A4/A5 授权后的验收单，不代表已经安装 r3、已经装配宿主或已经跑通 UI。
 >
 > 目标包：`@ibm-lab/nmr@0.1.0`（`nmr-0.1.0-preview.4-r3.tgz`）
-> 基线：`main@88bc91d`（含 PR #47、#48）
+> r3 源码基线：`88bc91d`（含 PR #47、#48）；当前 `main` 见 D11 第 14 节
 > 目标宿主：`dsh-lab-agent >=0.10.0-preview.1 <0.11.0`
 
 ## 1. 执行基线
+
+### 1.1 安装来源硬规矩（A4/A5 前置第一条）
+
+本轮验收只允许以下两种包来源；其他来源一律视为污染，不进入验收：
+
+| 允许来源 | 可直接执行的要求 |
+| --- | --- |
+| 发布 tgz | `H:\tokenUSTC-release\nmr-0.1.0-preview.4-r3.tgz`；大小 264,043 字节；SHA-256 `f8676c7fb09c47ead3a5cff848f1d4c051f555112fe44f0c0c73a6fd1f1b9b27` |
+| 干净 worktree | 指定 commit `88bc91d69142edf7724a4d0c43d260fbe008d95b`；安装前 `git status --porcelain` 必须为空；在本 worktree 执行 `npm pack` 生成 tgz，并记录 tgz 的 SHA-256 |
+
+禁止项：
+
+- 禁止 `npm link`、junction、symlink 指向 `H:\tokenUSTC\ibm-lab-nmr` 或其他主工作区的未跟踪副本。
+- 禁止 `package.json` 使用 `file:../ibm-lab-nmr`、`file:H:\tokenUSTC\...` 这类工作区依赖；`file:` 只允许指向已经生成并记录哈希的 tgz。
+- 禁止在 `H:\tokenUSTC` 主工作区直接 `npm pack` / `npm install` 做本验收冒烟。
+- 禁止使用未核对 commit 的 worktree 或本地旧 `main`（`d688407`，仍是 preview.3）作为包源。
+
+安装后自检（必须记录输出；任一不符即卸载重装并记 BLOCKED）：
+
+```powershell
+node -p "require('./node_modules/@ibm-lab/nmr/package.json').version"
+node -p "require('./node_modules/@ibm-lab/nmr/package.json').peerDependencies['dsh-lab-agent']"
+(Get-Item .\node_modules\@ibm-lab\nmr).LinkType
+Resolve-Path .\node_modules\@ibm-lab\nmr
+```
+
+| 自检项 | 通过值 |
+| --- | --- |
+| 已安装版本 | 精确为 `0.1.0` |
+| 母包 peer | 精确为 `>=0.10.0-preview.1 <0.11.0`，不是 preview.3 |
+| 链接类型 | `LinkType` 为空；出现 `Junction` / `SymbolicLink` 即视为指向工作区，FAIL |
+| 安装路径 | `Resolve-Path` 落在本次冒烟目录，不能是 `H:\tokenUSTC\...` |
+| 锁文件来源 | `package-lock.json` 的 `node_modules/@ibm-lab/nmr.resolved` 必须是 r3 tgz 或本次干净 worktree 生成的 tgz |
+| 载荷 | `node_modules/@ibm-lab/nmr/vendor/mnova-mcp/src/mnova_mcp/runner.py` 存在（r3 物化文件共 18 个） |
+
+背景：2026-12-06 Origin 误读了 `H:\tokenUSTC` 中**未跟踪**的 `ibm-lab-nmr/`（该副本 HEAD 在 `feat/reagents-c4-c7-onboarding`，peer 仍为 preview.3）；`origin/main` 与 r3 均为 `>=0.10.0-preview.1 <0.11.0`。该未跟踪目录保留不动，等待用户处置；验收不得读取。
 
 执行前先填写下表；未记录环境的“通过”不算通过。
 
