@@ -2,6 +2,10 @@ import {defineTool} from '@deepseek-ai/dsh-tools';
 import {resolveToolProjectId} from './project-context.js';
 import {cleanJson} from '../src/json-boundary.js';
 
+export const name = 'lab-plotting-tools';
+
+export const inject = ['tools', 'labPlotRecords', 'ibmCore'];
+
 export function registerPlotEditorTools(ctx){
  for(const editing of [false,true])ctx.tools.register(defineTool({
   name:editing?'lab_plot_editor_apply':'lab_plot_editor_state',
@@ -45,3 +49,9 @@ export function registerPlotEditorTools(ctx){
   }
  }));
 }
+
+export function apply(ctx){
+ registerPlotEditorTools(ctx);
+}
+
+export default { name, inject, apply };

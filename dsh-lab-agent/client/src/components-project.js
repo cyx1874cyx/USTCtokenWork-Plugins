@@ -10,9 +10,14 @@ import { projectPanelFor, subscribeProjectPanels } from "./panel-registry.js";
 import { usePluginSwitches } from "./plugin-switch-hook.js";
 import { isPluginEnabled } from "./plugin-switches.js";
 
+function PlottingUnavailable() {
+ return h("div", { className: "ib-empty", role: "status" }, "科研绘图插件尚未就绪，请安装或启用 @ibm-lab/plotting。");
+}
+
 export function Project({ call, project, onBack, onDelete, onStartChat, activeTab: controlledTab, workbench = false, plottingHeaderTarget = null, literatureHeaderTarget = null, onHideChat = null, onShowChat = null }) {
  usePluginSwitches();
  const literaturePanel = useSyncExternalStore(subscribeProjectPanels, () => projectPanelFor("literature"));
+ const plottingPanel = useSyncExternalStore(subscribeProjectPanels, () => projectPanelFor("plotting"));
  useEffect(() => { setDesktopProject(project.id); return () => setDesktopProject(null); }, [project.id]);
 			const [state, setState] = useState({ loading: true, data: null, error: "" });
 			const [tab, setTab] = useProjectViewValue(project.id, 'active-tab', 'literature');
@@ -110,7 +115,7 @@ export function Project({ call, project, onBack, onDelete, onStartChat, activeTa
 				// 不再外包 ib-board 大框与重复标题：内容区直接就是分组标题 + 条目列表。
 				activeTab === "literature" || (workbench && available.literature && visitedTabs.literature) ? h("div", { className: "ib-tab-panel", hidden: activeTab !== "literature" }, literaturePanel ? h(literaturePanel.render, { key: data.project.id, projectId: data.project.id, active: activeTab === "literature", searchRevision: data.revision, call, notify: setToast, onRequestArtifact: startTaskChat, onStartSearchChat: (prompt, autoSubmit, searchIdentity) => startTaskChat(prompt, autoSubmit, undefined, undefined, undefined, searchIdentity), onOpenConversation:openEntryConversation, onStartReviewChat: (reviewId, prompt, autoSubmit = false) => onStartChat(data.project, { entryIdentity: { kind: "review", reviewId }, prompt, autoSubmit, entryOpenOnly: !prompt, preserveDraft: true }), onChanged: load, headerTarget: literatureHeaderTarget, onHideChat, onShowChat }) : h("div", { className: "ib-empty", role: "status" }, "文献插件尚未就绪。")) : null,
 				activeTab === "characterization" || (workbench && available.characterization && visitedTabs.characterization) ? h("div", { className: "ib-tab-panel", hidden: activeTab !== "characterization" }, h(projectPanelFor('characterization')?.render ?? CharacterizationPanel, { key: `${data.project.id}:nmr`, projectId: data.project.id, call, taskKind: 'nmr', nmrRows: characterization.nmr || [], onOpenConversation:openEntryConversation, onSubmitTask: (prompt, identity) => startTaskChat(prompt, true, undefined, identity) })) : null,
-				activeTab === "plotting" || (workbench && available.plotting && visitedTabs.plotting) ? h("div", { className: "ib-tab-panel", hidden: activeTab !== "plotting" }, h(projectPanelFor('plotting')?.render ?? CharacterizationPanel, { key: `${data.project.id}:plot`, projectId: data.project.id, call, taskKind: 'plot', headerTarget:plottingHeaderTarget, onOpenConversation:openEntryConversation, onRefineConversation: (row,options={}) => onStartChat(data.project,{entryIdentity:{kind:'plot',recordId:row.id},autoSubmit:true,preserveDraft:true,prompt:options.prompt||`请查看当前绑定的绘图条目（条目 ID：${row.id}）的 Origin 图片，说明当前图的情况并询问我希望如何修改。需要修改时使用绘图编辑工具，不要修改其他条目。`}) })) : null,
+				activeTab === "plotting" || (workbench && available.plotting && visitedTabs.plotting) ? h("div", { className: "ib-tab-panel", hidden: activeTab !== "plotting" }, h(plottingPanel?.render ?? PlottingUnavailable, { key: `${data.project.id}:plot`, projectId: data.project.id, call, taskKind: 'plot', headerTarget:plottingHeaderTarget, onOpenConversation:openEntryConversation, onRefineConversation: (row,options={}) => onStartChat(data.project,{entryIdentity:{kind:'plot',recordId:row.id},autoSubmit:true,preserveDraft:true,prompt:options.prompt||`请查看当前绑定的绘图条目（条目 ID：${row.id}）的 Origin 图片，说明当前图的情况并询问我希望如何修改。需要修改时使用绘图编辑工具，不要修改其他条目。`}) })) : null,
 				!activeTab ? h("div", { className: "ib-empty" }, "科研功能尚未启用，您仍可查看和更新核心记忆。") : null,
                 toast ? h("div", { className: "ib-toast", role: "status", "aria-live": "polite" }, toast) : null
 			);

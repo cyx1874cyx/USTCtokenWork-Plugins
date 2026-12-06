@@ -247,7 +247,7 @@ test("plotQueue 在任务开始/成功/失败时写入稳定进度快照", async
 	assert.equal(failed.error, "数据表损坏");
 });
 
-test("后端暴露进度查询与 E4 启动诊断方法，Cordis 仍为空", async () => {
+test("后端暴露进度查询与 E4 启动诊断方法，Cordis 已挂载绘图入口", async () => {
 	const { plotWorkspaceMethods } = await import("../lib/plot-workspace.js");
 	assert.equal(typeof plotWorkspaceMethods.plotProgress, "function");
 	assert.equal(typeof plotWorkspaceMethods.plotOriginDiagnostics, "function");
@@ -258,5 +258,13 @@ test("后端暴露进度查询与 E4 启动诊断方法，Cordis 仍为空", asy
 	assert.match(text, /progress\?\.done\('compose'/);
 	assert.match(source("lib/plot-records.js"), /plotProgressState/);
 	assert.match(source("lib/plot-layouts.js"), /action:'layout'/);
-	assert.doesNotMatch(source("cordis.patch.yml"), /plot-progress|plot-runtime-progress|plotting-tool/);
+	const patch = source("cordis.patch.yml");
+	assert.match(patch, /plot-records/);
+	assert.match(patch, /plotting-tool|@ibm-lab\/plotting\/tools/);
+	assert.doesNotMatch(patch, /origin-mcp/);
+});
+
+test("绘图面板 characterization_list 失败时降级为空列表", () => {
+	const text = source("client/src/components-plotting.js");
+	assert.match(text, /characterization_list[\s\S]{0,80}\.catch\(\(\)\s*=>\s*\(\{\s*tasks:\s*\[\]\s*\}\)\)/);
 });
