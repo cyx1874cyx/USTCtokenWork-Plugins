@@ -367,4 +367,6 @@ test('release workflow 提供子集输入与无副作用 dry_run 闸门', () => 
   assert.match(workflow, /if:\s*\$\{\{\s*!inputs\.dry_run\s*\}\}/);
   assert.match(workflow, /!inputs\.dry_run && \(github\.ref_type == 'tag' \|\| inputs\.publish\)/);
   assert.match(workflow, /selectedSubplugins=/);
+  assert.match(workflow, /explicitSubpluginIds\.length > 0 && SUBPLUGIN_REGISTRY\[target\]/);
+  assert.match(workflow, /refType === 'tag' && explicitSubpluginIds\.length > 0/);
 });

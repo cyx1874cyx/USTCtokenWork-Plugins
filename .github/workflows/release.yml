@@ -105,6 +105,12 @@ jobs:
           }
           const byId = new Map(localSubplugins.map((item) => [item.id, item]));
           const explicitSubpluginIds = parseSubpluginIds(process.env.SUBPLUGINS_INPUT || '');
+          if (refType === 'tag' && explicitSubpluginIds.length > 0) {
+            throw new Error('标签触发不支持 subplugins 输入，请使用 workflow_dispatch 且不指定 tag');
+          }
+          if (refType !== 'tag' && explicitSubpluginIds.length > 0 && SUBPLUGIN_REGISTRY[target]) {
+            throw new Error(`subplugins 与 target=${target} 冲突，请改用 target=mother 或 target=all`);
+          }
           const explicitSubplugins = explicitSubpluginIds.map((id) => {
             const item = byId.get(id);
             if (!item) throw new Error(`仓库中不存在子插件目录 ${SUBPLUGIN_REGISTRY[id].dir}`);
