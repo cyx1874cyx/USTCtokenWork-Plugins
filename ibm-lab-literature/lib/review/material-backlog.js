@@ -13,7 +13,7 @@
 
 import { createReviewGap, ReviewError, reviewStage } from "./contracts.js";
 import { bumpRevision } from "./store.js";
-import { affectedWaitingWorkPackages, downloadListRows } from "./materials.js";
+import { affectedWaitingWorkPackages, downloadListRows, isMaterialFullyReady, normalizeMaterialRequirement } from "./materials.js";
 
 const DEFAULT_SKIP_REASON = "全文暂不可得，采用摘要级证据继续写作";
 
@@ -119,6 +119,10 @@ export function buildMaterialBacklog(raw, projectId, { reviewId = null } = {}) {
 	};
 }
 
+function paperLink(raw, reviewId, paperId) {
+	return Object.values(raw.paperLinks ?? {}).find((link) => link.reviewId === reviewId && link.paperId === paperId) ?? null;
+}
+
 function isPoolPaper(raw, reviewId, paperId) {
 	const paper = raw.papers?.[paperId];
 	if (!paper) return null;
@@ -169,6 +173,7 @@ export const reviewMaterialBacklogMethods = {
 			const diskReview = this.requireReview(raw, reviewId);
 			const status = skip ? "skipped" : "unavailable";
 			const skippedPaperIds = [];
+			const alreadyReadyPaperIds = [];
 			const readyWorkPackageIds = [];
 			const gapIds = [];
 			const missingPaperIds = [];
@@ -176,6 +181,11 @@ export const reviewMaterialBacklogMethods = {
 				const paper = isPoolPaper(raw, reviewId, paperId);
 				if (!paper) { missingPaperIds.push(paperId); continue; }
 				const previous = paper.material && typeof paper.material === "object" ? paper.material : {};
+				// 已经拿到全文的论文不能被降级覆盖；前端清单也不会列出它们。
+				if (isMaterialFullyReady(previous, normalizeMaterialRequirement(paperLink(raw, reviewId, paperId)?.materialRequirement))) {
+					alreadyReadyPaperIds.push(paperId);
+					continue;
+				}
 				paper.material = {
 					...previous,
 					status,
@@ -227,6 +237,7 @@ export const reviewMaterialBacklogMethods = {
 				reviewId,
 				status,
 				skippedPaperIds,
+				alreadyReadyPaperIds,
 				missingPaperIds,
 				readyWorkPackageIds: [...new Set(readyWorkPackageIds)],
 				gapIds,

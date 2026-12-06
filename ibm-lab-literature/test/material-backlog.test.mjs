@@ -24,6 +24,8 @@ function fixture() {
 	const p1 = paper({ reviewId: review.id, title: "缺正文 A", doi: "10.1/a", sourceUrl: "https://doi.org/10.1/a" });
 	const p2 = paper({ reviewId: review.id, title: "无法获取 B", doi: "10.1/b" });
 	p2.material = { status: "unavailable", updatedAt: "2026-01-01T00:00:00.000Z" };
+	const p4 = paper({ reviewId: review.id, title: "已有全文 D", doi: "10.1/d" });
+	p4.material = { status: "ready", siStatus: "ready", updatedAt: "2026-01-02T00:00:00.000Z" };
 	const wp = createReviewWorkPackage(review.id, PROJECT, { title: "绪论写作", sectionIds: [section.id] });
 	wp.status = "waiting_material";
 	const other = createReviewTask(PROJECT, { title: "申请书阶段", rawRequest: "主题", stage: "proposal" });
@@ -33,11 +35,12 @@ function fixture() {
 	const raw = {
 		reviews: { [review.id]: review, [other.id]: other, [archived.id]: archived },
 		sections: { [section.id]: section },
-		papers: { [p1.id]: p1, [p2.id]: p2, [p3.id]: p3 },
+		papers: { [p1.id]: p1, [p2.id]: p2, [p3.id]: p3, [p4.id]: p4 },
 		paperLinks: {
 			l1: { id: "l1", reviewId: review.id, paperId: p1.id, selection: "included" },
 			l2: { id: "l2", reviewId: review.id, paperId: p2.id, selection: "priority" },
-			l3: { id: "l3", reviewId: other.id, paperId: p3.id, selection: "included" }
+			l3: { id: "l3", reviewId: other.id, paperId: p3.id, selection: "included" },
+			l4: { id: "l4", reviewId: review.id, paperId: p4.id, selection: "included" }
 		},
 		sectionPaperLinks: {
 			s1: { id: "s1", reviewId: review.id, paperId: p1.id, sectionId: section.id },
@@ -48,7 +51,7 @@ function fixture() {
 		events: [],
 		eventSeq: 0
 	};
-	return { raw, review, other, archived, section, p1, p2, p3, wp };
+	return { raw, review, other, archived, section, p1, p2, p3, p4, wp };
 }
 
 test("buildMaterialBacklog aggregates fulltext reviews and links waiting chapters", () => {
@@ -78,7 +81,7 @@ test("buildMaterialBacklog aggregates fulltext reviews and links waiting chapter
 });
 
 test("reviewBatchSkipMaterials marks papers skipped, opens gaps and wakes waiting chapters", async () => {
-	const { raw, review, p1, p2, wp } = fixture();
+	const { raw, review, p1, p2, p4, wp } = fixture();
 	let scheduled = 0;
 	const service = {
 		...reviewMaterialBacklogMethods,
@@ -103,12 +106,14 @@ test("reviewBatchSkipMaterials marks papers skipped, opens gaps and wakes waitin
 	const result = await service.reviewBatchSkipMaterials({
 		projectId: PROJECT,
 		reviewId: review.id,
-		paperIds: [p1.id, p2.id, "paper-missing"],
+		paperIds: [p1.id, p2.id, p4.id, "paper-missing"],
 		reason: "馆际互借未果",
 		skip: true
 	});
 	assert.deepEqual(result.skippedPaperIds.sort(), [p1.id, p2.id].sort());
+	assert.deepEqual(result.alreadyReadyPaperIds, [p4.id]);
 	assert.deepEqual(result.missingPaperIds, ["paper-missing"]);
+	assert.equal(raw.papers[p4.id].material.status, "ready");
 	assert.deepEqual(result.readyWorkPackageIds, [wp.id]);
 	assert.equal(scheduled, 1);
 	assert.notEqual(review.revision, beforeRevision);
