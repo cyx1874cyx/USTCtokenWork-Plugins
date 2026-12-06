@@ -10,6 +10,7 @@ import {
 	createReviewTask,
 	createReviewWorkPackage
 } from "../lib/review/contracts.js";
+import { isExplicitAbstractFallback, reviewRevisionMethods } from "../lib/review/revisions.js";
 
 const PROJECT = "p1";
 
@@ -78,6 +79,30 @@ test("buildMaterialBacklog aggregates fulltext reviews and links waiting chapter
 	assert.equal(scoped.total, 2);
 	assert.equal(buildMaterialBacklog(raw, PROJECT, { reviewId: "rv-missing" }).total, 0);
 	assert.throws(() => buildMaterialBacklog(raw, ""), /projectId/);
+});
+
+test("explicit abstract fallback allows prose while parse failures still block", async () => {
+	assert.equal(isExplicitAbstractFallback({ status: "skipped" }), true);
+	assert.equal(isExplicitAbstractFallback({ status: "unavailable" }), true);
+	assert.equal(isExplicitAbstractFallback({ status: "parse_failed" }), false);
+	assert.equal(isExplicitAbstractFallback(null), false);
+	const service = {
+		...reviewRevisionMethods,
+		listBundles() { return []; },
+		reviewAdapters() {
+			return { reading: { getMaterial: async () => ({ status: "parse_failed" }), isReadingReportReady: async () => false } };
+		}
+	};
+	const raw = {
+		reviews: { rv: { requirementsVersion: 1 } },
+		papers: {
+			p1: { id: "p1", title: "摘要降级论文", material: { status: "skipped", sourceLevel: "abstract" } },
+			p2: { id: "p2", title: "解析失败论文", material: { status: "parse_failed" } }
+		},
+		evidence: {}
+	};
+	await service._reviewAssertFulltextRead(PROJECT, "rv", raw, [{ paperId: "p1" }]);
+	await assert.rejects(() => service._reviewAssertFulltextRead(PROJECT, "rv", raw, [{ paperId: "p2" }]), /尚未完成全文精读/);
 });
 
 test("reviewBatchSkipMaterials marks papers skipped, opens gaps and wakes waiting chapters", async () => {
