@@ -37,6 +37,23 @@ export const reviewWorkbenchCss = `
 .ib-rw-title{margin:0;font:600 18px/1.3 var(--ib-serif,Georgia,'Microsoft YaHei',serif);flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ib-rw-topbar-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
 
+/* ── 全局章节进度条（B5） ───────────────────────────────────────── */
+.ib-rw-overview{flex:none;display:flex;flex-direction:column;gap:7px;padding:9px 14px;background:var(--ib-panel);border:1px solid var(--ib-line);border-radius:12px}
+.ib-rw-overview-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.ib-rw-overview-head>b{font-weight:600}
+.ib-rw-overview-count{color:var(--ib-soft);font-size:12.5px}
+.ib-rw-overview-chip{padding:1px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--ib-row-alt,#f3f6f8);color:var(--ib-soft);white-space:nowrap}
+.ib-rw-overview-chip[data-tone=run]{background:var(--rw-teal-soft);color:var(--rw-teal-ink)}
+.ib-rw-overview-chip[data-tone=warn]{background:var(--rw-warn-soft);color:var(--rw-warn)}
+.ib-rw-overview-chip[data-tone=danger]{background:var(--rw-danger-soft);color:var(--rw-danger)}
+.ib-rw-overview-stats{margin-left:auto;color:var(--ib-soft);font-size:12.5px}
+.ib-rw-overview-bar{height:8px;border-radius:999px;background:var(--ib-row-alt,#f3f6f8);overflow:hidden}
+.ib-rw-overview-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--rw-teal-line),var(--rw-teal));transition:width .35s}
+.ib-rw-overview-stages{display:flex;gap:6px;flex-wrap:wrap}
+.ib-rw-overview-stage{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:6px;font-size:11.5px;color:var(--ib-soft);background:var(--ib-row-alt,#f3f6f8)}
+.ib-rw-overview-stage[data-empty=true]{opacity:.55}
+.ib-rw-overview-stage b{font-weight:600;color:var(--ib-text)}
+
 /* ── 按钮 / 徽标 ────────────────────────────────────────────────── */
 .ib-rw-btn{height:36px;padding:0 14px;border:1px solid var(--ib-hair);border-radius:9px;background:var(--ib-bg);color:var(--ib-text);font-size:14px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;flex:none}
 .ib-rw-btn:hover:enabled{border-color:var(--rw-teal-line);background:var(--ib-hover)}
@@ -92,7 +109,12 @@ export const reviewWorkbenchCss = `
 .ib-rw-chapter-status{font-size:12px;color:var(--ib-soft);flex:none}
 .ib-rw-chapter-status[data-tone=ok]{color:var(--rw-ok)}
 .ib-rw-chapter-status[data-tone=warn]{color:var(--rw-warn)}
+.ib-rw-chapter-status[data-tone=run]{color:var(--rw-teal-ink)}
 .ib-rw-chapter-status[data-tone=danger]{color:var(--rw-danger)}
+.ib-rw-chapter-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 8px 7px 38px;font-size:11.5px;color:var(--rw-muted)}
+.ib-rw-chapter-flag{padding:0 6px;border-radius:5px;background:var(--ib-row-alt,#f3f6f8);color:var(--ib-soft)}
+.ib-rw-chapter-flag[data-tone=warn]{background:var(--rw-warn-soft);color:var(--rw-warn)}
+.ib-rw-chapter-meta .ib-icon-btn{width:22px;height:22px}
 .ib-rw-children{padding:2px 0 6px 30px;display:flex;flex-direction:column;gap:1px}
 .ib-rw-child{display:flex;align-items:center;gap:8px;border:0;background:none;padding:5px 8px;border-radius:7px;cursor:pointer;color:var(--ib-soft);font-size:13px;text-align:left}
 .ib-rw-child:hover{background:var(--ib-hover);color:var(--ib-text)}

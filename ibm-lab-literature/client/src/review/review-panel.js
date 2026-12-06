@@ -28,7 +28,7 @@ export function ReviewTabCount({ projectId, call }) {
 	return count === null ? null : h('span', null, count);
 }
 
-export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenReadingFolder, onOpenEntryConversation }) {
+export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenReadingFolder, onOpenEntryConversation, onOpenConversation }) {
 	const api = useMemo(() => createReviewApi(call, projectId), [call, projectId]);
 	const [tasks, setTasks] = useState([]);
 	const [listError, setListError] = useState('');
@@ -166,10 +166,6 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 	const submitted = useMemo(() => activeSectionRevisions(snapshot?.revisions ?? []), [snapshot?.revisions]);
 	const sections = useMemo(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
 	const refresh = () => refreshRef.current?.();
-	const openModuleChat = async section => {
-		try { await openSubagentChat({ parentSessionId: section.parentSessionId, childSessionId: section.workerSessionId, mode: 'continuable' }); }
-		catch (error) { notify(reviewErrorMessage(error)); }
-	};
 	const openDirectionChat = async report => {
 		try { await openSubagentChat({ parentSessionId: snapshot?.review?.sessionId, childSessionId: report?.workerSessionId, mode: 'continuable' }); }
 		catch (error) { notify(reviewErrorMessage(error)); }
@@ -218,6 +214,6 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 	return h(ReviewWorkbench, {
 		review: snapshot?.review ?? null, snapshot, sections, submitted, bodies, selectedId,
 		onSelect: select, onBack: back, onTalk: talk, chatBusy, createBusy, api, projectId, notify,
-		onOpenModuleChat: openModuleChat, onOpenReadingFolder, onRefresh: refresh, taskError, onRetry: refresh
+		onOpenConversation, onOpenReadingFolder, onRefresh: refresh, taskError, onRetry: refresh
 	});
 }
