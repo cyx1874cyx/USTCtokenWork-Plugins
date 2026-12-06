@@ -277,6 +277,10 @@ function TaskRow({ task, now, actions }) {
 	const roundText = Number.isInteger(Number(task.meta?.round)) ? `第 ${Number(task.meta.round)} 轮` : "";
 	const expiresAt = task.meta?.expiresAt;
 	const listening = expiresAt && !["succeeded", "failed", "cancelled"].includes(state) ? countdownText(expiresAt, now) : "";
+	const transition = task.meta?.transition;
+	const transitionText = transition?.toStage === "fulltext"
+		? `全文转场：继承 ${transition.stats?.paperCount ?? 0} 篇文献 / ${transition.stats?.mappedReportCount ?? 0} 份方向报告，初始化 ${transition.stats?.workPackageCount ?? 0} 个工作包`
+		: "";
 
 	return h("div", { className: "ib-task-progress-item", "data-state": state, "data-liveness": liveness ?? "unknown" },
 		h("div", { className: "ib-task-progress-row" },
@@ -291,6 +295,7 @@ function TaskRow({ task, now, actions }) {
 			summary ? h("span", null, summary) : null,
 			batchText ? h("span", null, batchText) : null,
 			roundText ? h("span", null, roundText) : null,
+			transitionText ? h("span", { title: "申请书定稿 → 全文写作转场" }, transitionText) : null,
 			listening ? h("span", { title: "文献浏览器监听剩余时间" }, `监听 ${listening}`) : null,
 			state === "running" && !stalled && progressAge > 5000 ? h("span", { title: "最近一次真实进展" }, `${relativeAge(progressAge)}有进展`) : null
 		),

@@ -15,7 +15,7 @@ export const REVIEW_REMOTE_METHOD_NAMES = Object.freeze([
 	"review_bind_session", "review_update_requirements", "review_requirements_history",
 	"review_get_outline", "review_update_outline", "review_plan_work_packages",
 	"review_list_work_packages", "review_update_work_package", "review_delete_work_package",
-	"review_start", "review_pause", "review_resume", "review_cancel", "review_retry_step",
+	"review_start", "review_pause", "review_resume", "review_cancel", "review_retry_step", "review_start_fulltext",
 	"review_link_search", "review_link_paper", "review_list_papers", "review_set_paper_selection",
 	"review_refresh_annotations",
 	"review_undo_search_round", "review_delete_search_task", "review_export_paper_list",

@@ -33,6 +33,7 @@ import { reviewProposalSynthesisMethods } from "./proposal-synthesis.js";
 import { reviewProposalExportMethods } from "./proposal-export.js";
 import { reviewProposalValidateMethods } from "./proposal-validate.js";
 import { reviewSkeletonMethods } from "./skeleton.js";
+import { reviewFulltextTransitionMethods } from "./fulltext-transition.js";
 
 export const reviewBaseMethods = {
 	/** 懒加载每课题存储；测试可经 reviewUseTestAdapters 注入替身。 */
@@ -99,7 +100,8 @@ export const reviewMethods = {
 	...reviewProposalSynthesisMethods,
 	...reviewProposalExportMethods,
 	...reviewProposalValidateMethods,
-	...reviewSkeletonMethods
+	...reviewSkeletonMethods,
+	...reviewFulltextTransitionMethods
 };
 
 export { ReviewStore } from "./store.js";
@@ -113,4 +115,5 @@ export { normalizeReportContent } from "./proposal-reports.js";
 export { normalizeProposalContent } from "./proposal-export.js";
 export { normalizeProposalTemplate, countWords, DEFAULT_FORBIDDEN_LABELS } from "dsh-lab-agent/proposal-template";
 export { assertWorkPackageGranularity } from "./outline.js";
+export { normalizeFulltextConfig, buildFulltextWorkPackageSpecs, planFulltextMapping, languagePlanLabel, FULLTEXT_TRANSITION_STEPS } from "./fulltext-transition.js";
 export { serializeProposalMarkdown, formatProposalBibliographyEntry, proposalLabels, PROPOSAL_LABELS } from "./export.js";

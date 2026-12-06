@@ -68,7 +68,8 @@ export const REVIEW_EVENT_TYPES = Object.freeze([
 	"section.revision_created", "review.paused", "review.resumed", "review.completed", "export.finished",
 	"work_package.updated", "work_package.deleted", "search.round_undone", "search.task_deleted",
 	"direction_report.submitted", "direction_report.deleted", "proposal.updated", "proposal.state_changed",
-	"proposal.supplement_approved", "proposal.docx_attached", "worker.salvaged", "skeleton.changed"
+	"proposal.supplement_approved", "proposal.docx_attached", "worker.salvaged", "skeleton.changed",
+	"review.stage_changed"
 ]);
 
 /** 通用科研默认需求；不默认限定学科。用户当前课题与明确指令优先。 */
@@ -166,6 +167,9 @@ export function createReviewTask(projectId, { title, rawRequest, requirements, s
 		// 模板库后续改版不影响本任务已确认大纲；不接入版式校验/导出。
 		skeletonRef: null,
 		skeletonSnapshot: null,
+		// 申请书定稿 → 全文写作转场：配置与继承映射摘要（review-store 持久化）。
+		fulltextConfig: null,
+		fulltextTransition: null,
 		archived: false,
 		requirementHistory: []
 	});
