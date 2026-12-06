@@ -56,6 +56,13 @@ const PHASES = Object.freeze({
 		Object.freeze({ key: "open", label: "打开出版社" }),
 		Object.freeze({ key: "download", label: "下载 PDF" }),
 		Object.freeze({ key: "archive", label: "完成" })
+	]),
+	"fulltext-transition": Object.freeze([
+		Object.freeze({ key: "config", label: "保存写作配置" }),
+		Object.freeze({ key: "papers", label: "继承文献池" }),
+		Object.freeze({ key: "reports", label: "映射方向报告" }),
+		Object.freeze({ key: "outline", label: "继承章节骨架" }),
+		Object.freeze({ key: "work-packages", label: "初始化全文工作包" })
 	])
 });
 

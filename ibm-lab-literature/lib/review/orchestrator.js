@@ -682,6 +682,13 @@ export const reviewOrchestratorMethods = {
 				.filter(row => row.reviewId === reviewId && row.workPackageId === wp.id)
 				.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id))[0] ?? null
 			: null;
+		// 全文阶段继承申请书方向的已提交调研报告（按章节交集），供写作子智能体复用主题、进展与关键文献用途。
+		const inheritedDirectionReports = stage === "fulltext"
+			? Object.values(raw.directionReports ?? {})
+				.filter(row => row.reviewId === reviewId && row.status === "submitted"
+					&& (row.sectionIds ?? []).some(id => sectionSet.has(id)))
+				.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id))
+			: [];
 		return {
 			reviewId,
 			stage,
@@ -695,6 +702,7 @@ export const reviewOrchestratorMethods = {
 			gaps,
 			revisions,
 			directionReport,
+			directionReports: inheritedDirectionReports,
 			inputVersion: currentVersion,
 			stale: inputVersion !== undefined && inputVersion !== null && inputVersion !== currentVersion,
 			conventions: workerConventions(review.requirements, stage)
@@ -1064,7 +1072,7 @@ function workerConventions(requirements, stage) {
 	if (stage === "proposal") {
 		return `共同约定：${styleGuideFor(requirements)}\n成果经 lab_review_* 工具提交到领域服务，不直接编辑共享文件。\n本阶段只生成综述申请书，不撰写章节正文、不需要全文 PDF：检索后必须实际阅读题录与摘要（lab_review_list_papers view=full 或 lab_review_get_context 的 papers[].excerpt），据此筛选有效文献（included/priority/excluded）并记录章节用途；缺摘要时用 lab_review_refresh_annotations 补齐。筛选由你完成，无需用户逐篇确认。完成后先 lab_review_save_direction_report 保存、lab_review_submit_direction_report 提交方向调研报告，再 lab_review_submit_work_package（status=succeeded）；绝不设置 waiting_material。\n检索式一律用英文学术术语（中文关键词先翻译再检索；系统会拒绝含中文的检索式）。\n检查点纪律：每完成一批检索或筛选，立即 lab_review_save_direction_report 保存当前报告草稿作为检查点；超时后系统从检查点抢救成果，不会归零，但攒到最后一次性提交会丢失未保存进展。\n停止规则：连续多个工作包超时或补检预算（轮次/墙钟/失败包）触顶时，系统会冻结补检并带缺口定稿；你只需如实报告实际读到的内容与缺口（写入 supplementQuestions），不要为凑数重复检索或捏造文献。`;
 	}
-	return `共同约定：${styleGuideFor(requirements)}\n成果经 lab_review_* 工具提交到领域服务，不直接编辑共享文件。\n正文提交前必须完成所引用论文的全文精读（通用精读报告完成或已提取当前版本全文级证据）；仅凭标题/摘要撰写正文会被系统拒绝。`;
+	return `共同约定：${styleGuideFor(requirements)}\n成果经 lab_review_* 工具提交到领域服务，不直接编辑共享文件。\n正文提交前必须完成所引用论文的全文精读（通用精读报告完成或已提取当前版本全文级证据）；仅凭标题/摘要撰写正文会被系统拒绝。\n写作配置：目标总字数 ${requirements?.targetLength?.value ?? "未指定"}，目标期刊 ${requirements?.targetJournal || "未指定"}，引用格式 ${requirements?.citationFormat || "numeric"}；语言计划见需求卡 languagePlan。\n申请书阶段已提交的方向调研报告随上下文 directionReports 提供（sectionIds 与本章交集），先复用其中的主题、进展与关键文献用途，再补充检索或全文证据，不重复已完成的方向调研。`;
 }
 
 function transitionMessage(transition) {

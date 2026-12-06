@@ -653,12 +653,20 @@ export function projectReview(review, raw, now = Date.now()) {
 	const lastProgressAt = [review.lastProgressAt, review.updatedAt, latestRun?.lastProgressAt, ...runningPackages.map((row) => row.lastProgressAt)]
 		.filter(Boolean)
 		.sort((a, b) => (Date.parse(b) || 0) - (Date.parse(a) || 0))[0];
+	const transition = review.fulltextTransition && typeof review.fulltextTransition === "object"
+		? {
+			state: review.fulltextTransition.state ?? "completed",
+			toStage: review.fulltextTransition.toStage ?? "fulltext",
+			completedAt: review.fulltextTransition.completedAt,
+			...(review.fulltextTransition.stats ? { stats: review.fulltextTransition.stats } : {})
+		}
+		: undefined;
 	return createTaskProgress({
 		id: `review:${review.id}`,
 		kind: "review",
 		projectId: review.projectId,
 		title: review.title || review.id,
-		subtitle: review.stage === "proposal" ? "文献综述 · 申请书" : "文献综述",
+		subtitle: review.stage === "proposal" ? "文献综述 · 申请书" : "文献综述 · 全文写作",
 		state,
 		stage: stage(review.stage === "proposal" ? `proposal:${review.proposalState ?? "researching"}` : `review:${review.phase ?? "planning"}`, stageLabel, successful || undefined, total || undefined),
 		progress: {
@@ -690,7 +698,9 @@ export function projectReview(review, raw, now = Date.now()) {
 			proposalState: review.proposalState,
 			failedWorkPackages: failedPackages.map((row) => ({ id: row.id, title: row.title, status: row.status, error: row.error ?? null })),
 			runningWorkPackages: runningPackages.map((row) => ({ id: row.id, title: row.title, lastProgressAt: row.lastProgressAt ?? null })),
-			subagents: subagentsFromReview(raw, review.id)
+			subagents: subagentsFromReview(raw, review.id),
+			transition,
+			timeline: transition ? phaseTimeline("fulltext-transition", "work-packages", { state: "succeeded" }) : undefined
 		}
 	}, now);
 }
