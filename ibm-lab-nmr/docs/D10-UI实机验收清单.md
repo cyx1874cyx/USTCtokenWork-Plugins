@@ -15,7 +15,22 @@
 | 允许来源 | 可直接执行的要求 |
 | --- | --- |
 | 发布 tgz | `H:\tokenUSTC-release\nmr-0.1.0-preview.4-r3.tgz`；大小 264,043 字节；SHA-256 `f8676c7fb09c47ead3a5cff848f1d4c051f555112fe44f0c0c73a6fd1f1b9b27` |
-| 干净 worktree | 指定 commit `88bc91d69142edf7724a4d0c43d260fbe008d95b`；安装前 `git status --porcelain` 必须为空；在本 worktree 执行 `npm pack` 生成 tgz，并记录 tgz 的 SHA-256 |
+| 干净 worktree | 从 `88bc91d69142edf7724a4d0c43d260fbe008d95b` 新建 detached worktree；初始 `git status --porcelain` 必须为空。按下方命令物化 `vendor/mnova-mcp`、还原 lock 的 `fetchedAt`、确认文件数为 18，再 `npm pack` 并记录 tgz SHA-256 |
+
+干净 worktree 打包命令（PowerShell，按顺序执行；不要在 `H:\tokenUSTC` 内执行）：
+
+```powershell
+git worktree add --detach H:\tokenUSTC-nmr-r3-clean 88bc91d69142edf7724a4d0c43d260fbe008d95b
+Set-Location H:\tokenUSTC-nmr-r3-clean\ibm-lab-nmr
+git status --porcelain   # 必须为空
+npm.cmd ci --legacy-peer-deps
+npm.cmd run vendor:mnova
+git restore --source=HEAD -- vendor/mnova-mcp.lock.json
+git status --porcelain   # 必须为空（vendor/ 被 gitignore）
+(Get-ChildItem -Recurse vendor/mnova-mcp -File).Count   # 必须为 18
+npm.cmd pack
+Get-FileHash *.tgz -Algorithm SHA256
+```
 
 禁止项：
 
