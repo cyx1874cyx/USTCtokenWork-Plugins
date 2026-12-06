@@ -107,7 +107,8 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 			for (const file of selectedFiles) {
 				try {
 					const base64 = await fileToBase64(file);
-					const result = await api.uploadMaterial(review.id, {
+					// 指定行时写入该行所属综述（项目级清单可跨综述）；批量上传仍写当前综述。
+					const result = await api.uploadMaterial(target?.reviewId ?? review.id, {
 						name: file.name,
 						base64,
 						...(target ? { paperId: target.paperId } : {})

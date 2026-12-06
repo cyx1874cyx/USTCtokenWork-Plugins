@@ -48650,7 +48650,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       for (const file of selectedFiles) {
         try {
           const base64 = await fileToBase642(file);
-          const result = await api.uploadMaterial(review.id, {
+          const result = await api.uploadMaterial(target?.reviewId ?? review.id, {
             name: file.name,
             base64,
             ...target ? { paperId: target.paperId } : {}
