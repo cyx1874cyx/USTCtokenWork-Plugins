@@ -15,6 +15,7 @@ import {
 	createReviewTask,
 	createReviewWorkPackage
 } from "../lib/review/contracts.js";
+import { projectReview } from "../lib/progress/projections.js";
 
 const PROJECT = "p1";
 
@@ -188,4 +189,25 @@ test("reviewStartFulltext persists config, maps papers, retires proposal package
 	assert.equal(raw.events.some((event) => event.type === "review.stage_changed"), true);
 	// 重复转场被拒绝。
 	await assert.rejects(() => service.reviewStartFulltext({ projectId: PROJECT, reviewId: review.id, config: {} }), /已进入全文写作/);
+});
+
+test("review progress projection exposes fulltext transition stats and timeline", () => {
+	const review = createReviewTask(PROJECT, { title: "转场综述", rawRequest: "主题", stage: "fulltext" });
+	review.runStatus = "running";
+	review.phase = "planning";
+	review.fulltextTransition = {
+		state: "completed",
+		toStage: "fulltext",
+		completedAt: new Date().toISOString(),
+		stats: { paperCount: 12, mappedReportCount: 3, workPackageCount: 4 }
+	};
+	const wp = createReviewWorkPackage(review.id, PROJECT, { title: "绪论", sectionIds: ["sec-1"] });
+	wp.status = "running";
+	const task = projectReview(review, { workPackages: { [wp.id]: wp }, sections: {}, workerRuns: {} });
+	assert.equal(task.subtitle, "文献综述 · 全文写作");
+	assert.equal(task.meta.transition.stats.paperCount, 12);
+	assert.equal(task.meta.transition.stats.workPackageCount, 4);
+	assert.equal(Array.isArray(task.meta.timeline), true);
+	assert.equal(task.meta.timeline.at(-1).key, "work-packages");
+	assert.equal(task.meta.timeline.every((phase) => phase.status === "done"), true);
 });
