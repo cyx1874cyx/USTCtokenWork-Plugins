@@ -80,4 +80,6 @@ export async function apply(ctx, config = {}) {
 	ctx.plugin(LabNmrAnalysisCompat, config);
 }
 
-export default LabNmrPlugin;
+// DSH 的 unwrapExports 取 `exports.default ?? exports`；默认导出必须是可执行
+// 的 apply，不能是占位类，否则 Cordis 只会 new 一个不注册服务的实例。
+export default apply;

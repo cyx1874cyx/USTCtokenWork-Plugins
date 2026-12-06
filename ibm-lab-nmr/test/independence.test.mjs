@@ -19,11 +19,47 @@ function jsFiles(dir, out = []) {
 
 test("入口可在没有 DSH 宿主/母包运行时的环境中导入", () => {
 	assert.equal(typeof entry.default, "function");
+	assert.equal(entry.default, entry.apply);
 	assert.equal(typeof entry.apply, "function");
 	assert.equal(entry.PLUGIN_VERSION, "0.1.0");
 	assert.equal(entry.SERVICE_NAME, "labNmrTasks");
-	const plugin = new entry.default(undefined, {});
+	const plugin = new entry.LabNmrPlugin(undefined, {});
 	assert.deepEqual(plugin.info(), { id: "nmr", name: "@ibm-lab/nmr", version: "0.1.0" });
+});
+
+/** DSH Loader.prototype.unwrapExports 的选择规则。 */
+function unwrapExports(exports) {
+	if (exports == null) return exports;
+	exports = exports.default ?? exports;
+	if (!exports.__esModule) return exports;
+	return exports.default ?? exports;
+}
+
+test("DSH 默认入口选中可执行 apply，而不是占位类", () => {
+	const picked = unwrapExports(entry);
+	assert.equal(picked, entry.apply);
+	assert.equal(typeof picked, "function");
+	assert.equal(picked.prototype, undefined);
+});
+
+test("选中入口按 Cordis (ctx, config) 形状注册 7 个插件", async () => {
+	const registered = [];
+	const ctx = {
+		plugin(plugin, config) {
+			registered.push({ plugin, config });
+		}
+	};
+	await entry.default(ctx, { marker: "r4" });
+	assert.deepEqual(registered.map(({ plugin }) => plugin.name), [
+		"LabNmrStore",
+		"LabNmrService",
+		"LabNmrProgressService",
+		"LabNmrTasksService",
+		"LabNmrEnvironmentService",
+		"LabNmrCharacterizationCompat",
+		"LabNmrAnalysisCompat"
+	]);
+	for (const { config } of registered) assert.equal(config.marker, "r4");
 });
 
 test("tools 入口声明 D2 服务注入并可独立导入", () => {
