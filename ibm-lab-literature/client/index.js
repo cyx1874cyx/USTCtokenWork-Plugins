@@ -49396,8 +49396,8 @@ function ReviewWorkbench({
       notify(!sessionId ? "该章节尚未绑定子智能体对话" : "科研助手入口暂不可用，请重新打开课题");
       return;
     }
-    await onOpenConversation(sessionId, { kind: "review", reviewId: review?.id ?? null, sectionId: chapter.id }, { reveal: false });
-  }, [notify, onOpenConversation, review?.id]);
+    await onOpenConversation(sessionId, null, { reveal: false });
+  }, [notify, onOpenConversation]);
   const retryChapter = (0, import_react19.useCallback)(async (row) => {
     const workPackageId = row?.workPackage?.id;
     if (!review || !workPackageId || retryBusy) return;

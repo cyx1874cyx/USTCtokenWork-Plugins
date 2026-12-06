@@ -349,9 +349,10 @@ export function ReviewWorkbench({
 			notify(!sessionId ? "该章节尚未绑定子智能体对话" : "科研助手入口暂不可用，请重新打开课题");
 			return;
 		}
-		// 子智能体跳转按需隐藏宿主对话栏，避免打断工作台的三栏布局。
-		await onOpenConversation(sessionId, { kind: "review", reviewId: review?.id ?? null, sectionId: chapter.id }, { reveal: false });
-	}, [notify, onOpenConversation, review?.id]);
+		// 不传综述入口身份：宿主只有 identity 为空时才把第一个参数当 openSessionId，
+		// 否则会解析回综述主会话。子智能体跳转同时隐藏对话栏，保持三栏布局。
+		await onOpenConversation(sessionId, null, { reveal: false });
+	}, [notify, onOpenConversation]);
 
 	const retryChapter = useCallback(async row => {
 		const workPackageId = row?.workPackage?.id;
