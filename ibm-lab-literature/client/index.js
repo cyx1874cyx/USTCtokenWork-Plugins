@@ -48573,6 +48573,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
   const [busy, setBusy] = (0, import_react18.useState)("");
   const [error, setError] = (0, import_react18.useState)("");
   const [dropActive, setDropActive] = (0, import_react18.useState)(false);
+  const [uploadTarget, setUploadTarget] = (0, import_react18.useState)(null);
   const fileInput = (0, import_react18.useRef)(null);
   const load2 = (0, import_react18.useCallback)(async () => {
     try {
@@ -48632,30 +48633,36 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setBusy("");
     }
   }, [api, busy, load2, notify, selectedRows]);
-  const uploadFiles = (0, import_react18.useCallback)(async (files) => {
+  const uploadFiles = (0, import_react18.useCallback)(async (files, target = null) => {
     const list = [...files ?? []].filter((file) => /\.pdf$/i.test(file.name));
     if (busy) return;
     if (list.length === 0) {
       notify("请选择 PDF 文件");
       return;
     }
+    const selectedFiles = target ? list.slice(0, 1) : list;
     setBusy("upload");
     setError("");
     let ok = 0;
     let matched = 0;
     const failures = [];
     try {
-      for (const file of list) {
+      for (const file of selectedFiles) {
         try {
           const base64 = await fileToBase642(file);
-          const result = await api.uploadMaterial(review.id, { name: file.name, base64 });
+          const result = await api.uploadMaterial(review.id, {
+            name: file.name,
+            base64,
+            ...target ? { paperId: target.paperId } : {}
+          });
           ok += 1;
           if (result?.paperId) matched += 1;
+          if (result?.identityConflict) failures.push(`${file.name}：上传成功但题录与该论文不一致，需在「获取文献」中确认关联`);
         } catch (uploadError) {
           failures.push(`${file.name}：${reviewErrorMessage(uploadError)}`);
         }
       }
-      notify(`已上传 ${ok}/${list.length} 个 PDF${matched ? `，自动匹配 ${matched} 篇` : ""}${failures.length ? `；失败 ${failures.length} 个` : ""}`);
+      notify(target ? `已为「${target.title || target.paperId}」上传全文${failures.length ? "；请查看提示" : "，解析完成后自动替换摘要降级"}` : `已上传 ${ok}/${selectedFiles.length} 个 PDF${matched ? `，自动匹配 ${matched} 篇` : ""}${failures.length ? `；失败 ${failures.length} 个` : ""}`);
       if (failures.length) setError(failures.slice(0, 3).join("；"));
       await load2();
       await onRefresh?.();
@@ -48695,6 +48702,55 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
     setDropActive(false);
     void uploadFiles(event.dataTransfer?.files);
   }, [uploadFiles]);
+  const renderItem = (item) => h(
+    "label",
+    { key: item.key, className: "ib-rw-source", style: { display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6, cursor: "pointer" } },
+    h("input", { type: "checkbox", checked: selected.has(item.key), onChange: () => toggle(item.key), style: { marginTop: 4 } }),
+    h(
+      "div",
+      { style: { flex: 1, minWidth: 0 } },
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+        h("b", { style: { fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "52%" }, title: item.title }, item.title || item.paperId),
+        h(StatusChip, { status: item.materialStatus }),
+        item.waitingWorkPackageIds.length ? h("span", { className: "ib-rw-chip", "data-tone": "warn" }, `等待章节 ${item.waitingWorkPackageIds.length}`) : null,
+        item.bundleId ? h("span", { className: "ib-rw-chip", "data-tone": "muted" }, "可浏览器捕获") : null
+      ),
+      h("div", { className: "ib-rw-source-meta", style: { marginTop: 2 } }, [item.journal, item.year, item.doi].filter(Boolean).join(" · ") || "缺少题录信息"),
+      item.sections?.length ? h("div", { className: "ib-rw-source-zh" }, item.sections.map((section) => section.title).filter(Boolean).join(" / ")) : null,
+      item.materialError ? h("div", { className: "ib-rw-source-zh", title: item.materialError }, item.materialError) : null
+    ),
+    h(
+      "div",
+      { style: { display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" } },
+      item.sourceUrl ? h("a", { href: item.sourceUrl, target: "_blank", rel: "noreferrer", className: "ib-rw-link-btn", onClick: (event) => event.stopPropagation() }, "来源") : null,
+      h("button", {
+        type: "button",
+        className: "ib-rw-link-btn",
+        disabled: Boolean(busy),
+        title: "为该论文上传 PDF，覆盖此前的摘要降级",
+        onClick: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setUploadTarget(item);
+          fileInput.current?.click();
+        }
+      }, "上传替换")
+    )
+  );
+  const renderGroup = (group) => h(
+    "section",
+    { key: group.reviewId, style: { marginBottom: 10 } },
+    h(
+      "div",
+      { className: "ib-rp-outline-head", style: { marginTop: 0 } },
+      h("b", null, group.title || group.reviewId),
+      h("span", { className: "ib-rw-pane-sub" }, `${group.total} 篇 · 等待章节 ${group.waitingWorkPackageCount}`),
+      group.reviewId === review.id ? h("span", { className: "ib-rw-chip", "data-tone": "ok" }, "当前综述") : null
+    ),
+    group.items.map(renderItem)
+  );
   return h(
     "div",
     { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "缺失全文批量补全", onClick: (event) => {
@@ -48718,16 +48774,28 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
         "div",
         { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "8px 0" } },
         h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void capture() }, busy === "capture" ? "正在布防…" : "浏览器批量捕获"),
-        h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => fileInput.current?.click() }, busy === "upload" ? "上传中…" : "选择本地 PDF"),
+        h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => {
+          setUploadTarget(null);
+          fileInput.current?.click();
+        } }, busy === "upload" ? "上传中…" : "选择本地 PDF"),
         h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void skipSelected() }, busy === "skip" ? "处理中…" : "摘要降级（继续写作）"),
         h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => void load2() }, "刷新"),
         h("button", { type: "button", className: "ib-rw-mini-btn", disabled: items.length === 0, onClick: toggleAll }, selected.size === items.length ? "取消全选" : "全选")
       ),
-      h("input", { ref: fileInput, type: "file", accept: "application/pdf,.pdf", multiple: true, style: { display: "none" }, onChange: (event) => {
-        const files = event.target.files;
-        event.target.value = "";
-        void uploadFiles(files);
-      } }),
+      h("input", {
+        ref: fileInput,
+        type: "file",
+        accept: "application/pdf,.pdf",
+        multiple: !uploadTarget,
+        style: { display: "none" },
+        onChange: (event) => {
+          const files = event.target.files;
+          const target = uploadTarget;
+          event.target.value = "";
+          setUploadTarget(null);
+          void uploadFiles(files, target);
+        }
+      }),
       h("div", {
         className: "ib-rw-dropzone",
         "data-active": dropActive ? "true" : void 0,
@@ -48737,49 +48805,13 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
         },
         onDragLeave: () => setDropActive(false),
         onDrop,
-        onClick: () => fileInput.current?.click()
+        onClick: () => {
+          setUploadTarget(null);
+          fileInput.current?.click();
+        }
       }, `拖拽 PDF 到这里批量上传（写入当前综述：${review.title || review.id}；按 DOI/题名自动匹配，解析进度见任务面板）`),
       error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-      items.length === 0 ? h("div", { className: "ib-rw-empty" }, backlog ? "当前没有缺失全文的论文，全部章节材料已就绪。" : "正在汇总缺失全文清单…") : h(
-        "div",
-        { className: "ib-rw-links-scroll", style: { maxHeight: "46vh", marginTop: 8 } },
-        groups.map((group) => h(
-          "section",
-          { key: group.reviewId, style: { marginBottom: 10 } },
-          h(
-            "div",
-            { className: "ib-rp-outline-head", style: { marginTop: 0 } },
-            h("b", null, group.title || group.reviewId),
-            h("span", { className: "ib-rw-pane-sub" }, `${group.total} 篇 · 等待章节 ${group.waitingWorkPackageCount}`),
-            group.reviewId === review.id ? h("span", { className: "ib-rw-chip", "data-tone": "ok" }, "当前综述") : null
-          ),
-          group.items.map((item) => h(
-            "label",
-            { key: item.key, className: "ib-rw-source", style: { display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6, cursor: "pointer" } },
-            h("input", { type: "checkbox", checked: selected.has(item.key), onChange: () => toggle(item.key), style: { marginTop: 4 } }),
-            h(
-              "div",
-              { style: { flex: 1, minWidth: 0 } },
-              h(
-                "div",
-                { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
-                h("b", { style: { fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "52%" }, title: item.title }, item.title || item.paperId),
-                h(StatusChip, { status: item.materialStatus }),
-                item.waitingWorkPackageIds.length ? h("span", { className: "ib-rw-chip", "data-tone": "warn" }, `等待章节 ${item.waitingWorkPackageIds.length}`) : null,
-                item.bundleId ? h("span", { className: "ib-rw-chip", "data-tone": "muted" }, "可浏览器捕获") : null
-              ),
-              h(
-                "div",
-                { className: "ib-rw-source-meta", style: { marginTop: 2 } },
-                [item.journal, item.year, item.doi].filter(Boolean).join(" · ") || "缺少题录信息"
-              ),
-              item.sections?.length ? h("div", { className: "ib-rw-source-zh" }, item.sections.map((section) => section.title).filter(Boolean).join(" / ")) : null,
-              item.materialError ? h("div", { className: "ib-rw-source-zh", title: item.materialError }, item.materialError) : null
-            ),
-            item.sourceUrl ? h("a", { href: item.sourceUrl, target: "_blank", rel: "noreferrer", className: "ib-rw-link-btn", onClick: (event) => event.stopPropagation() }, "来源") : null
-          ))
-        ))
-      ),
+      items.length === 0 ? h("div", { className: "ib-rw-empty" }, backlog ? "当前没有缺失全文的论文，全部章节材料已就绪。" : "正在汇总缺失全文清单…") : h("div", { className: "ib-rw-links-scroll", style: { maxHeight: "46vh", marginTop: 8 } }, groups.map(renderGroup)),
       h(
         "div",
         { className: "ib-rw-dialog-actions" },
