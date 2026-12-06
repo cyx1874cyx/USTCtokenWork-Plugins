@@ -23398,7 +23398,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   const fileInput = (0, import_react18.useRef)(null), uploadLock = (0, import_react18.useRef)(false), depth = (0, import_react18.useRef)(0), finalizing = (0, import_react18.useRef)(null), projectRef = (0, import_react18.useRef)(projectId);
   projectRef.current = projectId;
   const refresh = (0, import_react18.useCallback)(async () => {
-    const [plots, tasks] = await Promise.all([call("plot_records_list", { request: { projectId } }), call("characterization_list", { request: { projectId } })]);
+    const [plots, tasks] = await Promise.all([call("plot_records_list", { request: { projectId } }), call("characterization_list", { request: { projectId } }).catch(() => ({ tasks: [] }))]);
     if (projectRef.current !== projectId) return;
     setRows(plots.records || []);
     setLegacy((tasks.tasks || []).filter((row) => row.kind === "plot" && !(plots.records || []).some((item) => item.id === row.id)));

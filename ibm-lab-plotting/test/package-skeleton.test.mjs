@@ -168,11 +168,17 @@ test("Auto Layout Skill 资源随包迁移并与母插件一致", () => {
 	}
 });
 
-test("Cordis patch 只挂空插件，不提前挂业务入口", () => {
+test("Cordis patch 挂载裸包、plot-records 与 tools", () => {
 	const patch = source("./cordis.patch.yml");
-	assert.match(patch, /id:\s*lab-plotting/);
+	assert.match(patch, /id:\s*lab-plotting\b/);
 	assert.match(patch, /name:\s*'@ibm-lab\/plotting'/);
-	assert.doesNotMatch(patch, /plot-records|origin-mcp|plotting-tool/);
+	assert.match(patch, /id:\s*lab-plotting-records\b/);
+	assert.match(patch, /name:\s*'@ibm-lab\/plotting\/plot-records'/);
+	assert.match(patch, /id:\s*lab-plotting-records[\s\S]*?inject:\s*\[storageDomain,\s*ibmCore\]/);
+	assert.match(patch, /id:\s*lab-plotting-tools\b/);
+	assert.match(patch, /name:\s*'@ibm-lab\/plotting\/tools'/);
+	assert.match(patch, /id:\s*lab-plotting-tools[\s\S]*?inject:\s*\[tools,\s*labPlotRecords,\s*ibmCore\]/);
+	assert.doesNotMatch(patch, /origin-mcp/);
 });
 
 test("与发布登记和插件开关保持一致", () => {

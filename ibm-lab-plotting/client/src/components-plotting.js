@@ -77,7 +77,7 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
  const fileInput=useRef(null),uploadLock=useRef(false),depth=useRef(0),finalizing=useRef(null),projectRef=useRef(projectId);
  projectRef.current=projectId;
  const refresh=useCallback(async()=>{
-  const [plots,tasks]=await Promise.all([call('plot_records_list',{request:{projectId}}),call('characterization_list',{request:{projectId}})]);
+  const [plots,tasks]=await Promise.all([call('plot_records_list',{request:{projectId}}),call('characterization_list',{request:{projectId}}).catch(()=>({tasks:[]}))]);
   if(projectRef.current!==projectId)return;
   setRows(plots.records||[]);setLegacy((tasks.tasks||[]).filter(row=>row.kind==='plot'&&!(plots.records||[]).some(item=>item.id===row.id)));setLoading(false);
  },[call,projectId]);

@@ -565,6 +565,8 @@ export class LabRemoteService extends TypertRemoteService {
   return cleanJson({record:await service.update(request.id,request.patch)});
  }
 	async plot_records_remove(request) { return cleanJson({ removed: await this.require("labPlotRecords").remove(request.id) }); }
+	async plot_origin_diagnostics(request) { return cleanJson(await this.require("labPlotRecords").plotOriginDiagnostics(request)); }
+	async plot_workspace_progress(request) { return cleanJson(await this.require("labPlotRecords").plotProgress(request)); }
 
 	/**
 	 * rc.4 review（§5.2）：路线锁定已从通用 Remote/Agent 网关移出——不再提供
@@ -806,6 +808,7 @@ const REMOTE_INITIALIZERS = [
 	...markRemote(LabRemoteService.prototype, "plot_records_list"),
 	...markRemote(LabRemoteService.prototype, "plot_records_bind_session"),
 	...markRemote(LabRemoteService.prototype, "plot_origin_connection"),
+	...markRemote(LabRemoteService.prototype, "plot_origin_diagnostics"),
 	...markRemote(LabRemoteService.prototype, "plot_image_save"),
  ...["plot_layout_create","plot_layout_save","plot_layout_restore"].flatMap(name=>markRemote(LabRemoteService.prototype,name)),
 	...markRemote(LabRemoteService.prototype, "plot_workspace_upload"),
@@ -817,6 +820,7 @@ const REMOTE_INITIALIZERS = [
 	...markRemote(LabRemoteService.prototype, "plot_workspace_refine"),
 	...markRemote(LabRemoteService.prototype, "plot_workspace_discard"),
 	...markRemote(LabRemoteService.prototype, "plot_workspace_restore"),
+	...markRemote(LabRemoteService.prototype, "plot_workspace_progress"),
 	...markRemote(LabRemoteService.prototype, "plot_records_create"),
 	...markRemote(LabRemoteService.prototype, "plot_records_update"),
 	...markRemote(LabRemoteService.prototype, "plot_records_remove"),
