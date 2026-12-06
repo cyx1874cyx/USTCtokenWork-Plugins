@@ -118,12 +118,12 @@
 - 判定依据：`pluginManager.listBundles()` 中 `@ibm-lab/nmr` 的 `installed=true`、`enabled=true`、版本 `0.1.0`；DevTools 中能看到 `@ibm-lab/nmr` 的模块注册；无模块加载错误。
 - 备注：安装失败或 peer 解析失败时记录完整 npm/宿主日志，不要继续后续条目。
 
-### A-02 `registerProjectPanel` 接管 `characterization`，停用可回退 `[A4/A5]`
+### A-02 `registerProjectPanel` 接管 `characterization`，停用/注册失败可区分 `[A4/A5]`
 
 - 前置：A-01 通过；打开一个已有课题。
-- 步骤：进入课题页，打开“核磁解析”；确认面板来自子插件；在设置中停用“核磁解析”后刷新课题页；再重新启用。
-- 期望：启用时只出现一个核磁面板，标题“核磁解析”；停用后不出现空白页，母包内置 characterization 面板回退渲染；重新启用后子插件面板恢复。
-- 判定依据：启用时 DOM 有 `[data-ibm-nmr-mnova-status]`、`aria-label` 含“核磁解析”；停用时该属性消失且旧面板仍有内容；客户端 bundle 中包含 `registerProjectPanel` 与 `id:"characterization"`、`pluginId:"nmr"`。
+- 步骤：进入课题页，打开“核磁解析”；确认面板来自子插件；在设置中软停用“核磁解析”后刷新课题页；再重新启用；如条件允许，单独模拟一次客户端 bundle 注册失败（不实际改代码）。
+- 期望：启用时只出现一个核磁面板，标题“核磁解析”；软停用后课题页不再显示“核磁解析”tab（`components-project.js:89,93` 的 `isPluginEnabled('nmr')` 过滤），不出现空白页；重新启用后子插件面板恢复。若 nmr 仍启用但客户端 bundle 未注册/加载失败，当前会回退母包旧 `CharacterizationPanel`（不是空白页）；A4/A5 若停用母包 `labCharacterization`，应按 D11 改为“未就绪”提示。
+- 判定依据：启用时 DOM 有 `[data-ibm-nmr-mnova-status]`、`aria-label` 含“核磁解析”；软停用后 tab 消失且无该属性；客户端 bundle 中包含 `registerProjectPanel` 与 `id:"characterization"`、`pluginId:"nmr"`；注册失败时记录实际回退/not-ready 行为。
 - 备注：`override:true` 在当前 host 由同 id 替换实现；若出现两个同名面板，直接 FAIL。
 
 ### A-03 `labNmrTasks` 优先路由与兼容服务 `[A4/A5]`
