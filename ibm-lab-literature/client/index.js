@@ -46253,6 +46253,23 @@ var reviewWorkbenchCss = `
 .ib-rw-title{margin:0;font:600 18px/1.3 var(--ib-serif,Georgia,'Microsoft YaHei',serif);flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ib-rw-topbar-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
 
+/* ── 全局章节进度条（B5） ───────────────────────────────────────── */
+.ib-rw-overview{flex:none;display:flex;flex-direction:column;gap:7px;padding:9px 14px;background:var(--ib-panel);border:1px solid var(--ib-line);border-radius:12px}
+.ib-rw-overview-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.ib-rw-overview-head>b{font-weight:600}
+.ib-rw-overview-count{color:var(--ib-soft);font-size:12.5px}
+.ib-rw-overview-chip{padding:1px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--ib-row-alt,#f3f6f8);color:var(--ib-soft);white-space:nowrap}
+.ib-rw-overview-chip[data-tone=run]{background:var(--rw-teal-soft);color:var(--rw-teal-ink)}
+.ib-rw-overview-chip[data-tone=warn]{background:var(--rw-warn-soft);color:var(--rw-warn)}
+.ib-rw-overview-chip[data-tone=danger]{background:var(--rw-danger-soft);color:var(--rw-danger)}
+.ib-rw-overview-stats{margin-left:auto;color:var(--ib-soft);font-size:12.5px}
+.ib-rw-overview-bar{height:8px;border-radius:999px;background:var(--ib-row-alt,#f3f6f8);overflow:hidden}
+.ib-rw-overview-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--rw-teal-line),var(--rw-teal));transition:width .35s}
+.ib-rw-overview-stages{display:flex;gap:6px;flex-wrap:wrap}
+.ib-rw-overview-stage{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:6px;font-size:11.5px;color:var(--ib-soft);background:var(--ib-row-alt,#f3f6f8)}
+.ib-rw-overview-stage[data-empty=true]{opacity:.55}
+.ib-rw-overview-stage b{font-weight:600;color:var(--ib-text)}
+
 /* ── 按钮 / 徽标 ────────────────────────────────────────────────── */
 .ib-rw-btn{height:36px;padding:0 14px;border:1px solid var(--ib-hair);border-radius:9px;background:var(--ib-bg);color:var(--ib-text);font-size:14px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;flex:none}
 .ib-rw-btn:hover:enabled{border-color:var(--rw-teal-line);background:var(--ib-hover)}
@@ -46308,7 +46325,12 @@ var reviewWorkbenchCss = `
 .ib-rw-chapter-status{font-size:12px;color:var(--ib-soft);flex:none}
 .ib-rw-chapter-status[data-tone=ok]{color:var(--rw-ok)}
 .ib-rw-chapter-status[data-tone=warn]{color:var(--rw-warn)}
+.ib-rw-chapter-status[data-tone=run]{color:var(--rw-teal-ink)}
 .ib-rw-chapter-status[data-tone=danger]{color:var(--rw-danger)}
+.ib-rw-chapter-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 8px 7px 38px;font-size:11.5px;color:var(--rw-muted)}
+.ib-rw-chapter-flag{padding:0 6px;border-radius:5px;background:var(--ib-row-alt,#f3f6f8);color:var(--ib-soft)}
+.ib-rw-chapter-flag[data-tone=warn]{background:var(--rw-warn-soft);color:var(--rw-warn)}
+.ib-rw-chapter-meta .ib-icon-btn{width:22px;height:22px}
 .ib-rw-children{padding:2px 0 6px 30px;display:flex;flex-direction:column;gap:1px}
 .ib-rw-child{display:flex;align-items:center;gap:8px;border:0;background:none;padding:5px 8px;border-radius:7px;cursor:pointer;color:var(--ib-soft);font-size:13px;text-align:left}
 .ib-rw-child:hover{background:var(--ib-hover);color:var(--ib-text)}
@@ -48821,6 +48843,103 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
   );
 }
 
+// client/src/review/chapter-progress.js
+var CHAPTER_STAGES = Object.freeze([
+  { key: "search", label: "检索补全", percent: 10 },
+  { key: "reading", label: "精读与证据提取", percent: 35 },
+  { key: "drafting", label: "起草", percent: 65 },
+  { key: "review", label: "审校", percent: 85 },
+  { key: "submitted", label: "已提交", percent: 100 }
+]);
+var CHAPTER_STALL_AFTER_MS = 5 * 60 * 1e3;
+function stageOf(index, extra = {}) {
+  const spec = CHAPTER_STAGES[index] ?? CHAPTER_STAGES[0];
+  return { key: spec.key, label: spec.label, index: CHAPTER_STAGES.indexOf(spec), percent: spec.percent, ...extra };
+}
+function paperIdsOf(row) {
+  return (Array.isArray(row?.sectionIds) ? row.sectionIds : []).filter(Boolean);
+}
+function waitingCountFor(download2, idSet) {
+  return (download2?.items ?? []).filter(
+    (item) => (item.sections ?? []).some((section) => idSet.has(section.id)) || (item.sectionIds ?? []).some((id) => idSet.has(id))
+  ).length;
+}
+function deriveStage({ revision, workPackage, readCount, waitingCount }) {
+  if (revision) {
+    return stageOf(4, revision.stale ? { stale: true, tone: "warn" } : { tone: "ok" });
+  }
+  if (workPackage?.status === "succeeded") return stageOf(3, { tone: "run" });
+  if (workPackage?.status === "running") {
+    return readCount > 0 && waitingCount === 0 ? stageOf(2, { tone: "warn" }) : stageOf(1, { tone: "warn" });
+  }
+  if (workPackage?.status === "waiting_material") return stageOf(1, { tone: "warn" });
+  if (workPackage?.status === "failed" || workPackage?.status === "blocked") {
+    return stageOf(readCount > 0 ? 2 : 0, { tone: "danger", failed: true });
+  }
+  return stageOf(0, { tone: "muted" });
+}
+function buildChapterProgress({ chapters = [], workPackages = [], revisions = /* @__PURE__ */ new Map(), bodies = {}, papers = [], download: download2 = null, now = Date.now(), stallAfterMs = CHAPTER_STALL_AFTER_MS } = {}) {
+  const revisionOf = typeof revisions?.get === "function" ? (id) => revisions.get(id) ?? null : (id) => (revisions ?? []).find((row) => row?.sectionId === id) ?? null;
+  const rows = (chapters ?? []).map((chapter, index) => {
+    const ids = sectionSubtreeIds(chapter);
+    const idSet = new Set(ids);
+    const sectionPapers = (papers ?? []).filter((paper) => paperIdsOf(paper).some((id) => idSet.has(id)));
+    const readPapers = sectionPapers.filter(hasFulltext);
+    const revision = revisionOf(chapter.id);
+    const workPackage = workPackageForSection(workPackages, chapter.id);
+    const body = bodies?.[chapter.id] ?? "";
+    const waitingCount = waitingCountFor(download2, idSet);
+    const stage = deriveStage({ revision, workPackage, readCount: readPapers.length, waitingCount });
+    const lastProgressAt = workPackage?.lastProgressAt ?? workPackage?.updatedAt ?? null;
+    const age = lastProgressAt ? now - Date.parse(lastProgressAt) : null;
+    const stalled = workPackage?.status === "running" && age !== null && Number.isFinite(age) && age > stallAfterMs;
+    const retryable = workPackage?.status === "failed";
+    return {
+      id: chapter.id,
+      number: index + 1,
+      title: chapter.title ?? "",
+      sectionIds: ids,
+      workPackage,
+      revision,
+      stage,
+      stalled,
+      retryable,
+      lastProgressAt,
+      sessionId: chapter.workerSessionId ?? null,
+      readCount: readPapers.length,
+      paperCount: sectionPapers.length,
+      waitingCount,
+      wordCount: countBodyWords(body),
+      citationCount: orderedCitedPaperIds(revision).length,
+      readPaperIds: readPapers.map((paper) => paper.paperId ?? paper.id).filter(Boolean)
+    };
+  });
+  const runningPackages = (workPackages ?? []).filter((wp) => wp.status === "running" && !wp.deleted);
+  const stalledPackages = runningPackages.filter((wp) => {
+    const age = now - Date.parse(wp.lastProgressAt ?? wp.updatedAt ?? 0);
+    return Number.isFinite(age) && age > stallAfterMs;
+  });
+  const stageCounts = Object.fromEntries(CHAPTER_STAGES.map((stage) => [stage.key, 0]));
+  for (const row of rows) stageCounts[row.stage.key] += 1;
+  const readPaperIds = new Set(rows.flatMap((row) => row.readPaperIds));
+  const percent = rows.length === 0 ? 0 : Math.round(rows.reduce((sum, row) => sum + row.stage.percent, 0) / rows.length);
+  return {
+    rows,
+    summary: {
+      chapterCount: rows.length,
+      percent,
+      submittedCount: stageCounts.submitted,
+      stageCounts,
+      concurrency: runningPackages.length,
+      stalledWorkPackageCount: stalledPackages.length,
+      retryableCount: rows.filter((row) => row.retryable).length,
+      readPaperCount: readPaperIds.size,
+      wordCount: rows.reduce((sum, row) => sum + row.wordCount, 0),
+      citationCount: rows.reduce((sum, row) => sum + row.citationCount, 0)
+    }
+  };
+}
+
 // client/src/review/review-workbench.js
 var TONES = { running: "run", waiting_material: "warn", failed: "danger", completed: "ok" };
 var ICON_PATHS2 = {
@@ -48852,6 +48971,34 @@ function Icon2({ name, size = 18 }) {
     "aria-hidden": true
   }, (ICON_PATHS2[name] ?? []).map((d, index) => h("path", { key: index, d })));
 }
+function ChapterProgressPanel({ summary }) {
+  if (!summary?.chapterCount) return null;
+  return h(
+    "div",
+    { className: "ib-rw-overview", "aria-label": "章节并发写作进度" },
+    h(
+      "div",
+      { className: "ib-rw-overview-head" },
+      h("b", null, "章节进度"),
+      h("span", { className: "ib-rw-overview-count" }, `${summary.submittedCount}/${summary.chapterCount} 已提交`),
+      h("span", { className: "ib-rw-overview-chip", "data-tone": summary.concurrency ? "run" : "muted" }, `并发子智能体 ${summary.concurrency}`),
+      summary.stalledWorkPackageCount ? h("span", { className: "ib-rw-overview-chip", "data-tone": "warn" }, `疑似超时 ${summary.stalledWorkPackageCount}`) : null,
+      summary.retryableCount ? h("span", { className: "ib-rw-overview-chip", "data-tone": "danger" }, `可重试 ${summary.retryableCount}`) : null,
+      h("span", { className: "ib-rw-overview-stats" }, `已读 ${summary.readPaperCount} 篇 · ${formatWordCount(summary.wordCount)} 字 · ${summary.citationCount} 引用`)
+    ),
+    h(
+      "div",
+      { className: "ib-rw-overview-bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": summary.percent, "aria-label": `章节整体进度 ${summary.percent}%` },
+      h("div", { className: "ib-rw-overview-fill", style: { width: `${summary.percent}%` } })
+    ),
+    h("div", { className: "ib-rw-overview-stages" }, CHAPTER_STAGES.map((stage) => h(
+      "span",
+      { key: stage.key, className: "ib-rw-overview-stage", "data-empty": summary.stageCounts[stage.key] ? void 0 : "true" },
+      h("span", { className: "ib-rw-overview-stage-label" }, stage.label),
+      h("b", null, summary.stageCounts[stage.key] ?? 0)
+    )))
+  );
+}
 function JournalCover2({ journal }) {
   const cover = journalCover(journal);
   return h("div", {
@@ -48863,7 +49010,7 @@ function JournalCover2({ journal }) {
 function StatusChip2({ status }) {
   return h("span", { className: "ib-rw-chip", "data-tone": status.tone }, status.label);
 }
-function OutlineNav({ chapters, bodies, selectedId, expanded, statusOf: statusOf2, onToggle, onSelect, onSelectChild, submittedCount, onOpenArchitecture, skeletonEntry }) {
+function OutlineNav({ chapters, bodies, selectedId, expanded, statusOf: statusOf2, progressOf, onToggle, onSelect, onSelectChild, submittedCount, onOpenArchitecture, skeletonEntry, onOpenConversation, onRetryChapter, retryBusy, notify }) {
   return h(
     "aside",
     { className: "ib-rw-pane ib-rw-outline", "aria-label": "大纲" },
@@ -48879,6 +49026,8 @@ function OutlineNav({ chapters, bodies, selectedId, expanded, statusOf: statusOf
       skeletonEntry ?? null,
       chapters.length === 0 ? h("div", { className: "ib-rw-empty" }, "正在与科研助手明确需求。大纲提交后显示在这里。") : chapters.map((chapter, index) => {
         const status = statusOf2(chapter);
+        const progress = progressOf?.(chapter.id);
+        const stage = progress?.stage;
         const isOpen = expanded.has(chapter.id);
         const children = sectionSubheadings(bodies?.[chapter.id]);
         return h(
@@ -48898,12 +49047,30 @@ function OutlineNav({ chapters, bodies, selectedId, expanded, statusOf: statusOf
             h(
               "button",
               { type: "button", className: "ib-rw-chapter-btn", title: chapter.organizationNote || chapter.goal || "", onClick: () => onSelect(chapter.id) },
-              h("span", { className: "ib-rw-dot", "data-tone": status.dot }),
+              h("span", { className: "ib-rw-dot", "data-tone": stage?.tone ?? status.dot }),
               h("span", { className: "ib-rw-chapter-num" }, String(index + 1).padStart(2, "0")),
               h("span", { className: "ib-rw-chapter-title" }, chapter.title || "未命名章节"),
-              h("span", { className: "ib-rw-chapter-status", "data-tone": status.tone }, status.label)
+              h("span", { className: "ib-rw-chapter-status", "data-tone": stage?.tone ?? status.tone }, stage?.label ?? status.label)
             )
           ),
+          progress ? h(
+            "div",
+            { className: "ib-rw-chapter-meta" },
+            h("span", null, `${progress.readCount}/${progress.paperCount} 篇`),
+            h("span", null, `${formatWordCount(progress.wordCount)} 字`),
+            h("span", null, `${progress.citationCount} 引用`),
+            progress.stage.stale ? h("span", { className: "ib-rw-chapter-flag", "data-tone": "warn" }, "待更新") : null,
+            progress.waitingCount ? h("span", { className: "ib-rw-chapter-flag", "data-tone": "warn" }, `待全文 ${progress.waitingCount}`) : null,
+            progress.stalled ? h("span", { className: "ib-rw-chapter-flag", "data-tone": "warn", title: "超过 5 分钟无进展；系统会从检查点抢救已完成成果" }, "疑似超时") : null,
+            progress.retryable ? h("button", {
+              type: "button",
+              className: "ib-rw-mini-btn",
+              disabled: retryBusy === chapter.id,
+              title: "重试该章节最近的失败步骤",
+              onClick: () => void onRetryChapter(progress)
+            }, retryBusy === chapter.id ? "重试中…" : "重试") : null,
+            h(EntryConversationButton2, { sessionId: progress.sessionId, onOpen: () => onOpenConversation?.(chapter), notify })
+          ) : null,
           isOpen && children.length ? h("div", { className: "ib-rw-children" }, children.map((title, childIndex) => h(
             "button",
             { key: `${chapter.id}-${childIndex}`, type: "button", className: "ib-rw-child", onClick: () => onSelectChild(chapter.id, childIndex) },
@@ -48921,7 +49088,7 @@ function OutlineNav({ chapters, bodies, selectedId, expanded, statusOf: statusOf
     )
   );
 }
-function SubagentCard({ chapter, status, workPackage, readCount, wordCount, onOpenChat, onOpenFolder }) {
+function SubagentCard({ chapter, status, workPackage, readCount, wordCount, onOpenConversation, onOpenFolder, notify }) {
   const summary = workPackage?.objective || chapter.goal || "已整理本章节背景与关键证据";
   return h(
     "div",
@@ -48936,13 +49103,11 @@ function SubagentCard({ chapter, status, workPackage, readCount, wordCount, onOp
         "div",
         { className: "ib-rw-agent-foot" },
         h("span", { className: "ib-rw-agent-meta" }, h(Icon2, { name: "doc", size: 14 }), `已阅读 ${readCount} 篇 · 正文 ${formatWordCount(wordCount)} 字`),
-        h("button", {
-          type: "button",
-          className: "ib-rw-link-btn",
-          disabled: !chapter.workerSessionId,
-          title: chapter.workerSessionId ? "进入科研助手，与该模块子智能体继续对话" : "该章节尚未绑定子智能体对话",
-          onClick: onOpenChat
-        }, "查看对话", h(Icon2, { name: "external", size: 13 }))
+        h(EntryConversationButton2, {
+          sessionId: chapter.workerSessionId,
+          onOpen: () => onOpenConversation(chapter),
+          notify
+        })
       )
     ),
     chapter.folderId ? h("button", { type: "button", className: "ib-rw-folder-link", onClick: onOpenFolder }, h(Icon2, { name: "book", size: 14 }), "打开精读文件夹") : null
@@ -48981,7 +49146,7 @@ function SourceCard({ number, paper, highlighted, cardRef, onOpenOriginal, busy 
     )
   );
 }
-function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCount, sources, waitingCount, highlight, cardRefs, onOpenChat, onOpenFolder, onOpenOriginal, onGetMaterials, onOpenBacklog, busyPaper }) {
+function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCount, sources, waitingCount, highlight, cardRefs, onOpenConversation, onOpenFolder, onOpenOriginal, onGetMaterials, onOpenBacklog, busyPaper, notify }) {
   return h(
     "aside",
     { className: "ib-rw-pane ib-rw-links", "aria-label": "章节关联" },
@@ -48998,7 +49163,7 @@ function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCo
         "section",
         { className: "ib-rw-links-section" },
         h("h3", { className: "ib-rw-links-title" }, "章节子智能体"),
-        h(SubagentCard, { chapter, status, workPackage, readCount, wordCount, onOpenChat, onOpenFolder })
+        h(SubagentCard, { chapter, status, workPackage, readCount, wordCount, onOpenConversation, onOpenFolder, notify })
       ),
       h(
         "section",
@@ -49116,7 +49281,7 @@ function ReviewWorkbench({
   api,
   projectId,
   notify,
-  onOpenModuleChat,
+  onOpenConversation,
   onOpenReadingFolder,
   onRefresh,
   taskError,
@@ -49128,13 +49293,13 @@ function ReviewWorkbench({
   const [pane, setPane] = (0, import_react19.useState)("paper");
   const [focus, setFocus] = (0, import_react19.useState)({ index: null, nonce: 0 });
   const [busyPaper, setBusyPaper] = (0, import_react19.useState)("");
+  const [retryBusy, setRetryBusy] = (0, import_react19.useState)("");
   const cardRefs = (0, import_react19.useRef)({});
   const chapters = snapshot?.outline?.sections ?? [];
   const selectedChapter = chapters.find((chapter) => chapter.id === selectedId) || chapters[0] || null;
   const chapterNum = selectedChapter ? chapters.indexOf(selectedChapter) + 1 : 1;
   const revision = selectedChapter ? submitted.get(selectedChapter.id) : null;
   const workPackage = (0, import_react19.useMemo)(() => workPackageForSection(snapshot?.outline?.workPackages, selectedChapter?.id), [snapshot?.outline?.workPackages, selectedChapter?.id]);
-  const status = sectionWritingStatus({ revision, workPackage });
   const subtreeIds = (0, import_react19.useMemo)(() => sectionSubtreeIds(selectedChapter), [selectedChapter]);
   const numberMap = (0, import_react19.useMemo)(() => citationNumberMap(revision, selectedChapter ? bodies[selectedChapter.id] : ""), [revision, selectedChapter, bodies]);
   const papersById = (0, import_react19.useMemo)(() => Object.fromEntries((snapshot?.papers ?? []).map((paper) => [paper.paperId, paper])), [snapshot?.papers]);
@@ -49149,6 +49314,21 @@ function ReviewWorkbench({
   const waitingItems = (0, import_react19.useMemo)(() => downloadItemsForSections(snapshot?.download, subtreeIds), [snapshot?.download, subtreeIds]);
   const submittedCount = chapters.filter((chapter) => submitted.has(chapter.id)).length;
   const activeCites = (0, import_react19.useMemo)(() => highlight?.numbers ?? /* @__PURE__ */ new Set(), [highlight]);
+  const chapterProgress = buildChapterProgress({
+    chapters,
+    workPackages: snapshot?.outline?.workPackages ?? [],
+    revisions: submitted,
+    bodies,
+    papers: snapshot?.papers ?? [],
+    download: snapshot?.download ?? null,
+    now: Date.now()
+  });
+  const progressById = (0, import_react19.useMemo)(
+    () => new Map(chapterProgress.rows.map((row) => [row.id, row])),
+    [chapterProgress.rows]
+  );
+  const selectedProgress = selectedChapter ? progressById.get(selectedChapter.id) : null;
+  const status = selectedProgress ? { key: selectedProgress.stage.key, label: selectedProgress.stage.label, tone: selectedProgress.stage.tone, dot: selectedProgress.stage.tone } : sectionWritingStatus({ revision, workPackage });
   (0, import_react19.useEffect)(() => {
     if (selectedChapter) setExpanded((old) => old.has(selectedChapter.id) ? old : new Set(old).add(selectedChapter.id));
   }, [selectedChapter?.id]);
@@ -49210,9 +49390,28 @@ function ReviewWorkbench({
       setBusyPaper("");
     }
   }, [projectId, notify]);
-  const openChat = (0, import_react19.useCallback)(() => {
-    if (selectedChapter) onOpenModuleChat(selectedChapter);
-  }, [selectedChapter, onOpenModuleChat]);
+  const openChapterConversation = (0, import_react19.useCallback)(async (chapter) => {
+    const sessionId = chapter?.workerSessionId;
+    if (!sessionId || !onOpenConversation) {
+      notify(!sessionId ? "该章节尚未绑定子智能体对话" : "科研助手入口暂不可用，请重新打开课题");
+      return;
+    }
+    await onOpenConversation(sessionId, { kind: "review", reviewId: review?.id ?? null, sectionId: chapter.id }, { reveal: false });
+  }, [notify, onOpenConversation, review?.id]);
+  const retryChapter = (0, import_react19.useCallback)(async (row) => {
+    const workPackageId = row?.workPackage?.id;
+    if (!review || !workPackageId || retryBusy) return;
+    setRetryBusy(row.id);
+    try {
+      await api.retryStep(review.id, { workPackageId });
+      notify(`已重试章节「${row.title}」的失败步骤；超时包会从检查点继续`);
+      await onRefresh?.();
+    } catch (error) {
+      notify(reviewErrorMessage(error));
+    } finally {
+      setRetryBusy("");
+    }
+  }, [api, notify, onRefresh, review, retryBusy]);
   if (!snapshot) return h("div", { className: "ib-review-root ib-review-wb-root" }, h("div", { className: "ib-rw-loading", role: "status" }, "正在读取综述成果…"));
   return h(
     "div",
@@ -49233,6 +49432,7 @@ function ReviewWorkbench({
       )
     ),
     taskError ? h("div", { className: "ib-rw-error", role: "alert" }, h("span", null, taskError), h("button", { type: "button", className: "ib-rw-btn", "data-small": true, onClick: () => void onRetry() }, "重试")) : null,
+    h(ChapterProgressPanel, { summary: chapterProgress.summary }),
     h(
       "div",
       { className: "ib-rw-paneswitch", role: "tablist", "aria-label": "工作台视图" },
@@ -49248,6 +49448,11 @@ function ReviewWorkbench({
         expanded,
         statusOf: statusOf2,
         submittedCount,
+        progressOf: (id) => progressById.get(id),
+        onOpenConversation: openChapterConversation,
+        onRetryChapter: retryChapter,
+        retryBusy,
+        notify,
         onToggle: toggleExpand,
         onSelect: selectChapter,
         onSelectChild: selectChild,
@@ -49280,11 +49485,12 @@ function ReviewWorkbench({
         highlight,
         cardRefs,
         busyPaper,
-        onOpenChat: openChat,
+        onOpenConversation: openChapterConversation,
         onOpenFolder: () => onOpenReadingFolder?.(selectedChapter.folderId),
         onOpenOriginal: openOriginal,
         onGetMaterials: () => setModal("papers"),
-        onOpenBacklog: () => setModal("backlog")
+        onOpenBacklog: () => setModal("backlog"),
+        notify
       }) : h("aside", { className: "ib-rw-pane ib-rw-links" })
     ),
     modal === "architecture" ? h(
@@ -49353,7 +49559,7 @@ function ReviewTabCount({ projectId, call }) {
   }, [projectId, call]);
   return count === null ? null : h("span", null, count);
 }
-function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenReadingFolder, onOpenEntryConversation }) {
+function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenReadingFolder, onOpenEntryConversation, onOpenConversation }) {
   const api = (0, import_react20.useMemo)(() => createReviewApi(call, projectId), [call, projectId]);
   const [tasks, setTasks] = (0, import_react20.useState)([]);
   const [listError, setListError] = (0, import_react20.useState)("");
@@ -49529,13 +49735,6 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
   const submitted = (0, import_react20.useMemo)(() => activeSectionRevisions(snapshot?.revisions ?? []), [snapshot?.revisions]);
   const sections = (0, import_react20.useMemo)(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
   const refresh = () => refreshRef.current?.();
-  const openModuleChat = async (section) => {
-    try {
-      await openSubagentChat({ parentSessionId: section.parentSessionId, childSessionId: section.workerSessionId, mode: "continuable" });
-    } catch (error) {
-      notify(reviewErrorMessage(error));
-    }
-  };
   const openDirectionChat = async (report) => {
     try {
       await openSubagentChat({ parentSessionId: snapshot?.review?.sessionId, childSessionId: report?.workerSessionId, mode: "continuable" });
@@ -49638,7 +49837,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
     api,
     projectId,
     notify,
-    onOpenModuleChat: openModuleChat,
+    onOpenConversation,
     onOpenReadingFolder,
     onRefresh: refresh,
     taskError,
@@ -52157,7 +52356,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
         ),
         h(TaskProgressTray, { projectId, call, active, notify, maxVisible: 3, onOpenSession: openProgressSession, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask }),
         h("div", { hidden: litTab !== "search" }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onShowChat, onStartSearchChat, onOpenEntryConversation: (task) => openEntryConversation(null, { kind: "search", taskId: task.id }), onOpenReviewEntry: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }) })),
-        litTab === "review" ? h(ReviewPanel, { projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }), onOpenReadingFolder: (folderId) => {
+        litTab === "review" ? h(ReviewPanel, { projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenConversation, onOpenEntryConversation: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }), onOpenReadingFolder: (folderId) => {
           readingInteraction.clear();
           setSelectedFolder(folderId);
           setActiveLitTab("reading");
