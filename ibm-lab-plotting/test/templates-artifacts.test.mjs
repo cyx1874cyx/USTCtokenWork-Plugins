@@ -129,7 +129,7 @@ test("一键定位按桌面、剪贴板、下载顺序降级", async () => {
 	assert.equal(missing.method, "missing");
 });
 
-test("前端输出面板可加载，后端暴露产物索引方法，Cordis 仍为空", async () => {
+test("前端输出面板可加载，后端暴露产物索引方法，Cordis 不重复挂输出面板", async () => {
 	const panel = await import("../client/src/plot-output-panel.js");
 	assert.equal(typeof panel.PlotOutputPanel, "function");
 	const css = await import("../client/src/plot-output.css.js");
@@ -147,5 +147,7 @@ test("前端输出面板可加载，后端暴露产物索引方法，Cordis 仍�
 	assert.equal(result.index.kind, "figure");
 	assert.equal(result.index.current.files.length, 3);
 	assert.match(source("lib/plot-workspace.js"), /buildArtifactIndex/);
-	assert.doesNotMatch(source("cordis.patch.yml"), /plot-output|plot\/presets|plotArtifactIndex/);
+	const patch = source("cordis.patch.yml");
+	assert.match(patch, /plot-records/);
+	assert.doesNotMatch(patch, /plot-output|plot\/presets|plotArtifactIndex|origin-mcp/);
 });

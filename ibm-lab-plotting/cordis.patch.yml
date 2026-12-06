@@ -1,7 +1,15 @@
-# @ibm-lab/plotting 0.1.0 — E3 前端迁移
+# @ibm-lab/plotting 0.1.0 — A4/A5 装配
 #
-# 服务、工具、Origin MCP 与客户端面板已迁入本包，但实际 Cordis 挂载点等 A4/A5 定稿。
-# 本阶段仍只挂空插件，避免与母插件现有绑定重复注册。
+# 裸包行负责客户端模块；plot-records 提供服务，tools 注册绘图工具。
+# Origin MCP 仍由母包 preset 的单行开关控制，不在 bundle patch 中重复挂载。
 - insert:
     - id: lab-plotting
       name: '@ibm-lab/plotting'
+
+    - id: lab-plotting-records
+      name: '@ibm-lab/plotting/plot-records'
+      inject: [storageDomain, ibmCore]
+
+    - id: lab-plotting-tools
+      name: '@ibm-lab/plotting/tools'
+      inject: [tools, labPlotRecords, ibmCore]
