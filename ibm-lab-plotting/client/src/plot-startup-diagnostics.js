@@ -154,18 +154,26 @@ export function PlottingStartupCheck({ call, projectId, load = loadPlotStartupDi
 			h('div', { className: 'ib-plot-startup-body' }, h('strong', null, '正在检查 Origin 与 MCP 环境'), h('p', null, '检测在后台进行，不会启动 Origin，也不会阻塞绘图操作。')));
 	}
 	if (!report) return null;
-	const status = report.status ?? 'unknown';
+	const onlyBundledPythonHint = report.status === 'degraded'
+		&& report.bridge?.state === 'ready'
+		&& report.python?.originMcp === true
+		&& Array.isArray(report.issues)
+		&& report.issues.length > 0
+		&& report.issues.every((item) => item?.code === 'origin_mcp_missing_bundled');
+	const status = onlyBundledPythonHint ? 'ready' : (report.status ?? 'unknown');
 	const label = STATUS_TEXT[status] ?? status;
+	const summary = onlyBundledPythonHint ? 'Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）' : report.summary;
+	const visibleSuggestions = onlyBundledPythonHint ? [] : (report.suggestions ?? []);
 	const details = originLabel(report);
 	return h('div', { className: 'ib-plot-startup-check', 'data-status': status, role: 'status', 'aria-live': 'polite', 'data-plot-guide': guideTarget || undefined },
 		h('span', { className: 'ib-plot-startup-icon', 'aria-hidden': true }, status === 'ready' ? '✓' : status === 'degraded' ? '!' : '×'),
 		h('div', { className: 'ib-plot-startup-body' },
 			h('strong', null, `Origin / MCP：${label}`),
-			h('p', null, report.summary),
+			h('p', null, summary),
 			details ? h('p', null, details) : null,
-			report.suggestions?.length ? h('ul', { className: 'ib-plot-startup-suggestions' }, ...report.suggestions.slice(0, 4).map((text, index) => h('li', { key: `${index}:${text}` }, text))) : null,
+			visibleSuggestions.length ? h('ul', { className: 'ib-plot-startup-suggestions' }, ...visibleSuggestions.slice(0, 4).map((text, index) => h('li', { key: `${index}:${text}` }, text))) : null,
 			h('div', { className: 'ib-plot-startup-actions' },
 				h('button', { type: 'button', className: 'ib-btn', disabled: state.pending, onClick: () => void run({ force: true }) }, state.pending ? '检测中…' : '重新检测'),
 				onOpenDiagnostics ? h('button', { type: 'button', className: 'ib-btn', onClick: onOpenDiagnostics }, '查看诊断与更新') : null,
-				status === 'ready' ? h('button', { type: 'button', className: 'ib-btn', onClick: () => setDismissed(true) }, '收起') : null)));
+				status === 'ready' || status === 'degraded' ? h('button', { type: 'button', className: 'ib-btn', onClick: () => setDismissed(true) }, '收起') : null)));
 }

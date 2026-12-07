@@ -131,13 +131,13 @@ export class LabLiteratureRemoteService extends TypertRemoteService {
 	}
 
 	/** B1：项目级统一任务进度（tasks + revision + 可选增量事件）。 */
-	async literature_task_progress(request = {}) {
-		return cleanJson(await this.tasks().literatureTaskProgress(request));
+	async literature_task_progress(request) {
+		return cleanJson(await this.tasks().literatureTaskProgress(request ?? {}));
 	}
 
 	/** B1：沿用 project watch 模式的长轮询；客户端也可只轮询 literature_task_progress。 */
-	async literature_task_progress_watch(request = {}) {
-		return cleanJson(await this.tasks().literatureTaskProgressWatch(request));
+	async literature_task_progress_watch(request) {
+		return cleanJson(await this.tasks().literatureTaskProgressWatch(request ?? {}));
 	}
 
 	buildPaperFileIndex(tasks, projectId) {

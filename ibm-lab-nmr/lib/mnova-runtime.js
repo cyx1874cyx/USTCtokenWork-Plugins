@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { venvPython } from "dsh-lab-agent/paths";
 import { runMnovaJob } from "./mnova-job.js";
 import { runSyntheticFid } from "./nmr-synthetic-fid.js";
@@ -25,7 +26,17 @@ export const MNOVA_TOOLS = Object.freeze([
 	"mnova_apply_assignments_1d"
 ]);
 
-const MNOVA_IMPORT = "import mnova_mcp, sys; print(sys.executable)";
+const VENDOR_MNOVA_SRC = fileURLToPath(new URL("../vendor/mnova-mcp/src", import.meta.url));
+const VENDOR_MNOVA_RUNNER = join(VENDOR_MNOVA_SRC, "mnova_mcp", "runner.py");
+
+export function mnovaVendorPrefix() {
+	if (!existsSync(VENDOR_MNOVA_RUNNER)) return "";
+	return `import sys; sys.path.insert(0, ${JSON.stringify(VENDOR_MNOVA_SRC)}); `;
+}
+
+function mnovaImportCode() {
+	return `${mnovaVendorPrefix()}import mnova_mcp, sys; from mnova_mcp import runner; print(sys.executable)`;
+}
 const SYNTHETIC_IMPORT = "import sys, numpy, scipy, matplotlib; print(sys.executable)";
 
 function probePython(command, code, { timeoutMs = 20000 } = {}) {
@@ -78,7 +89,7 @@ export async function resolvePythonFor(runtime, code, options = {}) {
 }
 
 export async function resolveMnovaPython(runtime, options = {}) {
-	return resolvePythonFor(runtime, MNOVA_IMPORT, options);
+	return resolvePythonFor(runtime, mnovaImportCode(), options);
 }
 
 export async function resolveSyntheticPython(runtime, options = {}) {

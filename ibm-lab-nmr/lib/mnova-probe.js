@@ -12,21 +12,24 @@ import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildMnovaReport, findMnovaExecutable, inspectMnovaBridgeAsset } from "./mnova-detect.js";
-import { mnovaEnv, resolveMnovaPython } from "./mnova-runtime.js";
+import { mnovaEnv, mnovaVendorPrefix, resolveMnovaPython } from "./mnova-runtime.js";
 import { runMnovaJob } from "./mnova-job.js";
 
-const BRIDGE_DETAIL_CODE = [
-	"import json, sys",
-	"from importlib.metadata import version as package_version",
-	"from mnova_mcp import runner",
-	"try:",
-	"    package = package_version('mnova-mcp')",
-	"except Exception:",
-	"    package = ''",
-	"print(json.dumps({'executable': sys.executable, 'packageVersion': package, 'probeRuntime': hasattr(runner, 'probe_runtime')}))"
-].join("\n");
+function bridgeDetailCode() {
+	return [
+		mnovaVendorPrefix().trim(),
+		"import json, sys",
+		"from importlib.metadata import version as package_version",
+		"from mnova_mcp import runner",
+		"try:",
+		"    package = package_version('mnova-mcp')",
+		"except Exception:",
+		"    package = ''",
+		"print(json.dumps({'executable': sys.executable, 'packageVersion': package, 'probeRuntime': hasattr(runner, 'probe_runtime')}))"
+	].filter(Boolean).join("\n");
+}
 
-export function runPythonJson(command, code = BRIDGE_DETAIL_CODE, timeoutMs = 8000, spawnImpl = spawn) {
+export function runPythonJson(command, code = bridgeDetailCode(), timeoutMs = 8000, spawnImpl = spawn) {
 	return new Promise((resolve) => {
 		const argv = Array.isArray(command) ? command : [command];
 		const child = spawnImpl(argv[0], [...argv.slice(1), "-I", "-c", code], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
@@ -99,7 +102,7 @@ export async function probeMnovaEnvironment({
 
 	let version = null;
 	if (deep && python) {
-		const detail = await runDetail(python.command, BRIDGE_DETAIL_CODE, 8000, spawnImpl);
+		const detail = await runDetail(python.command, bridgeDetailCode(), 8000, spawnImpl);
 		if (detail.ok) {
 			bridge.probeRuntime = detail.value.probeRuntime === true;
 			bridge.python = { ...bridge.python, packageVersion: detail.value.packageVersion || null };

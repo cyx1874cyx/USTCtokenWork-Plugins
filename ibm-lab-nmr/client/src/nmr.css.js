@@ -72,22 +72,25 @@ export const nmrCss=`
 @container(max-width:650px){.ib-overlay .ib-nmr-entry{grid-template-columns:130px minmax(0,1fr);gap:12px}.ib-overlay .ib-nmr-actions{grid-column:2}.ib-overlay .ib-nmr-molecule{grid-row:span 2}}
 @container(max-width:380px){.ib-overlay .ib-nmr-entry{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-actions{grid-column:1}.ib-overlay .ib-nmr-molecule{grid-row:auto}}
 @media(max-width:600px){.ib-overlay .ib-nmr-form .ib-form-grid,.ib-overlay .ib-nmr-input-zones{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-input-pick{min-height:165px}}
-.ib-nmr-mnova-status{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border:1px solid var(--ib-hair);border-radius:10px;background:var(--ib-soft,#f7f9fc)}
+.ib-nmr-mnova-status{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:12px 14px;border:1px solid var(--ib-line,#cbd5e1);border-radius:10px;background:var(--ib-panel,#ffffff);color:var(--ib-text,#172b42)}
+.ib-nmr-mnova-status[data-state=ready]{border-color:color-mix(in srgb,#16a34a 38%,var(--ib-line,#cbd5e1));background:color-mix(in srgb,#16a34a 7%,var(--ib-panel,#ffffff))}
+.ib-nmr-mnova-status[data-state=partial]{border-color:color-mix(in srgb,#d97706 42%,var(--ib-line,#cbd5e1));background:color-mix(in srgb,#d97706 8%,var(--ib-panel,#ffffff))}
+.ib-nmr-mnova-status[data-state=degraded]{border-color:color-mix(in srgb,#dc2626 42%,var(--ib-line,#cbd5e1));background:color-mix(in srgb,#dc2626 7%,var(--ib-panel,#ffffff))}
 .ib-nmr-mnova-dot{width:9px;height:9px;border-radius:50%;background:#94a3b8;margin-top:6px;flex:none}
 .ib-nmr-mnova-status[data-state=ready] .ib-nmr-mnova-dot{background:#16a34a}
 .ib-nmr-mnova-status[data-state=partial] .ib-nmr-mnova-dot{background:#d97706}
 .ib-nmr-mnova-status[data-state=degraded] .ib-nmr-mnova-dot{background:#dc2626}
 .ib-nmr-mnova-status[data-state=loading] .ib-nmr-mnova-dot{background:#2563eb}
-.ib-nmr-mnova-copy{display:flex;flex-direction:column;gap:2px;min-width:200px;flex:1}
-.ib-nmr-mnova-copy b{font-size:13px}
-.ib-nmr-mnova-copy span{font-size:12px;line-height:1.5;color:var(--ib-muted,#64748b)}
+.ib-nmr-mnova-copy{display:flex;flex-direction:column;gap:3px;min-width:200px;flex:1}
+.ib-nmr-mnova-copy b{font-size:13.5px;font-weight:700;color:var(--ib-text,#172b42)}
+.ib-nmr-mnova-copy span{font-size:12.5px;line-height:1.55;color:color-mix(in srgb,var(--ib-text,#172b42) 82%,transparent)}
 .ib-nmr-mnova-status .ib-act{flex:none}
-.ib-nmr-mnova-help{flex-basis:100%;font-size:12px;color:var(--ib-muted,#64748b)}
-.ib-nmr-mnova-help summary{cursor:pointer;color:var(--ib-text,#172b42)}
+.ib-nmr-mnova-help{flex-basis:100%;font-size:12.5px;line-height:1.6;color:color-mix(in srgb,var(--ib-text,#172b42) 86%,transparent)}
+.ib-nmr-mnova-help summary{cursor:pointer;font-weight:600;color:var(--ib-text,#172b42)}
 .ib-nmr-mnova-help ul,.ib-nmr-mnova-help ol{margin:6px 0 0 18px;padding:0}
 .ib-nmr-mnova-help li+li{margin-top:4px}
-.ib-nmr-mnova-help li[data-severity=error]{color:#b91c1c}
-.ib-nmr-mnova-help li[data-severity=warning]{color:#92400e}
+.ib-nmr-mnova-help li[data-severity=error]{color:var(--ib-red,#b91c1c);font-weight:600}
+.ib-nmr-mnova-help li[data-severity=warning]{color:color-mix(in srgb,#b45309 88%,var(--ib-text,#172b42));font-weight:600}
 .ib-overlay .ib-nmr-journal-dialog{width:min(780px,100%)}
 .ib-overlay .ib-nmr-assistant-dialog{width:min(680px,100%)}
 .ib-overlay .ib-nmr-journal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}
@@ -110,7 +113,7 @@ export const nmrCss=`
 .ib-overlay .ib-nmr-onboarding-progress span{height:4px;flex:1;border-radius:999px;background:var(--ib-hair)}
 .ib-overlay .ib-nmr-onboarding-progress span[data-done=true]{background:var(--ib-accent)}
 .ib-overlay .ib-nmr-onboarding-progress span[data-active=true]{background:var(--ib-accent);box-shadow:0 0 0 2px var(--ib-accent-soft)}
-.ib-overlay .ib-nmr-onboarding-step{min-height:210px;padding:16px;border:1px solid var(--ib-hair);border-radius:12px;background:var(--ib-soft,#f7f9fc)}
+.ib-overlay .ib-nmr-onboarding-step{min-height:210px;padding:16px;border:1px solid var(--ib-line,#cbd5e1);border-radius:12px;background:var(--ib-panel,#ffffff);color:var(--ib-text,#172b42)}
 .ib-overlay .ib-nmr-onboarding-step[data-tone=warning]{border-color:#e6c27a;background:#fff9ec}
 .ib-overlay .ib-nmr-onboarding-step[data-tone=ok]{border-color:#b9d9c5;background:#f4fbf6}
 .ib-overlay .ib-nmr-onboarding-step h4{margin:0 0 10px;font-size:19px}
