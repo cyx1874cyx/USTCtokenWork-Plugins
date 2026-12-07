@@ -437,6 +437,7 @@ export const reviewIntegrateMethods = {
 				}
 			});
 			bumpRevision(diskReview);
+			row.inputVersions.reviewRevision = diskReview.revision;
 			return {
 				reviewId, revisionId: row.id, revisionRow: row, suggestions, citationIntegrity,
 				bibliographyCount: assembled.bibliography.length,

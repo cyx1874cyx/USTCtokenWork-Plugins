@@ -217,19 +217,29 @@ test("frontend pure models summarize integration status, suggestions and section
 	const grouped = groupIntegrationSuggestions([{ kind: "section_unwritten", message: "未写" }]);
 	assert.equal(grouped.unwritten.length, 1);
 
-	// 大纲版本变化或章节重命名均触发 stale，避免导出旧标题
+	// 大纲版本变化、章节重命名或综述修订号变化（如证据弃用）均触发 stale
 	const synced = summarizeFulltextIntegration({
-		revisions: [{ ...revisions[3], inputVersions: { sectionRevisionIds: ["r2", "r3"], outlineVersion: 2 }, blocks: [{ sectionId: "s1", sectionTitle: "一" }, { sectionId: "s2", sectionTitle: "二" }] }],
+		revisions: [{ ...revisions[3], inputVersions: { sectionRevisionIds: ["r2", "r3"], outlineVersion: 2, reviewRevision: 10 }, blocks: [{ sectionId: "s1", sectionTitle: "一" }, { sectionId: "s2", sectionTitle: "二" }] }],
 		chapters,
 		submitted,
-		outlineVersion: 2
+		outlineVersion: 2,
+		reviewRevision: 10
 	});
 	assert.equal(synced.stale, false);
+	const evidenceStale = summarizeFulltextIntegration({
+		revisions: [{ ...revisions[3], inputVersions: { sectionRevisionIds: ["r2", "r3"], outlineVersion: 2, reviewRevision: 10 }, blocks: [{ sectionId: "s1", sectionTitle: "一" }, { sectionId: "s2", sectionTitle: "二" }] }],
+		chapters,
+		submitted,
+		outlineVersion: 2,
+		reviewRevision: 11
+	});
+	assert.equal(evidenceStale.stale, true);
 	const outlineStale = summarizeFulltextIntegration({
-		revisions: [{ ...revisions[3], inputVersions: { sectionRevisionIds: ["r2", "r3"], outlineVersion: 2 }, blocks: [{ sectionId: "s1", sectionTitle: "一" }, { sectionId: "s2", sectionTitle: "二" }] }],
+		revisions: [{ ...revisions[3], inputVersions: { sectionRevisionIds: ["r2", "r3"], outlineVersion: 2, reviewRevision: 10 }, blocks: [{ sectionId: "s1", sectionTitle: "一" }, { sectionId: "s2", sectionTitle: "二" }] }],
 		chapters: [{ id: "s1", title: "一（已改名）" }, { id: "s2", title: "二" }],
 		submitted,
-		outlineVersion: 3
+		outlineVersion: 3,
+		reviewRevision: 10
 	});
 	assert.equal(outlineStale.stale, true);
 });
@@ -285,6 +295,12 @@ test("reviewRejectSection reclaims paused running worker runs and aborts them be
 		const snap = await service.reviewStore().snapshot(projectId);
 		assert.equal(snap.workerRuns[activeRun.id].status, "cancelled");
 		assert.equal(snap.steps[activeStep.id].status, "cancelled");
+		assert.equal(snap.workPackages[wp.id].status, "running");
+
+		// 晚到的旧 worker CANCELLED 回调不能取消新派发的替换工作包
+		await service._reviewHandleError(projectId, review.id, activeRun.id, { code: "CANCELLED", message: "late cancel" });
+		const snapAfterLate = await service.reviewStore().snapshot(projectId);
+		assert.equal(snapAfterLate.workPackages[wp.id].status, "running");
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

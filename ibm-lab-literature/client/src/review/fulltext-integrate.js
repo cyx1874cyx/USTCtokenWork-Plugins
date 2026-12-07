@@ -119,9 +119,10 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 			revisions: mergedRevisions,
 			chapters,
 			submitted,
-			outlineVersion: outlineVersion ?? review?.outlineVersion ?? null
+			outlineVersion: outlineVersion ?? review?.outlineVersion ?? null,
+			reviewRevision: latestOutcome?.revision ?? review?.revision ?? null
 		});
-	}, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion]);
+	}, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion, review?.revision]);
 
 	const loadHistory = useCallback(async () => {
 		try {

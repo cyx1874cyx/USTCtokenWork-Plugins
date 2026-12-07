@@ -1049,13 +1049,24 @@ export const reviewOrchestratorMethods = {
 			const run = raw.workerRuns[runId];
 			if (!review || !run) return;
 			const wp = raw.workPackages[run.workPackageId];
-			if (review.runStatus === "cancelled" || code === "CANCELLED") {
+			if (review.runStatus === "cancelled") {
 				if (run.status === "running") { run.status = "cancelled"; run.error = { code: "CANCELLED", message: error?.message ?? "已取消", at: new Date().toISOString() }; touchProgress(run, wp); bumpRevision(run); }
 				if (wp && wp.status === "running") { wp.status = "cancelled"; bumpRevision(wp); }
 				return;
 			}
 			if (["completed"].includes(review.runStatus)) return;
 			if (run.status !== "running") return;
+			if (code === "CANCELLED") {
+				run.status = "cancelled";
+				run.error = { code: "CANCELLED", message: error?.message ?? "已取消", at: new Date().toISOString() };
+				touchProgress(run, wp);
+				bumpRevision(run);
+				if (wp && wp.status === "running" && latestRunOf(raw, wp.id)?.id === run.id) {
+					wp.status = "cancelled";
+					bumpRevision(wp);
+				}
+				return;
+			}
 			if (code === "TIMEOUT") {
 				review.consecutiveTimeouts = (review.consecutiveTimeouts ?? 0) + 1;
 				// 超时抢救：申请书阶段已有持久化成果（提交报告/入池文献）则派生部分报告，不归零。
