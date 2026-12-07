@@ -290,14 +290,18 @@ test("reviewRejectSection reclaims paused running worker runs and aborts them be
 			projectId, reviewId: review.id, sectionId: sec.id, feedback: "暂停后退回重写"
 		});
 		assert.deepEqual(rejected.reclaimedRunIds, [activeRun.id]);
+		assert.equal(rejected.runStatus, "paused");
 		assert.equal(aborted, true);
 		assert.deepEqual(cancelledRuns, [activeRun.id]);
 		const snap = await service.reviewStore().snapshot(projectId);
 		assert.equal(snap.workerRuns[activeRun.id].status, "cancelled");
 		assert.equal(snap.steps[activeStep.id].status, "cancelled");
-		assert.equal(snap.workPackages[wp.id].status, "running");
+		assert.equal(snap.workPackages[wp.id].status, "ready");
 
-		// 晚到的旧 worker CANCELLED 回调不能取消新派发的替换工作包
+		// 恢复综述后调度新运行，且晚到的旧 worker CANCELLED 回调不能取消新派发的替换工作包
+		await service.reviewResume({ projectId, reviewId: review.id });
+		const snapRunning = await service.reviewStore().snapshot(projectId);
+		assert.equal(snapRunning.workPackages[wp.id].status, "running");
 		await service._reviewHandleError(projectId, review.id, activeRun.id, { code: "CANCELLED", message: "late cancel" });
 		const snapAfterLate = await service.reviewStore().snapshot(projectId);
 		assert.equal(snapAfterLate.workPackages[wp.id].status, "running");

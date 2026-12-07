@@ -393,7 +393,7 @@ export const reviewRevisionMethods = {
 				}
 			}
 
-			if (["completed", "failed", "waiting_material", "paused"].includes(review.runStatus)) {
+			if (["completed", "failed", "waiting_material"].includes(review.runStatus)) {
 				review.runStatus = "running";
 				review.phase = "writing";
 				review.blockedReason = null;
