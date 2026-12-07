@@ -50774,7 +50774,8 @@ function literatureTasksFor(tasks, report, bundle) {
 }
 function isTaskNeedsAttention(task) {
   if (!task || typeof task !== "object") return false;
-  return task.state === "waiting" || task.state === "failed" || task.liveness === "stalled";
+  const livenessState = typeof task.liveness === "string" ? task.liveness : task.liveness?.state;
+  return task.state === "waiting" || task.state === "failed" || livenessState === "stalled";
 }
 function literatureAttentionFor(tasks, report, bundle) {
   const matched = literatureTasksFor(tasks, report, bundle).filter(isTaskNeedsAttention);
@@ -52711,7 +52712,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       "section",
       { className: "ib-lit-detail-section", "aria-label": "任务进度" },
       h("div", { className: "ib-lit-detail-section-head" }, h("h4", null, `任务进度（${selectedProgressTasks.length}）`)),
-      h(TaskProgressList, { tasks: selectedProgressTasks, now: progressNow, variant: "detail", onOpenSession: openProgressSession, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask })
+      h(TaskProgressList, { tasks: selectedProgressTasks, now: progressNow, variant: "detail", notify, onOpenSession: openProgressSession, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask })
     ) : null,
     h(
       "div",

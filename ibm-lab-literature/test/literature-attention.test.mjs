@@ -16,7 +16,14 @@ test("literatureTasksFor matches tasks by reportId or bundleId", () => {
 test("literatureAttentionFor flags waiting, stalled and failed items with danger priority", () => {
 	const report = { id: "r1", bundleId: "b1" };
 	const bundle = { id: "b1" };
-	assert.equal(literatureAttentionFor([{ id: "t1", kind: "translation", state: "running", liveness: "alive", refs: { bundleId: "b1" } }], report, bundle), null);
+	assert.equal(literatureAttentionFor([{ id: "t1", kind: "translation", state: "running", liveness: { state: "alive" }, refs: { bundleId: "b1" } }], report, bundle), null);
+
+	const stalled = literatureAttentionFor([
+		{ id: "t0", kind: "translation", state: "running", liveness: { state: "stalled", silentMs: 120000 }, stage: { label: "翻译全文" }, refs: { bundleId: "b1" } }
+	], report, bundle);
+	assert.equal(stalled.tone, "warn");
+	assert.equal(stalled.count, 1);
+	assert.match(stalled.title, /翻译全文/);
 
 	const warn = literatureAttentionFor([
 		{ id: "t1", kind: "reading-report", state: "waiting", waiting: { reason: "等待人工审核" }, refs: { reportId: "r1" } }

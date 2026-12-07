@@ -31,7 +31,8 @@ export function literatureTasksFor(tasks, report, bundle) {
 
 export function isTaskNeedsAttention(task) {
 	if (!task || typeof task !== "object") return false;
-	return task.state === "waiting" || task.state === "failed" || task.liveness === "stalled";
+	const livenessState = typeof task.liveness === "string" ? task.liveness : task.liveness?.state;
+	return task.state === "waiting" || task.state === "failed" || livenessState === "stalled";
 }
 
 export function literatureAttentionFor(tasks, report, bundle) {
