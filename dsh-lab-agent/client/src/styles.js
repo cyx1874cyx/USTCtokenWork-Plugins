@@ -1,10 +1,7 @@
 import { themeCss } from "./theme.js";
 import { redesignCss } from "./redesign.js";
-import {nmrCss} from './nmr.css.js';
 import { workbenchCss } from "./workbench.css.js";
-import {reagentsCss} from './reagents.css.js';
 import {knowledgeCss} from './knowledge.css.js';
-import {plottingCss} from './plotting.css.js';
 import {onboardingCss} from './onboarding.css.js';
 // 内联 CSS（从原 client/index.js 单文件抽离）。
 // 注入时机：factory 执行时调用（与原来一致，避免模块加载时误操作 document）。
@@ -100,9 +97,6 @@ export function injectStyles() {
 		// 自己写下的按钮 / 标签页规格（见 redesign.js 文件头）。
 		css += redesignCss;
 		css += workbenchCss;
-        css += nmrCss;
-        css += plottingCss;
-        css += reagentsCss;
         css += knowledgeCss;
         css += onboardingCss;
 		if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=dsh-lab-agent]") === null) {
