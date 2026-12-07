@@ -8,7 +8,6 @@ import { BRAND_ICON } from './brand-icon.js';
 import { chooseProjectFile, createProjectFile } from './project-file-home.js';
 import { ProjectOverview, CreateProjectModal } from './project-overview.js';
 import { addConversationDrop, isFileDrag } from './workbench-file-drop.js';
-import {ReagentPanel} from './components-reagents.js';
 import {KnowledgePanel} from './components-knowledge.js';
 import {taskEntryIdentity} from './project-task-session.js';
 import {listWorkbenchModules, subscribeWorkbenchModules} from './module-registry.js';
@@ -581,7 +580,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
    h('div', { className: 'ib-wb-content ib-overlay ib-wb-business', hidden: overviewActive || Boolean(activePanel) },
     project ? h('div', { className: 'ib-wb-project-holder' },
      h('div', { className: 'ib-wb-project-seat', hidden: !['literature', 'characterization', 'plotting'].includes(module.id) }, h(Project, { key: project.id, project, call, activeTab: projectTab, workbench: true, plottingHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
-     pluginPanel ? h(pluginPanel.render, { key: pluginPanel.id, ...pluginProps }) : module.id === 'polishing' ? h(PolishingPlaceholder) : module.id==='reagents'?h(ReagentPanel,{call}):null,
+     pluginPanel ? h(pluginPanel.render, { key: pluginPanel.id, ...pluginProps }) : module.id === 'polishing' ? h(PolishingPlaceholder) : module.id==='reagents'?h('div', { className: 'ib-empty', role: 'status' }, '试剂管理插件尚未就绪，请安装或启用 @ibm-lab/reagents。'):null,
      module.id==='knowledge' ? h(KnowledgePanel,{key:project.id,project,call,openChat:openKnowledgeChat,activeSessionId,headerTarget:knowledgeHeaderTarget,conversation:knowledgeActive?renderSlot('main',{}, {entryKey:'conversation'}):null}) : null) : null),
    project && templates ? h(SettingsModal, { title: '模板管理', onClose: () => setTemplates(false) }, h(Templates, { call, onBack: () => setTemplates(false) })) : null,
    project && optionalOpen ? h(OptionalFeatures, { call, onClose: () => setOptionalOpen(false), onAdd: addPluginTool, installingId, onChange: value => { hydratePluginSwitches(value.plugins); setPluginRows(Array.isArray(value.plugins) ? value.plugins : []); setPluginOrder(Array.isArray(value.order) ? value.order : []); setPluginModules(listWorkbenchModules()); } }) : null,
