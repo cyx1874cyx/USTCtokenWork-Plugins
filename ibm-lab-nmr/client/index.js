@@ -2406,14 +2406,14 @@ __export(entry_exports, {
 });
 module.exports = __toCommonJS(entry_exports);
 
-// node_modules/dsh-lab-agent/client/src/h.js
+// ../dsh-lab-agent/client/src/h.js
 var import_react = __toESM(require("react"), 1);
 var h = import_react.default.createElement;
 
-// node_modules/dsh-lab-agent/client/src/project-view-state.js
+// ../dsh-lab-agent/client/src/project-view-state.js
 var import_react2 = require("react");
 
-// node_modules/dsh-lab-agent/client/src/plugin-switches.js
+// ../dsh-lab-agent/client/src/plugin-switches.js
 var STORAGE_KEY = "ibm-lab:plugin-soft";
 function load() {
   try {
@@ -2425,10 +2425,10 @@ function load() {
 }
 var state = load();
 
-// node_modules/dsh-lab-agent/client/src/module-registry.js
+// ../dsh-lab-agent/client/src/module-registry.js
 var REGISTRY_KEY = Symbol.for("ibm.lab.workbench");
 
-// node_modules/dsh-lab-agent/client/src/panel-registry.js
+// ../dsh-lab-agent/client/src/panel-registry.js
 var REGISTRY_KEY2 = Symbol.for("ibm.lab.project-panels");
 function store() {
   const existing = globalThis[REGISTRY_KEY2];
@@ -2453,13 +2453,13 @@ function registerProjectPanel(panel) {
   };
 }
 
-// node_modules/dsh-lab-agent/client/src/mode.js
+// ../dsh-lab-agent/client/src/mode.js
 var STATE_KEY = Symbol.for("ibm.lab:mode-state");
 
-// node_modules/dsh-lab-agent/client/src/components-core.js
+// ../dsh-lab-agent/client/src/components-core.js
 var import_react3 = __toESM(require("react"), 1);
 
-// node_modules/dsh-lab-agent/client/src/constants.js
+// ../dsh-lab-agent/client/src/constants.js
 var KETCHER_URL = "/api/lab-ketcher/index.html";
 var KETCHER_STAGE_LOADING_MS = 25e3;
 var KETCHER_STAGE_EXPORT_MS = 3e4;
@@ -2468,7 +2468,7 @@ var KETCHER_RENDER_PROTOCOL = 1;
 var KETCHER_DEFAULT_THEME = "#ffffff";
 var normName = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
-// node_modules/dsh-lab-agent/client/src/ketcher.js
+// ../dsh-lab-agent/client/src/ketcher.js
 function ketcherCacheKey(smiles, { width = 560, height = 420, theme = KETCHER_DEFAULT_THEME, format = "png", natural = false } = {}) {
   const sizeKey = natural ? "natural" : `${Number(width) || 560}x${Number(height) || 420}`;
   return `v${KETCHER_RENDER_PROTOCOL}|${normName(smiles)}|${sizeKey}|${String(theme ?? KETCHER_DEFAULT_THEME).replace(/\s+/g, "").toLowerCase() || "w"}|${format === "svg" ? "svg" : "png"}`;
@@ -2585,7 +2585,7 @@ function ketcherRenderSmiles(smiles, { width = 560, height = 420, theme = KETCHE
   });
 }
 
-// node_modules/dsh-lab-agent/client/src/desktop-client.js
+// ../dsh-lab-agent/client/src/desktop-client.js
 var key = Symbol.for("ibm.lab.desktop-client");
 function host() {
   return globalThis[key];
@@ -2599,7 +2599,7 @@ async function nativeArtifact(action, input) {
   return await host().call("desktop_artifact", { request: { action, ...input } });
 }
 
-// node_modules/dsh-lab-agent/client/src/components-core.js
+// ../dsh-lab-agent/client/src/components-core.js
 function KetcherEditorModal({ entry, onSave, onCancel }) {
   const iframeRef = (0, import_react3.useRef)(null);
   const [status, setStatus] = (0, import_react3.useState)("loading");
@@ -2673,7 +2673,7 @@ function KetcherEditorModal({ entry, onSave, onCancel }) {
   );
 }
 
-// node_modules/dsh-lab-agent/client/src/components-templates.js
+// ../dsh-lab-agent/client/src/components-templates.js
 var import_react4 = require("react");
 function SpinSvg({ width = 14, height = 14 }) {
   return h(
@@ -2684,12 +2684,12 @@ function SpinSvg({ width = 14, height = 14 }) {
   );
 }
 
-// node_modules/dsh-lab-agent/client/src/reading-action-icons.js
+// ../dsh-lab-agent/client/src/reading-action-icons.js
 var icon = (...children) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, ...children);
 var ReadingNoteSvg = () => icon(h("path", { d: "M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9M7 7h4M7 11h2M7 15h2M13 15l1-4 6-6a1.4 1.4 0 0 1 2 2l-6 6-3 2ZM18 7l2 2" }));
 var ConversationSvg = () => icon(h("path", { d: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-3 2 2-6a8.5 8.5 0 1 1 18-4.5ZM7 10h9M7 14h6" }));
 
-// node_modules/dsh-lab-agent/client/src/entry-conversation.js
+// ../dsh-lab-agent/client/src/entry-conversation.js
 var import_react5 = require("react");
 function EntryConversationButton({ sessionId, onOpen, notify }) {
   const [busy, setBusy] = (0, import_react5.useState)(false), lock = (0, import_react5.useRef)(false);
@@ -2710,7 +2710,7 @@ function EntryConversationButton({ sessionId, onOpen, notify }) {
   return h("button", { className: "ib-icon-btn", "data-kind": "conversation", "data-ready": sessionId ? "true" : "false", "aria-label": "打开科研助手对话", "aria-busy": busy, disabled: busy || !sessionId || !onOpen, title: !sessionId ? "此条目尚未绑定科研助手对话" : busy ? "正在打开对话…" : "打开此条目绑定的科研助手对话", onClick: open }, h(ConversationSvg, null));
 }
 
-// node_modules/dsh-lab-agent/client/src/reading-context-menu.js
+// ../dsh-lab-agent/client/src/reading-context-menu.js
 var import_react6 = require("react");
 var import_react_dom = require("react-dom");
 function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, extraItems, label = "精读条目操作" }) {
@@ -2767,19 +2767,19 @@ function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, e
   ), document.body);
 }
 
-// node_modules/dsh-lab-agent/client/src/reading-interactions.js
+// ../dsh-lab-agent/client/src/reading-interactions.js
 var import_react7 = require("react");
 
-// node_modules/dsh-lab-agent/client/src/reading-link-upload.js
+// ../dsh-lab-agent/client/src/reading-link-upload.js
 var import_react8 = require("react");
 
-// node_modules/dsh-lab-agent/client/src/reader-host.js
+// ../dsh-lab-agent/client/src/reader-host.js
 var HOST_KEY = Symbol.for("ibm.lab.reader-host");
 
-// node_modules/dsh-lab-agent/client/src/subagent-host.js
+// ../dsh-lab-agent/client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
 
-// node_modules/dsh-lab-agent/client/src/file-encoding.js
+// ../dsh-lab-agent/client/src/file-encoding.js
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -2794,7 +2794,7 @@ function fileToBase64(file) {
   });
 }
 
-// node_modules/dsh-lab-agent/client/src/sdk.js
+// ../dsh-lab-agent/client/src/sdk.js
 function injectStyle(id, css) {
   if (typeof document === "undefined" || document.head === void 0) return () => {
   };
@@ -4523,22 +4523,25 @@ var nmrCss = `
 @container(max-width:650px){.ib-overlay .ib-nmr-entry{grid-template-columns:130px minmax(0,1fr);gap:12px}.ib-overlay .ib-nmr-actions{grid-column:2}.ib-overlay .ib-nmr-molecule{grid-row:span 2}}
 @container(max-width:380px){.ib-overlay .ib-nmr-entry{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-actions{grid-column:1}.ib-overlay .ib-nmr-molecule{grid-row:auto}}
 @media(max-width:600px){.ib-overlay .ib-nmr-form .ib-form-grid,.ib-overlay .ib-nmr-input-zones{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-input-pick{min-height:165px}}
-.ib-nmr-mnova-status{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border:1px solid var(--ib-hair);border-radius:10px;background:var(--ib-soft,#f7f9fc)}
+.ib-nmr-mnova-status{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:12px 14px;border:1px solid var(--ib-line,#cbd5e1);border-radius:10px;background:var(--ib-panel,#ffffff);color:var(--ib-text,#172b42)}
+.ib-nmr-mnova-status[data-state=ready]{border-color:color-mix(in srgb,#16a34a 38%,var(--ib-line,#cbd5e1));background:color-mix(in srgb,#16a34a 7%,var(--ib-panel,#ffffff))}
+.ib-nmr-mnova-status[data-state=partial]{border-color:color-mix(in srgb,#d97706 42%,var(--ib-line,#cbd5e1));background:color-mix(in srgb,#d97706 8%,var(--ib-panel,#ffffff))}
+.ib-nmr-mnova-status[data-state=degraded]{border-color:color-mix(in srgb,#dc2626 42%,var(--ib-line,#cbd5e1));background:color-mix(in srgb,#dc2626 7%,var(--ib-panel,#ffffff))}
 .ib-nmr-mnova-dot{width:9px;height:9px;border-radius:50%;background:#94a3b8;margin-top:6px;flex:none}
 .ib-nmr-mnova-status[data-state=ready] .ib-nmr-mnova-dot{background:#16a34a}
 .ib-nmr-mnova-status[data-state=partial] .ib-nmr-mnova-dot{background:#d97706}
 .ib-nmr-mnova-status[data-state=degraded] .ib-nmr-mnova-dot{background:#dc2626}
 .ib-nmr-mnova-status[data-state=loading] .ib-nmr-mnova-dot{background:#2563eb}
-.ib-nmr-mnova-copy{display:flex;flex-direction:column;gap:2px;min-width:200px;flex:1}
-.ib-nmr-mnova-copy b{font-size:13px}
-.ib-nmr-mnova-copy span{font-size:12px;line-height:1.5;color:var(--ib-muted,#64748b)}
+.ib-nmr-mnova-copy{display:flex;flex-direction:column;gap:3px;min-width:200px;flex:1}
+.ib-nmr-mnova-copy b{font-size:13.5px;font-weight:700;color:var(--ib-text,#172b42)}
+.ib-nmr-mnova-copy span{font-size:12.5px;line-height:1.55;color:color-mix(in srgb,var(--ib-text,#172b42) 82%,transparent)}
 .ib-nmr-mnova-status .ib-act{flex:none}
-.ib-nmr-mnova-help{flex-basis:100%;font-size:12px;color:var(--ib-muted,#64748b)}
-.ib-nmr-mnova-help summary{cursor:pointer;color:var(--ib-text,#172b42)}
+.ib-nmr-mnova-help{flex-basis:100%;font-size:12.5px;line-height:1.6;color:color-mix(in srgb,var(--ib-text,#172b42) 86%,transparent)}
+.ib-nmr-mnova-help summary{cursor:pointer;font-weight:600;color:var(--ib-text,#172b42)}
 .ib-nmr-mnova-help ul,.ib-nmr-mnova-help ol{margin:6px 0 0 18px;padding:0}
 .ib-nmr-mnova-help li+li{margin-top:4px}
-.ib-nmr-mnova-help li[data-severity=error]{color:#b91c1c}
-.ib-nmr-mnova-help li[data-severity=warning]{color:#92400e}
+.ib-nmr-mnova-help li[data-severity=error]{color:var(--ib-red,#b91c1c);font-weight:600}
+.ib-nmr-mnova-help li[data-severity=warning]{color:color-mix(in srgb,#b45309 88%,var(--ib-text,#172b42));font-weight:600}
 .ib-overlay .ib-nmr-journal-dialog{width:min(780px,100%)}
 .ib-overlay .ib-nmr-assistant-dialog{width:min(680px,100%)}
 .ib-overlay .ib-nmr-journal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}
@@ -4561,7 +4564,7 @@ var nmrCss = `
 .ib-overlay .ib-nmr-onboarding-progress span{height:4px;flex:1;border-radius:999px;background:var(--ib-hair)}
 .ib-overlay .ib-nmr-onboarding-progress span[data-done=true]{background:var(--ib-accent)}
 .ib-overlay .ib-nmr-onboarding-progress span[data-active=true]{background:var(--ib-accent);box-shadow:0 0 0 2px var(--ib-accent-soft)}
-.ib-overlay .ib-nmr-onboarding-step{min-height:210px;padding:16px;border:1px solid var(--ib-hair);border-radius:12px;background:var(--ib-soft,#f7f9fc)}
+.ib-overlay .ib-nmr-onboarding-step{min-height:210px;padding:16px;border:1px solid var(--ib-line,#cbd5e1);border-radius:12px;background:var(--ib-panel,#ffffff);color:var(--ib-text,#172b42)}
 .ib-overlay .ib-nmr-onboarding-step[data-tone=warning]{border-color:#e6c27a;background:#fff9ec}
 .ib-overlay .ib-nmr-onboarding-step[data-tone=ok]{border-color:#b9d9c5;background:#f4fbf6}
 .ib-overlay .ib-nmr-onboarding-step h4{margin:0 0 10px;font-size:19px}

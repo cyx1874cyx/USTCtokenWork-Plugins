@@ -21160,8 +21160,11 @@ function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDi
     );
   }
   if (!report) return null;
-  const status = report.status ?? "unknown";
+  const onlyBundledPythonHint = report.status === "degraded" && report.bridge?.state === "ready" && report.python?.originMcp === true && Array.isArray(report.issues) && report.issues.length > 0 && report.issues.every((item) => item?.code === "origin_mcp_missing_bundled");
+  const status = onlyBundledPythonHint ? "ready" : report.status ?? "unknown";
   const label2 = STATUS_TEXT[status] ?? status;
+  const summary = onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : report.summary;
+  const visibleSuggestions = onlyBundledPythonHint ? [] : report.suggestions ?? [];
   const details = originLabel(report);
   return h(
     "div",
@@ -21171,15 +21174,15 @@ function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDi
       "div",
       { className: "ib-plot-startup-body" },
       h("strong", null, `Origin / MCP：${label2}`),
-      h("p", null, report.summary),
+      h("p", null, summary),
       details ? h("p", null, details) : null,
-      report.suggestions?.length ? h("ul", { className: "ib-plot-startup-suggestions" }, ...report.suggestions.slice(0, 4).map((text, index2) => h("li", { key: `${index2}:${text}` }, text))) : null,
+      visibleSuggestions.length ? h("ul", { className: "ib-plot-startup-suggestions" }, ...visibleSuggestions.slice(0, 4).map((text, index2) => h("li", { key: `${index2}:${text}` }, text))) : null,
       h(
         "div",
         { className: "ib-plot-startup-actions" },
         h("button", { type: "button", className: "ib-btn", disabled: state2.pending, onClick: () => void run({ force: true }) }, state2.pending ? "检测中…" : "重新检测"),
         onOpenDiagnostics ? h("button", { type: "button", className: "ib-btn", onClick: onOpenDiagnostics }, "查看诊断与更新") : null,
-        status === "ready" ? h("button", { type: "button", className: "ib-btn", onClick: () => setDismissed(true) }, "收起") : null
+        status === "ready" || status === "degraded" ? h("button", { type: "button", className: "ib-btn", onClick: () => setDismissed(true) }, "收起") : null
       )
     )
   );
