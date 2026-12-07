@@ -35,6 +35,18 @@ export function isTaskNeedsAttention(task) {
 	return task.state === "waiting" || task.state === "failed" || livenessState === "stalled";
 }
 
+const NON_READING_KINDS = new Set(["review", "search", "search-task"]);
+
+export function unassociatedTasksFor(tasks) {
+	return (Array.isArray(tasks) ? tasks : []).filter((task) => {
+		if (!task || typeof task !== "object") return false;
+		if (NON_READING_KINDS.has(task.kind)) return false;
+		const refs = task.refs ?? {};
+		if (refs.reportId || refs.bundleId) return false;
+		return task.state !== "succeeded" && task.state !== "cancelled";
+	});
+}
+
 export function literatureAttentionFor(tasks, report, bundle) {
 	const matched = literatureTasksFor(tasks, report, bundle).filter(isTaskNeedsAttention);
 	if (matched.length === 0) return null;

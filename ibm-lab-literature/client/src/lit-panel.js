@@ -17,7 +17,7 @@ import { JournalCover } from './journal-cover.js';
 import { SEARCH_DRAG_TYPE } from './reading-interactions.js';
 import { ReviewPanel, ReviewTabCount } from './review/review-panel.js';
 import { TaskProgressList, useTaskProgress, taskProgressCss } from './progress/task-progress.js';
-import { literatureAttentionFor, literatureTasksFor } from './progress/literature-attention.js';
+import { literatureAttentionFor, literatureTasksFor, unassociatedTasksFor } from './progress/literature-attention.js';
 import { LitOnboardingGuide } from './lit-onboarding-guide.js';
 import { markLitOnboardingStageDone, shouldAutoStartLitStage } from './lit-onboarding-state.js';
 import {
@@ -981,6 +981,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				void refreshProgress?.();
 			};
 			const selectedProgressTasks = showDetail ? literatureTasksFor(progressTasks, selectedReport, selectedBundle) : [];
+			const unassociatedProgressTasks = unassociatedTasksFor(progressTasks);
 			const detailNode = showDetail ? h('aside', { className: 'ib-lit-detail', 'aria-label': '文献详情', 'data-lit-guide': 'detail' },
 				h('div', { className: 'ib-lit-detail-head' }, h('h2', null, '文献详情')),
 				h('div', { className: 'ib-lit-detail-lead' },
@@ -1082,6 +1083,19 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 								h('div', { className: 'ib-capture-label' }, `批量入库：已完成 ${intakeBatch.done}/${intakeBatch.total}${intakeBatch.active ? `，正在识别 ${intakeBatch.active} 篇` : ''}${intakeBatch.failed.length ? `，失败 ${intakeBatch.failed.length} 篇` : ''}`),
 								intakeBatch.failed.length ? h('button', { className: 'ib-capture-stop', onClick: () => intakeBatch.failed.forEach((row) => void retryIntake(row.bundleId)) }, '重试失败项') : null),
 							intakeBatch.failed.length ? h('div', { className: 'ib-capture-failures' }, intakeBatch.failed.map((row) => h('div', { key: row.id, className: 'ib-capture-failure' }, `${row.name}：${row.error || (row.status === 'rejected' ? '非论文文件' : '识别失败')}`))) : null) : null,
+						unassociatedProgressTasks.length ? h(TaskProgressList, {
+							tasks: unassociatedProgressTasks,
+							now: progressNow,
+							variant: 'detail',
+							title: '下载与入库任务',
+							maxVisible: 3,
+							onOpenSession: openProgressSession,
+							onOpenTask: openProgressTask,
+							onRetry: retryProgressTask,
+							onCancel: cancelProgressTask,
+							onRefresh: refreshProgress,
+							notify
+						}) : null,
 						(uploadingRows.length || pendingIntakeReports.length) ? h('div', { className: 'ib-lit-list ib-lit-cards' }, [...uploadingRows.map((row) => h('div', { key: 'upload-' + row.id, className: 'ib-lit-card ib-lit-card-loading', role: 'status', 'aria-busy': 'true' }, h('span', { className: 'ib-lit-loading-spinner' }, h(SpinSvg, null)), h('div', { className: 'ib-lit-card-copy' }, h('b', { className: 'ib-lit-title' }, row.name), h('div', { className: 'ib-lit-meta' }, '正在上传…')))), ...pendingIntakeReports.map((report) => { const bundle = bundleById[report.bundleId] || {}; return h('div', { key: 'intake-' + report.id, className: 'ib-lit-card ib-lit-card-loading', role: 'status', 'aria-busy': 'true' }, h('span', { className: 'ib-lit-loading-spinner' }, h(SpinSvg, null)), h('div', { className: 'ib-lit-card-copy' }, h('b', { className: 'ib-lit-title' }, bundle.pdfIntake?.originalFileName || report.titleZh || bundle.title || report.id), h('div', { className: 'ib-lit-meta' }, (bundle.pdfIntake?.stage || '正在识别文献') + '…'))); })]) : null,
 													h('div', { className: 'ib-lit-list ib-lit-cards', role: 'listbox', 'aria-label': '精读文献条目', 'data-lit-guide': 'catalog-list' }, (readyFilteredReports.length || uploadingRows.length || pendingIntakeReports.length) ? readyFilteredReports.map((report) => {
 							const bundle = bundleById[report.bundleId] || {};

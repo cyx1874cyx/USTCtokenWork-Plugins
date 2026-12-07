@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { literatureAttentionFor, literatureTasksFor } from "../client/src/progress/literature-attention.js";
+import { literatureAttentionFor, literatureTasksFor, unassociatedTasksFor } from "../client/src/progress/literature-attention.js";
 import { taskProgressCss } from "../client/src/progress/task-progress.css.js";
 
 test("literatureTasksFor matches tasks by reportId or bundleId", () => {
@@ -39,6 +39,19 @@ test("literatureAttentionFor flags waiting, stalled and failed items with danger
 	assert.equal(danger.tone, "danger");
 	assert.equal(danger.count, 2);
 	assert.match(danger.title, /网络超时/);
+});
+
+test("unassociatedTasksFor keeps active/failed downloads without literature refs", () => {
+	const tasks = [
+		{ id: "d1", kind: "download", state: "running", refs: { downloadId: "dl-1" } },
+		{ id: "d2", kind: "download", state: "failed", refs: { downloadId: "dl-2" } },
+		{ id: "d3", kind: "download", state: "succeeded", refs: { downloadId: "dl-3" } },
+		{ id: "d4", kind: "download", state: "cancelled", refs: { downloadId: "dl-4" } },
+		{ id: "r1", kind: "reading-report", state: "waiting", refs: { reportId: "rep-1" } },
+		{ id: "rev1", kind: "review", state: "failed", refs: { reviewId: "rev-1" } },
+		{ id: "s1", kind: "search-task", state: "running", refs: { searchTaskId: "st-1" } }
+	];
+	assert.deepEqual(unassociatedTasksFor(tasks).map((t) => t.id), ["d1", "d2"]);
 });
 
 test("taskProgressCss does not misuse text token --ib-soft as card background", () => {
