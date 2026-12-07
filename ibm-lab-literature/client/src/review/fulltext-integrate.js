@@ -100,7 +100,7 @@ export function SectionReviewCard({ review, chapter, revisions, workPackage, api
 /**
  * 全文统稿、引用完整性校验与多格式导出弹窗（B6）。
  */
-export function IntegrationExportDialog({ review, revisions, chapters, submitted, api, notify, onRefresh, onClose }) {
+export function IntegrationExportDialog({ review, revisions, chapters, submitted, outlineVersion, api, notify, onRefresh, onClose }) {
 	const [formats, setFormats] = useState(() => new Set(["markdown", "docx", "ris", "bibtex"]));
 	const [integrating, setIntegrating] = useState(false);
 	const [exporting, setExporting] = useState(false);
@@ -115,8 +115,13 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 		const mergedRevisions = latestOutcome?.revisionRow
 			? [latestOutcome.revisionRow, ...(Array.isArray(revisions) ? revisions.filter(row => row.id !== latestOutcome.revisionRow.id) : [])]
 			: revisions;
-		return summarizeFulltextIntegration({ revisions: mergedRevisions, chapters, submitted });
-	}, [latestOutcome, revisions, chapters, submitted]);
+		return summarizeFulltextIntegration({
+			revisions: mergedRevisions,
+			chapters,
+			submitted,
+			outlineVersion: outlineVersion ?? review?.outlineVersion ?? null
+		});
+	}, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion]);
 
 	const loadHistory = useCallback(async () => {
 		try {

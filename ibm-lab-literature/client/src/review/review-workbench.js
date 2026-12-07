@@ -367,7 +367,7 @@ export function ReviewWorkbench({
 			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 				h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "大纲架构"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: () => setModal(null) }, h(Icon, { name: "close" }))),
 				h("div", { className: "ib-rw-architecture" }, h(MarkdownView, { text: outlineMarkdown(chapters), className: "ib-review-md" })))) : null,
-		modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
+		modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, outlineVersion: snapshot?.outline?.outlineVersion ?? review?.outlineVersion ?? null, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
 		modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null,
 		modal === "papers" && review ? h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "获取文献", onClick: event => { if (event.target === event.currentTarget) setModal(null); } },
 			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },

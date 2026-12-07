@@ -49058,12 +49058,18 @@ function deriveIntegrityFromRevision(revision, suggestions) {
     passed: contiguousNumbers && missingPaperCount === 0 && missingEvidenceCount === 0
   };
 }
-function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted = /* @__PURE__ */ new Map() } = {}) {
+function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted = /* @__PURE__ */ new Map(), outlineVersion = null } = {}) {
   const fullRows = (Array.isArray(revisions) ? revisions : []).filter((row) => row && row.sectionId === null).sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")) || (b.revision ?? 0) - (a.revision ?? 0) || String(b.id ?? "").localeCompare(String(a.id ?? "")));
   const latest = fullRows[0] ?? null;
-  const currentSectionRevisionIds = (Array.isArray(chapters) ? chapters : []).map((chapter) => submitted?.get?.(chapter.id)?.id ?? null).filter(Boolean);
+  const chapterList = Array.isArray(chapters) ? chapters : [];
+  const currentSectionRevisionIds = chapterList.map((chapter) => submitted?.get?.(chapter.id)?.id ?? null).filter(Boolean);
   const coveredIds = Array.isArray(latest?.inputVersions?.sectionRevisionIds) ? latest.inputVersions.sectionRevisionIds : [];
-  const stale = Boolean(latest) && (coveredIds.length !== currentSectionRevisionIds.length || coveredIds.some((id, index) => id !== currentSectionRevisionIds[index]));
+  const outlineChanged = Boolean(latest) && outlineVersion !== null && outlineVersion !== void 0 && latest?.inputVersions?.outlineVersion !== outlineVersion;
+  const titleBySectionId = new Map((Array.isArray(latest?.blocks) ? latest.blocks : []).filter((block) => block?.sectionId).map((block) => [block.sectionId, block.sectionTitle]));
+  const titlesChanged = Boolean(latest) && chapterList.some(
+    (chapter) => submitted?.has?.(chapter.id) && titleBySectionId.has(chapter.id) && titleBySectionId.get(chapter.id) !== chapter.title
+  );
+  const stale = Boolean(latest) && (outlineChanged || titlesChanged || coveredIds.length !== currentSectionRevisionIds.length || coveredIds.some((id, index) => id !== currentSectionRevisionIds[index]));
   const suggestions = Array.isArray(latest?.suggestions) ? latest.suggestions : [];
   const groupedSuggestions = groupIntegrationSuggestions(suggestions);
   const citationIntegrity = latest ? deriveIntegrityFromRevision(latest, suggestions) : null;
@@ -49204,7 +49210,7 @@ function SectionReviewCard({ review, chapter, revisions, workPackage, api, notif
     ) : null
   );
 }
-function IntegrationExportDialog({ review, revisions, chapters, submitted, api, notify, onRefresh, onClose }) {
+function IntegrationExportDialog({ review, revisions, chapters, submitted, outlineVersion, api, notify, onRefresh, onClose }) {
   const [formats, setFormats] = (0, import_react19.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
   const [integrating, setIntegrating] = (0, import_react19.useState)(false);
   const [exporting, setExporting] = (0, import_react19.useState)(false);
@@ -49216,8 +49222,13 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, api, 
   const [downloadingId, setDownloadingId] = (0, import_react19.useState)("");
   const summary = (0, import_react19.useMemo)(() => {
     const mergedRevisions = latestOutcome?.revisionRow ? [latestOutcome.revisionRow, ...Array.isArray(revisions) ? revisions.filter((row) => row.id !== latestOutcome.revisionRow.id) : []] : revisions;
-    return summarizeFulltextIntegration({ revisions: mergedRevisions, chapters, submitted });
-  }, [latestOutcome, revisions, chapters, submitted]);
+    return summarizeFulltextIntegration({
+      revisions: mergedRevisions,
+      chapters,
+      submitted,
+      outlineVersion: outlineVersion ?? review?.outlineVersion ?? null
+    });
+  }, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion]);
   const loadHistory = (0, import_react19.useCallback)(async () => {
     try {
       const res = await api.listExports(review.id);
@@ -49962,7 +49973,7 @@ function ReviewWorkbench({
         h("div", { className: "ib-rw-architecture" }, h(MarkdownView, { text: outlineMarkdown(chapters), className: "ib-review-md" }))
       )
     ) : null,
-    modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
+    modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, outlineVersion: snapshot?.outline?.outlineVersion ?? review?.outlineVersion ?? null, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
     modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null,
     modal === "papers" && review ? h(
       "div",

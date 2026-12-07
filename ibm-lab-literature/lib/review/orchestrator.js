@@ -924,7 +924,8 @@ export const reviewOrchestratorMethods = {
 				.filter(row => row.reviewId === reviewId && row.sectionId === null)
 				.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || (b.revision ?? 0) - (a.revision ?? 0) || b.id.localeCompare(a.id))[0];
 			const covered = latestFull?.inputVersions?.sectionRevisionIds ?? [];
-			if (covered.length === latestSectionRevIds.length && covered.every((id, idx) => id === latestSectionRevIds[idx])) {
+			const outlineMatches = latestFull?.inputVersions?.outlineVersion === (review.outlineVersion ?? 0);
+			if (outlineMatches && covered.length === latestSectionRevIds.length && covered.every((id, idx) => id === latestSectionRevIds[idx])) {
 				return null;
 			}
 			return this.reviewIntegrate({ projectId, reviewId });

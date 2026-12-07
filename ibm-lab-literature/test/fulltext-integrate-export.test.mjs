@@ -216,4 +216,76 @@ test("frontend pure models summarize integration status, suggestions and section
 
 	const grouped = groupIntegrationSuggestions([{ kind: "section_unwritten", message: "未写" }]);
 	assert.equal(grouped.unwritten.length, 1);
+
+	// 大纲版本变化或章节重命名均触发 stale，避免导出旧标题
+	const synced = summarizeFulltextIntegration({
+		revisions: [{ ...revisions[3], inputVersions: { sectionRevisionIds: ["r2", "r3"], outlineVersion: 2 }, blocks: [{ sectionId: "s1", sectionTitle: "一" }, { sectionId: "s2", sectionTitle: "二" }] }],
+		chapters,
+		submitted,
+		outlineVersion: 2
+	});
+	assert.equal(synced.stale, false);
+	const outlineStale = summarizeFulltextIntegration({
+		revisions: [{ ...revisions[3], inputVersions: { sectionRevisionIds: ["r2", "r3"], outlineVersion: 2 }, blocks: [{ sectionId: "s1", sectionTitle: "一" }, { sectionId: "s2", sectionTitle: "二" }] }],
+		chapters: [{ id: "s1", title: "一（已改名）" }, { id: "s2", title: "二" }],
+		submitted,
+		outlineVersion: 3
+	});
+	assert.equal(outlineStale.stale, true);
+});
+
+test("reviewRejectSection reclaims paused running worker runs and aborts them before rescheduling", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "ib-review-b6-reclaim-"));
+	try {
+		const cancelledRuns = [];
+		const service = createHarness(dir);
+		service._reviewAdapters = {
+			...service.reviewAdapters(),
+			worker: {
+				async start({ run }) {
+					return { sessionId: `sess-${run.id}`, done: new Promise(() => {}) };
+				},
+				async cancel(runId) {
+					cancelledRuns.push(runId);
+				}
+			}
+		};
+		const projectId = "proj-b6-reclaim";
+		const review = createReviewTask(projectId, { title: "回收测试综述", stage: "fulltext" });
+		review.runStatus = "paused";
+		review.phase = "writing";
+		const sec = createReviewSection(review.id, projectId, { title: "机理", order: 1 });
+		const wp = createReviewWorkPackage(review.id, projectId, { title: "机理包", sectionIds: [sec.id], status: "paused" });
+		const activeRun = {
+			id: "run-paused-1", projectId, reviewId: review.id, workPackageId: wp.id,
+			stepId: "step-paused-1", status: "running", attempt: 1, revision: 1,
+			createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+		};
+		const activeStep = {
+			id: "step-paused-1", projectId, reviewId: review.id, workPackageId: wp.id,
+			status: "running", kind: "synthesize", attempt: 1, revision: 1,
+			createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+		};
+		let aborted = false;
+		service._reviewWorkerSignals = new Map([[activeRun.id, { abort() { aborted = true; } }]]);
+		await service.reviewStore().mutate(projectId, raw => {
+			raw.reviews[review.id] = review;
+			raw.sections[sec.id] = sec;
+			raw.workPackages[wp.id] = wp;
+			raw.workerRuns[activeRun.id] = activeRun;
+			raw.steps[activeStep.id] = activeStep;
+		});
+
+		const rejected = await service.reviewRejectSection({
+			projectId, reviewId: review.id, sectionId: sec.id, feedback: "暂停后退回重写"
+		});
+		assert.deepEqual(rejected.reclaimedRunIds, [activeRun.id]);
+		assert.equal(aborted, true);
+		assert.deepEqual(cancelledRuns, [activeRun.id]);
+		const snap = await service.reviewStore().snapshot(projectId);
+		assert.equal(snap.workerRuns[activeRun.id].status, "cancelled");
+		assert.equal(snap.steps[activeStep.id].status, "cancelled");
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 });

@@ -101,17 +101,28 @@ function deriveIntegrityFromRevision(revision, suggestions) {
 /**
  * 汇总全文整合状态：最新版本、是否过期、前言/摘要/结论状态、引用完整性与分组缺口报告。
  */
-export function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted = new Map() } = {}) {
+export function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted = new Map(), outlineVersion = null } = {}) {
 	const fullRows = (Array.isArray(revisions) ? revisions : [])
 		.filter(row => row && row.sectionId === null)
 		.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")) || (b.revision ?? 0) - (a.revision ?? 0) || String(b.id ?? "").localeCompare(String(a.id ?? "")));
 	const latest = fullRows[0] ?? null;
-	const currentSectionRevisionIds = (Array.isArray(chapters) ? chapters : [])
+	const chapterList = Array.isArray(chapters) ? chapters : [];
+	const currentSectionRevisionIds = chapterList
 		.map(chapter => submitted?.get?.(chapter.id)?.id ?? null)
 		.filter(Boolean);
 	const coveredIds = Array.isArray(latest?.inputVersions?.sectionRevisionIds) ? latest.inputVersions.sectionRevisionIds : [];
+	const outlineChanged = Boolean(latest) && outlineVersion !== null && outlineVersion !== undefined
+		&& latest?.inputVersions?.outlineVersion !== outlineVersion;
+	const titleBySectionId = new Map((Array.isArray(latest?.blocks) ? latest.blocks : [])
+		.filter(block => block?.sectionId)
+		.map(block => [block.sectionId, block.sectionTitle]));
+	const titlesChanged = Boolean(latest) && chapterList.some(chapter =>
+		submitted?.has?.(chapter.id) && titleBySectionId.has(chapter.id) && titleBySectionId.get(chapter.id) !== chapter.title
+	);
 	const stale = Boolean(latest) && (
-		coveredIds.length !== currentSectionRevisionIds.length
+		outlineChanged
+		|| titlesChanged
+		|| coveredIds.length !== currentSectionRevisionIds.length
 		|| coveredIds.some((id, index) => id !== currentSectionRevisionIds[index])
 	);
 	const suggestions = Array.isArray(latest?.suggestions) ? latest.suggestions : [];

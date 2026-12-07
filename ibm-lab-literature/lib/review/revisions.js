@@ -377,6 +377,22 @@ export const reviewRevisionMethods = {
 			wp.lastProgressAt = at;
 			bumpRevision(wp);
 
+			// 回收该工作包仍在运行中的旧 workerRun（例如暂停后退回），避免旧 worker 覆盖重写正文。
+			const reclaimedRunIds = [];
+			for (const run of Object.values(disk.workerRuns ?? {})) {
+				if (run.workPackageId !== wp.id || run.status !== "running") continue;
+				run.status = "cancelled";
+				run.error = { code: "CANCELLED", message: "审阅退回重写：回收先前运行", at };
+				run.lastProgressAt = at;
+				bumpRevision(run);
+				reclaimedRunIds.push(run.id);
+				const step = run.stepId ? disk.steps?.[run.stepId] : null;
+				if (step && step.status === "running") {
+					step.status = "cancelled";
+					bumpRevision(step);
+				}
+			}
+
 			if (["completed", "failed", "waiting_material", "paused"].includes(review.runStatus)) {
 				review.runStatus = "running";
 				review.phase = "writing";
@@ -397,7 +413,8 @@ export const reviewRevisionMethods = {
 					action: "section_rejected",
 					rejectionId: rejection.id,
 					previousRevisionId: rejection.previousRevisionId,
-					inputVersion: wp.inputVersion
+					inputVersion: wp.inputVersion,
+					reclaimedRunIds
 				}
 			});
 			return {
@@ -406,12 +423,21 @@ export const reviewRevisionMethods = {
 				workPackageId: wp.id,
 				inputVersion: wp.inputVersion,
 				previousRevisionId: rejection.previousRevisionId,
+				reclaimedRunIds,
 				rejection,
 				runStatus: review.runStatus,
 				phase: review.phase,
 				revision: review.revision
 			};
 		});
+
+		if (result.reclaimedRunIds.length > 0) {
+			const adapter = typeof this.reviewAdapters === "function" ? this.reviewAdapters().worker : null;
+			for (const runId of result.reclaimedRunIds) {
+				this._reviewWorkerSignals?.get(runId)?.abort();
+				try { await adapter?.cancel?.(runId); } catch { /* best-effort，取消状态已持久化 */ }
+			}
+		}
 
 		if (typeof this.reviewSchedule === "function") {
 			await this.reviewSchedule(projectId, reviewId);

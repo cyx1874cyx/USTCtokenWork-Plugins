@@ -413,6 +413,7 @@ export const reviewIntegrateMethods = {
 				authorType: "agent",
 				inputVersions: {
 					requirementsVersion: diskReview.requirementsVersion ?? 1,
+					outlineVersion: diskReview.outlineVersion ?? 0,
 					sectionRevisionIds: assembled.sectionRevisionIds,
 					evidenceIds,
 					paperIds: assembled.paperIds
