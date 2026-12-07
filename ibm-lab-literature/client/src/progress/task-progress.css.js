@@ -63,7 +63,7 @@ export const taskProgressCss = String.raw`
 .ib-task-queue-next{color:var(--ib-tp-warn)}
 .ib-task-queue-recent{display:flex;flex-wrap:wrap;gap:2px;line-height:1.5}
 .ib-task-queue-recent span[data-state=failed]{color:var(--ib-tp-danger)}
-.ib-lit-item[data-attention]{position:relative}
+.ib-lit-card[data-attention],.ib-lit-item[data-attention]{position:relative}
 .ib-lit-attention-badge{position:absolute;top:5px;left:5px;z-index:2;width:16px;height:16px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;line-height:1;color:#fff;background:#d97706;box-shadow:0 1px 3px rgba(0,0,0,.22);pointer-events:auto;cursor:help}
 .ib-lit-attention-badge[data-tone=danger]{background:#dc2626}
 @media (max-width:700px){.ib-task-progress[data-variant=panel]{padding:10px}.ib-task-progress-title{white-space:normal}}

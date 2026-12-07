@@ -1087,7 +1087,9 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 							const bundle = bundleById[report.bundleId] || {};
 							const selected = selectedReport?.id === report.id;
 							const metrics = metricsByJournal[metricsKeyOf(report, bundle)];
-							return h('div', { key: report.id, ...readingInteraction.rowProps(report), className: 'ib-lit-card' + (selected ? ' ib-lit-card-detail' : ''), onClick: (event) => { if (event.target.closest('button')) return; readingInteraction.rowProps(report).onClick(event); const compact = (literatureRoot.current?.clientWidth || 0) < 900; if (compact && !document.querySelector('.ib-wb')?.hasAttribute('data-chat-hidden')) onHideChat?.(); setSelectedReportId(report.id); if (!event.ctrlKey && !event.metaKey && !event.shiftKey) openEntryConversation(readingConversationId(report, bundle), { kind: 'reading', reportId: report.id, bundleId: bundle.id }); } },
+							const attention = literatureAttentionFor(progressTasks, report, bundle);
+							return h('div', { key: report.id, ...readingInteraction.rowProps(report), className: 'ib-lit-card' + (selected ? ' ib-lit-card-detail' : ''), 'data-attention': attention?.tone, onClick: (event) => { if (event.target.closest('button')) return; readingInteraction.rowProps(report).onClick(event); const compact = (literatureRoot.current?.clientWidth || 0) < 900; if (compact && !document.querySelector('.ib-wb')?.hasAttribute('data-chat-hidden')) onHideChat?.(); setSelectedReportId(report.id); if (!event.ctrlKey && !event.metaKey && !event.shiftKey) openEntryConversation(readingConversationId(report, bundle), { kind: 'reading', reportId: report.id, bundleId: bundle.id }); } },
+								attention ? h('span', { className: 'ib-lit-attention-badge', 'data-tone': attention.tone, title: attention.title, 'aria-label': attention.title }, '!') : null,
 								coverOf(bundle, report),
 								h('div', { className: 'ib-lit-card-copy' },
 									h('b', { className: 'ib-lit-title' }, report.titleZh || bundle.title || report.id),
