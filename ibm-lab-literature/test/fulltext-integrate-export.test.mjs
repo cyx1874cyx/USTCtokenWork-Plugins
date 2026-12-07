@@ -309,3 +309,35 @@ test("reviewRejectSection reclaims paused running worker runs and aborts them be
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("reviewIntegrate keeps snapshot reviewRevision when concurrent changes land during front-matter generation", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "ib-review-b6-concurrent-"));
+	try {
+		const service = createHarness(dir);
+		const projectId = "proj-b6-conc";
+		const review = createReviewTask(projectId, { title: "并发校验综述", stage: "fulltext" });
+		const sec = createReviewSection(review.id, projectId, { title: "机理", order: 1 });
+		const p1 = createReviewPaper(projectId, { reviewId: review.id, title: "Paper 1", authors: ["A"], year: 2025, doi: "10.1/p1" });
+		await service.reviewStore().mutate(projectId, raw => {
+			raw.reviews[review.id] = review;
+			raw.sections[sec.id] = sec;
+			raw.papers[p1.id] = p1;
+		});
+		await service.reviewSaveSectionRevision({
+			projectId, reviewId: review.id, sectionId: sec.id, authorType: "human",
+			content: "正文段落", citationRefs: [{ paperId: p1.id }]
+		});
+		const before = (await service.reviewStore().snapshot(projectId)).reviews[review.id].revision;
+		service._reviewGenerateFrontMatter = async () => {
+			await service.reviewStore().mutate(projectId, raw => {
+				raw.reviews[review.id].revision += 1;
+			});
+			return null;
+		};
+		const outcome = await service.reviewIntegrate({ projectId, reviewId: review.id });
+		assert.equal(outcome.revisionRow.inputVersions.reviewRevision, before);
+		assert.notEqual(outcome.revisionRow.inputVersions.reviewRevision, outcome.revision);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

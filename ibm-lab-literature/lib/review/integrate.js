@@ -366,6 +366,8 @@ export const reviewIntegrateMethods = {
 		requireId(reviewId, "综述任务编号 reviewId");
 		const raw = await this.reviewStore().snapshot(projectId);
 		const review = this.requireReview(raw, reviewId);
+		const snapshotReviewRevision = review.revision;
+		const snapshotOutlineVersion = review.outlineVersion ?? 0;
 		const sectionIds = orderSections(raw, reviewId).map(section => section.id);
 		if (sectionIds.length === 0) throw new ReviewError("INVALID_ARGUMENT", "综述尚无章节，请先编辑大纲再整合全文");
 		// 章节正文以 git md 为唯一来源：事务外读取（readSection 对未写作章节返回空串）。
@@ -412,8 +414,8 @@ export const reviewIntegrateMethods = {
 				citationRefs: assembled.citationRefs,
 				authorType: "agent",
 				inputVersions: {
-					requirementsVersion: diskReview.requirementsVersion ?? 1,
-					outlineVersion: diskReview.outlineVersion ?? 0,
+					requirementsVersion: review.requirementsVersion ?? 1,
+					outlineVersion: snapshotOutlineVersion,
 					sectionRevisionIds: assembled.sectionRevisionIds,
 					evidenceIds,
 					paperIds: assembled.paperIds
@@ -436,8 +438,10 @@ export const reviewIntegrateMethods = {
 					citationIntegrityPassed: citationIntegrity.passed
 				}
 			});
+			const unchangedDuringIntegrate = diskReview.revision === snapshotReviewRevision;
 			bumpRevision(diskReview);
-			row.inputVersions.reviewRevision = diskReview.revision;
+			// 若整合期间无并发变更，记录本次落盘后的 revision 为已同步；若有并发变更，诚实绑定实际校验的快照 revision。
+			row.inputVersions.reviewRevision = unchangedDuringIntegrate ? diskReview.revision : snapshotReviewRevision;
 			return {
 				reviewId, revisionId: row.id, revisionRow: row, suggestions, citationIntegrity,
 				bibliographyCount: assembled.bibliography.length,
