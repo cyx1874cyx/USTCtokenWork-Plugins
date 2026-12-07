@@ -888,8 +888,52 @@ export const reviewOrchestratorMethods = {
 				this.ctx?.logger?.warn?.(`综述申请书汇总失败 ${reviewId}: ${error?.message ?? error}`);
 			});
 		}
+		// B6：全文阶段全部工作包完成进入 integrating 时，锁外 best-effort 自动执行一次全文整合（去重、失败不阻断完成态）。
+		if (plan.transition === "completed" && typeof this._reviewAutoIntegrateIfNeeded === "function") {
+			void this._reviewAutoIntegrateIfNeeded(projectId, reviewId).catch(error => {
+				this.ctx?.logger?.warn?.(`综述自动全文整合失败 ${reviewId}: ${error?.message ?? error}`);
+			});
+		}
 		if (plan.notify) this._reviewNotifyMain(plan.sessionId, transitionMessage(plan.transition));
 		return { scheduled: plan.claims.length, runStatus: plan.runStatus, transition: plan.transition ?? null };
+	},
+
+	/**
+	 * 全文完成自动统稿（B6，guarded 内部助手）：防重入；仅在全文阶段、已有章节正文且
+	 * 最新全文整合版本尚未覆盖当前各章节最新版本时调用 reviewIntegrate。
+	 */
+	async _reviewAutoIntegrateIfNeeded(projectId, reviewId) {
+		if (typeof this.reviewIntegrate !== "function") return null;
+		if (!this._reviewAutoIntegrateInflight) this._reviewAutoIntegrateInflight = new Map();
+		const key = `${projectId}:${reviewId}`;
+		if (this._reviewAutoIntegrateInflight.has(key)) return this._reviewAutoIntegrateInflight.get(key);
+		const run = (async () => {
+			const raw = await this.reviewStore().snapshot(projectId);
+			const review = raw.reviews?.[reviewId];
+			if (!review || reviewStage(review) !== "fulltext" || review.runStatus !== "completed") return null;
+			const sections = activeSections(raw, reviewId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+			const latestSectionRevIds = [];
+			for (const section of sections) {
+				const latest = Object.values(raw.revisions ?? {})
+					.filter(row => row.reviewId === reviewId && row.sectionId === section.id)
+					.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || (b.revision ?? 0) - (a.revision ?? 0) || b.id.localeCompare(a.id))[0];
+				if (latest) latestSectionRevIds.push(latest.id);
+			}
+			if (latestSectionRevIds.length === 0) return null;
+			const latestFull = Object.values(raw.revisions ?? {})
+				.filter(row => row.reviewId === reviewId && row.sectionId === null)
+				.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || (b.revision ?? 0) - (a.revision ?? 0) || b.id.localeCompare(a.id))[0];
+			const covered = latestFull?.inputVersions?.sectionRevisionIds ?? [];
+			const outlineMatches = latestFull?.inputVersions?.outlineVersion === (review.outlineVersion ?? 0);
+			if (outlineMatches && covered.length === latestSectionRevIds.length && covered.every((id, idx) => id === latestSectionRevIds[idx])) {
+				return null;
+			}
+			return this.reviewIntegrate({ projectId, reviewId });
+		})().finally(() => {
+			this._reviewAutoIntegrateInflight.delete(key);
+		});
+		this._reviewAutoIntegrateInflight.set(key, run);
+		return run;
 	},
 
 	/** 锁外执行单个子智能体：获取模型并发槽 → 适配器启动 → 持久化会话 → 等待成果。 */
@@ -1005,13 +1049,24 @@ export const reviewOrchestratorMethods = {
 			const run = raw.workerRuns[runId];
 			if (!review || !run) return;
 			const wp = raw.workPackages[run.workPackageId];
-			if (review.runStatus === "cancelled" || code === "CANCELLED") {
+			if (review.runStatus === "cancelled") {
 				if (run.status === "running") { run.status = "cancelled"; run.error = { code: "CANCELLED", message: error?.message ?? "已取消", at: new Date().toISOString() }; touchProgress(run, wp); bumpRevision(run); }
 				if (wp && wp.status === "running") { wp.status = "cancelled"; bumpRevision(wp); }
 				return;
 			}
 			if (["completed"].includes(review.runStatus)) return;
 			if (run.status !== "running") return;
+			if (code === "CANCELLED") {
+				run.status = "cancelled";
+				run.error = { code: "CANCELLED", message: error?.message ?? "已取消", at: new Date().toISOString() };
+				touchProgress(run, wp);
+				bumpRevision(run);
+				if (wp && wp.status === "running" && latestRunOf(raw, wp.id)?.id === run.id) {
+					wp.status = "cancelled";
+					bumpRevision(wp);
+				}
+				return;
+			}
 			if (code === "TIMEOUT") {
 				review.consecutiveTimeouts = (review.consecutiveTimeouts ?? 0) + 1;
 				// 超时抢救：申请书阶段已有持久化成果（提交报告/入池文献）则派生部分报告，不归零。

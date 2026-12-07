@@ -445,6 +445,9 @@ export function createReviewApi(call, projectId) {
 			const result = await invoke("review_get_revision", { reviewId, revisionId });
 			return result?.revision ?? result;
 		},
+		rejectSection(reviewId, { sectionId, feedback, expectedRevision } = {}) {
+			return invoke("review_reject_section", { reviewId, sectionId, feedback, expectedRevision });
+		},
 		evaluateStyle(reviewId, sectionId) { return invoke("review_evaluate_style", { reviewId, sectionId }); },
 		reviseSectionStyle(reviewId, payload) { return invoke("review_revise_section_style", { reviewId, ...payload }); },
 
