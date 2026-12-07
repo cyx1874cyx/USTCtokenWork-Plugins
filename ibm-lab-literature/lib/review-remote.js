@@ -24,7 +24,7 @@ export const REVIEW_REMOTE_METHOD_NAMES = Object.freeze([
 	"review_get_section_context", "review_save_evidence", "review_list_evidence", "review_update_evidence",
 	"review_record_gap", "review_list_gaps", "review_resolve_gap",
 	"review_submit_work_package", "review_save_section_revision", "review_read_section_body",
-	"review_list_revisions", "review_get_revision", "review_evaluate_style", "review_revise_section_style",
+	"review_list_revisions", "review_get_revision", "review_reject_section", "review_evaluate_style", "review_revise_section_style",
 	"review_integrate", "review_events", "review_overview", "review_grouping",
 	"review_export", "review_list_exports", "review_download_export",
 	"review_save_direction_report", "review_submit_direction_report",

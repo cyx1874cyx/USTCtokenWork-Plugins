@@ -325,5 +325,97 @@ export const reviewRevisionMethods = {
 		const row = raw.revisions?.[revisionId];
 		if (!row || row.reviewId !== reviewId) throw new ReviewError("NOT_FOUND", `正文版本 '${revisionId}' 不存在`);
 		return { reviewId, revision: row };
+	},
+
+	/**
+	 * 局部退回重写（B6）：保留章节全部已有修订历史 revisions 与 git 提交，
+	 * 将覆盖该章节的工作包递增 inputVersion 并重置为 ready，写入退回修改意见，
+	 * 必要时唤醒已完成/失败综述回到 writing，随后触发调度重新派发该章节子智能体。
+	 */
+	async reviewRejectSection({ projectId, reviewId, sectionId, feedback, expectedRevision } = {}) {
+		requireProject(projectId);
+		requireId(reviewId, "综述任务编号 reviewId");
+		requireId(sectionId, "章节编号 sectionId");
+		const trimmedFeedback = typeof feedback === "string" ? feedback.trim() : "";
+		if (!trimmedFeedback) throw new ReviewError("INVALID_ARGUMENT", "退回重写必须填写修改意见 feedback");
+
+		const result = await this.reviewStore().mutate(projectId, disk => {
+			const review = this.requireReview(disk, reviewId);
+			expectRevision(review, expectedRevision, "综述任务");
+			if (reviewStage(review) === "proposal") {
+				throw new ReviewError("INVALID_ARGUMENT", "当前为综述申请书阶段，章节退回重写仅适用于全文写作阶段");
+			}
+			const section = disk.sections?.[sectionId];
+			if (!section || section.reviewId !== reviewId || section.deleted) {
+				throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在或已删除`);
+			}
+			const wp = Object.values(disk.workPackages ?? {})
+				.filter(row => row.reviewId === reviewId && !row.deleted && (row.sectionIds ?? []).includes(sectionId))
+				.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id))[0];
+			if (!wp) {
+				throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 未关联活跃写作工作包，无法退回重写`);
+			}
+			if (wp.status === "running") {
+				throw new ReviewError("INVALID_ARGUMENT", "该章节正在撰写中，请待当前轮次结束或暂停后再退回重写");
+			}
+			const previous = latestRevision(disk, reviewId, sectionId);
+			const at = new Date().toISOString();
+			const rejection = {
+				id: makeId("rej"),
+				feedback: trimmedFeedback,
+				previousRevisionId: previous?.id ?? null,
+				at
+			};
+			if (!Array.isArray(section.rejectionHistory)) section.rejectionHistory = [];
+			section.rejectionHistory.push(rejection);
+			bumpRevision(section);
+
+			wp.inputVersion = (wp.inputVersion ?? 1) + 1;
+			wp.status = "ready";
+			wp.error = null;
+			wp.retryHint = `审阅退回重写意见：${trimmedFeedback}\n请基于本章节现有正文、关联文献与证据定向修订，完成后重新保存并提交章节正文；系统会完整保留此前的修订历史。`;
+			wp.lastProgressAt = at;
+			bumpRevision(wp);
+
+			if (["completed", "failed", "waiting_material", "paused"].includes(review.runStatus)) {
+				review.runStatus = "running";
+				review.phase = "writing";
+				review.blockedReason = null;
+				review.completionSummary = null;
+				review.lastNotifiedTransition = null;
+			} else if (review.runStatus === "running") {
+				review.phase = "writing";
+			}
+			bumpRevision(review);
+
+			this.emitReviewEvent(disk, reviewId, "work_package.updated", {
+				entityId: wp.id,
+				revision: wp.revision,
+				payload: {
+					workPackageId: wp.id,
+					sectionId,
+					action: "section_rejected",
+					rejectionId: rejection.id,
+					previousRevisionId: rejection.previousRevisionId,
+					inputVersion: wp.inputVersion
+				}
+			});
+			return {
+				reviewId,
+				sectionId,
+				workPackageId: wp.id,
+				inputVersion: wp.inputVersion,
+				previousRevisionId: rejection.previousRevisionId,
+				rejection,
+				runStatus: review.runStatus,
+				phase: review.phase,
+				revision: review.revision
+			};
+		});
+
+		if (typeof this.reviewSchedule === "function") {
+			await this.reviewSchedule(projectId, reviewId);
+		}
+		return result;
 	}
 };

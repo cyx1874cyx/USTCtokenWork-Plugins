@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { h, openReader, openExternalUrl } from "dsh-lab-agent/client-sdk";
-import { PHASE_LABELS, RUN_STATUS_LABELS, EXPORT_FORMATS, EXPORT_FORMAT_LABELS, EXPORT_MIME, downloadBase64File, reviewErrorMessage } from "./review-api.js";
+import { PHASE_LABELS, RUN_STATUS_LABELS, reviewErrorMessage } from "./review-api.js";
 import {
 	sectionWritingStatus, workPackageForSection, sectionSubtreeIds,
 	citationNumberMap, globalNumberByPaperId, chapterSources, countBodyWords, journalCover, downloadItemsForSections, hasFulltext, formatWordCount, sectionSubheadings
@@ -19,6 +19,7 @@ import { PapersPanel } from "./papers-panel.js";
 import { SkeletonReferenceEntry } from "./review-proposal-workbench.js";
 import { MaterialBacklogDialog } from "./material-backlog.js";
 import { CHAPTER_STAGES, buildChapterProgress } from "./chapter-progress.js";
+import { IntegrationExportDialog, SectionReviewCard } from "./fulltext-integrate.js";
 import { EntryConversationButton } from "../entry-conversation.js";
 
 const TONES = { running: "run", waiting_material: "warn", failed: "danger", completed: "ok" };
@@ -159,7 +160,7 @@ function SourceCard({ number, paper, highlighted, cardRef, onOpenOriginal, busy 
 				h("button", { type: "button", className: "ib-rw-link-btn", disabled: busy, onClick: onOpenOriginal }, "查看原文", h(Icon, { name: "external", size: 12 })))));
 }
 
-function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCount, sources, waitingCount, highlight, cardRefs, onOpenConversation, onOpenFolder, onOpenOriginal, onGetMaterials, onOpenBacklog, busyPaper, notify }) {
+function LinksPane({ review, revisions, api, onRefresh, chapter, chapterNum, status, workPackage, readCount, wordCount, sources, waitingCount, highlight, cardRefs, onOpenConversation, onOpenFolder, onOpenOriginal, onGetMaterials, onOpenBacklog, busyPaper, notify }) {
 	return h("aside", { className: "ib-rw-pane ib-rw-links", "aria-label": "章节关联" },
 		h("div", { className: "ib-rw-links-head" },
 			h("b", null, "章节关联"),
@@ -168,6 +169,7 @@ function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCo
 			h("section", { className: "ib-rw-links-section" },
 				h("h3", { className: "ib-rw-links-title" }, "章节子智能体"),
 				h(SubagentCard, { chapter, status, workPackage, readCount, wordCount, onOpenConversation, onOpenFolder, notify })),
+			h(SectionReviewCard, { review, chapter, revisions, workPackage, api, notify, onRefresh }),
 			h("section", { className: "ib-rw-links-section" },
 				h("div", { className: "ib-rw-links-title-row" },
 					h("h3", { className: "ib-rw-links-title" }, "文献来源", h("span", { className: "ib-rw-count" }, sources.length)),
@@ -185,50 +187,6 @@ function LinksPane({ chapter, chapterNum, status, workPackage, readCount, wordCo
 				h("span", { className: "ib-rw-waiting-label" }, h(Icon, { name: "book", size: 16 }), `待获取全文 ${waitingCount} 篇`),
 				h("button", { type: "button", className: "ib-rw-btn", onClick: onGetMaterials }, "获取文献"),
 				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: onOpenBacklog }, "批量补全")) : null));
-}
-
-function ExportDialog({ review, api, notify, onClose }) {
-	const [formats, setFormats] = useState(new Set(["markdown", "docx"]));
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
-	const [results, setResults] = useState([]);
-	const toggle = format => setFormats(old => { const next = new Set(old); if (next.has(format)) next.delete(format); else next.add(format); return next; });
-	const run = async () => {
-		if (busy || formats.size === 0) return;
-		setBusy(true); setError(""); setResults([]);
-		try {
-			await api.integrate(review.id);
-			const outcome = await api.exportReview(review.id, { formats: [...formats] });
-			const rows = outcome.exports ?? [];
-			setResults(rows);
-			for (const row of rows) {
-				if (row.status !== "succeeded") continue;
-				try {
-					const file = await api.downloadExport(review.id, row.exportId);
-					downloadBase64File(file.fileName, EXPORT_MIME[row.format], file.data);
-				} catch (downloadError) { notify(reviewErrorMessage(downloadError)); }
-			}
-			if ((outcome.failed ?? []).length) notify(`部分格式导出失败：${outcome.failed.join("、")}`);
-			else notify("导出完成，文件已开始下载");
-		} catch (exportError) { setError(reviewErrorMessage(exportError)); }
-		finally { setBusy(false); }
-	};
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "导出综述", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
-		h("div", { className: "ib-rw-dialog" },
-			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "导出综述"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon, { name: "close" }))),
-			h("p", { className: "ib-rw-hint" }, "导出基于全文整合版本：先整合全文（统一全局引用编号与书目），再按所选格式生成并下载。"),
-			h("div", { className: "ib-rw-format-grid" }, EXPORT_FORMATS.map(format =>
-				h("label", { key: format, className: "ib-rw-check", "data-on": formats.has(format) ? "true" : undefined },
-					h("input", { type: "checkbox", checked: formats.has(format), onChange: () => toggle(format) }),
-					h("span", null, EXPORT_FORMAT_LABELS[format] ?? format)))),
-			error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-			results.length ? h("div", { className: "ib-rw-export-results" }, results.map(row =>
-				h("div", { key: row.exportId, className: "ib-rw-export-row", "data-status": row.status },
-					h("span", null, EXPORT_FORMAT_LABELS[row.format] ?? row.format),
-					h("span", { className: "ib-rw-chip", "data-tone": row.status === "succeeded" ? "ok" : "danger" }, row.status === "succeeded" ? "已下载" : "失败")))) : null,
-			h("div", { className: "ib-rw-dialog-actions" },
-				h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "关闭"),
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy || formats.size === 0, onClick: () => void run() }, busy ? "正在整合并导出…" : "整合并导出"))));
 }
 
 export function ReviewWorkbench({
@@ -376,7 +334,7 @@ export function ReviewWorkbench({
 			review ? h("span", { className: "ib-rw-chip", "data-tone": TONES[review.runStatus] ?? "run" }, PHASE_LABELS[review.phase] ?? RUN_STATUS_LABELS[review.runStatus] ?? review.phase) : null,
 			h("div", { className: "ib-rw-topbar-actions" },
 				h("button", { type: "button", className: "ib-rw-btn", disabled: !review, onClick: () => setModal("backlog") }, h(Icon, { name: "book", size: 16 }), "缺失全文"),
-				h("button", { type: "button", className: "ib-rw-btn", disabled: !review, onClick: () => setModal("export") }, h(Icon, { name: "export", size: 16 }), "导出"),
+				h("button", { type: "button", className: "ib-rw-btn", disabled: !review, onClick: () => setModal("export") }, h(Icon, { name: "export", size: 16 }), "统稿与导出"),
 				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: chatBusy || createBusy || !review, onClick: () => void onTalk() }, h(Icon, { name: "sparkle", size: 16 }), chatBusy ? "打开中…" : "科研助手"))),
 		taskError ? h("div", { className: "ib-rw-error", role: "alert" }, h("span", null, taskError), h("button", { type: "button", className: "ib-rw-btn", "data-small": true, onClick: () => void onRetry() }, "重试")) : null,
 		h(ChapterProgressPanel, { summary: chapterProgress.summary }),
@@ -399,6 +357,7 @@ export function ReviewWorkbench({
 					focusIndex: focus.index, focusNonce: focus.nonce
 				}) : h("div", { className: "ib-rw-empty" }, "大纲提交后，这里显示章节纸张预览。")),
 			selectedChapter ? h(LinksPane, {
+				review, revisions: snapshot?.revisions ?? [], api, onRefresh,
 				chapter: selectedChapter, chapterNum, status, workPackage, readCount, wordCount,
 				sources, waitingCount: waitingItems.length, highlight, cardRefs, busyPaper,
 				onOpenConversation: openChapterConversation, onOpenFolder: () => onOpenReadingFolder?.(selectedChapter.folderId),
@@ -408,7 +367,7 @@ export function ReviewWorkbench({
 			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 				h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "大纲架构"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: () => setModal(null) }, h(Icon, { name: "close" }))),
 				h("div", { className: "ib-rw-architecture" }, h(MarkdownView, { text: outlineMarkdown(chapters), className: "ib-review-md" })))) : null,
-		modal === "export" && review ? h(ExportDialog, { review, api, notify, onClose: () => setModal(null) }) : null,
+		modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
 		modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null,
 		modal === "papers" && review ? h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "获取文献", onClick: event => { if (event.target === event.currentTarget) setModal(null); } },
 			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },

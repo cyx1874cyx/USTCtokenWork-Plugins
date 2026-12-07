@@ -118,5 +118,6 @@ export { normalizeProposalContent } from "./proposal-export.js";
 export { normalizeProposalTemplate, countWords, DEFAULT_FORBIDDEN_LABELS } from "dsh-lab-agent/proposal-template";
 export { assertWorkPackageGranularity } from "./outline.js";
 export { normalizeFulltextConfig, buildFulltextWorkPackageSpecs, planFulltextMapping, languagePlanLabel, FULLTEXT_TRANSITION_STEPS } from "./fulltext-transition.js";
+export { verifyCitationIntegrity } from "./integrate.js";
 export { buildMaterialBacklog } from "./material-backlog.js";
 export { serializeProposalMarkdown, formatProposalBibliographyEntry, proposalLabels, PROPOSAL_LABELS } from "./export.js";

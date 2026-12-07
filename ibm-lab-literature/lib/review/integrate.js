@@ -309,6 +309,50 @@ export function buildSuggestions(raw, reviewId, assembled) {
 	return suggestions;
 }
 
+/**
+ * 引用完整性校验（纯函数，B6）：校验去重书目编号是否严格连续 [1..n]、
+ * 所有引用编号落入 [1..n]、无缺失论文/缺失或弃用证据，并汇总书目与未解决缺口计数。
+ */
+export function verifyCitationIntegrity(assembled, suggestions = []) {
+	const bibliography = Array.isArray(assembled?.bibliography) ? assembled.bibliography : [];
+	const citationRefs = Array.isArray(assembled?.citationRefs) ? assembled.citationRefs : [];
+	const expectedCount = bibliography.length;
+	let contiguousNumbers = true;
+	for (let index = 0; index < expectedCount; index += 1) {
+		if (bibliography[index]?.number !== index + 1) {
+			contiguousNumbers = false;
+			break;
+		}
+	}
+	let outOfRangeCount = 0;
+	for (const ref of citationRefs) {
+		if (!Number.isInteger(ref?.number) || ref.number < 1 || ref.number > expectedCount) {
+			outOfRangeCount += 1;
+		}
+	}
+	if (outOfRangeCount > 0) contiguousNumbers = false;
+	const countKind = kind => (suggestions ?? []).filter(item => item.kind === kind).length;
+	const missingPaperCount = countKind("citation_paper_missing");
+	const missingEvidenceCount = countKind("citation_evidence_missing") + countKind("citation_evidence_deprecated");
+	const withoutEvidenceCount = countKind("citation_without_evidence");
+	const incompleteBibliographyCount = countKind("bibliography_incomplete");
+	const unresolvedGapCount = countKind("gap_unresolved");
+	const unwrittenSectionCount = countKind("section_unwritten");
+	return {
+		citationCount: citationRefs.length,
+		bibliographyCount: expectedCount,
+		contiguousNumbers,
+		outOfRangeCount,
+		missingPaperCount,
+		missingEvidenceCount,
+		withoutEvidenceCount,
+		incompleteBibliographyCount,
+		unresolvedGapCount,
+		unwrittenSectionCount,
+		passed: contiguousNumbers && missingPaperCount === 0 && missingEvidenceCount === 0
+	};
+}
+
 export const reviewIntegrateMethods = {
 	/**
 	 * 整合全文（M09-01/02/03/06，主智能体工具 lab_review_integrate）：
@@ -347,6 +391,7 @@ export const reviewIntegrateMethods = {
 			frontMatter, sectionsById: raw.sections ?? {}
 		});
 		const suggestions = buildSuggestions(raw, reviewId, assembled);
+		const citationIntegrity = verifyCitationIntegrity(assembled, suggestions);
 		const evidenceIds = Object.values(raw.evidence ?? {})
 			.filter(row => row.reviewId === reviewId && !row.deprecated)
 			.map(row => row.id)
@@ -373,10 +418,11 @@ export const reviewIntegrateMethods = {
 					paperIds: assembled.paperIds
 				}
 			});
-			// M09 扩展字段（契约工厂不含，落盘前补齐）：前言/书目/检查提示/章节顺序。
+			// M09 扩展字段（契约工厂不含，落盘前补齐）：前言/书目/检查提示/章节顺序/引用完整性。
 			row.frontMatter = frontMatter;
 			row.bibliography = assembled.bibliography;
 			row.suggestions = suggestions;
+			row.citationIntegrity = citationIntegrity;
 			row.sectionOrder = assembled.sectionOrder;
 			row.unwrittenSectionIds = assembled.unwrittenSectionIds;
 			disk.revisions[row.id] = row;
@@ -385,12 +431,13 @@ export const reviewIntegrateMethods = {
 				payload: {
 					sectionId: null, revisionId: row.id, authorType: "agent", commitHash,
 					sectionCount: assembled.sectionOrder.length, bibliographyCount: assembled.bibliography.length,
-					suggestionCount: suggestions.length, frontMatterGenerated: Boolean(generated)
+					suggestionCount: suggestions.length, frontMatterGenerated: Boolean(generated),
+					citationIntegrityPassed: citationIntegrity.passed
 				}
 			});
 			bumpRevision(diskReview);
 			return {
-				reviewId, revisionId: row.id, revisionRow: row, suggestions,
+				reviewId, revisionId: row.id, revisionRow: row, suggestions, citationIntegrity,
 				bibliographyCount: assembled.bibliography.length,
 				sectionCount: assembled.sectionOrder.length,
 				totalSectionCount: inputs.length,

@@ -79,6 +79,7 @@ const withRequest = [
 	"review_read_section_body",
 	"review_record_gap",
 	"review_refresh_annotations",
+	"review_reject_section",
 	"review_rename",
 	"review_requirements_history",
 	"review_resolve_gap",
