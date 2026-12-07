@@ -49223,12 +49223,13 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
   const [downloadingId, setDownloadingId] = (0, import_react19.useState)("");
   const summary = (0, import_react19.useMemo)(() => {
     const mergedRevisions = latestOutcome?.revisionRow ? [latestOutcome.revisionRow, ...Array.isArray(revisions) ? revisions.filter((row) => row.id !== latestOutcome.revisionRow.id) : []] : revisions;
+    const effectiveReviewRevision = Number.isFinite(review?.revision) && Number.isFinite(latestOutcome?.revision) ? Math.max(review.revision, latestOutcome.revision) : review?.revision ?? latestOutcome?.revision ?? null;
     return summarizeFulltextIntegration({
       revisions: mergedRevisions,
       chapters,
       submitted,
       outlineVersion: outlineVersion ?? review?.outlineVersion ?? null,
-      reviewRevision: latestOutcome?.revision ?? review?.revision ?? null
+      reviewRevision: effectiveReviewRevision
     });
   }, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion, review?.revision]);
   const loadHistory = (0, import_react19.useCallback)(async () => {

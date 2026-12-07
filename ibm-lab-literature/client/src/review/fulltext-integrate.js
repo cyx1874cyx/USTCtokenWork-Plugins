@@ -115,12 +115,15 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 		const mergedRevisions = latestOutcome?.revisionRow
 			? [latestOutcome.revisionRow, ...(Array.isArray(revisions) ? revisions.filter(row => row.id !== latestOutcome.revisionRow.id) : [])]
 			: revisions;
+		const effectiveReviewRevision = Number.isFinite(review?.revision) && Number.isFinite(latestOutcome?.revision)
+			? Math.max(review.revision, latestOutcome.revision)
+			: (review?.revision ?? latestOutcome?.revision ?? null);
 		return summarizeFulltextIntegration({
 			revisions: mergedRevisions,
 			chapters,
 			submitted,
 			outlineVersion: outlineVersion ?? review?.outlineVersion ?? null,
-			reviewRevision: latestOutcome?.revision ?? review?.revision ?? null
+			reviewRevision: effectiveReviewRevision
 		});
 	}, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion, review?.revision]);
 
