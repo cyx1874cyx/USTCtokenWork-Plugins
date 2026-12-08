@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MNOVA_STATUS_PATH } from "../lib/mnova-detect.js";
-import { MNOVA_STATUS_URL, mnovaActionDisabled, mnovaUiState } from "../client/src/mnova-state.js";
+import { MNOVA_STATUS_URL, mnovaActionDisabled, mnovaDiagnosticMeta, mnovaUiState } from "../client/src/mnova-state.js";
 
 function report(level, capabilities, extra = {}) {
 	return {
@@ -82,4 +82,12 @@ test("检测失败按 unknown 处理，不禁用现有操作", () => {
 	const failed = mnovaUiState({ ok: false, error: "service unavailable" });
 	assert.equal(failed.phase, "unknown");
 	assert.equal(failed.canUseMnova, true);
+});
+
+test("mnovaDiagnosticMeta 仅在异常/受限状态标记 hasProblem", () => {
+	assert.deepEqual(mnovaDiagnosticMeta(mnovaUiState(null)), { label: "Mnova 检测中", tone: "loading", hasProblem: false });
+	assert.deepEqual(mnovaDiagnosticMeta(mnovaUiState(report("ready"))), { label: "Mnova 已连接", tone: "ready", hasProblem: false });
+	assert.deepEqual(mnovaDiagnosticMeta(mnovaUiState(report("partial", { simulationLabel: false }))), { label: "Mnova 部分可用", tone: "warn", hasProblem: true });
+	assert.deepEqual(mnovaDiagnosticMeta(mnovaUiState(report("degraded", { openMnova: false, runMnova: false, simulationLabel: false }))), { label: "Mnova 未连接", tone: "danger", hasProblem: true });
+	assert.deepEqual(mnovaDiagnosticMeta(mnovaUiState(null, "超时")), { label: "Mnova 状态异常", tone: "danger", hasProblem: true });
 });

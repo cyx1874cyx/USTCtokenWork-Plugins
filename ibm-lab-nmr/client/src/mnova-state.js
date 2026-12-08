@@ -72,3 +72,20 @@ export function mnovaActionDisabled(state, capability = "openMnova") {
 	if (capability === "simulationLabel") return state.canSimulationLabel !== true;
 	return state.canUseMnova !== true;
 }
+
+export function mnovaDiagnosticMeta(state) {
+	const phase = state?.phase ?? "loading";
+	if (phase === "ready") {
+		return { label: "Mnova 已连接", tone: "ready", hasProblem: false };
+	}
+	if (phase === "partial") {
+		return { label: "Mnova 部分可用", tone: "warn", hasProblem: true };
+	}
+	if (phase === "degraded") {
+		return { label: "Mnova 未连接", tone: "danger", hasProblem: true };
+	}
+	if (phase === "unknown") {
+		return { label: "Mnova 状态异常", tone: "danger", hasProblem: true };
+	}
+	return { label: "Mnova 检测中", tone: "loading", hasProblem: false };
+}

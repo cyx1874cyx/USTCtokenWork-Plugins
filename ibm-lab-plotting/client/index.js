@@ -21125,67 +21125,47 @@ async function loadPlotStartupDiagnostics({
   }
 }
 function originLabel(report) {
-  const product = report.origin?.product;
-  const bridge = report.bridge?.state;
+  const product = report?.origin?.product;
+  const bridge = report?.bridge?.state;
   if (!product && !bridge) return "";
   return [product ? `Origin ${product}` : "Origin", bridge ? `MCP ${BRIDGE_TEXT[bridge] ?? bridge}` : ""].filter(Boolean).join(" · ");
 }
-function PlottingStartupCheck({ call, projectId, load: load2 = loadPlotStartupDiagnostics, onOpenDiagnostics = null, onRetry = null, guideTarget = null }) {
-  const [state2, setState] = (0, import_react12.useState)({ pending: true, report: null });
-  const [dismissed, setDismissed] = (0, import_react12.useState)(false);
-  const request = (0, import_react12.useRef)(0);
-  const run = async ({ force = false } = {}) => {
-    const id = ++request.current;
-    setState((previous) => ({ pending: true, report: previous.report }));
-    const report2 = await load2({ call, projectId, trigger: force ? "retry" : "startup", useCache: !force });
-    if (id !== request.current) return;
-    setState({ pending: false, report: report2 });
-    onRetry?.(report2);
-  };
-  (0, import_react12.useEffect)(() => {
-    setDismissed(false);
-    void run();
-    return () => {
-      request.current += 1;
-    };
-  }, [call, projectId]);
-  if (dismissed) return null;
-  const report = state2.report;
-  if (state2.pending && !report) {
-    return h(
-      "div",
-      { className: "ib-plot-startup-check", "data-status": "pending", role: "status", "data-plot-guide": guideTarget || void 0 },
-      h("span", { className: "ib-plot-startup-icon", "aria-hidden": true }, "…"),
-      h("div", { className: "ib-plot-startup-body" }, h("strong", null, "正在检查 Origin 与 MCP 环境"), h("p", null, "检测在后台进行，不会启动 Origin，也不会阻塞绘图操作。"))
-    );
+function summarizeOriginDiagnostics(connectionStatus, startupReport) {
+  const onlyBundledPythonHint = startupReport?.status === "degraded" && startupReport?.bridge?.state === "ready" && startupReport?.python?.originMcp === true && Array.isArray(startupReport?.issues) && startupReport.issues.length > 0 && startupReport.issues.every((item) => item?.code === "origin_mcp_missing_bundled");
+  const busy = connectionStatus?.busy === true;
+  const connected = connectionStatus?.connected === true;
+  const disconnected = connectionStatus?.connected === false && !busy;
+  const staleBridgeOnly = connected && startupReport?.status === "blocked" && startupReport?.bridge?.state !== "ready" && (startupReport?.source === "connection" || Array.isArray(startupReport?.issues) && startupReport.issues.length > 0 && startupReport.issues.every((item) => /^bridge_|^origin_bridge_|^origin_mcp_missing_bundled$/.test(String(item?.code ?? ""))));
+  const effectiveStatus = !startupReport ? null : onlyBundledPythonHint || staleBridgeOnly ? "ready" : startupReport.status ?? "unknown";
+  const hasProblem = !busy && (disconnected || effectiveStatus === "blocked" || effectiveStatus === "degraded");
+  let label2 = "Origin 检查中";
+  let tone = "loading";
+  if (busy) {
+    label2 = "Origin 忙碌，等待响应";
+    tone = "warn";
+  } else if (disconnected || effectiveStatus === "blocked") {
+    label2 = "Origin 未连接";
+    tone = "danger";
+  } else if (effectiveStatus === "degraded") {
+    label2 = "Origin 部分可用";
+    tone = "warn";
+  } else if (connected || effectiveStatus === "ready") {
+    label2 = "Origin 已连接";
+    tone = "ready";
+  } else if (connectionStatus || startupReport) {
+    label2 = "Origin 未检查";
+    tone = "loading";
   }
-  if (!report) return null;
-  const onlyBundledPythonHint = report.status === "degraded" && report.bridge?.state === "ready" && report.python?.originMcp === true && Array.isArray(report.issues) && report.issues.length > 0 && report.issues.every((item) => item?.code === "origin_mcp_missing_bundled");
-  const status = onlyBundledPythonHint ? "ready" : report.status ?? "unknown";
-  const label2 = STATUS_TEXT[status] ?? status;
-  const summary = onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : report.summary;
-  const visibleSuggestions = onlyBundledPythonHint ? [] : report.suggestions ?? [];
-  const details = originLabel(report);
-  return h(
-    "div",
-    { className: "ib-plot-startup-check", "data-status": status, role: "status", "aria-live": "polite", "data-plot-guide": guideTarget || void 0 },
-    h("span", { className: "ib-plot-startup-icon", "aria-hidden": true }, status === "ready" ? "✓" : status === "degraded" ? "!" : "×"),
-    h(
-      "div",
-      { className: "ib-plot-startup-body" },
-      h("strong", null, `Origin / MCP：${label2}`),
-      h("p", null, summary),
-      details ? h("p", null, details) : null,
-      visibleSuggestions.length ? h("ul", { className: "ib-plot-startup-suggestions" }, ...visibleSuggestions.slice(0, 4).map((text, index2) => h("li", { key: `${index2}:${text}` }, text))) : null,
-      h(
-        "div",
-        { className: "ib-plot-startup-actions" },
-        h("button", { type: "button", className: "ib-btn", disabled: state2.pending, onClick: () => void run({ force: true }) }, state2.pending ? "检测中…" : "重新检测"),
-        onOpenDiagnostics ? h("button", { type: "button", className: "ib-btn", onClick: onOpenDiagnostics }, "查看诊断与更新") : null,
-        status === "ready" || status === "degraded" ? h("button", { type: "button", className: "ib-btn", onClick: () => setDismissed(true) }, "收起") : null
-      )
-    )
-  );
+  return {
+    label: label2,
+    tone,
+    hasProblem,
+    effectiveStatus,
+    summary: onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : staleBridgeOnly ? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ""}` : startupReport?.summary ?? "",
+    productLine: originLabel(startupReport),
+    issues: onlyBundledPythonHint || staleBridgeOnly ? [] : Array.isArray(startupReport?.issues) ? startupReport.issues : [],
+    suggestions: onlyBundledPythonHint || staleBridgeOnly ? [] : Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : []
+  };
 }
 
 // client/src/plot-native-scene.js
@@ -22974,8 +22954,7 @@ var PLOT_GUIDE_STAGES = Object.freeze({
     steps: Object.freeze([
       step("panel-new", '[data-plot-guide="panel-new"]', "从数据或图片开始", "导入 CSV/Excel 生成 Origin 图，或直接拖入 PNG/JPEG/TIFF 等图片进入裁剪编辑。每个文件会生成独立条目，原文件保留。", "bottom", '[data-plot-guide="panel-empty"]'),
       step("panel-layout", '[data-plot-guide="panel-layout"]', "组合多面板图", "多面板排版可以把已有 Origin 图、导入图片和组合版面放进同一页，统一设置分辨率、参考线和标注。", "bottom"),
-      step("panel-origin", '[data-plot-guide="panel-origin"]', "Origin 环境状态", "绘图最终由本机 Origin 渲染。这里显示桥接连接状态；未连接时先打开 Origin 2025b 并启动 GUI 桥接，再重新检查。", "bottom"),
-      step("panel-startup", '[data-plot-guide="panel-startup"]', "启动自检与修复建议", "启动检测会检查 Origin、Python 与 MCP 桥接，失败只给建议、不阻塞操作。环境未就绪时仍可导入数据并准备图样。", "bottom")
+      step("panel-origin", '[data-plot-guide="panel-origin"]', "Origin 连接与诊断", "绘图最终由本机 Origin 渲染。点击可查看 Origin、Python 与 MCP 桥接诊断；发现异常时会自动弹窗提示修复建议，正常时不打扰操作。", "bottom")
     ])
   }),
   wizard: Object.freeze({
@@ -23321,18 +23300,32 @@ function ChartGlyph({ kind }) {
   );
 }
 function OriginConnection({ projectId, call, guideTarget = null }) {
-  const [status, setStatus] = (0, import_react18.useState)(null), [checking, setChecking] = (0, import_react18.useState)(false), [details, setDetails] = (0, import_react18.useState)(false), probe = (0, import_react18.useRef)(null);
+  const [status, setStatus] = (0, import_react18.useState)(null), [diag, setDiag] = (0, import_react18.useState)(null), [checking, setChecking] = (0, import_react18.useState)(false), [details, setDetails] = (0, import_react18.useState)(false);
+  const probe = (0, import_react18.useRef)(null), wrapRef = (0, import_react18.useRef)(null), autoOpenedRef = (0, import_react18.useRef)(false);
   (0, import_react18.useEffect)(() => {
-    let alive = true, timer, pending = false;
+    let alive = true, timer, pending = false, wasConnected = null;
+    const checkDiag = async (force = false) => {
+      try {
+        const report = await loadPlotStartupDiagnostics({ call, projectId, trigger: force ? "retry" : "startup", useCache: !force });
+        if (alive) setDiag(report);
+      } catch {
+      }
+    };
     const check4 = async (force = false) => {
       if (pending) return;
       pending = true;
       if (alive) setChecking(true);
       try {
         const result = await call("plot_origin_connection", { request: { projectId, force } });
-        if (alive) setStatus(typeof result.connected === "boolean" || result.busy ? result : { connected: false, error: "连接诊断未返回状态" });
+        const normalized = typeof result.connected === "boolean" || result.busy ? result : { connected: false, error: "连接诊断未返回状态" };
+        const recovered = normalized.connected === true && wasConnected === false;
+        wasConnected = normalized.connected === true;
+        if (alive) setStatus(normalized);
+        if (force || recovered) await checkDiag(true);
       } catch (error62) {
+        wasConnected = false;
         if (alive) setStatus({ connected: false, error: error62.message, checkedAt: (/* @__PURE__ */ new Date()).toISOString() });
+        if (force) await checkDiag(true);
       } finally {
         pending = false;
         if (alive) setChecking(false);
@@ -23340,6 +23333,10 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
     };
     probe.current = check4;
     setStatus(null);
+    setDiag(null);
+    autoOpenedRef.current = false;
+    setDetails(false);
+    void checkDiag(false);
     const poll = async () => {
       if (document.visibilityState !== "hidden") await check4();
       if (alive) timer = setTimeout(poll, 5e3);
@@ -23351,20 +23348,51 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       if (probe.current === check4) probe.current = null;
     };
   }, [projectId, call]);
-  const label2 = !status ? "检查中" : status.connected ? "已连接" : status.busy ? "忙碌，等待响应" : "未连接";
+  const summary = summarizeOriginDiagnostics(status, diag);
+  (0, import_react18.useEffect)(() => {
+    if (summary.hasProblem) {
+      if (!autoOpenedRef.current) {
+        autoOpenedRef.current = true;
+        setDetails(true);
+      }
+    } else if (status?.connected === true || summary.effectiveStatus === "ready") {
+      autoOpenedRef.current = false;
+      setDetails(false);
+    }
+  }, [summary.hasProblem, status?.connected, summary.effectiveStatus]);
+  (0, import_react18.useEffect)(() => {
+    if (!details) return;
+    const onDown = (event) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) setDetails(false);
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") setDetails(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [details]);
+  const connLabel = !status ? "检查中" : status.connected ? "已连接" : status.busy ? "忙碌，等待响应" : "未连接";
   return h(
     "div",
-    { className: "ib-plot-origin-connection", "data-connected": status?.connected, "data-plot-guide": guideTarget || void 0, "aria-label": "Origin 连接状态" },
-    button4("Origin " + label2, () => setDetails((v) => !v), false, false, { "aria-expanded": details, title: "Origin 连接诊断，每 5 秒检查" }),
+    { ref: wrapRef, className: "ib-plot-origin-connection", "data-connected": status?.connected, "data-tone": summary.tone, "data-plot-guide": guideTarget || void 0, "aria-label": "Origin 连接状态" },
+    button4(summary.label, () => setDetails((v) => !v), false, false, { "aria-expanded": details, title: summary.summary || "Origin 连接诊断，每 5 秒检查" }),
     details ? h(
       "div",
-      { className: "ib-plot-origin-details", role: "status" },
-      h("b", null, "Origin 连接诊断"),
-      h("p", null, "连接：" + label2 + (status?.bridgeVersion ? " · 桥接 " + status.bridgeVersion : "")),
+      { className: "ib-plot-origin-details", role: "dialog", "aria-label": "Origin 连接诊断" },
+      h("div", { className: "ib-plot-origin-head" }, h("b", null, "Origin 连接诊断"), h("button", { type: "button", className: "ib-plot-origin-close", "aria-label": "关闭", onClick: () => setDetails(false) }, "×")),
+      h("p", null, "连接：" + connLabel + (status?.bridgeVersion ? " · 桥接 " + status.bridgeVersion : "")),
+      summary.productLine ? h("p", null, "环境：" + summary.productLine) : null,
       status?.checkedAt ? h("p", null, "检查时间：" + new Date(status.checkedAt).toLocaleTimeString() + " · 响应 " + status.latencyMs + " ms") : null,
       status?.busy ? h("p", null, "绘图任务正在执行，响应可能延后。") : null,
       status?.error ? h("p", { className: "ib-error" }, status.error) : null,
-      status?.connected === false ? h("p", null, "请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。") : null,
+      summary.hasProblem && summary.summary ? h("p", null, summary.summary) : null,
+      summary.issues.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.issues.slice(0, 4).map((item, i) => h("li", { key: item?.code || i }, item?.message || String(item)))) : null,
+      summary.suggestions.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.suggestions.slice(0, 4).map((text, i) => h("li", { key: `s-${i}` }, text))) : null,
+      !summary.suggestions.length && status?.connected === false ? h("p", null, "请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。") : null,
       button4(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking)
     ) : null
   );
@@ -23631,7 +23659,6 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       }
     },
     headerTarget ? (0, import_react_dom4.createPortal)(actions, headerTarget) : h("div", { className: "ib-plot-toolbar" }, h("div", null, h("h2", null, "科研绘图"), h("p", null, "导入数据生成 Origin 图，或拖入图片进行裁剪、旋转与归档。")), actions),
-    h(PlottingStartupCheck, { call, projectId, guideTarget: "panel-startup" }),
     error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
     notice ? h("p", { className: "ib-plot-notice", role: "status" }, notice) : null,
     h("input", { ref: fileInput, type: "file", hidden: true, multiple: true, accept: ".csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif", onChange: (e) => {
@@ -24088,7 +24115,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
 var plottingCss = `
 .ib-layout-picker{max-height:90vh;display:flex;flex-direction:column;gap:12px}.ib-layout-candidates{overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;min-height:80px}.ib-layout-candidate{display:flex!important;align-items:center;gap:10px;padding:8px;border:1px solid var(--ib-line);border-radius:8px;cursor:pointer}.ib-layout-candidate[data-selected=true]{border-color:var(--ib-accent)}.ib-layout-candidate input{width:auto!important}.ib-layout-candidate img{width:72px;height:60px;object-fit:contain;background:#fff}.ib-layout-candidate span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.ib-layout-picker-actions{display:flex;align-items:center;gap:10px}.ib-layout-editor{display:flex;flex-direction:column;width:min(1700px,100%)}.ib-layout-editor>.ib-plot-wizard-head input{font:600 18px Arial;width:min(450px,60vw);padding:4px}.ib-layout-body{display:grid;grid-template-columns:160px minmax(0,1fr) 260px;flex:1;min-height:0;overflow:hidden}.ib-layout-library,.ib-layout-properties{padding:12px;overflow:auto;min-width:0;border-right:1px solid var(--ib-line)}.ib-layout-properties{border-right:0;border-left:1px solid var(--ib-line)}.ib-layout-properties fieldset{border:0;padding:0;margin:0;min-width:0}.ib-layout-properties fieldset>div{display:flex;flex-direction:column;gap:10px}.ib-layout-properties label{display:flex!important;align-items:center;justify-content:space-between;gap:6px;font-size:15px!important}.ib-layout-properties input[type=number]{width:92px;min-width:0;font:inherit;padding:5px}.ib-layout-properties select{width:125px;min-width:0;font:inherit}.ib-layout-properties textarea{width:100%;font:inherit}.ib-layout-check input{width:auto!important}.ib-layout-properties .ib-btn{font-size:13px;padding:5px 7px}.ib-layout-asset{display:grid;width:100%;padding:6px;margin:8px 0;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);cursor:pointer;text-align:left;font:12px Arial;overflow-wrap:anywhere}.ib-layout-asset img{width:100%;height:75px;object-fit:contain;background:white}.ib-layout-layer{display:block;width:100%;padding:7px 3px;border:0;border-radius:4px;background:transparent;text-align:left;font:13px Arial;color:var(--ib-text);cursor:pointer;overflow-wrap:anywhere}.ib-layout-layer[data-selected=true]{background:var(--ib-accent-soft,#daf0e8)}.ib-layout-stage{min-width:0;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--ib-panel2,#e9efed)}.ib-layout-page{flex:none;display:block;touch-action:none;user-select:none;box-shadow:0 1px 14px #0002;background:repeating-conic-gradient(#eee 0% 25%,#fff 0% 50%) 0 0/16px 16px}.ib-layout-button-grid{display:grid!important;grid-template-columns:1fr 1fr;gap:5px}.ib-layout-editor .ib-plot-editor-foot{flex-wrap:wrap;gap:8px}.ib-layout-editor .ib-plot-editor-foot label{display:flex;gap:5px;align-items:center}.ib-layout-editor .ib-plot-editor-foot [role=alert]{flex-basis:100%;overflow-wrap:anywhere}.ib-layout-editor .ib-plot-editor-foot small{flex-basis:100%;color:var(--ib-muted)}@media(max-width:900px){.ib-layout-body{grid-template-columns:100px minmax(0,1fr) 210px}.ib-layout-properties{padding:8px}.ib-layout-stage{padding:12px}}@media(max-width:650px){.ib-layout-body{grid-template-columns:minmax(0,1fr) 180px}.ib-layout-library{display:none}.ib-layout-properties label{font-size:12px!important}.ib-layout-properties input[type=number]{width:75px}.ib-layout-stage{padding:5px}}
 .ib-image-editor{display:flex;flex-direction:column}.ib-image-editor-body{display:grid;grid-template-columns:minmax(0,1fr) 240px;flex:1;min-height:0;overflow:auto;gap:16px;padding:16px}.ib-image-stage{display:flex;align-items:center;justify-content:center;min-width:0;min-height:240px;overflow:hidden;background:repeating-conic-gradient(#e8e8e8 0% 25%,#fff 0% 50%) 0 0/20px 20px}.ib-image-stage canvas{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.ib-image-crop-stage{position:relative;overflow:hidden;max-width:100%;flex:none;touch-action:none}.ib-image-crop-stage>img{display:block;width:100%;height:auto;user-select:none}.ib-image-crop-box{position:absolute;border:2px solid #168b6a;box-shadow:0 0 0 9999px #0007;box-sizing:border-box;cursor:move;touch-action:none}.ib-image-crop-handle{position:absolute;width:16px;height:16px;padding:0;border:2px solid white;background:#168b6a;touch-action:none}.ib-image-crop-handle[data-corner=nw]{left:0;top:0;cursor:nwse-resize}.ib-image-crop-handle[data-corner=ne]{right:0;top:0;cursor:nesw-resize}.ib-image-crop-handle[data-corner=sw]{left:0;bottom:0;cursor:nesw-resize}.ib-image-crop-handle[data-corner=se]{right:0;bottom:0;cursor:nwse-resize}.ib-image-properties{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:16px}.ib-image-editor .ib-image-properties label{display:flex;align-items:center;justify-content:space-between;gap:8px}.ib-image-properties input{width:110px;min-width:0;font:inherit;padding:5px}.ib-image-properties p{margin:4px 0}.ib-image-editor .ib-plot-editor-foot{flex-wrap:wrap}.ib-image-editor .ib-plot-editor-foot [role=alert]{flex:1;min-width:160px}@media(max-width:650px){.ib-image-editor-body{grid-template-columns:minmax(0,1fr)}.ib-image-properties{display:grid;grid-template-columns:1fr 1fr}}
-.ib-plot-origin-connection{position:relative;display:inline-block;margin:0 0 10px}.ib-plot-canvas-toolbar .ib-plot-origin-connection,.ib-plot-main-actions .ib-plot-origin-connection{margin:0}.ib-plot-origin-connection[data-connected=true]>button{color:var(--ib-accent,#248464)}.ib-plot-origin-connection[data-connected=false]>button{color:var(--ib-red,#b54235)}.ib-plot-origin-details{position:absolute;top:100%;left:0;z-index:50;width:320px;max-width:80vw;padding:14px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel,#fff);color:var(--ib-text);box-shadow:0 8px 25px #0002;white-space:normal;font-size:14px}.ib-plot-origin-details p{margin:8px 0;overflow-wrap:anywhere}
+.ib-plot-origin-connection{position:relative;display:inline-block;margin:0 0 10px}.ib-plot-canvas-toolbar .ib-plot-origin-connection,.ib-plot-main-actions .ib-plot-origin-connection{margin:0}.ib-plot-origin-connection[data-connected=true]>button,.ib-plot-origin-connection[data-tone=ready]>button{color:var(--ib-accent,#248464)}.ib-plot-origin-connection[data-tone=warn]>button{color:#b45309}.ib-plot-origin-connection[data-connected=false]>button,.ib-plot-origin-connection[data-tone=danger]>button{color:var(--ib-red,#b54235)}.ib-plot-origin-details{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:360px;max-width:85vw;padding:14px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel,#fff);color:var(--ib-text);box-shadow:0 8px 25px #0002;white-space:normal;font-size:13.5px;line-height:1.55;text-align:left}.ib-plot-origin-details p{margin:6px 0;overflow-wrap:anywhere}.ib-plot-origin-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.ib-plot-origin-close{border:0;background:transparent;color:var(--ib-muted,#64748b);cursor:pointer;font-size:18px;line-height:1;padding:2px 6px;border-radius:4px}.ib-plot-origin-close:hover{background:var(--ib-hover,#f1f5f9);color:var(--ib-text)}.ib-plot-origin-suggestions{margin:6px 0 10px 18px;padding:0;font-size:12.5px;line-height:1.55}.ib-plot-origin-suggestions li+li{margin-top:4px}
 .ib-plot-thumb svg[data-live-preview]{width:100%;height:100%;pointer-events:none}.ib-plot-local-full{width:min(900px,100%);background:#fff}.ib-plot-thumb svg text{pointer-events:none}
 .ib-plot-axis-tabs{display:flex;gap:4px;margin-bottom:12px}.ib-plot-axis-tabs button{flex:1;padding:7px 3px;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);cursor:pointer}.ib-plot-axis-tabs button[aria-selected=true]{background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent,#248464)}
 .ib-plot-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px;width:100%}.ib-plot-comparison figure{margin:0;min-width:0}.ib-plot-comparison figcaption{font-size:12px}.ib-plot-comparison figure img,.ib-plot-comparison>svg{display:block;width:100%;max-width:100%;height:auto;max-height:max(120px,calc(100vh - 340px));object-fit:contain;object-position:top center}.ib-plot-paper:has(.ib-plot-comparison){width:95%!important}.ib-plot-native-warning{padding:8px;color:#8c5a00}

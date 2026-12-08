@@ -1962,7 +1962,7 @@ function NmrUnavailable() {
 function PlottingUnavailable() {
   return h("div", { className: "ib-empty", role: "status" }, "科研绘图插件尚未就绪，请安装或启用 @ibm-lab/plotting。");
 }
-function Project({ call, project, onBack, onDelete, onStartChat, activeTab: controlledTab, workbench = false, plottingHeaderTarget = null, literatureHeaderTarget = null, onHideChat = null, onShowChat = null }) {
+function Project({ call, project, onBack, onDelete, onStartChat, activeTab: controlledTab, workbench = false, plottingHeaderTarget = null, characterizationHeaderTarget = null, literatureHeaderTarget = null, onHideChat = null, onShowChat = null }) {
   usePluginSwitches();
   const literaturePanel = (0, import_react7.useSyncExternalStore)(subscribeProjectPanels, () => projectPanelFor("literature"));
   const characterizationPanel = (0, import_react7.useSyncExternalStore)(subscribeProjectPanels, () => projectPanelFor("characterization"));
@@ -2120,7 +2120,7 @@ function Project({ call, project, onBack, onDelete, onStartChat, activeTab: cont
     ) : h("div", { className: "ib-wb-module-tools" }, h("button", { className: "ib-btn", onClick: () => void load2() }, "刷新资料")) : null,
     // 不再外包 ib-board 大框与重复标题：内容区直接就是分组标题 + 条目列表。
     activeTab === "literature" || workbench && available.literature && visitedTabs.literature ? h("div", { className: "ib-tab-panel", hidden: activeTab !== "literature" }, literaturePanel ? h(literaturePanel.render, { key: data.project.id, projectId: data.project.id, active: activeTab === "literature", searchRevision: data.revision, call, notify: setToast, onRequestArtifact: startTaskChat, onStartSearchChat: (prompt, autoSubmit, searchIdentity) => startTaskChat(prompt, autoSubmit, void 0, void 0, void 0, searchIdentity), onOpenConversation: openEntryConversation, onStartReviewChat: (reviewId, prompt, autoSubmit = false) => onStartChat(data.project, { entryIdentity: { kind: "review", reviewId }, prompt, autoSubmit, entryOpenOnly: !prompt, preserveDraft: true }), onChanged: load2, headerTarget: literatureHeaderTarget, onHideChat, onShowChat }) : h("div", { className: "ib-empty", role: "status" }, "文献插件尚未就绪。")) : null,
-    activeTab === "characterization" || workbench && available.characterization && visitedTabs.characterization ? h("div", { className: "ib-tab-panel", hidden: activeTab !== "characterization" }, h(characterizationPanel?.render ?? NmrUnavailable, { key: `${data.project.id}:nmr`, projectId: data.project.id, call, taskKind: "nmr", nmrRows: characterization.nmr || [], onOpenConversation: openEntryConversation, onSubmitTask: (prompt, identity) => startTaskChat(prompt, true, void 0, identity) })) : null,
+    activeTab === "characterization" || workbench && available.characterization && visitedTabs.characterization ? h("div", { className: "ib-tab-panel", hidden: activeTab !== "characterization" }, h(characterizationPanel?.render ?? NmrUnavailable, { key: `${data.project.id}:nmr`, projectId: data.project.id, call, taskKind: "nmr", headerTarget: characterizationHeaderTarget, nmrRows: characterization.nmr || [], onOpenConversation: openEntryConversation, onSubmitTask: (prompt, identity) => startTaskChat(prompt, true, void 0, identity) })) : null,
     activeTab === "plotting" || workbench && available.plotting && visitedTabs.plotting ? h("div", { className: "ib-tab-panel", hidden: activeTab !== "plotting" }, h(plottingPanel?.render ?? PlottingUnavailable, { key: `${data.project.id}:plot`, projectId: data.project.id, call, taskKind: "plot", headerTarget: plottingHeaderTarget, onOpenConversation: openEntryConversation, onRefineConversation: (row2, options = {}) => onStartChat(data.project, { entryIdentity: { kind: "plot", recordId: row2.id }, autoSubmit: true, preserveDraft: true, prompt: options.prompt || `请查看当前绑定的绘图条目（条目 ID：${row2.id}）的 Origin 图片，说明当前图的情况并询问我希望如何修改。需要修改时使用绘图编辑工具，不要修改其他条目。` }) })) : null,
     !activeTab ? h("div", { className: "ib-empty" }, "科研功能尚未启用，您仍可查看和更新核心记忆。") : null,
     toast ? h("div", { className: "ib-toast", role: "status", "aria-live": "polite" }, toast) : null
@@ -6353,6 +6353,7 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
   const [selection, setSelection] = (0, import_react17.useState)("");
   const [knowledgeHeaderTarget, setKnowledgeHeaderTarget] = (0, import_react17.useState)(null);
   const [plottingHeaderTarget, setPlottingHeaderTarget] = (0, import_react17.useState)(null);
+  const [characterizationHeaderTarget, setCharacterizationHeaderTarget] = (0, import_react17.useState)(null);
   const [literatureHeaderTarget, setLiteratureHeaderTarget] = (0, import_react17.useState)(null);
   const centerRef = (0, import_react17.useRef)(null);
   (0, import_react17.useEffect)(() => {
@@ -6784,7 +6785,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
         const selected = window.getSelection();
         if (selected && centerRef.current?.contains(selected.anchorNode)) setSelection(String(selected).trim().slice(0, 6e3));
       } },
-      h("div", { className: "ib-wb-page-head", hidden: !project || overviewActive }, h("div", null, h("div", { className: "ib-wb-breadcrumb" }, "工作台", h("span", null, "/"), pageTitle), h("h1", null, pageTitle), h("p", null, project ? module2.caption : "创建或打开工程文件，继续你的研究工作")), knowledgeActive ? h("div", { className: "ib-wb-page-actions", ref: setKnowledgeHeaderTarget }) : null, module2.id === "plotting" && !templates && !activePanel ? h("div", { className: "ib-wb-page-actions", ref: setPlottingHeaderTarget }) : null, module2.id === "literature" && !templates && !activePanel ? h("div", { className: "ib-lit-head-slot", ref: setLiteratureHeaderTarget }) : null),
+      h("div", { className: "ib-wb-page-head", hidden: !project || overviewActive }, h("div", null, h("div", { className: "ib-wb-breadcrumb" }, "工作台", h("span", null, "/"), pageTitle), h("h1", null, pageTitle), h("p", null, project ? module2.caption : "创建或打开工程文件，继续你的研究工作")), knowledgeActive ? h("div", { className: "ib-wb-page-actions", ref: setKnowledgeHeaderTarget }) : null, module2.id === "plotting" && !templates && !activePanel ? h("div", { className: "ib-wb-page-actions", ref: setPlottingHeaderTarget }) : null, module2.id === "characterization" && !templates && !activePanel ? h("div", { className: "ib-wb-page-actions", ref: setCharacterizationHeaderTarget }) : null, module2.id === "literature" && !templates && !activePanel ? h("div", { className: "ib-lit-head-slot", ref: setLiteratureHeaderTarget }) : null),
       error ? h(
         "div",
         { className: "ib-wb-alert", role: "alert" },
@@ -6800,7 +6801,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
         project ? h(
           "div",
           { className: "ib-wb-project-holder" },
-          h("div", { className: "ib-wb-project-seat", hidden: !["literature", "characterization", "plotting"].includes(module2.id) }, h(Project, { key: project.id, project, call, activeTab: projectTab, workbench: true, plottingHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
+          h("div", { className: "ib-wb-project-seat", hidden: !["literature", "characterization", "plotting"].includes(module2.id) }, h(Project, { key: project.id, project, call, activeTab: projectTab, workbench: true, plottingHeaderTarget, characterizationHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
           pluginPanel ? h(pluginPanel.render, { key: pluginPanel.id, ...pluginProps }) : module2.id === "polishing" ? h(PolishingPlaceholder) : module2.id === "reagents" ? h("div", { className: "ib-empty", role: "status" }, "试剂管理插件尚未就绪，请安装或启用 @ibm-lab/reagents。") : null,
           module2.id === "knowledge" ? h(KnowledgePanel, { key: project.id, project, call, openChat: openKnowledgeChat, activeSessionId, headerTarget: knowledgeHeaderTarget, conversation: knowledgeActive ? renderSlot("main", {}, { entryKey: "conversation" }) : null }) : null
         ) : null

@@ -127,4 +127,27 @@ export const nmrCss=`
 .ib-overlay .ib-nmr-onboarding-foot>span{margin-right:auto}
 .ib-overlay .ib-nmr-onboarding-foot .ib-act[data-kind=accent]{background:var(--ib-accent);border-color:var(--ib-accent);color:var(--ib-accent-ink)}
 @media(max-width:600px){.ib-overlay .ib-nmr-onboarding-foot{justify-content:stretch}.ib-overlay .ib-nmr-onboarding-foot>span{flex-basis:100%}}
+.ib-nmr-main-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
+.ib-nmr-main-actions .ib-btn{font:inherit;font-size:13px;padding:8px 13px;white-space:nowrap}
+.ib-nmr-main-actions .ib-btn[data-primary]{background:var(--ib-fill,var(--ib-accent,#248464));color:var(--ib-fill-ink,#fff);border-color:transparent}
+.ib-nmr-diag-wrap{position:relative;display:inline-block}
+.ib-nmr-diag-btn[data-tone=ready]{color:var(--ib-accent,#248464)}
+.ib-nmr-diag-btn[data-tone=warn]{color:#b45309}
+.ib-nmr-diag-btn[data-tone=danger]{color:var(--ib-red,#b54235)}
+.ib-nmr-diag-popover{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:360px;max-width:85vw;padding:14px;border:1px solid var(--ib-line,#cbd5e1);border-radius:10px;background:var(--ib-panel,#fff);color:var(--ib-text,#172b42);box-shadow:0 8px 25px #0002;white-space:normal;font-size:13.5px;line-height:1.55;text-align:left}
+.ib-nmr-diag-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.ib-nmr-diag-head b{font-size:14px;color:var(--ib-text,#172b42)}
+.ib-nmr-diag-close{border:0;background:transparent;color:var(--ib-muted,#64748b);cursor:pointer;font-size:18px;line-height:1;padding:2px 6px;border-radius:4px}
+.ib-nmr-diag-close:hover{background:var(--ib-hover,#f1f5f9);color:var(--ib-text,#172b42)}
+.ib-nmr-diag-status{display:flex;align-items:flex-start;gap:8px;font-weight:600;color:var(--ib-text,#172b42);margin-bottom:6px}
+.ib-nmr-diag-status[data-state=ready] .ib-nmr-mnova-dot{background:#16a34a}
+.ib-nmr-diag-status[data-state=partial] .ib-nmr-mnova-dot{background:#d97706}
+.ib-nmr-diag-status[data-state=degraded] .ib-nmr-mnova-dot,.ib-nmr-diag-status[data-state=unknown] .ib-nmr-mnova-dot{background:#dc2626}
+.ib-nmr-diag-status[data-state=loading] .ib-nmr-mnova-dot{background:#2563eb}
+.ib-nmr-diag-detail{margin:0 0 8px;font-size:12.5px;color:color-mix(in srgb,var(--ib-text,#172b42) 82%,transparent);overflow-wrap:anywhere}
+.ib-nmr-diag-issues,.ib-nmr-diag-guidance{margin:6px 0 10px 18px;padding:0;font-size:12.5px;line-height:1.55}
+.ib-nmr-diag-issues li+li,.ib-nmr-diag-guidance li+li{margin-top:4px}
+.ib-nmr-diag-issues li[data-severity=error]{color:var(--ib-red,#b91c1c);font-weight:600}
+.ib-nmr-diag-issues li[data-severity=warning]{color:color-mix(in srgb,#b45309 88%,var(--ib-text,#172b42));font-weight:600}
+.ib-nmr-diag-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
 `;

@@ -13,8 +13,7 @@ export const PLOT_GUIDE_STAGES = Object.freeze({
 		steps: Object.freeze([
 			step("panel-new", '[data-plot-guide="panel-new"]', "从数据或图片开始", "导入 CSV/Excel 生成 Origin 图，或直接拖入 PNG/JPEG/TIFF 等图片进入裁剪编辑。每个文件会生成独立条目，原文件保留。", "bottom", '[data-plot-guide="panel-empty"]'),
 			step("panel-layout", '[data-plot-guide="panel-layout"]', "组合多面板图", "多面板排版可以把已有 Origin 图、导入图片和组合版面放进同一页，统一设置分辨率、参考线和标注。", "bottom"),
-			step("panel-origin", '[data-plot-guide="panel-origin"]', "Origin 环境状态", "绘图最终由本机 Origin 渲染。这里显示桥接连接状态；未连接时先打开 Origin 2025b 并启动 GUI 桥接，再重新检查。", "bottom"),
-			step("panel-startup", '[data-plot-guide="panel-startup"]', "启动自检与修复建议", "启动检测会检查 Origin、Python 与 MCP 桥接，失败只给建议、不阻塞操作。环境未就绪时仍可导入数据并准备图样。", "bottom"),
+			step("panel-origin", '[data-plot-guide="panel-origin"]', "Origin 连接与诊断", "绘图最终由本机 Origin 渲染。点击可查看 Origin、Python 与 MCP 桥接诊断；发现异常时会自动弹窗提示修复建议，正常时不打扰操作。", "bottom"),
 		]),
 	}),
 	wizard: Object.freeze({

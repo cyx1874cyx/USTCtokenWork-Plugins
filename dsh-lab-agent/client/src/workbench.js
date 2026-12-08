@@ -265,6 +265,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
  const [selection, setSelection] = useState('');
  const [knowledgeHeaderTarget,setKnowledgeHeaderTarget]=useState(null);
  const [plottingHeaderTarget,setPlottingHeaderTarget]=useState(null);
+ const [characterizationHeaderTarget,setCharacterizationHeaderTarget]=useState(null);
  const [literatureHeaderTarget,setLiteratureHeaderTarget]=useState(null);
  const centerRef = useRef(null);
  // 开始页与模块页共用一个滚动容器，切换后回到顶部，避免沿用上一页的滚动位置。
@@ -570,7 +571,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
     // 宿主账户入口与普通模式的侧栏左下角保持一致。
     globalThis[Symbol.for('ibm.lab.host-skin')] === 'tokenworks' ? h(WorkbenchAccount, { ctx }) : null)),
   h('main', { className: 'ib-wb-center', ref: centerRef, 'aria-label': project ? '业务工作区' : '欢迎页', onMouseUp: () => { const selected = window.getSelection(); if (selected && centerRef.current?.contains(selected.anchorNode)) setSelection(String(selected).trim().slice(0, 6000)); } },
-   h('div', { className: 'ib-wb-page-head', hidden: !project || overviewActive }, h('div', null, h('div', { className: 'ib-wb-breadcrumb' }, '工作台', h('span', null, '/'), pageTitle), h('h1', null, pageTitle), h('p', null, project ? module.caption : '创建或打开工程文件，继续你的研究工作')),knowledgeActive?h('div',{className:'ib-wb-page-actions',ref:setKnowledgeHeaderTarget}):null,module.id==='plotting'&&!templates&&!activePanel?h('div',{className:'ib-wb-page-actions',ref:setPlottingHeaderTarget}):null,module.id==='literature'&&!templates&&!activePanel?h('div',{className:'ib-lit-head-slot',ref:setLiteratureHeaderTarget}):null),
+   h('div', { className: 'ib-wb-page-head', hidden: !project || overviewActive }, h('div', null, h('div', { className: 'ib-wb-breadcrumb' }, '工作台', h('span', null, '/'), pageTitle), h('h1', null, pageTitle), h('p', null, project ? module.caption : '创建或打开工程文件，继续你的研究工作')),knowledgeActive?h('div',{className:'ib-wb-page-actions',ref:setKnowledgeHeaderTarget}):null,module.id==='plotting'&&!templates&&!activePanel?h('div',{className:'ib-wb-page-actions',ref:setPlottingHeaderTarget}):null,module.id==='characterization'&&!templates&&!activePanel?h('div',{className:'ib-wb-page-actions',ref:setCharacterizationHeaderTarget}):null,module.id==='literature'&&!templates&&!activePanel?h('div',{className:'ib-lit-head-slot',ref:setLiteratureHeaderTarget}):null),
    error ? h('div', { className: 'ib-wb-alert', role: 'alert' },
     h('span', { style: { flex: 1, minWidth: 0, wordBreak: 'break-word' } }, error),
     schoolHost ? h('button', { type: 'button', className: 'ib-btn', 'data-ibm-normal-escape': true, onClick: enterNormalMode, style: { marginLeft: 12, whiteSpace: 'nowrap' } }, '回到普通模式') : null) : null,
@@ -579,7 +580,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
    overviewActive ? h('div', { className: 'ib-wb-content ib-overlay ib-wb-overview' }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, onStartGuide: () => setActiveGuide('overview'), call })) : null,
    h('div', { className: 'ib-wb-content ib-overlay ib-wb-business', hidden: overviewActive || Boolean(activePanel) },
     project ? h('div', { className: 'ib-wb-project-holder' },
-     h('div', { className: 'ib-wb-project-seat', hidden: !['literature', 'characterization', 'plotting'].includes(module.id) }, h(Project, { key: project.id, project, call, activeTab: projectTab, workbench: true, plottingHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
+     h('div', { className: 'ib-wb-project-seat', hidden: !['literature', 'characterization', 'plotting'].includes(module.id) }, h(Project, { key: project.id, project, call, activeTab: projectTab, workbench: true, plottingHeaderTarget, characterizationHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
      pluginPanel ? h(pluginPanel.render, { key: pluginPanel.id, ...pluginProps }) : module.id === 'polishing' ? h(PolishingPlaceholder) : module.id==='reagents'?h('div', { className: 'ib-empty', role: 'status' }, '试剂管理插件尚未就绪，请安装或启用 @ibm-lab/reagents。'):null,
      module.id==='knowledge' ? h(KnowledgePanel,{key:project.id,project,call,openChat:openKnowledgeChat,activeSessionId,headerTarget:knowledgeHeaderTarget,conversation:knowledgeActive?renderSlot('main',{}, {entryKey:'conversation'}):null}) : null) : null),
    project && templates ? h(SettingsModal, { title: '模板管理', onClose: () => setTemplates(false) }, h(Templates, { call, onBack: () => setTemplates(false) })) : null,

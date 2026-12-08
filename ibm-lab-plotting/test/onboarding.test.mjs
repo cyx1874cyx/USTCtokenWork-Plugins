@@ -83,7 +83,7 @@ test("可见步骤过滤保留兜底锚点，全部不可见时居中降级", as
 	assert.equal(visible.some((item) => item.id === "panel-new"), true);
 	assert.equal(visible.some((item) => item.id === "panel-layout"), false);
 	const allHidden = resolvePlotGuideSteps("panel", () => false);
-	assert.equal(allHidden.length, 4);
+	assert.equal(allHidden.length, 3);
 });
 
 test("引导卡片定位保持在视口内，目标缺失时居中", async () => {

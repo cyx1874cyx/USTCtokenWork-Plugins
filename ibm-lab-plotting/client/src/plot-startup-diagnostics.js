@@ -123,10 +123,67 @@ export function clearPlotStartupDiagnosticsCache() {
 }
 
 function originLabel(report) {
-	const product = report.origin?.product;
-	const bridge = report.bridge?.state;
+	const product = report?.origin?.product;
+	const bridge = report?.bridge?.state;
 	if (!product && !bridge) return '';
 	return [product ? `Origin ${product}` : 'Origin', bridge ? `MCP ${BRIDGE_TEXT[bridge] ?? bridge}` : ''].filter(Boolean).join(' · ');
+}
+
+export function summarizeOriginDiagnostics(connectionStatus, startupReport) {
+	const onlyBundledPythonHint = startupReport?.status === 'degraded'
+		&& startupReport?.bridge?.state === 'ready'
+		&& startupReport?.python?.originMcp === true
+		&& Array.isArray(startupReport?.issues)
+		&& startupReport.issues.length > 0
+		&& startupReport.issues.every((item) => item?.code === 'origin_mcp_missing_bundled');
+	const busy = connectionStatus?.busy === true;
+	const connected = connectionStatus?.connected === true;
+	const disconnected = connectionStatus?.connected === false && !busy;
+	const staleBridgeOnly = connected
+		&& startupReport?.status === 'blocked'
+		&& startupReport?.bridge?.state !== 'ready'
+		&& (
+			startupReport?.source === 'connection'
+			|| (Array.isArray(startupReport?.issues)
+				&& startupReport.issues.length > 0
+				&& startupReport.issues.every((item) => /^bridge_|^origin_bridge_|^origin_mcp_missing_bundled$/.test(String(item?.code ?? ''))))
+		);
+	const effectiveStatus = !startupReport ? null : (onlyBundledPythonHint || staleBridgeOnly ? 'ready' : (startupReport.status ?? 'unknown'));
+	const hasProblem = !busy && (disconnected || effectiveStatus === 'blocked' || effectiveStatus === 'degraded');
+
+	let label = 'Origin 检查中';
+	let tone = 'loading';
+	if (busy) {
+		label = 'Origin 忙碌，等待响应';
+		tone = 'warn';
+	} else if (disconnected || effectiveStatus === 'blocked') {
+		label = 'Origin 未连接';
+		tone = 'danger';
+	} else if (effectiveStatus === 'degraded') {
+		label = 'Origin 部分可用';
+		tone = 'warn';
+	} else if (connected || effectiveStatus === 'ready') {
+		label = 'Origin 已连接';
+		tone = 'ready';
+	} else if (connectionStatus || startupReport) {
+		label = 'Origin 未检查';
+		tone = 'loading';
+	}
+
+	return {
+		label,
+		tone,
+		hasProblem,
+		effectiveStatus,
+		summary: onlyBundledPythonHint
+			? 'Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）'
+			: staleBridgeOnly
+				? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ''}`
+				: (startupReport?.summary ?? ''),
+		productLine: originLabel(startupReport),
+		issues: onlyBundledPythonHint || staleBridgeOnly ? [] : (Array.isArray(startupReport?.issues) ? startupReport.issues : []),
+		suggestions: onlyBundledPythonHint || staleBridgeOnly ? [] : (Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : [])
+	};
 }
 
 /**
