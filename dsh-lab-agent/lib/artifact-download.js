@@ -79,7 +79,7 @@ export function createArtifactDownloadHandler(tasks, { renderPreview, characteri
 				file = await tasks.readingReportFile(reportId, preview ? "docx" : format, { requireApproved: false });
 			} else if (kind === "characterization") {
     const taskId=url.searchParams.get("taskId")||""; const projectId=url.searchParams.get("projectId")||""; const slot=url.searchParams.get("slot");
-    if(!ID_RE.test(taskId)||!ID_RE.test(projectId)||!["spectrum","report","origin"].includes(slot))throw new Error("invalid characterization artifact");
+    if(!ID_RE.test(taskId)||!ID_RE.test(projectId)||!["spectrum","spectrum-preview","report","origin"].includes(slot))throw new Error("invalid characterization artifact");
     file=await characterization().artifactFile(taskId,projectId,slot);
    } else if (kind === "review" || kind === "review-ppt") {
 				// 文献综述产物：按 runId 出流（综述报告 Markdown / 综述 PPTX）。
@@ -130,7 +130,7 @@ export function createArtifactDownloadHandler(tasks, { renderPreview, characteri
 			res.writeHead(200, {
 				"content-type": file.mime,
 				"content-length": String(file.byteLength),
-				"content-disposition": `${pdfPreview || kind==='plotting'&&['layout-asset','image-source','preview','draft-preview','working-preview','quick-preview','local-preview','draft-local-preview'].includes(url.searchParams.get('slot')) ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+				"content-disposition": `${pdfPreview || (kind === "characterization" && url.searchParams.get("slot") === "spectrum-preview") || kind==='plotting'&&['layout-asset','image-source','preview','draft-preview','working-preview','quick-preview','local-preview','draft-local-preview'].includes(url.searchParams.get('slot')) ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
 				"x-file-name": encodeURIComponent(file.fileName),
 				"x-content-sha256": file.sha256,
 				"cache-control": "no-store, max-age=0",

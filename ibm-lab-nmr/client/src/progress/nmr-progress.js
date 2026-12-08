@@ -88,14 +88,14 @@ function LocalItem({ local }) {
  * 自包含进度托盘：只依赖统一 TaskProgress 形状，不读取母包状态。
  * A4/A5 可把同一个组件放进统一任务中心，只需传入 snapshot 与回调。
  */
-export function NmrProgressTray({ snapshot, error = "", local, onCancel, onRetry, onOpenConversation, busy = false }) {
-	const entries = visibleProgress(snapshot);
+export function NmrProgressTray({ snapshot, entries: explicitEntries, variant = "panel", title = "处理进度", error = "", local, onCancel, onRetry, onOpenConversation, busy = false }) {
+	const entries = Array.isArray(explicitEntries) ? explicitEntries : visibleProgress(snapshot);
 	if (!local && !entries.length && !error) return null;
 	const active = entries.filter((entry) => entry.state === "running" || entry.state === "queued").length + (local ? 1 : 0);
-	return h("section", { className: "ib-nmr-progress", "data-ibm-nmr-progress": true, "aria-label": "核磁处理进度" },
+	return h("section", { className: "ib-nmr-progress", "data-variant": variant, "data-ibm-nmr-progress": true, "aria-label": "核磁处理进度" },
 		h("div", { className: "ib-nmr-progress-head" },
-			h("b", null, "处理进度"),
-			h("small", null, active ? `${active} 项进行中` : "最近任务")),
+			h("b", null, title),
+			h("small", null, active ? `${active} 项进行中` : `${entries.length} 项任务`)),
 		error ? h("div", { className: "ib-nmr-progress-error", role: "alert" }, `进度读取失败：${error}`) : null,
 		h("div", { className: "ib-nmr-progress-list" },
 			local ? h(LocalItem, { key: "local", local }) : null,

@@ -76,6 +76,37 @@ export function activeProgressForTask(snapshot, taskId, kind) {
 	return visibleProgress(snapshot).find((entry) => entry.refs?.taskId === taskId && (!kind || entry.kind === kind));
 }
 
+export function progressEntriesForTask(snapshot, taskId) {
+	if (!taskId) return [];
+	return visibleProgress(snapshot).filter((entry) => entry.refs?.taskId === taskId);
+}
+
+export function unassociatedProgressEntries(snapshot, taskIds = []) {
+	const known = new Set(taskIds);
+	return visibleProgress(snapshot).filter((entry) => {
+		const id = entry.refs?.taskId;
+		return !id || !known.has(id);
+	});
+}
+
+export function nmrAttentionFor(snapshot, row) {
+	const entries = progressEntriesForTask(snapshot, row?.id).filter((entry) =>
+		entry.state === "failed" || entry.state === "waiting" || entry.liveness?.state === "stalled"
+	);
+	const hasRowError = Boolean(row?.error || row?.simulationJob?.status === "failed");
+	if (!entries.length && !hasRowError) return null;
+	const isDanger = hasRowError || entries.some((entry) => entry.state === "failed");
+	const reasons = [
+		...entries.map((entry) => `${progressKindLabel(entry)}：${entry.error?.message || progressStageLabel(entry)}`),
+		...(row?.error ? [`核磁分析：${row.error}`] : []),
+		...(row?.simulationJob?.status === "failed" && row.simulationJob.error ? [`模拟谱：${row.simulationJob.error}`] : [])
+	];
+	return {
+		tone: isDanger ? "danger" : "warn",
+		title: reasons.length ? `需要处理 — ${reasons.join("；")}` : "需要处理"
+	};
+}
+
 /** 取消请求体：kind/jobId 用于只停止用户点中的进度条目。 */
 export function cancelNmrRequest(entry, projectId, attempt) {
 	return {
