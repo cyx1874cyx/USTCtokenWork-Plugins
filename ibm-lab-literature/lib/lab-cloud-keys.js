@@ -176,11 +176,17 @@ export class LabCloudDatabaseKeysClient {
 		).trim();
 	}
 
-	async resolveCurrentIdToken(depth = 0) {
+	async resolveCurrentAuth(depth = 0) {
 		if (this.resolveIdentityOverride) {
 			const override = await this.resolveIdentityOverride();
-			if (typeof override === "string" && override.trim()) return { token: override.trim(), identity: decodeJwtPayload(override.trim()) };
-			if (override && typeof override === "object" && override.token) return { token: String(override.token).trim(), identity: decodeJwtPayload(override.token) };
+			if (typeof override === "string" && override.trim()) {
+				return { token: override.trim(), identity: normalizeIdentity(decodeJwtPayload(override.trim())) };
+			}
+			if (override && typeof override === "object") {
+				const token = String(override.token || "").trim();
+				const identity = normalizeIdentity(override.identity || (token ? decodeJwtPayload(token) : override));
+				if (token || identity) return { token, identity };
+			}
 			return null;
 		}
 		const accounts = this.ctx?.get?.("oidcAccounts");
@@ -195,23 +201,67 @@ export class LabCloudDatabaseKeysClient {
 			return null;
 		}
 		if (this.accountEpoch !== startEpoch) {
-			return depth < 2 ? this.resolveCurrentIdToken(depth + 1) : null;
+			return depth < 2 ? this.resolveCurrentAuth(depth + 1) : null;
 		}
 		if (!status || (status.state && status.state !== "connected")) {
 			this.userinfoCache = null;
 			return null;
 		}
-		if (typeof accounts.identityToken !== "function") {
-			return { token: "", identity: null, unavailable: true };
+
+		const statusName = String(status.userName ?? status.name ?? "").trim();
+		const statusAffiliation = String(status.affiliation ?? "").trim();
+		let token = "";
+		let claims = null;
+		if (typeof accounts.identityToken === "function") {
+			try {
+				const tok = await accounts.identityToken(USTC_PROFILE_ID);
+				token = String(tok?.token || "").trim();
+				if (token) claims = decodeJwtPayload(token);
+			} catch {
+				token = "";
+				claims = null;
+			}
 		}
-		try {
-			const tok = await accounts.identityToken(USTC_PROFILE_ID);
-			const raw = String(tok?.token || "").trim();
-			if (!raw) return { token: "", identity: null, unavailable: true };
-			return { token: raw, identity: normalizeIdentity(decodeJwtPayload(raw)) };
-		} catch {
-			return { token: "", identity: null, unavailable: true };
+
+		if (this.userinfoCache && this.userinfoCache.epoch === startEpoch && this.userinfoCache.statusName === statusName && Date.now() - this.userinfoCache.at < CACHE_TTL_MS) {
+			return { token, identity: this.userinfoCache.identity };
 		}
+
+		if (!claims && typeof accounts.authorizedFetch === "function") {
+			let timer;
+			const controller = new AbortController();
+			try {
+				const timeoutPromise = new Promise((_, reject) => {
+					timer = setTimeout(() => { controller.abort(); reject(new Error("OIDC UserInfo timeout")); }, USERINFO_TIMEOUT_MS);
+				});
+				const fetchTask = (async () => {
+					const response = await accounts.authorizedFetch(USTC_PROFILE_ID, this.userinfoUrl, {
+						headers: { accept: "application/json" },
+						signal: controller.signal
+					});
+					return response?.ok ? response.json() : null;
+				})();
+				claims = await Promise.race([fetchTask, timeoutPromise]);
+				fetchTask.catch(() => {});
+			} catch {
+				claims = null;
+			} finally {
+				if (timer) clearTimeout(timer);
+			}
+		}
+
+		if (this.accountEpoch !== startEpoch) {
+			return depth < 2 ? this.resolveCurrentAuth(depth + 1) : null;
+		}
+		const identity = normalizeIdentity({
+			...(claims || {}),
+			userName: statusName || claims?.name,
+			affiliation: statusAffiliation || claims?.affiliation
+		});
+		if (identity) {
+			this.userinfoCache = { epoch: startEpoch, statusName, at: Date.now(), identity };
+		}
+		return (token || identity) ? { token, identity } : null;
 	}
 
 	async postJson(url, payload, extraHeaders = {}) {
@@ -246,7 +296,7 @@ export class LabCloudDatabaseKeysClient {
 		}
 	}
 
-	async fetchAuthorizedKeys({ forceRefresh = false } = {}) {
+	async fetchAuthorizedKeys({ forceRefresh = false, accessCode = "" } = {}) {
 		const startEpoch = this.accountEpoch;
 		let endpoint;
 		try {
@@ -258,8 +308,8 @@ export class LabCloudDatabaseKeysClient {
 			return { status: "disabled", matched: false, labName: DEFAULT_LAB_NAME, message: "未配置云端授权服务", keys: {}, authorizedIds: [] };
 		}
 
-		const auth = await this.resolveCurrentIdToken();
-		if (!auth) {
+		const auth = await this.resolveCurrentAuth();
+		if (!auth || (!auth.token && !auth.identity)) {
 			this.cache = null;
 			return {
 				status: "unauthenticated",
@@ -270,18 +320,9 @@ export class LabCloudDatabaseKeysClient {
 				authorizedIds: []
 			};
 		}
-		if (!auth.token) {
-			return {
-				status: "token-unavailable",
-				matched: false,
-				labName: DEFAULT_LAB_NAME,
-				message: "当前登录态未提供科大 OIDC 身份令牌，请重新登录科大账号后点击「刷新授权」",
-				keys: {},
-				authorizedIds: []
-			};
-		}
 
-		const idKey = `${startEpoch}:${endpoint}:${identityCacheKey(auth.identity) || auth.token.slice(-16)}`;
+		const effectiveAccessCode = String(accessCode || process.env.IBM_LAB_DATABASE_KEYS_ACCESS_CODE || "").trim();
+		const idKey = `${startEpoch}:${endpoint}:${identityCacheKey(auth.identity) || auth.token.slice(-16)}:${effectiveAccessCode ? "code" : "nocode"}`;
 		if (!forceRefresh && this.cache && this.cache.key === idKey) {
 			const ttl = this.cache.result.status === "error" ? ERROR_CACHE_TTL_MS : CACHE_TTL_MS;
 			if (Date.now() - this.cache.at < ttl) return this.cache.result;
@@ -291,27 +332,109 @@ export class LabCloudDatabaseKeysClient {
 		}
 
 		const run = (async () => {
-			let keysRes;
-			try {
-				keysRes = await this.postJson(`${endpoint}/database-keys`, {}, {
-					Authorization: `Bearer ${auth.token}`
-				});
-			} catch (error) {
+			let keysRes = null;
+			let labName = DEFAULT_LAB_NAME;
+
+			// 1. 优先直传宿主 OIDC ID Token（若宿主提供）
+			if (auth.token) {
+				try {
+					keysRes = await this.postJson(`${endpoint}/database-keys`, {}, {
+						Authorization: `Bearer ${auth.token}`
+					});
+				} catch (error) {
+					return {
+						status: "error",
+						matched: false,
+						labName,
+						message: `实验室授权服务暂不可达：${error?.name === "AbortError" ? "请求超时" : (error?.message || "网络错误")}`,
+						keys: {},
+						authorizedIds: []
+					};
+				}
+			}
+
+			// 2. 宿主不暴露原始 ID Token（如 TokenWorks 桌面版）或 ID Token 未通过时，回退到与试剂管理一致的 /auth/match 白名单流程
+			if ((!keysRes || keysRes.status === 401) && auth.identity) {
+				const staticToken = this.resolveStaticToken();
+				const matchHeaders = staticToken ? { Authorization: `Bearer ${staticToken}` } : {};
+				let matchRes;
+				try {
+					matchRes = await this.postJson(`${endpoint}/auth/match`, {
+						provider: USTC_PROFILE_ID,
+						sub: auth.identity.sub || undefined,
+						userName: auth.identity.userName,
+						email: auth.identity.email || undefined,
+						affiliation: auth.identity.affiliation || undefined
+					}, matchHeaders);
+				} catch (error) {
+					return {
+						status: "error",
+						matched: false,
+						labName,
+						message: `实验室授权服务暂不可达：${error?.name === "AbortError" ? "请求超时" : (error?.message || "网络错误")}`,
+						keys: {},
+						authorizedIds: []
+					};
+				}
+				if (!matchRes.ok) {
+					return {
+						status: "error",
+						matched: false,
+						labName,
+						message: matchRes.data?.error || `实验室授权服务异常（HTTP ${matchRes.status}）`,
+						keys: {},
+						authorizedIds: []
+					};
+				}
+				labName = String(matchRes.data?.labName || DEFAULT_LAB_NAME);
+				if (!matchRes.data?.matched) {
+					return {
+						status: "not-matched",
+						matched: false,
+						labName,
+						message: String(matchRes.data?.message || "当前账号不在实验室白名单中，可手动填写个人 API Key"),
+						keys: {},
+						authorizedIds: []
+					};
+				}
+				const sessionToken = String(matchRes.data?.accessToken || staticToken || "").trim();
+				const keyHeaders = {
+					...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+					...(effectiveAccessCode ? { "X-Lab-Access-Code": effectiveAccessCode } : {})
+				};
+				try {
+					keysRes = await this.postJson(`${endpoint}/database-keys`, {
+						userName: auth.identity.userName,
+						sub: auth.identity.sub || undefined,
+						email: auth.identity.email || undefined
+					}, keyHeaders);
+				} catch (error) {
+					return {
+						status: "error",
+						matched: true,
+						labName,
+						message: `拉取实验室数据库 Key 失败：${error?.name === "AbortError" ? "请求超时" : (error?.message || "网络错误")}`,
+						keys: {},
+						authorizedIds: []
+					};
+				}
+			}
+
+			if (!keysRes) {
 				return {
 					status: "error",
 					matched: false,
-					labName: DEFAULT_LAB_NAME,
-					message: `实验室授权服务暂不可达：${error?.name === "AbortError" ? "请求超时" : (error?.message || "网络错误")}`,
+					labName,
+					message: "未能获取登录身份信息，请重新登录科大账号后重试",
 					keys: {},
 					authorizedIds: []
 				};
 			}
-
 			if (keysRes.status === 404) {
 				return {
 					status: "unsupported",
 					matched: false,
-					labName: DEFAULT_LAB_NAME,
+					labName,
 					message: "实验室云端服务尚未启用数据库 Key 自动授权接口",
 					keys: {},
 					authorizedIds: []
@@ -321,18 +444,29 @@ export class LabCloudDatabaseKeysClient {
 				return {
 					status: "not-matched",
 					matched: false,
-					labName: DEFAULT_LAB_NAME,
+					labName,
 					message: String(keysRes.data?.error || "当前账号不在实验室白名单中，可手动填写个人 API Key"),
 					keys: {},
 					authorizedIds: []
 				};
 			}
 			if (keysRes.status === 401) {
+				const errText = String(keysRes.data?.error || "");
+				if (errText.includes("授权码") || errText.includes("X-Lab-Access-Code")) {
+					return {
+						status: "access-code-required",
+						matched: true,
+						labName,
+						message: "已验证实验室白名单，请输入实验室授权码以同步数据库 API Key",
+						keys: {},
+						authorizedIds: []
+					};
+				}
 				return {
 					status: "error",
 					matched: false,
-					labName: DEFAULT_LAB_NAME,
-					message: String(keysRes.data?.error || "科大登录令牌无效或已过期，请重新登录科大账号后刷新授权"),
+					labName,
+					message: errText || "科大登录令牌无效或已过期，请重新登录科大账号后刷新授权",
 					keys: {},
 					authorizedIds: []
 				};
@@ -341,14 +475,14 @@ export class LabCloudDatabaseKeysClient {
 				return {
 					status: "error",
 					matched: false,
-					labName: DEFAULT_LAB_NAME,
+					labName,
 					message: keysRes.data?.error || `拉取实验室数据库 Key 失败（HTTP ${keysRes.status}）`,
 					keys: {},
 					authorizedIds: []
 				};
 			}
 
-			const labName = String(keysRes.data?.labName || DEFAULT_LAB_NAME);
+			const finalLabName = String(keysRes.data?.labName || labName);
 			const rawKeys = keysRes.data?.keys && typeof keysRes.data.keys === "object" ? keysRes.data.keys : {};
 			const keys = {};
 			for (const id of CLOUD_DATABASE_IDS) {
@@ -359,10 +493,10 @@ export class LabCloudDatabaseKeysClient {
 			return {
 				status: authorizedIds.length ? "authorized" : "empty",
 				matched: true,
-				labName,
+				labName: finalLabName,
 				message: authorizedIds.length
-					? `已自动获取「${labName}」授权的 ${authorizedIds.length} 项数据库 Key`
-					: `已验证「${labName}」白名单，管理员暂未配置共享数据库 Key`,
+					? `已自动获取「${finalLabName}」授权的 ${authorizedIds.length} 项数据库 Key`
+					: `已验证「${finalLabName}」白名单，管理员暂未配置共享数据库 Key`,
 				keys,
 				authorizedIds
 			};
@@ -398,5 +532,5 @@ export async function resolveCloudDatabaseKeys(ctx, options = {}) {
 	if (!client) {
 		return { status: "unavailable", matched: false, labName: DEFAULT_LAB_NAME, message: "", keys: {}, authorizedIds: [] };
 	}
-	return client.fetchAuthorizedKeys({ forceRefresh: Boolean(options.forceRefresh) });
+	return client.fetchAuthorizedKeys({ forceRefresh: Boolean(options.forceRefresh), accessCode: options.accessCode || "" });
 }

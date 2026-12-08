@@ -3005,7 +3005,7 @@ var import_react12 = require("react");
 
 // client/src/mnova-state.js
 var MNOVA_STATUS_URL = "/api/lab-nmr-mnova-status";
-var MNOVA_SETUP_GUIDE_URL = "";
+var MNOVA_SETUP_GUIDE_URL = "https://polyprodrug.icu/faq-nmr.html";
 function mnovaUiState(report, error = "") {
   if (!report) {
     const unknown = Boolean(error);

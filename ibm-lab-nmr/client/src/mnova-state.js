@@ -9,7 +9,7 @@
 
 export const MNOVA_STATUS_URL = "/api/lab-nmr-mnova-status";
 /** 官网 Mnova 安装与桥接配置指引页预留入口（可通过服务端 report.docsUrl 或 globalThis.__IBM_LAB_DOCS__.mnovaSetupUrl 覆盖）。 */
-export const MNOVA_SETUP_GUIDE_URL = "";
+export const MNOVA_SETUP_GUIDE_URL = "https://polyprodrug.icu/faq-nmr.html";
 
 export function mnovaUiState(report, error = "") {
 	if (!report) {

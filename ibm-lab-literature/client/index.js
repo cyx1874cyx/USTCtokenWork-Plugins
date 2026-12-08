@@ -51445,9 +51445,15 @@ function DatabaseRow({ id, name, value, status, cloudAuthorized = false, call, p
 var BATCH_HINT_CSS = `.ib-capture-failures{margin-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--ib-danger,#a33);word-break:break-word}
 .ib-capture-failure{line-height:1.4}
 .ib-capture-recent{margin-top:4px;font-size:11px;opacity:.8;word-break:break-word}
-.ib-db-cloud{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;margin-bottom:10px;border-radius:8px;border:1px solid var(--ib-line,#d8dee6);background:var(--ib-surface-alt,rgba(15,23,42,.03));font-size:12px}
+.ib-db-cloud{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;margin-bottom:8px;border-radius:8px;border:1px solid var(--ib-line,#d8dee6);background:var(--ib-surface-alt,rgba(15,23,42,.03));font-size:12px}
 .ib-db-cloud[data-matched="true"]{border-color:rgba(16,185,129,.35);background:rgba(16,185,129,.08)}
-.ib-db-cloud-pill{margin-left:6px;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:500;background:rgba(16,185,129,.14);color:#047857}`;
+.ib-db-cloud-pill{margin-left:6px;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:500;background:rgba(16,185,129,.14);color:#047857}
+.ib-db-modal-overlay{z-index:9200 !important;padding:16px !important;box-sizing:border-box}
+.ib-db-dialog{width:min(540px,calc(100vw - 32px)) !important;max-height:calc(100vh - 32px) !important;display:flex !important;flex-direction:column !important;overflow:hidden !important}
+.ib-db-dialog .ib-lit-link-head{flex-shrink:0}
+.ib-db-dialog .ib-db-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding-top:10px;padding-bottom:12px}
+.ib-db-dialog .ib-db-db{margin-bottom:8px}
+.ib-db-dialog .ib-db-actions{position:sticky;bottom:0;padding-top:8px;background:var(--ib-bg,#fff);border-top:1px solid var(--ib-hair,rgba(15,23,42,.08));margin-top:8px}`;
 function LitPanel({ projectId, searches, reports, bundles, presentations, call, notify, onRequestArtifact, onOpenConversation, onChanged, headerTarget = null, onHideChat = null, onShowChat = null, onStartSearchChat = null, onStartReviewChat = null, searchRevision, active = true }) {
   const titleByBundle = bundleIndex(bundles);
   const bundleById = bundleRecordIndex(bundles);
@@ -51934,6 +51940,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const [databaseKeys, setDatabaseKeys] = (0, import_react24.useState)({});
   const [databaseCloud, setDatabaseCloud] = (0, import_react24.useState)(null);
   const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = (0, import_react24.useState)([]);
+  const [databaseAccessCode, setDatabaseAccessCode] = (0, import_react24.useState)("");
   const [databaseSyncing, setDatabaseSyncing] = (0, import_react24.useState)(false);
   const [databaseStatus, setDatabaseStatus] = (0, import_react24.useState)({});
   const [databaseTesting, setDatabaseTesting] = (0, import_react24.useState)(false);
@@ -53011,9 +53018,9 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       } }, "批量从浏览器获取正文"),
       h("button", { type: "button", onClick: () => void deleteFolder() }, "删除分组")
     ) : null,
-    databaseOpen ? h(
+    databaseOpen && typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(h(
       "div",
-      { className: "ib-lit-link-modal", onClick: (event) => {
+      { className: "ib-lit-link-modal ib-db-modal-overlay", onClick: (event) => {
         if (event.target === event.currentTarget) setDatabaseOpen(false);
       } },
       h(
@@ -53025,25 +53032,35 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           { className: "ib-db-body" },
           databaseCloud?.message ? h(
             "div",
-            { className: "ib-db-cloud", "data-matched": databaseCloud.matched ? "true" : "false", role: "status" },
-            h("span", null, databaseCloud.message),
+            { className: "ib-db-cloud", "data-matched": databaseCloud.matched ? "true" : "false", role: "status", style: { flexWrap: "wrap" } },
+            h("span", { style: { flex: "1 1 200px" } }, databaseCloud.message),
+            databaseCloud.status === "access-code-required" ? h("input", {
+              type: "password",
+              className: "ib-db-input",
+              style: { width: "160px", padding: "4px 8px", fontSize: "12px" },
+              value: databaseAccessCode,
+              placeholder: "输入实验室授权码",
+              onChange: (event) => setDatabaseAccessCode(event.target.value)
+            }) : null,
             h("button", { type: "button", className: "ib-lit-mini-btn", disabled: databaseSyncing, onClick: async () => {
               setDatabaseSyncing(true);
               setDatabaseMessage("");
               try {
-                const synced = await call("search_tasks_database_keys", { request: { projectId, forceRefresh: true } });
+                const req = { projectId, forceRefresh: true, ...databaseCloud.status === "access-code-required" && databaseAccessCode.trim() ? { accessCode: databaseAccessCode.trim() } : {} };
+                const synced = await call("search_tasks_database_keys", { request: req });
                 setDatabaseKeys(synced?.keys || {});
                 setDatabaseCloud(synced?.cloud || null);
                 setDatabaseCloudAuthorized(synced?.cloudAuthorized || []);
+                if (synced?.cloud?.status === "authorized") setDatabaseAccessCode("");
                 const tested = await call("search_tasks_test_databases", { request: { projectId } });
                 setDatabaseStatus(Object.fromEntries((tested?.results || []).map((row) => [row.id, row])));
-                setDatabaseMessage("实验室授权状态已刷新");
+                setDatabaseMessage(synced?.cloud?.status === "authorized" ? "实验室授权已生效" : "实验室授权状态已刷新");
               } catch (error) {
                 setDatabaseMessage(error.message);
               } finally {
                 setDatabaseSyncing(false);
               }
-            } }, databaseSyncing ? "同步中…" : "刷新授权")
+            } }, databaseSyncing ? "同步中…" : databaseCloud.status === "access-code-required" ? "验证授权" : "刷新授权")
           ) : null,
           [["scopus", "Scopus / Elsevier"], ["wos", "Web of Science"], ["openalex", "OpenAlex"], ["semanticscholar", "Semantic Scholar"], ["core", "CORE"], ["pubmed", "PubMed"], ["crossref", "Crossref", true], ["arxiv", "arXiv", true]].map(([id, name, keyless]) => h(DatabaseRow, {
             key: id,
@@ -53084,7 +53101,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           )
         )
       )
-    ) : null,
+    ), document.body) : null,
     linkOpen ? h("div", { className: "ib-lit-link-modal", onClick: (event) => {
       if (event.target === event.currentTarget) setLinkOpen(false);
     } }, h("section", { className: "ib-lit-link-dialog", role: "dialog", "aria-modal": "true", "aria-label": "从链接导入文献", onClick: (event) => event.stopPropagation() }, h("header", { className: "ib-lit-link-head" }, h("span", { className: "ib-lit-link-icon" }, h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }, h("path", { d: "M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1" }), h("path", { d: "M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1" }))), h("div", { className: "ib-lit-link-head-copy" }, h("h2", null, "从链接导入"), h("p", null, "支持 DOI、出版商链接或微信公众号文章链接")), h("button", { type: "button", className: "ib-lit-link-close", "aria-label": "关闭", onClick: () => setLinkOpen(false) }, "×")), h("form", { className: "ib-lit-link-form", onSubmit: submitLink }, h("label", { className: "ib-lit-link-label", htmlFor: "ib-lit-link-url" }, "文献链接"), h("div", { className: "ib-lit-link-field" }, h("input", { id: "ib-lit-link-url", type: "text", required: true, autoFocus: true, value: linkUrl, placeholder: "粘贴 DOI 或文章链接", onChange: (event) => setLinkUrl(event.target.value) }), h("span", { className: "ib-lit-link-divider", "aria-hidden": "true" }), h("button", { type: "button", className: "ib-lit-link-paste", onClick: async () => {

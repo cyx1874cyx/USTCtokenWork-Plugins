@@ -228,12 +228,19 @@ export async function resolveScopusKey(core, projectId) {
 }
 
 export const DATABASE_IDS = ["scopus", "wos", "openalex", "semanticscholar", "core", "pubmed", "crossref", "arxiv"];
+export async function saveCloudAccessCode(core, accessCode) {
+	const value = String(accessCode || "").trim();
+	await saveKeysConfig(core, (config) => ({ ...config, cloudAccessCode: value, updatedAt: now() }));
+	return { saved: true };
+}
 export async function getDatabaseKeys(core, projectId, options = {}) {
-	const { keys: rawLocal } = await readKeysConfig(core, projectId);
+	const config = await readKeysConfig(core, projectId);
+	const rawLocal = config.keys || {};
 	const localKeys = Object.fromEntries(DATABASE_IDS.map((id) => [id, String(rawLocal[id] || "")]));
 	const cloudCtx = options.ctx ?? core?.ctx;
+	const accessCode = String(options.accessCode ?? config.cloudAccessCode ?? "").trim();
 	const cloud = (cloudCtx || options.cloudClient)
-		? await resolveCloudDatabaseKeys(cloudCtx, { forceRefresh: Boolean(options.forceRefresh), cloudClient: options.cloudClient })
+		? await resolveCloudDatabaseKeys(cloudCtx, { forceRefresh: Boolean(options.forceRefresh), cloudClient: options.cloudClient, accessCode })
 		: { status: "unavailable", matched: false, labName: "", message: "", keys: {}, authorizedIds: [] };
 	const keys = Object.fromEntries(DATABASE_IDS.map((id) => [id, localKeys[id] || String(cloud.keys?.[id] || "")]));
 	return {

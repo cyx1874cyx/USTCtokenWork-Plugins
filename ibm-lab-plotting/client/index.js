@@ -21055,7 +21055,7 @@ var STARTUP_CACHE = /* @__PURE__ */ new Map();
 var CACHE_TTL_MS = 5 * 60 * 1e3;
 var STATUS_TEXT = { ready: "就绪", degraded: "部分可用", blocked: "不可用", unknown: "未检查" };
 var BRIDGE_TEXT = { ready: "已连接", not_running: "未启动", port_occupied: "端口被占用", auth_failed: "认证失败", unhealthy: "连接异常", unknown: "未知" };
-var ORIGIN_SETUP_GUIDE_URL = "";
+var ORIGIN_SETUP_GUIDE_URL = "https://polyprodrug.icu/faq-plotting.html";
 function withTimeout(promise2, timeoutMs) {
   if (!(timeoutMs > 0)) return promise2;
   let timer;

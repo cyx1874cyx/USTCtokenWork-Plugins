@@ -21,7 +21,7 @@ def write_json(path, data):
 
 
 class ServerHarness:
-    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv", jwks_fetcher=None, oidc_audience=None):
+    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv", jwks_fetcher=None, oidc_audience=None, allow_match_db_keys=None, db_keys_access_code=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / "data").mkdir(exist_ok=True)
@@ -39,6 +39,10 @@ class ServerHarness:
         }
         if oidc_audience is not None:
             cfg["oidcAudience"] = oidc_audience
+        if allow_match_db_keys is not None:
+            cfg["allowMatchTokenForDatabaseKeys"] = allow_match_db_keys
+        if db_keys_access_code is not None:
+            cfg["databaseKeysAccessCode"] = db_keys_access_code
         write_json(self.root / "config.json", cfg)
         write_json(self.root / "allowlist.json", {"members": allowlist or []})
         (self.root / "data" / inventory_name).write_text(
@@ -566,6 +570,45 @@ class CloudApiTests(unittest.TestCase):
             self.assertEqual(remaining, {"scopus": "secret-scopus-123456"})
         finally:
             harness.close()
+
+        # 8. 开启 allowMatchTokenForDatabaseKeys 但未配置授权码/staticToken 时拒绝启动
+        bad_cfg_dir = Path(self.tmp.name) / "dbkeys-match-no-code"
+        bad_cfg_dir.mkdir(parents=True, exist_ok=True)
+        write_json(bad_cfg_dir / "config.json", {
+            "labName": "测试库存",
+            "sessionSecret": "x" * 48,
+            "allowMatchTokenForDatabaseKeys": True,
+        })
+        with self.assertRaises(app.ConfigError):
+            app.Config(bad_cfg_dir / "config.json")
+
+        # 9. 配置 databaseKeysAccessCode 后，缺少或错误授权码返回 401，正确授权码 + 白名单令牌返回 200，移出白名单返回 403
+        match_harness = ServerHarness(
+            Path(self.tmp.name) / "dbkeys-match",
+            allowlist=[{"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang"}],
+            allow_match_db_keys=True,
+            db_keys_access_code="lab-access-code-123456",
+        )
+        try:
+            write_json(match_harness.root / "database-keys.json", {"keys": {"scopus": "lab-scopus-key"}})
+            _, match, _ = match_harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+            self.assertTrue(match["matched"])
+            status, _, _ = match_harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + match["accessToken"]})
+            self.assertEqual(status, 401)
+
+            status, _, _ = match_harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + match["accessToken"], "X-Lab-Access-Code": "wrong-code-00000000"})
+            self.assertEqual(status, 401)
+
+            auth_headers = {"Authorization": "Bearer " + match["accessToken"], "X-Lab-Access-Code": "lab-access-code-123456"}
+            status, payload, _ = match_harness.request("POST", "/database-keys", {}, auth_headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(payload["keys"], {"scopus": "lab-scopus-key"})
+
+            write_json(match_harness.root / "allowlist.json", {"members": []})
+            status, _, _ = match_harness.request("POST", "/database-keys", {}, auth_headers)
+            self.assertEqual(status, 403)
+        finally:
+            match_harness.close()
 
 
 if __name__ == "__main__":

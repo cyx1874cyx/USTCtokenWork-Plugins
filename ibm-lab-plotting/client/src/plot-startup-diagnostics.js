@@ -7,7 +7,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const STATUS_TEXT = { ready: '就绪', degraded: '部分可用', blocked: '不可用', unknown: '未检查' };
 const BRIDGE_TEXT = { ready: '已连接', not_running: '未启动', port_occupied: '端口被占用', auth_failed: '认证失败', unhealthy: '连接异常', unknown: '未知' };
 /** 官网 Origin 安装与桥接配置指引页预留入口（可通过服务端 report.docsUrl 或 globalThis.__IBM_LAB_DOCS__.originSetupUrl 覆盖）。 */
-export const ORIGIN_SETUP_GUIDE_URL = '';
+export const ORIGIN_SETUP_GUIDE_URL = 'https://polyprodrug.icu/faq-plotting.html';
 
 function withTimeout(promise, timeoutMs) {
 	if (!(timeoutMs > 0)) return promise;
