@@ -4220,7 +4220,7 @@ function MnovaDiagnosticButton({ mnova }) {
     ) : null
   );
 }
-function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows = [], headerTarget = null }) {
+function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged, nmrRows = [], headerTarget = null }) {
   const mnova = useMnovaStatus();
   const progress = useNmrProgress(projectId);
   const [simulation, setSimulation] = (0, import_react16.useState)(false);
@@ -4230,7 +4230,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
   const [assistant, setAssistant] = (0, import_react16.useState)(null);
   const [onboardingStorage] = (0, import_react16.useState)(() => browserStorage());
   const [onboarding, setOnboarding] = (0, import_react16.useState)(null);
-  const [tasks, setTasks] = (0, import_react16.useState)([]), [error, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)(""), [loading, setLoading] = (0, import_react16.useState)(true), [selectedId, setSelectedId] = (0, import_react16.useState)(null);
+  const [tasks, setTasks] = (0, import_react16.useState)([]), [deletedIds, setDeletedIds] = (0, import_react16.useState)(() => /* @__PURE__ */ new Set()), [error, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)(""), [loading, setLoading] = (0, import_react16.useState)(true), [selectedId, setSelectedId] = (0, import_react16.useState)(null);
   const [form, setForm] = (0, import_react16.useState)(null), [preview, setPreview] = (0, import_react16.useState)(null), [drawing, setDrawing] = (0, import_react16.useState)(false), [busy, setBusy] = (0, import_react16.useState)(false), [busyLabel, setBusyLabel] = (0, import_react16.useState)(""), [dragging, setDragging] = (0, import_react16.useState)(false), [menu, setMenu] = (0, import_react16.useState)(null);
   const lock = (0, import_react16.useRef)(false), dragDepth = (0, import_react16.useRef)(0);
   const closeMenu = (0, import_react16.useCallback)(() => setMenu(null), []);
@@ -4271,6 +4271,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     setJournal(null);
     setAssistant(null);
     setSelectedId(null);
+    setDeletedIds(/* @__PURE__ */ new Set());
   }, [projectId]);
   (0, import_react16.useEffect)(() => {
     if (!projectId) {
@@ -4395,12 +4396,23 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     }
   };
   const confirmRemove = (deleteFiles) => void run(async () => {
-    const result = await call("characterization_remove", { request: { projectId, taskId: deleteRow.id, kind: "nmr", deleteFiles, mode: deleteMode } });
+    const targetId = deleteRow.id;
+    const result = await call("characterization_remove", { request: { projectId, taskId: targetId, kind: "nmr", deleteFiles, mode: deleteMode } });
     setDeleteRow(null);
+    if (deleteMode !== "outputs") {
+      setDeletedIds((old) => {
+        const next = new Set(old);
+        next.add(targetId);
+        return next;
+      });
+      setTasks((old) => old.filter((row) => row.id !== targetId));
+      setSelectedId((old) => old === targetId ? null : old);
+    }
     await refresh();
+    void onChanged?.({ quiet: true });
     setNotice((deleteMode === "outputs" ? "所选产出文件已删除，条目已保留。" : "条目及其登记文件已删除。") + (result.removed?.missingFiles?.length ? ` ${result.removed.missingFiles.length} 个文件原本不存在。` : ""));
   }, "删除核磁条目");
-  const rows = [...tasks, ...nmrRows.filter((row) => !tasks.some((task) => task.id === row.id)).map((row) => ({ ...row, status: row.status === "prepared" ? "completed" : row.status, artifacts: { spectrum: row.spectrumPath ? { path: row.spectrumPath } : void 0, report: row.reportPath ? { path: row.reportPath } : void 0 } }))];
+  const rows = [...tasks, ...nmrRows.filter((row) => !deletedIds.has(row.id) && !tasks.some((task) => task.id === row.id)).map((row) => ({ ...row, status: row.status === "prepared" ? "completed" : row.status, artifacts: { spectrum: row.spectrumPath ? { path: row.spectrumPath } : void 0, report: row.reportPath ? { path: row.reportPath } : void 0 } }))];
   const exportRows = journalRows(rows);
   const progressRow = (entry) => rows.find((row) => row.id === entry.refs?.taskId);
   const cancelProgress = (entry) => {
@@ -4446,7 +4458,12 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       "div",
       { className: "ib-nmr-detail-head" },
       h("h2", null, "核磁详情"),
-      h("span", { className: "ib-nmr-status-chip", "data-status": selectedRow.status }, statusLabelOf(selectedRow))
+      h(
+        "div",
+        { className: "ib-nmr-detail-head-right" },
+        h("span", { className: "ib-nmr-status-chip", "data-status": selectedRow.status }, statusLabelOf(selectedRow)),
+        h("button", { type: "button", className: "ib-nmr-head-folder-btn", disabled: busy, title: "打开条目文件夹", "aria-label": "打开条目文件夹", onClick: () => void openFolder(selectedRow) }, miniIcon("folder"))
+      )
     ),
     h(
       "div",
@@ -4467,7 +4484,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       selectedRow.simulationJob?.status === "cancelled" ? h("p", { className: "ib-muted" }, "模拟谱已取消，可在下方进度中重试") : null,
       selectedRow.simulationJob?.status === "completed" && (selectedRow.simulationJob.assignmentSummary?.unresolved || selectedRow.simulationJob.assignmentSummary?.unmatched) ? h("p", { className: "ib-muted" }, `模拟谱部分标注：${selectedRow.simulationJob.assignmentSummary.assigned} 处已标，${selectedRow.simulationJob.assignmentSummary.unresolved} 个峰及 ${selectedRow.simulationJob.assignmentSummary.unmatched} 个环境待确认`) : null
     ),
-    h(NmrProgressTray, { entries: selectedProgressEntries, variant: "detail", title: "任务进度", onCancel: cancelProgress, onRetry: retryProgress, onOpenConversation, busy }),
+    h(NmrProgressTray, { entries: selectedProgressEntries.length ? selectedProgressEntries : unassociatedProgress, variant: "detail", title: "任务进度", error: progress.error, local: busy && busyLabel ? { title: busyLabel, subtitle: "面板操作", stage: "执行中" } : void 0, onCancel: cancelProgress, onRetry: retryProgress, onOpenConversation, busy }),
     ["draft", "failed", "queued", "running"].includes(selectedRow.status) ? h("button", {
       type: "button",
       className: "ib-nmr-analysis ib-nmr-detail-primary",
@@ -4517,13 +4534,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
         detailAction("原始核磁 · Mnova", miniIcon("raw"), !!selectedRow.inputPath || !!selectedRow.fidPath, () => selectedRow.inputPath || selectedRow.fidPath ? void openMnova(selectedRow, "raw") : setForm(newForm(selectedRow)), (!!selectedRow.inputPath || !!selectedRow.fidPath) && !mnova.canUseMnova),
         detailAction("标峰文件 · Mnova", miniIcon("spectrum"), !!selectedRow.artifacts?.spectrum, () => void openMnova(selectedRow, "spectrum"), !selectedRow.artifacts?.spectrum || !mnova.canUseMnova),
         detailAction("标峰报告预览", h(ReadingNoteSvg, null), !!selectedRow.artifacts?.report, () => setPreview({ row: selectedRow, kind: "report" }), !selectedRow.artifacts?.report),
-        detailAction("期刊格式文本", miniIcon("journal"), !!selectedRow.journalData?.peaks?.length, () => setJournal({ mode: "entry", row: selectedRow }), !selectedRow.journalData?.peaks?.length, selectedRow.journalData?.peaks?.length ? "复制/预览该条目的期刊格式核磁文本" : "尚未登记峰表；完成分析时由科研助手从 Mnova 登记"),
-        (() => {
-          const gate = assistantGate(selectedRow, { onSubmitTask, onOpenConversation });
-          return detailAction("异常峰问助手", miniIcon("ask"), gate.enabled, () => setAssistant(selectedRow), !gate.enabled, gate.enabled ? "把异常峰位或归属疑问发到该条目对话" : gate.reason);
-        })(),
-        detailAction("打开条目文件夹", miniIcon("folder"), true, () => void openFolder(selectedRow)),
-        h(EntryConversationButton, { sessionId: selectedRow.sessionId || selectedRow.conversationSessionId, onOpen: onOpenConversation, notify: setError })
+        detailAction("期刊格式文本", miniIcon("journal"), !!selectedRow.journalData?.peaks?.length, () => setJournal({ mode: "entry", row: selectedRow }), !selectedRow.journalData?.peaks?.length, selectedRow.journalData?.peaks?.length ? "复制/预览该条目的期刊格式核磁文本" : "尚未登记峰表；完成分析时由科研助手从 Mnova 登记")
       )
     )
   ) : null;
@@ -4570,7 +4581,6 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       }
     },
     headerTarget ? (0, import_react_dom4.createPortal)(toolbarActions, headerTarget) : h("div", { className: "ib-group-head" }, h("h3", null, "核磁解析"), toolbarActions, h("span", { className: "ib-group-count" }, `${rows.length} 条`)),
-    unassociatedProgress.length || busy && busyLabel ? h(NmrProgressTray, { entries: unassociatedProgress, variant: "detail", title: "当前处理进度", error: progress.error, local: busy && busyLabel ? { title: busyLabel, subtitle: "面板操作", stage: "执行中" } : void 0, onCancel: cancelProgress, onRetry: retryProgress, onOpenConversation, busy }) : null,
     simulation ? h(NmrSimulationSettings, { key: simulation.id, row: simulation, onClose: () => setSimulation(false), onGenerate: (parameters) => void startSimulation(simulation, parameters) }) : null,
     deleteRow ? h(NmrDeleteDialog, { row: deleteRow, mode: deleteMode, busy, error, onCancel: () => {
       setDeleteRow(null);
@@ -4735,8 +4745,13 @@ var nmrCss = `
 .ib-overlay .ib-nmr-inline-progress{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ib-accent,#2563eb)}
 .ib-overlay .ib-nmr-date{color:var(--ib-muted,#64748b);font-size:12.5px;line-height:1.4}
 .ib-overlay .ib-nmr-detail{position:sticky;top:0;display:flex;flex-direction:column;gap:14px;padding:16px 18px;border:1px solid var(--ib-hair,#e5e7eb);border-radius:14px;background:var(--ib-panel,#ffffff);max-height:calc(100vh - 170px);overflow-y:auto;box-sizing:border-box}
-.ib-overlay .ib-nmr-detail-head{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--ib-hair,#e5e7eb)}
+.ib-overlay .ib-nmr-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--ib-hair,#e5e7eb)}
 .ib-overlay .ib-nmr-detail-head h2{margin:0;font-size:15px;font-weight:700;color:var(--ib-text,#172b42)}
+.ib-overlay .ib-nmr-detail-head-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+.ib-overlay .ib-nmr-detail-head-right .ib-nmr-status-chip{margin-left:0}
+.ib-overlay .ib-nmr-head-folder-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid var(--ib-line,#d8e0e8);border-radius:7px;background:var(--ib-panel,#ffffff);color:var(--ib-text,#172b42);cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.ib-overlay .ib-nmr-head-folder-btn:hover:enabled{border-color:var(--ib-accent,#2563eb);color:var(--ib-accent,#2563eb);background:color-mix(in srgb,var(--ib-accent,#2563eb) 8%,var(--ib-panel,#fff))}
+.ib-overlay .ib-nmr-head-folder-btn:disabled{opacity:.45;cursor:not-allowed}
 .ib-overlay .ib-nmr-detail-lead{display:flex;flex-direction:column;gap:6px}
 .ib-overlay .ib-nmr-detail-lead h3{margin:0;font-size:17px;line-height:1.4;color:var(--ib-text,#172b42);overflow-wrap:anywhere}
 .ib-overlay .ib-nmr-detail-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px;color:var(--ib-muted,#64748b)}

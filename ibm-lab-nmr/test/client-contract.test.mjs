@@ -44,7 +44,8 @@ test("共享 UI 只从 client-sdk 公开导出导入，不深引用母包", () =
 		}
 	}
 	const components = readFileSync(join(clientRoot, "components-nmr.js"), "utf8");
-	assert.match(components, /EntryConversationButton/);
+	const progressView = readFileSync(join(clientRoot, "progress", "nmr-progress.js"), "utf8");
+	assert.match(progressView, /EntryConversationButton/);
 	assert.match(components, /KetcherEditorModal/);
 	assert.match(components, /ketcherRenderSmiles/);
 	assert.doesNotMatch(components, /\.\/h\.js|\.\/components-core\.js|\.\/ketcher\.js/);
@@ -55,9 +56,8 @@ test("会话入口保持 open-only，不做身份跳转", () => {
 		const source = readFileSync(file, "utf8");
 		assert.doesNotMatch(source, /entryIdentity/, `${file} 不应自行构造身份跳转`);
 	}
-	const components = readFileSync(join(clientRoot, "components-nmr.js"), "utf8");
-	assert.match(components, /h\(EntryConversationButton,\{sessionId:/);
-	assert.match(components, /onOpen:onOpenConversation/);
+	const progressView = readFileSync(join(clientRoot, "progress", "nmr-progress.js"), "utf8");
+	assert.match(progressView, /h\(EntryConversationButton, \{ sessionId, onOpen: onOpenConversation \}\)/);
 });
 
 test("客户端 bundle 包含面板注册与样式注入", () => {

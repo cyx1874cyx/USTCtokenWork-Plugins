@@ -41,8 +41,13 @@ export const nmrCss=`
 .ib-overlay .ib-nmr-inline-progress{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ib-accent,#2563eb)}
 .ib-overlay .ib-nmr-date{color:var(--ib-muted,#64748b);font-size:12.5px;line-height:1.4}
 .ib-overlay .ib-nmr-detail{position:sticky;top:0;display:flex;flex-direction:column;gap:14px;padding:16px 18px;border:1px solid var(--ib-hair,#e5e7eb);border-radius:14px;background:var(--ib-panel,#ffffff);max-height:calc(100vh - 170px);overflow-y:auto;box-sizing:border-box}
-.ib-overlay .ib-nmr-detail-head{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--ib-hair,#e5e7eb)}
+.ib-overlay .ib-nmr-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--ib-hair,#e5e7eb)}
 .ib-overlay .ib-nmr-detail-head h2{margin:0;font-size:15px;font-weight:700;color:var(--ib-text,#172b42)}
+.ib-overlay .ib-nmr-detail-head-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+.ib-overlay .ib-nmr-detail-head-right .ib-nmr-status-chip{margin-left:0}
+.ib-overlay .ib-nmr-head-folder-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:1px solid var(--ib-line,#d8e0e8);border-radius:7px;background:var(--ib-panel,#ffffff);color:var(--ib-text,#172b42);cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}
+.ib-overlay .ib-nmr-head-folder-btn:hover:enabled{border-color:var(--ib-accent,#2563eb);color:var(--ib-accent,#2563eb);background:color-mix(in srgb,var(--ib-accent,#2563eb) 8%,var(--ib-panel,#fff))}
+.ib-overlay .ib-nmr-head-folder-btn:disabled{opacity:.45;cursor:not-allowed}
 .ib-overlay .ib-nmr-detail-lead{display:flex;flex-direction:column;gap:6px}
 .ib-overlay .ib-nmr-detail-lead h3{margin:0;font-size:17px;line-height:1.4;color:var(--ib-text,#172b42);overflow-wrap:anywhere}
 .ib-overlay .ib-nmr-detail-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px;color:var(--ib-muted,#64748b)}
