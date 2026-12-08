@@ -21,8 +21,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const USER_REPO = "cyx1874cyx/mnova-mcp";
-export const PINNED_COMMIT = "e015c3424e7165dc9aa518d63d8195f643f4f169";
-export const EXPECTED_VERSION = "0.3.1";
+export const PINNED_COMMIT = "553de9ae1cae1c8a363d08e795061b5a5177cb98";
+export const EXPECTED_VERSION = "0.3.2";
 export const VENDOR_DIR = "vendor/mnova-mcp";
 export const LOCK_PATH = "vendor/mnova-mcp.lock.json";
 
