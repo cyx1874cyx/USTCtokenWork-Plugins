@@ -152,9 +152,12 @@ export const plotWorkspaceMethods={
    const runtime=this.ctx.get('ibmRuntime');if(!runtime)throw Error('科学运行环境尚未就绪');
    const directory=await this.plotDirectory(projectId,id),source=await this.plotSafePath(projectId,row.workflow.raw.path);
    if(digest(await readFile(source))!==row.workflow.raw.sha256)throw Error('原始数据已在外部修改，请新建绘图导入修改后的数据');
-   const profile=await runtime.plot(projectId,'inspect',{path:source,output:join(directory,'数据副本'),sheet,headerRow:headerRow??row.workflow.headerRow},{signal});
+   const requestedHeaderRow=headerRow??row.workflow.headerRow;
+   const autoHeader=Boolean(initial&&headerRow===undefined&&requestedHeaderRow===0);
+   const profile=await runtime.plot(projectId,'inspect',{path:source,output:join(directory,'数据副本'),sheet,headerRow:requestedHeaderRow,autoHeader},{signal});
+   const resolvedHeaderRow=Number.isInteger(profile.headerRow)?profile.headerRow:requestedHeaderRow;
    progress?.done('parse','数据表解析完成');
-   await this.plotStore(id,{profile,sheet:profile.sheet,headerRow:headerRow??row.workflow.headerRow,originData:undefined,recommendations:[],recommendationWarning:undefined});
+   await this.plotStore(id,{profile,sheet:profile.sheet,headerRow:resolvedHeaderRow,originData:undefined,recommendations:[],recommendationWarning:undefined});
    if(inspectOnly||!eligibleCharts(profile).length){
     progress?.start('template','正在整理可选图型');progress?.done('template','数据预览已就绪');
     await this.plotStore(id,{status:'inspected',stage:eligibleCharts(profile).length?'数据预览已就绪，可手动选择图型或请求 AI 推荐':'请选择含数值数据的工作表和表头',recommendations:[]});return;
@@ -172,7 +175,7 @@ export const plotWorkspaceMethods={
    {
     const provisional=initialPlot(profile);let choices=[provisional.choice],warning;
     progress?.update('template',{status:'running',progress:0.62,message:'AI 正在推荐图样式'});
-    await this.plotStore(id,{profile,sheet:profile.sheet,headerRow:headerRow??row.workflow.headerRow,status:'recommending',stage:'AI 正在推荐图样式',recommendations:[]});
+    await this.plotStore(id,{profile,sheet:profile.sheet,headerRow:resolvedHeaderRow,status:'recommending',stage:'AI 正在推荐图样式',recommendations:[]});
     try{
      const result=recommendationsSchema.parse(await this.plotAskModel(profile,intent,signal,projectId));const allowed=new Set(eligibleCharts(profile).map(c=>c.id)),seen=new Set();
      const valid=result.recommendations.filter(choice=>{if(!allowed.has(choice.kind)||seen.has(choice.kind))return false;try{validatePlotSelection({kind:choice.kind,xCol:choice.xCol,yCols:choice.yCols},profile);}catch{return false;}seen.add(choice.kind);return true;});
