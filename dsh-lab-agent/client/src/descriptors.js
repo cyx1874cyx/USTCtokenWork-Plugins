@@ -33,6 +33,8 @@ const withRequest = [
 	"characterization_nmr_simulations",
 	"characterization_nmr_start",
 	"characterization_nmr_structure",
+	"characterization_nmr_open",
+	"characterization_nmr_open_folder",
 	"characterization_remove",
 	"characterization_retry",
 	"characterization_submit",

@@ -25,8 +25,27 @@ import {MotherUpdater} from './mother-updater.js';
 
 
 import {labAgentRoot} from '../src/paths.js';
-import {readFile} from 'node:fs/promises';
-import {extname} from 'node:path';
+import {readFile,stat} from 'node:fs/promises';
+import {extname,isAbsolute} from 'node:path';
+import {spawn} from 'node:child_process';
+import {openInMnova} from '../electron-next/mnova-open.mjs';
+
+async function openDirectoryInHost(dirPath) {
+	if (typeof dirPath !== "string" || !isAbsolute(dirPath) || /["\r\n\0]/.test(dirPath)) {
+		throw new Error("条目文件夹路径无效");
+	}
+	const info = await stat(dirPath);
+	if (!info.isDirectory()) throw new Error("条目文件夹不存在");
+	const cmd = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+	await new Promise((resolve, reject) => {
+		const child = spawn(cmd, [dirPath], { detached: true, stdio: "ignore", windowsHide: false });
+		let settled = false;
+		const done = (err) => { if (!settled) { settled = true; err ? reject(err) : resolve(); } };
+		child.once("error", done);
+		child.once("spawn", () => { child.unref(); done(); });
+	});
+	return { opened: true, application: "folder" };
+}
 
 /** 手写 Remote 装饰器应用（等价 @Remote("name") 编译产物）。 */
 function markRemote(prototype, name) {
@@ -416,6 +435,14 @@ export class LabRemoteService extends TypertRemoteService {
  async characterization_bind_session(request){return cleanJson({task:await this.nmrTaskService(request.taskId).bindSession(request.taskId,request.projectId,request.attempt,request.sessionId)});}
  async characterization_nmr_cancel(request){return cleanJson({task:await this.nmrTaskService(request.taskId).cancelNmr(request.taskId,request.projectId,request.attempt)});}
  async characterization_nmr_structure(request){return cleanJson(await this.nmrTaskService(request.taskId).nmrStructureSource(request.taskId,request.projectId));}
+ async characterization_nmr_open(request){
+  const path=await this.nmrTaskService(request.taskId).nmrOpenPath(request.taskId,request.projectId,request.slot);
+  return cleanJson(await openInMnova(path));
+ }
+ async characterization_nmr_open_folder(request){
+  const path=await this.nmrTaskService(request.taskId).nmrFolderPath(request.taskId,request.projectId);
+  return cleanJson(await openDirectoryInHost(path));
+ }
  async characterization_list(request) {
   const mother=this.require('labCharacterization').list(request.projectId);
   const plugins=[this.nmrPlugin(),this.plotPlugin()].filter(Boolean);
@@ -765,7 +792,7 @@ const REMOTE_INITIALIZERS = [
 	...markRemote(LabRemoteService.prototype, "desktop_browser"),
 	...markRemote(LabRemoteService.prototype, "desktop_pet"),
 	...markRemote(LabRemoteService.prototype, "desktop_artifact"),
- ...["synth_compound_resolve_first","characterization_nmr_simulation_dispatch_failed","characterization_nmr_simulation_start","characterization_nmr_simulations","characterization_nmr_save","characterization_nmr_start","characterization_bind_session","characterization_nmr_cancel","characterization_nmr_structure","characterization_list","characterization_submit","characterization_retry","characterization_remove","characterization_dispatch_failed"].flatMap(name=>markRemote(LabRemoteService.prototype,name)),
+ ...["synth_compound_resolve_first","characterization_nmr_simulation_dispatch_failed","characterization_nmr_simulation_start","characterization_nmr_simulations","characterization_nmr_save","characterization_nmr_start","characterization_bind_session","characterization_nmr_cancel","characterization_nmr_structure","characterization_nmr_open","characterization_nmr_open_folder","characterization_list","characterization_submit","characterization_retry","characterization_remove","characterization_dispatch_failed"].flatMap(name=>markRemote(LabRemoteService.prototype,name)),
 	...markRemote(LabRemoteService.prototype, "versions_list"),
 	...markRemote(LabRemoteService.prototype, "versions_resolve"),
 	...markRemote(LabRemoteService.prototype, "goals_list"),
