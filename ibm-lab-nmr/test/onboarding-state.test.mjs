@@ -49,21 +49,20 @@ test("坏 JSON、旧版本与非法状态回退为未读而不抛错", () => {
 	assert.throws(() => writeOnboardingState(storage, "p", "done"), /只能/);
 });
 
-test("降级场景与 D4 状态联动，第二步展示警告与定位提示", () => {
+test("降级场景与 D4 状态联动，第二步保持简洁按钮说明", () => {
 	const ready = onboardingSteps({ phase: "ready" });
 	assert.equal(ready.length, 4);
 	assert.equal(ready[1].tone, "ok");
-	assert.match(ready[1].body, /已就绪/);
+	assert.match(ready[1].body, /Mnova/);
 
-	const degraded = onboardingSteps({ phase: "degraded", guidance: ["安装 Mnova", "配置 Python 桥接"] });
+	const degraded = onboardingSteps({ phase: "degraded", guidance: ["C:\\Program Files\\Mnova\\MestReNova.exe"] });
 	assert.equal(degraded[1].tone, "warning");
-	assert.match(degraded[1].body, /未检测到可用的 Mnova/);
-	assert.match(degraded[1].body, /安装 Mnova/);
-	assert.match(degraded[1].body, /配置 Python 桥接/);
+	assert.match(degraded[1].body, /未检测到 Mnova/);
+	assert.equal(degraded[1].body.includes("Program Files"), false);
 
 	const partial = onboardingSteps({ phase: "partial" });
 	assert.equal(partial[1].tone, "warning");
-	assert.match(partial[1].body, /部分受限/);
+	assert.match(partial[1].body, /受限/);
 	assert.equal(onboardingSteps({ phase: "unknown" })[1].tone, "info");
 });
 

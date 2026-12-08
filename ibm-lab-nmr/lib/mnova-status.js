@@ -62,6 +62,10 @@ export class LabNmrEnvironmentService extends Service {
 		} catch (error) {
 			report = { ok: false, schema: "ibm-lab-nmr/mnova-status/v1", error: error.message, checkedAt: new Date().toISOString() };
 		}
+		const docsUrl = this.config.docsUrl || process.env.IBM_NMR_DOCS_URL || "";
+		if (docsUrl && /^https?:\/\//i.test(docsUrl)) {
+			report = { ...report, docsUrl };
+		}
 		if (!res.headersSent) {
 			res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
 		}

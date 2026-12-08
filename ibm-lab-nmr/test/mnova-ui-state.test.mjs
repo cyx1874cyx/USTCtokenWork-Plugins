@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MNOVA_STATUS_PATH } from "../lib/mnova-detect.js";
-import { MNOVA_STATUS_URL, mnovaActionDisabled, mnovaDiagnosticMeta, mnovaUiState } from "../client/src/mnova-state.js";
+import { MNOVA_STATUS_URL, mnovaActionDisabled, mnovaDiagnosticMeta, mnovaGuideLink, mnovaUiState } from "../client/src/mnova-state.js";
 
 function report(level, capabilities, extra = {}) {
 	return {
@@ -97,4 +97,17 @@ test("mnovaDiagnosticMeta 仅在异常/受限状态标记 hasProblem，忽略已
 	);
 	assert.deepEqual(mnovaDiagnosticMeta(mnovaUiState(report("degraded", { openMnova: false, runMnova: false, simulationLabel: false }))), { label: "Mnova 未连接", tone: "danger", hasProblem: true });
 	assert.deepEqual(mnovaDiagnosticMeta(mnovaUiState(null, "超时")), { label: "Mnova 状态异常", tone: "danger", hasProblem: true });
+});
+
+test("mnovaGuideLink 仅在缺失 Mnova/桥接且配置官网地址时展示安全 https 链接", () => {
+	const readyState = mnovaUiState(report("ready", {}, { docsUrl: "https://example.edu.cn/docs/mnova" }));
+	assert.equal(mnovaGuideLink(readyState).visible, false);
+
+	const degradedWithUrl = mnovaUiState(report("degraded", { openMnova: false, runMnova: false }, { docsUrl: "https://example.edu.cn/docs/mnova" }));
+	const link = mnovaGuideLink(degradedWithUrl);
+	assert.equal(link.visible, true);
+	assert.equal(link.url, "https://example.edu.cn/docs/mnova");
+
+	const degradedUnsafe = mnovaUiState(report("degraded", { openMnova: false }, { docsUrl: "javascript:alert(1)" }));
+	assert.equal(mnovaGuideLink(degradedUnsafe).visible, false);
 });

@@ -81,36 +81,34 @@ export function clearOnboardingState(storage, projectId) {
 	}
 }
 
-function phaseSecondStep(phase, guidance = []) {
-	const notes = Array.isArray(guidance) ? guidance.filter(Boolean).slice(0, 3) : [];
-	const suffix = notes.length ? `\n定位提示：${notes.join("；")}` : "";
+function phaseSecondStep(phase) {
 	if (phase === "ready") {
 		return {
 			tone: "ok",
-			body: `Mnova 与桥接已就绪：启动分析后，科研助手会调用 Mnova 完成基线/相位处理、峰位识别和标峰；进度、取消与重试显示在面板顶部。${suffix}`
+			body: "显示本机 Mnova 连接状态，点击可测试桥接或重新检测。"
 		};
 	}
 	if (phase === "partial") {
 		return {
 			tone: "warning",
-			body: `Mnova 可用，但桥接能力部分受限：已有数据仍可处理；自动标峰或合成 FID 可能需要先修复桥接。${suffix}`
+			body: "显示本机 Mnova 连接状态（当前部分能力受限），点击可查看详情或重新检测。"
 		};
 	}
 	if (phase === "degraded") {
 		return {
 			tone: "warning",
-			body: `当前未检测到可用的 Mnova 或 Python 桥接。已有条目仍可查看，模拟设置也能调整；实际处理、合成 FID 与自动标峰需要先按面板提示安装/配置。${suffix}`
+			body: "当前未检测到 Mnova 或桥接，点击可查看诊断并跳转到安装配置指引。"
 		};
 	}
 	return {
 		tone: "info",
-		body: `正在检测本机 Mnova 与 Python 桥接。检测失败时面板会保留已有数据并给出降级提示，不会阻止查看或调整模拟设置。${suffix}`
+		body: "显示本机 Mnova 连接状态，点击可查看诊断、测试桥接或重新检测。"
 	};
 }
 
 /** 四步按钮指引；第二步根据 D4 环境状态动态变化。 */
-export function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
-	const second = phaseSecondStep(phase, guidance);
+export function onboardingSteps({ phase = "unknown" } = {}) {
+	const second = phaseSecondStep(phase);
 	return [
 		{
 			key: "import",
@@ -119,8 +117,7 @@ export function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
 			placement: "bottom",
 			title: "新建核磁条目",
 			tone: "info",
-			body: "点击「＋ 新建条目」，或直接将 FID 文件夹/ZIP、.mnova、JCAMP 与分子结构文件（MOL/SDF/CDX 或手绘）拖入页面，系统会自动识别谱核、溶剂与日期。",
-			hint: "支持直接拖拽文件到列表区域创建或补全条目。"
+			body: "点击上传 FID / .mnova 与分子结构式，或直接拖拽文件到列表即可创建条目。"
 		},
 		{
 			key: "process",
@@ -129,8 +126,7 @@ export function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
 			placement: "bottom",
 			title: "Mnova 连接与诊断",
 			tone: second.tone,
-			body: second.body,
-			hint: "点击此按钮可随时查看本机 Mnova 与桥接诊断、测试桥接或重新检测；有异常时会自动弹窗提示。"
+			body: second.body
 		},
 		{
 			key: "simulation",
@@ -139,18 +135,16 @@ export function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
 			placement: "left",
 			title: "核磁详情与预览",
 			tone: "info",
-			body: "点击左侧任意条目，在右侧「核磁详情」中直接查看分子结构预览、标峰后谱图预览与任务进度；右上角文件夹按钮可一键打开该条目的本地目录。",
-			hint: "点击预览图可放大查看。"
+			body: "选中条目后在此查看结构预览、标峰谱图与任务进度，右上角可一键打开本地文件夹。"
 		},
 		{
 			key: "journal",
 			target: '[data-nmr-guide="actions"]',
 			fallbackTarget: '[data-nmr-guide="catalog"]',
 			placement: "left",
-			title: "快捷操作与文件打开",
+			title: "快捷操作",
 			tone: "info",
-			body: "在详情底部的「操作」区可一键生成 Mnova 模拟谱、打开原始或标峰后的 .mnova 文件、预览标峰报告或复制该条目的期刊格式文本；右键条目还可打开历史对话或删除。",
-			hint: "操作按钮会按当前条目的文件就绪状态自动高亮。"
+			body: "一键用 Mnova 打开原始/标峰文件、生成模拟谱、预览标峰报告或复制期刊格式文本。"
 		}
 	];
 }
