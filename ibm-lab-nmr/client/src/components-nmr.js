@@ -123,7 +123,7 @@ function MnovaDiagnosticButton({mnova}){
     h('button',{type:'button',className:'ib-btn',disabled:mnova.loading,onClick:()=>void mnova.refresh()},mnova.loading?'检测中…':'重新检测'))):null);
 }
 
-export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows=[],headerTarget=null}){
+export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChanged,nmrRows=[],headerTarget=null}){
  const mnova=useMnovaStatus();
  const progress=useNmrProgress(projectId);
  const [simulation,setSimulation]=useState(false);
@@ -133,7 +133,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  const [assistant,setAssistant]=useState(null);
  const [onboardingStorage]=useState(()=>browserStorage());
  const [onboarding,setOnboarding]=useState(null);
- const [tasks,setTasks]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(true),[selectedId,setSelectedId]=useState(null);
+ const [tasks,setTasks]=useState([]),[deletedIds,setDeletedIds]=useState(()=>new Set()),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(true),[selectedId,setSelectedId]=useState(null);
  const [form,setForm]=useState(null),[preview,setPreview]=useState(null),[drawing,setDrawing]=useState(false),[busy,setBusy]=useState(false),[busyLabel,setBusyLabel]=useState(''),[dragging,setDragging]=useState(false),[menu,setMenu]=useState(null);
  const lock=useRef(false),dragDepth=useRef(0);
  const closeMenu=useCallback(()=>setMenu(null),[]);
@@ -143,7 +143,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
   const poll=async()=>{try{const result=await call('characterization_list',{request:{projectId}});if(alive){setTasks((result.tasks||[]).filter(row=>row.kind==='nmr'));setLoading(false);}}catch(reason){if(alive){setError(reason.message);setLoading(false);}}finally{if(alive)timer=setTimeout(poll,1500);}};
   void poll();return()=>{alive=false;clearTimeout(timer);};
  },[projectId,call]);
- useEffect(()=>{setForm(null);setPreview(null);setMenu(null);setDeleteRow(null);setJournal(null);setAssistant(null);setSelectedId(null);},[projectId]);
+ useEffect(()=>{setForm(null);setPreview(null);setMenu(null);setDeleteRow(null);setJournal(null);setAssistant(null);setSelectedId(null);setDeletedIds(new Set());},[projectId]);
  useEffect(()=>{
   if(!projectId){setOnboarding(null);return;}
   setOnboarding(shouldShowOnboarding(readOnboardingState(onboardingStorage,projectId))?{help:false}:null);
@@ -211,11 +211,19 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  },'打开条目文件夹');
  const remove=(ids,mode='all')=>{const row=rows.find(row=>row.id===ids[0]);if(row){setDeleteMode(mode);setDeleteRow(row);}};
  const confirmRemove=deleteFiles=>void run(async()=>{
-  const result=await call('characterization_remove',{request:{projectId,taskId:deleteRow.id,kind:'nmr',deleteFiles,mode:deleteMode}});
-  setDeleteRow(null);await refresh();
+  const targetId=deleteRow.id;
+  const result=await call('characterization_remove',{request:{projectId,taskId:targetId,kind:'nmr',deleteFiles,mode:deleteMode}});
+  setDeleteRow(null);
+  if(deleteMode!=='outputs'){
+   setDeletedIds(old=>{const next=new Set(old);next.add(targetId);return next;});
+   setTasks(old=>old.filter(row=>row.id!==targetId));
+   setSelectedId(old=>old===targetId?null:old);
+  }
+  await refresh();
+  void onChanged?.({quiet:true});
   setNotice((deleteMode==='outputs'?'所选产出文件已删除，条目已保留。':'条目及其登记文件已删除。')+(result.removed?.missingFiles?.length?` ${result.removed.missingFiles.length} 个文件原本不存在。`:''));
  },'删除核磁条目');
- const rows=[...tasks,...nmrRows.filter(row=>!tasks.some(task=>task.id===row.id)).map(row=>({...row,status:row.status==='prepared'?'completed':row.status,artifacts:{spectrum:row.spectrumPath?{path:row.spectrumPath}:undefined,report:row.reportPath?{path:row.reportPath}:undefined}}))];
+ const rows=[...tasks,...nmrRows.filter(row=>!deletedIds.has(row.id)&&!tasks.some(task=>task.id===row.id)).map(row=>({...row,status:row.status==='prepared'?'completed':row.status,artifacts:{spectrum:row.spectrumPath?{path:row.spectrumPath}:undefined,report:row.reportPath?{path:row.reportPath}:undefined}}))];
  const exportRows=journalRows(rows);
  const progressRow=entry=>rows.find(row=>row.id===entry.refs?.taskId);
  const cancelProgress=entry=>{const row=progressRow(entry);if(!row)return;return run(async()=>{
@@ -244,7 +252,9 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  const detailNode=selectedRow?h('aside',{className:'ib-nmr-detail','aria-label':'核磁详情'},
   h('div',{className:'ib-nmr-detail-head'},
    h('h2',null,'核磁详情'),
-   h('span',{className:'ib-nmr-status-chip','data-status':selectedRow.status},statusLabelOf(selectedRow))),
+   h('div',{className:'ib-nmr-detail-head-right'},
+    h('span',{className:'ib-nmr-status-chip','data-status':selectedRow.status},statusLabelOf(selectedRow)),
+    h('button',{type:'button',className:'ib-nmr-head-folder-btn',disabled:busy,title:'打开条目文件夹','aria-label':'打开条目文件夹',onClick:()=>void openFolder(selectedRow)},miniIcon('folder')))),
   h('div',{className:'ib-nmr-detail-lead'},
    h('h3',null,selectedRow.compound?.name||selectedRow.title||selectedRow.name),
    h('div',{className:'ib-nmr-detail-meta'},
@@ -258,7 +268,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
    selectedRow.simulationJob?.status==='failed'?h('div',{className:'ib-error',role:'alert'},'模拟失败：'+selectedRow.simulationJob.error):null,
    selectedRow.simulationJob?.status==='cancelled'?h('p',{className:'ib-muted'},'模拟谱已取消，可在下方进度中重试'):null,
    selectedRow.simulationJob?.status==='completed'&&(selectedRow.simulationJob.assignmentSummary?.unresolved||selectedRow.simulationJob.assignmentSummary?.unmatched)?h('p',{className:'ib-muted'},`模拟谱部分标注：${selectedRow.simulationJob.assignmentSummary.assigned} 处已标，${selectedRow.simulationJob.assignmentSummary.unresolved} 个峰及 ${selectedRow.simulationJob.assignmentSummary.unmatched} 个环境待确认`):null),
-  h(NmrProgressTray,{entries:selectedProgressEntries,variant:'detail',title:'任务进度',onCancel:cancelProgress,onRetry:retryProgress,onOpenConversation,busy}),
+  h(NmrProgressTray,{entries:selectedProgressEntries.length?selectedProgressEntries:unassociatedProgress,variant:'detail',title:'任务进度',error:progress.error,local:busy&&busyLabel?{title:busyLabel,subtitle:'面板操作',stage:'执行中'}:undefined,onCancel:cancelProgress,onRetry:retryProgress,onOpenConversation,busy}),
   ['draft','failed','queued','running'].includes(selectedRow.status)?h('button',{type:'button',className:'ib-nmr-analysis ib-nmr-detail-primary','data-active':['queued','running'].includes(selectedRow.status)?'true':'false',disabled:busy||(!['queued','running'].includes(selectedRow.status)&&!mnova.canUseMnova),
    title:['queued','running'].includes(selectedRow.status)?'单击终止分析':mnova.canUseMnova?'开始分析':'未检测到 Mnova，无法开始分析',
    onClick:()=>void run(async()=>{
@@ -284,10 +294,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
     detailAction('原始核磁 · Mnova',miniIcon('raw'),!!selectedRow.inputPath||!!selectedRow.fidPath,()=>selectedRow.inputPath||selectedRow.fidPath?void openMnova(selectedRow,'raw'):setForm(newForm(selectedRow)),(!!selectedRow.inputPath||!!selectedRow.fidPath)&&!mnova.canUseMnova),
     detailAction('标峰文件 · Mnova',miniIcon('spectrum'),!!selectedRow.artifacts?.spectrum,()=>void openMnova(selectedRow,'spectrum'),!selectedRow.artifacts?.spectrum||!mnova.canUseMnova),
     detailAction('标峰报告预览',h(ReadingNoteSvg,null),!!selectedRow.artifacts?.report,()=>setPreview({row:selectedRow,kind:'report'}),!selectedRow.artifacts?.report),
-    detailAction('期刊格式文本',miniIcon('journal'),!!selectedRow.journalData?.peaks?.length,()=>setJournal({mode:'entry',row:selectedRow}),!selectedRow.journalData?.peaks?.length,selectedRow.journalData?.peaks?.length?'复制/预览该条目的期刊格式核磁文本':'尚未登记峰表；完成分析时由科研助手从 Mnova 登记'),
-    (()=>{const gate=assistantGate(selectedRow,{onSubmitTask,onOpenConversation});return detailAction('异常峰问助手',miniIcon('ask'),gate.enabled,()=>setAssistant(selectedRow),!gate.enabled,gate.enabled?'把异常峰位或归属疑问发到该条目对话':gate.reason);})(),
-    detailAction('打开条目文件夹',miniIcon('folder'),true,()=>void openFolder(selectedRow)),
-    h(EntryConversationButton,{sessionId:selectedRow.sessionId||selectedRow.conversationSessionId,onOpen:onOpenConversation,notify:setError})
+    detailAction('期刊格式文本',miniIcon('journal'),!!selectedRow.journalData?.peaks?.length,()=>setJournal({mode:'entry',row:selectedRow}),!selectedRow.journalData?.peaks?.length,selectedRow.journalData?.peaks?.length?'复制/预览该条目的期刊格式核磁文本':'尚未登记峰表；完成分析时由科研助手从 Mnova 登记')
    ))
  ):null;
  return h('section',{className:'ib-nmr-panel ib-literature-drop','data-dragging':dragging?'true':undefined,'aria-label':'核磁解析，支持拖入核磁数据与结构文件',
@@ -296,7 +303,6 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
   onDragLeave:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();if(--dragDepth.current<=0){dragDepth.current=0;setDragging(false);}}},
   onDrop:event=>{if(!dataDrag(event))return;event.preventDefault();event.stopPropagation();dragDepth.current=0;setDragging(false);const target=tasks.find(row=>row.id===event.target.closest?.('[data-nmr-id]')?.dataset.nmrId&&row.status==='draft');const files=nmrDropFiles(event.dataTransfer);void ingest(files,target);}
  },headerTarget?createPortal(toolbarActions,headerTarget):h('div',{className:'ib-group-head'},h('h3',null,'核磁解析'),toolbarActions,h('span',{className:'ib-group-count'},`${rows.length} 条`)),
- (unassociatedProgress.length||(busy&&busyLabel))?h(NmrProgressTray,{entries:unassociatedProgress,variant:'detail',title:'当前处理进度',error:progress.error,local:busy&&busyLabel?{title:busyLabel,subtitle:'面板操作',stage:'执行中'}:undefined,onCancel:cancelProgress,onRetry:retryProgress,onOpenConversation,busy}):null,
  simulation?h(NmrSimulationSettings,{key:simulation.id,row:simulation,onClose:()=>setSimulation(false),onGenerate:parameters=>void startSimulation(simulation,parameters)}):null,
  deleteRow?h(NmrDeleteDialog,{row:deleteRow,mode:deleteMode,busy,error,onCancel:()=>{setDeleteRow(null);setError('');},onDelete:confirmRemove}):null,
  error?h('div',{className:'ib-error',role:'alert'},error):null,notice?h('p',{className:'ib-muted',role:'status'},notice):null,
@@ -340,6 +346,15 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,nmrRows
  journal?createPortal(h(NmrJournalDialog,{key:`journal-${journal.mode}-${journal.row?.id||'all'}`,mode:journal.mode,row:journal.row,rows,onClose:()=>setJournal(null),notify:setNotice}),document.body):null,
  assistant?createPortal(h(NmrAssistantDialog,{key:`assistant-${assistant.id}`,projectId,row:assistant,onSubmitTask,onOpenConversation,onClose:()=>setAssistant(null),notify:setNotice}),document.body):null,
  onboarding?createPortal(h(NmrOnboarding,{projectId,mnova,help:onboarding.help,onClose:closeOnboarding}),document.body):null,
- menu?h(ReadingContextMenu,{menu,onClose:closeMenu,onDelete:ids=>remove(ids,'all'),onDeleteOutputs:ids=>remove(ids,'outputs'),label:'核磁条目操作'}):null
+ menu?(()=>{
+  const row=rows.find(item=>item.id===menu.reportIds?.[0]);
+  const sessionId=row?.sessionId||row?.conversationSessionId;
+  const gate=row?assistantGate(row,{onSubmitTask,onOpenConversation}):{enabled:false};
+  const extraItems=[
+   sessionId&&onOpenConversation?{label:'打开条目对话',onSelect:()=>void Promise.resolve(onOpenConversation(sessionId)).catch(reason=>setError(reason?.message||String(reason)))}:null,
+   row&&gate.enabled?{label:'异常峰位问科研助手',onSelect:()=>setAssistant(row)}:null
+  ].filter(Boolean);
+  return h(ReadingContextMenu,{menu,onClose:closeMenu,onDelete:ids=>remove(ids,'all'),onDeleteOutputs:ids=>remove(ids,'outputs'),extraItems,label:'核磁条目操作'});
+ })():null
  );
 }
