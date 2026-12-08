@@ -10,5 +10,7 @@
   "lowStockThreshold": 1,
   "allowlistFile": "allowlist.json",
   "inventoryFile": "data/inventory.csv",
-  "databaseKeysFile": "database-keys.json"
+  "databaseKeysFile": "database-keys.json",
+  "oidcIssuer": "https://id.ustc.edu.cn/oidc",
+  "oidcJwksUri": "https://id.ustc.edu.cn/oidc/jwks"
 }

@@ -44,28 +44,16 @@ function makeFakeCtx({ account = { state: "connected", userName: "张三" }, cla
 	};
 }
 
-test("云端数据库 Key 自动授权：白名单命中、内存缓存、账号切换失效", async () => {
+test("云端数据库 Key 自动授权：直传 OIDC ID Token、内存缓存、账号切换失效", async () => {
 	const { ctx, setAccount } = makeFakeCtx();
 	const requests = [];
 	const fetchImpl = async (url, init) => {
-		requests.push({ url, headers: init.headers, body: JSON.parse(init.body) });
-		if (url.endsWith("/auth/match")) {
-			const body = JSON.parse(init.body);
-			if (body.email === "zhangsan@mail.ustc.edu.cn") {
-				return {
-					ok: true,
-					status: 200,
-					text: async () => JSON.stringify({ matched: true, labName: "测试实验室", role: "member", accessToken: "v1.tok.sig" })
-				};
-			}
-			return {
-				ok: true,
-				status: 200,
-				text: async () => JSON.stringify({ matched: false, labName: "测试实验室", message: "当前账号不在白名单" })
-			};
-		}
-		if (url.endsWith("/database-keys")) {
-			assert.equal(init.headers.Authorization, "Bearer v1.tok.sig");
+		requests.push({ url, headers: init.headers });
+		assert.ok(url.endsWith("/database-keys"), "应直接携带 OIDC ID Token 请求 /database-keys");
+		const authHeader = String(init.headers.Authorization || "");
+		assert.ok(authHeader.startsWith("Bearer hdr."));
+		const claims = JSON.parse(Buffer.from(authHeader.slice(7).split(".")[1], "base64url").toString("utf8"));
+		if (claims.email === "zhangsan@mail.ustc.edu.cn") {
 			return {
 				ok: true,
 				status: 200,
@@ -75,7 +63,11 @@ test("云端数据库 Key 自动授权：白名单命中、内存缓存、账号
 				})
 			};
 		}
-		throw new Error(`unexpected url: ${url}`);
+		return {
+			ok: false,
+			status: 403,
+			text: async () => JSON.stringify({ error: "当前账号不在实验室成员名单中" })
+		};
 	};
 
 	const client = new LabCloudDatabaseKeysClient(ctx, { endpoint: "http://127.0.0.1:18760", fetchImpl });
@@ -84,12 +76,12 @@ test("云端数据库 Key 自动授权：白名单命中、内存缓存、账号
 	assert.equal(first.matched, true);
 	assert.deepEqual(first.keys, { scopus: "cloud-scopus-secret", wos: "cloud-wos-secret" });
 	assert.deepEqual(first.authorizedIds, ["scopus", "wos"]);
-	assert.equal(requests.length, 2);
+	assert.equal(requests.length, 1);
 
 	// 命中缓存不再发请求
 	const second = await client.fetchAuthorizedKeys();
 	assert.deepEqual(second.keys, first.keys);
-	assert.equal(requests.length, 2);
+	assert.equal(requests.length, 1);
 
 	// 切换为未授权账号立即清空缓存
 	setAccount({ state: "connected", userName: "路人" }, { sub: "sub-2", email: "other@mail.ustc.edu.cn" });
@@ -111,14 +103,10 @@ test("本地手动 Key 优先于云端授权 Key，且 getDatabaseKeysPublic 不
 		const { ctx } = makeFakeCtx();
 		const cloudClient = new LabCloudDatabaseKeysClient(ctx, {
 			endpoint: "http://127.0.0.1:18760",
-			fetchImpl: async (url) => ({
+			fetchImpl: async () => ({
 				ok: true,
 				status: 200,
-				text: async () => JSON.stringify(
-					url.endsWith("/auth/match")
-						? { matched: true, labName: "iBM Lab", accessToken: "v1.tok.sig" }
-						: { labName: "iBM Lab", keys: { scopus: "cloud-scopus-secret", wos: "cloud-wos-secret" } }
-				)
+				text: async () => JSON.stringify({ labName: "iBM Lab", keys: { scopus: "cloud-scopus-secret", wos: "cloud-wos-secret" } })
 			})
 		});
 		const core = {
