@@ -39,6 +39,10 @@ export function openOfficeArtifact() {
 	return Promise.resolve();
 }
 
+export function openExternalUrl() {
+	return Promise.resolve();
+}
+
 export function ReadingContextMenu() {
 	return null;
 }

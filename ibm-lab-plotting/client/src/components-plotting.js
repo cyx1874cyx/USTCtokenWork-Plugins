@@ -1,11 +1,11 @@
 import {useState,useEffect,useCallback,useRef} from 'react';
 import {createPortal} from 'react-dom';
-import {h,fileToBase64,openOfficeArtifact,downloadVerifiedBinary,ReadingContextMenu} from 'dsh-lab-agent/client-sdk';
+import {h,fileToBase64,openOfficeArtifact,downloadVerifiedBinary,ReadingContextMenu,openExternalUrl} from 'dsh-lab-agent/client-sdk';
 import {chartCatalog,plotSpecSchema,materializeNumericAxes,validatePlotSelection,manualChartChoices,eligibleCharts} from '../../src/plot/workspace.js';
 import {BufferedEditorProperties} from './plot-editor-controls.js';
 import {LivePlotPreview} from './plot-live-preview.js';
 import {PlotStageProgress} from './plot-progress-view.js';
-import {loadPlotStartupDiagnostics,summarizeOriginDiagnostics} from './plot-startup-diagnostics.js';
+import {loadPlotStartupDiagnostics,originGuideLink,summarizeOriginDiagnostics} from './plot-startup-diagnostics.js';
 import {NativeSceneOverlay} from './plot-native-scene.js';
 import {ImageEntryEditor,imageArtifact} from './plot-image-editor.js';
 import {LayoutPicker,LayoutEditor,layoutArtifact} from './plot-layout-editor.js';
@@ -64,6 +64,7 @@ export function OriginConnection({projectId,call,guideTarget=null}){
   return()=>{alive=false;clearTimeout(timer);if(probe.current===check)probe.current=null;};
  },[projectId,call]);
  const summary=summarizeOriginDiagnostics(status,diag);
+ const guide=originGuideLink(summary,diag);
  useEffect(()=>{
   if(summary.hasProblem){
    if(!autoOpenedRef.current){autoOpenedRef.current=true;setDetails(true);}
@@ -93,7 +94,9 @@ export function OriginConnection({projectId,call,guideTarget=null}){
    summary.issues.length?h('ul',{className:'ib-plot-origin-suggestions'},summary.issues.slice(0,4).map((item,i)=>h('li',{key:item?.code||i},item?.message||String(item)))):null,
    summary.suggestions.length?h('ul',{className:'ib-plot-origin-suggestions'},summary.suggestions.slice(0,4).map((text,i)=>h('li',{key:`s-${i}`},text))):null,
    !summary.suggestions.length&&status?.connected===false?h('p',null,'请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。'):null,
-   button(checking?'检查中…':'立即检查',()=>void probe.current?.(true),checking)):null);
+   h('div',{className:'ib-plot-origin-actions'},
+    button(checking?'检查中…':'立即检查',()=>void probe.current?.(true),checking),
+    guide.visible?button(guide.label,()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');},false,true):null)):null);
 }
 
 export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=null,progressAdapter=null}){

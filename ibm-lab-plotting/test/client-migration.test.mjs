@@ -198,4 +198,11 @@ test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，
 	assert.equal(recoveredFromStaleBridge.hasProblem, false);
 	assert.equal(recoveredFromStaleBridge.label, "Origin 已连接");
 	assert.deepEqual(recoveredFromStaleBridge.issues, []);
+
+	const { originGuideLink } = await import("../client/src/plot-startup-diagnostics.js");
+	assert.equal(originGuideLink(healthy, { docsUrl: "https://example.edu.cn/docs/origin" }).visible, false);
+	const brokenLink = originGuideLink(disconnected, { docsUrl: "https://example.edu.cn/docs/origin" });
+	assert.equal(brokenLink.visible, true);
+	assert.equal(brokenLink.url, "https://example.edu.cn/docs/origin");
+	assert.equal(originGuideLink(disconnected, { docsUrl: "javascript:alert(1)" }).visible, false);
 });

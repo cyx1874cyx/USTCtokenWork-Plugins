@@ -821,6 +821,8 @@ export function buildOriginDiagnosticReport(input = {}) {
 	const status = blocking.length ? "blocked" : issues.length ? "degraded" : "ready";
 	const primary = blocking[0] ?? issues[0] ?? null;
 	const suggestions = [...new Set(issues.flatMap((issue) => issue.suggestions))];
+	const rawDocsUrl = String(input.docsUrl ?? process.env.IBM_PLOT_DOCS_URL ?? "").trim();
+	const docsUrl = /^https?:\/\//i.test(rawDocsUrl) ? rawDocsUrl : undefined;
 	return {
 		diagnosticVersion: ORIGIN_DIAGNOSTIC_VERSION,
 		checkedAt: input.checkedAt ?? new Date().toISOString(),
@@ -842,7 +844,8 @@ export function buildOriginDiagnosticReport(input = {}) {
 		python,
 		bridge,
 		workdir,
-		durationMs: input.durationMs ?? null
+		durationMs: input.durationMs ?? null,
+		...(docsUrl ? { docsUrl } : {})
 	};
 }
 
