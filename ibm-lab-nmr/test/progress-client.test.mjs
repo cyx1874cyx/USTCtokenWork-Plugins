@@ -7,15 +7,19 @@ import {
 	canCancel,
 	canRetry,
 	elapsedLabel,
+	nmrAttentionFor,
 	progressBarText,
+	progressEntriesForTask,
 	progressKindLabel,
 	progressPercent,
 	progressSessionId,
 	progressStageLabel,
 	progressStateLabel,
 	progressTone,
+	unassociatedProgressEntries,
 	visibleProgress
 } from "../client/src/progress/state.js";
+import { nmrProgressCss } from "../client/src/progress/nmr-progress.css.js";
 
 const entry = (patch = {}) => ({
 	id: "nmr-task:task-1",
@@ -79,4 +83,21 @@ test("可见列表与按任务查找", () => {
 	assert.equal(visibleProgress(snapshot).length, 1);
 	assert.equal(activeProgressForTask(snapshot, "task-1").kind, "nmr-task");
 	assert.equal(activeProgressForTask(snapshot, "task-1", "nmr-simulation"), undefined);
+	assert.equal(progressEntriesForTask(snapshot, "task-1").length, 1);
+	assert.equal(unassociatedProgressEntries(snapshot, ["task-1"]).length, 0);
+	assert.equal(unassociatedProgressEntries(snapshot, []).length, 1);
+});
+
+test("nmrAttentionFor 识别失败/卡住条目，且进度样式不再误用 --ib-soft 做背景", () => {
+	const okSnapshot = { tasks: [entry({ state: "running", liveness: { state: "active" } })] };
+	assert.equal(nmrAttentionFor(okSnapshot, { id: "task-1" }), null);
+
+	const stalledSnapshot = { tasks: [entry({ state: "running", liveness: { state: "stalled" } })] };
+	assert.equal(nmrAttentionFor(stalledSnapshot, { id: "task-1" })?.tone, "warn");
+
+	const failedSnapshot = { tasks: [entry({ state: "failed", error: { message: "Mnova 报错" } })] };
+	assert.equal(nmrAttentionFor(failedSnapshot, { id: "task-1" })?.tone, "danger");
+
+	assert.equal(nmrProgressCss.includes("var(--ib-soft"), false);
+	assert.match(nmrProgressCss, /\[data-variant=detail\]/);
 });

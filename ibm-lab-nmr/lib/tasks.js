@@ -867,11 +867,53 @@ export class LabNmrTasksService extends Service {
 		}
 	}
 
+	async findSpectrumPreview(projectId, row) {
+		const dirs = [];
+		const addDir = async (rawPath) => {
+			if (!rawPath) return;
+			try {
+				const resolved = await this.filePath(projectId, rawPath);
+				const dir = dirname(resolved);
+				if (!dirs.includes(dir)) dirs.push(dir);
+			} catch { /* ignore */ }
+		};
+		await addDir(row.artifacts?.spectrum?.path || row.spectrumPath);
+		await addDir(row.artifacts?.report?.path || row.reportPath);
+		const preferred = ["assigned.png", "spectrum.png", "assigned.svg", "spectrum.svg", "assigned.pdf", "spectrum.pdf", "prepared.pdf"];
+		const mimeMap = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
+		for (const dir of dirs) {
+			let entries;
+			try { entries = await readdir(dir); } catch { continue; }
+			const lowerMap = new Map(entries.map((name) => [name.toLowerCase(), name]));
+			let match = preferred.find((name) => lowerMap.has(name));
+			if (!match) {
+				match = entries.find((name) => /\.(png|jpe?g|svg)$/i.test(name) && /assign|spectr|nmr|preview/i.test(name))
+					|| entries.find((name) => /\.pdf$/i.test(name) && /assign|spectr|prepared/i.test(name));
+			} else {
+				match = lowerMap.get(match);
+			}
+			if (!match) continue;
+			const full = join(dir, match);
+			const info = await stat(full).catch(() => null);
+			if (!info?.isFile() || !info.size || info.size > 64 * 1024 * 1024) continue;
+			const buffer = await readFile(full);
+			return {
+				buffer,
+				fileName: match,
+				byteLength: buffer.length,
+				sha256: hash(buffer),
+				mime: mimeMap[extname(match).toLowerCase()] || "application/octet-stream"
+			};
+		}
+		throw new Error("未找到标峰谱图预览文件");
+	}
+
 	async artifactFile(id, projectId, slot) {
 		let row = this.requireTable().get(id);
 		if (!row) {
 			const legacy = this.ctx.labNmr.listDatasets().find((entry) => entry.id === id);
 			if (!legacy || legacy.projectId !== projectId) throw new Error("记录不存在或不属于当前课题");
+			if (slot === "spectrum-preview") return await this.findSpectrumPreview(projectId, legacy);
 			const raw = slot === "spectrum" ? legacy.spectrumPath : slot === "report" ? legacy.reportPath : undefined;
 			if (!raw) throw new Error("文件尚未就绪");
 			const path = await this.filePath(projectId, raw);
@@ -883,6 +925,7 @@ export class LabNmrTasksService extends Service {
 			return { buffer, fileName: basename(path), byteLength: buffer.length, sha256: hash(buffer), mime: slot === "report" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/octet-stream" };
 		}
 		row = this.get(id, projectId);
+		if (slot === "spectrum-preview") return await this.findSpectrumPreview(row.projectId, row);
 		if (!["spectrum", "report"].includes(slot)) throw new Error("无效的产物类型");
 		const artifact = row.artifacts[slot];
 		if (!artifact) throw new Error("文件尚未就绪");

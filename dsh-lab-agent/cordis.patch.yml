@@ -72,3 +72,7 @@
     - id: lab-pdf-viewer-assets
       name: 'dsh-lab-agent/pdf-viewer-assets'
       inject: [webServer]
+
+    - id: lab-ketcher-assets
+      name: 'dsh-lab-agent/ketcher-assets'
+      inject: [webServer]

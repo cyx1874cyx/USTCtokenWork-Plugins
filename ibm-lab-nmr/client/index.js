@@ -3151,6 +3151,34 @@ function progressSessionId(entry) {
 function visibleProgress(snapshot) {
   return (snapshot?.tasks ?? []).filter((entry) => entry.visible !== false);
 }
+function progressEntriesForTask(snapshot, taskId) {
+  if (!taskId) return [];
+  return visibleProgress(snapshot).filter((entry) => entry.refs?.taskId === taskId);
+}
+function unassociatedProgressEntries(snapshot, taskIds = []) {
+  const known = new Set(taskIds);
+  return visibleProgress(snapshot).filter((entry) => {
+    const id = entry.refs?.taskId;
+    return !id || !known.has(id);
+  });
+}
+function nmrAttentionFor(snapshot, row) {
+  const entries = progressEntriesForTask(snapshot, row?.id).filter(
+    (entry) => entry.state === "failed" || entry.state === "waiting" || entry.liveness?.state === "stalled"
+  );
+  const hasRowError = Boolean(row?.error || row?.simulationJob?.status === "failed");
+  if (!entries.length && !hasRowError) return null;
+  const isDanger = hasRowError || entries.some((entry) => entry.state === "failed");
+  const reasons = [
+    ...entries.map((entry) => `${progressKindLabel(entry)}：${entry.error?.message || progressStageLabel(entry)}`),
+    ...row?.error ? [`核磁分析：${row.error}`] : [],
+    ...row?.simulationJob?.status === "failed" && row.simulationJob.error ? [`模拟谱：${row.simulationJob.error}`] : []
+  ];
+  return {
+    tone: isDanger ? "danger" : "warn",
+    title: reasons.length ? `需要处理 — ${reasons.join("；")}` : "需要处理"
+  };
+}
 function cancelNmrRequest(entry, projectId, attempt) {
   return {
     projectId,
@@ -3328,18 +3356,18 @@ function LocalItem({ local }) {
     h(ProgressBar, { entry })
   );
 }
-function NmrProgressTray({ snapshot, error = "", local, onCancel, onRetry, onOpenConversation, busy = false }) {
-  const entries = visibleProgress(snapshot);
+function NmrProgressTray({ snapshot, entries: explicitEntries, variant = "panel", title = "处理进度", error = "", local, onCancel, onRetry, onOpenConversation, busy = false }) {
+  const entries = Array.isArray(explicitEntries) ? explicitEntries : visibleProgress(snapshot);
   if (!local && !entries.length && !error) return null;
   const active = entries.filter((entry) => entry.state === "running" || entry.state === "queued").length + (local ? 1 : 0);
   return h(
     "section",
-    { className: "ib-nmr-progress", "data-ibm-nmr-progress": true, "aria-label": "核磁处理进度" },
+    { className: "ib-nmr-progress", "data-variant": variant, "data-ibm-nmr-progress": true, "aria-label": "核磁处理进度" },
     h(
       "div",
       { className: "ib-nmr-progress-head" },
-      h("b", null, "处理进度"),
-      h("small", null, active ? `${active} 项进行中` : "最近任务")
+      h("b", null, title),
+      h("small", null, active ? `${active} 项进行中` : `${entries.length} 项任务`)
     ),
     error ? h("div", { className: "ib-nmr-progress-error", role: "alert" }, `进度读取失败：${error}`) : null,
     h(
@@ -4084,6 +4112,52 @@ function NmrStructure({ row, projectId, call, large = false }) {
   }, [call, projectId, row.id, row.structurePath, row.structureSha256, row.compound?.smiles]);
   return h("div", { className: "ib-nmr-molecule", "data-large": large || void 0, "data-state": preview.loading ? "loading" : preview.image ? "loaded" : "missing" }, preview.image ? h("img", { src: preview.image, alt: row.compound?.name || row.title || "输入结构式" }) : preview.loading ? h(SpinSvg, null) : h("span", null, preview.message));
 }
+function NmrSpectrumPreview({ row, projectId, large = false }) {
+  const [state2, setState] = (0, import_react16.useState)({ loading: false, kind: "empty", url: "" });
+  const hasSpectrum = Boolean(row?.artifacts?.spectrum || row?.spectrumPath);
+  const hasReport = Boolean(row?.artifacts?.report || row?.reportPath);
+  const version = encodeURIComponent(row?.updatedAt || row?.artifacts?.spectrum?.sha256 || row?.artifacts?.report?.sha256 || "current");
+  (0, import_react16.useEffect)(() => {
+    let alive = true;
+    const controller = new AbortController();
+    if (!hasSpectrum && !hasReport) {
+      setState({ loading: false, kind: "empty", url: "" });
+      return () => {
+        controller.abort();
+      };
+    }
+    const spectrumPreviewUrl = artifactUrl(projectId, row, "spectrum-preview") + "&v=" + version;
+    const reportPreviewUrl = artifactUrl(projectId, row, "report") + "&preview=1&v=" + version;
+    setState({ loading: true, kind: "loading", url: "" });
+    const probe = async () => {
+      if (hasSpectrum) {
+        try {
+          const response = await fetch(spectrumPreviewUrl, { method: "GET", cache: "no-store", signal: controller.signal });
+          if (response.ok) {
+            const mime = String(response.headers.get("content-type") || "").toLowerCase();
+            if (alive) setState({ loading: false, kind: mime.startsWith("image/") ? "image" : "pdf", url: spectrumPreviewUrl });
+            return;
+          }
+        } catch {
+        }
+      }
+      if (alive) {
+        if (hasReport) setState({ loading: false, kind: "report", url: reportPreviewUrl });
+        else setState({ loading: false, kind: "mnova-only", url: "" });
+      }
+    };
+    void probe();
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [projectId, row?.id, hasSpectrum, hasReport, version]);
+  if (state2.loading) return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loading" }, h(SpinSvg, null), h("span", null, "正在加载标峰谱图预览…"));
+  if (state2.kind === "image") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loaded" }, h("img", { src: state2.url, alt: "标峰后核磁谱图" }));
+  if (state2.kind === "pdf" || state2.kind === "report") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loaded" }, h("iframe", { title: state2.kind === "pdf" ? "标峰后核磁谱图预览" : "标峰报告与谱图预览", src: state2.url + (state2.kind === "pdf" ? "#toolbar=0&navpanes=0&view=FitH" : "") }));
+  if (state2.kind === "mnova-only") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "empty" }, h("span", null, "标峰后 .mnova 已归档，可点击下方按钮在 Mnova 中打开查看。"));
+  return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "empty" }, h("span", null, "完成核磁分析后，将在此显示标峰谱图与报告预览。"));
+}
 function MnovaDiagnosticButton({ mnova }) {
   const meta = mnovaDiagnosticMeta(mnova);
   const [open, setOpen] = (0, import_react16.useState)(false);
@@ -4156,7 +4230,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
   const [assistant, setAssistant] = (0, import_react16.useState)(null);
   const [onboardingStorage] = (0, import_react16.useState)(() => browserStorage());
   const [onboarding, setOnboarding] = (0, import_react16.useState)(null);
-  const [tasks, setTasks] = (0, import_react16.useState)([]), [error, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)(""), [loading, setLoading] = (0, import_react16.useState)(true);
+  const [tasks, setTasks] = (0, import_react16.useState)([]), [error, setError] = (0, import_react16.useState)(""), [notice, setNotice] = (0, import_react16.useState)(""), [loading, setLoading] = (0, import_react16.useState)(true), [selectedId, setSelectedId] = (0, import_react16.useState)(null);
   const [form, setForm] = (0, import_react16.useState)(null), [preview, setPreview] = (0, import_react16.useState)(null), [drawing, setDrawing] = (0, import_react16.useState)(false), [busy, setBusy] = (0, import_react16.useState)(false), [busyLabel, setBusyLabel] = (0, import_react16.useState)(""), [dragging, setDragging] = (0, import_react16.useState)(false), [menu, setMenu] = (0, import_react16.useState)(null);
   const lock = (0, import_react16.useRef)(false), dragDepth = (0, import_react16.useRef)(0);
   const closeMenu = (0, import_react16.useCallback)(() => setMenu(null), []);
@@ -4196,6 +4270,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     setDeleteRow(null);
     setJournal(null);
     setAssistant(null);
+    setSelectedId(null);
   }, [projectId]);
   (0, import_react16.useEffect)(() => {
     if (!projectId) {
@@ -4347,11 +4422,15 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     if (row.status === "failed") return run(() => start(row), "重试核磁分析");
   };
   const stageFor = (taskId) => progress.tasks.find((entry) => entry.kind === "nmr-task" && entry.refs?.taskId === taskId)?.stage?.label;
+  const statusLabelOf = (row) => row.status === "completed" ? "已完成" : row.status === "draft" ? "待补全" : row.status === "failed" ? "失败" : ["queued", "running"].includes(row.status) ? stageFor(row.id) || "正在分析" : row.status;
   const openStructure = (row) => {
     if (!row.structurePath && !row.compound?.smiles && row.status === "draft") setForm(newForm(row));
     else setPreview({ row, kind: "structure" });
   };
-  const iconButton = (label, icon2, ready, onClick, disabled = false, title = label) => h("button", { className: "ib-icon-btn", "aria-label": label, title, "data-ready": ready ? "true" : "false", disabled: disabled || busy, onClick }, icon2);
+  const detailAction = (label, icon2, ready, onClick, disabled = false, title = label) => h("button", { type: "button", className: "ib-nmr-detail-btn", "data-ready": ready ? "true" : "false", disabled: disabled || busy, title, onClick }, icon2, h("span", null, label));
+  const selectedRow = rows.find((row) => row.id === selectedId) || rows[0] || null;
+  const selectedProgressEntries = selectedRow ? progressEntriesForTask(progress.snapshot, selectedRow.id) : [];
+  const unassociatedProgress = unassociatedProgressEntries(progress.snapshot, rows.map((row) => row.id));
   const toolbarActions = h(
     "span",
     { className: "ib-nmr-main-actions" },
@@ -4360,6 +4439,94 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     h("button", { type: "button", className: "ib-btn", disabled: busy || !exportRows.length, title: exportRows.length ? "把已登记峰表汇总为期刊格式文本" : "还没有登记峰表的条目", onClick: () => setJournal({ mode: "dataset" }) }, "期刊格式 · 全部"),
     h("button", { type: "button", className: "ib-btn", "data-primary": "true", disabled: busy, onClick: () => setForm(newForm()) }, "＋ 新建条目")
   );
+  const detailNode = selectedRow ? h(
+    "aside",
+    { className: "ib-nmr-detail", "aria-label": "核磁详情" },
+    h(
+      "div",
+      { className: "ib-nmr-detail-head" },
+      h("h2", null, "核磁详情"),
+      h("span", { className: "ib-nmr-status-chip", "data-status": selectedRow.status }, statusLabelOf(selectedRow))
+    ),
+    h(
+      "div",
+      { className: "ib-nmr-detail-lead" },
+      h("h3", null, selectedRow.compound?.name || selectedRow.title || selectedRow.name),
+      h(
+        "div",
+        { className: "ib-nmr-detail-meta" },
+        selectedRow.compound?.formula ? h("span", null, selectedRow.compound.formula) : null,
+        selectedRow.compound?.casNumber ? h("span", null, "CAS " + selectedRow.compound.casNumber) : null,
+        selectedRow.nucleus ? h("span", null, selectedRow.nucleus) : null,
+        selectedRow.deuteratedSolvent ? h("span", null, selectedRow.deuteratedSolvent) : null,
+        h("time", { dateTime: entryDate(selectedRow) || void 0 }, entryDate(selectedRow) ? "日期：" + entryDate(selectedRow) : "日期未记录")
+      ),
+      selectedRow.assessment?.summary ? h("p", { className: "ib-nmr-detail-summary" }, selectedRow.assessment.summary) : null,
+      selectedRow.error ? h("div", { className: "ib-error", role: "alert" }, selectedRow.error) : null,
+      selectedRow.simulationJob?.status === "failed" ? h("div", { className: "ib-error", role: "alert" }, "模拟失败：" + selectedRow.simulationJob.error) : null,
+      selectedRow.simulationJob?.status === "cancelled" ? h("p", { className: "ib-muted" }, "模拟谱已取消，可在下方进度中重试") : null,
+      selectedRow.simulationJob?.status === "completed" && (selectedRow.simulationJob.assignmentSummary?.unresolved || selectedRow.simulationJob.assignmentSummary?.unmatched) ? h("p", { className: "ib-muted" }, `模拟谱部分标注：${selectedRow.simulationJob.assignmentSummary.assigned} 处已标，${selectedRow.simulationJob.assignmentSummary.unresolved} 个峰及 ${selectedRow.simulationJob.assignmentSummary.unmatched} 个环境待确认`) : null
+    ),
+    h(NmrProgressTray, { entries: selectedProgressEntries, variant: "detail", title: "任务进度", onCancel: cancelProgress, onRetry: retryProgress, onOpenConversation, busy }),
+    ["draft", "failed", "queued", "running"].includes(selectedRow.status) ? h("button", {
+      type: "button",
+      className: "ib-nmr-analysis ib-nmr-detail-primary",
+      "data-active": ["queued", "running"].includes(selectedRow.status) ? "true" : "false",
+      disabled: busy || !["queued", "running"].includes(selectedRow.status) && !mnova.canUseMnova,
+      title: ["queued", "running"].includes(selectedRow.status) ? "单击终止分析" : mnova.canUseMnova ? "开始分析" : "未检测到 Mnova，无法开始分析",
+      onClick: () => void run(async () => {
+        if (["queued", "running"].includes(selectedRow.status)) {
+          await cancelNmrProgress(projectId, { kind: "nmr-task", refs: { taskId: selectedRow.id } }, selectedRow.attempt);
+          await refresh();
+          await progress.refresh();
+        } else if (!selectedRow.inputPath || !selectedRow.structurePath && !selectedRow.compound?.smiles) setForm(newForm(selectedRow));
+        else await start(selectedRow);
+      }, ["queued", "running"].includes(selectedRow.status) ? "停止核磁分析" : "启动核磁分析")
+    }, ["queued", "running"].includes(selectedRow.status) ? h(SpinSvg, null) : null, ["queued", "running"].includes(selectedRow.status) ? stageFor(selectedRow.id) || "正在分析（点击停止）" : "开始核磁分析") : null,
+    h(
+      "div",
+      { className: "ib-nmr-detail-section" },
+      h(
+        "div",
+        { className: "ib-nmr-detail-section-head" },
+        h("b", null, "结构预览"),
+        h("button", { type: "button", className: "ib-nmr-mini-link", onClick: () => openStructure(selectedRow) }, !selectedRow.structurePath && !selectedRow.compound?.smiles && selectedRow.status === "draft" ? "补充结构" : "放大查看")
+      ),
+      h("div", { className: "ib-nmr-detail-card", onClick: () => openStructure(selectedRow) }, h(NmrStructure, { row: selectedRow, projectId, call, large: true }))
+    ),
+    h(
+      "div",
+      { className: "ib-nmr-detail-section" },
+      h(
+        "div",
+        { className: "ib-nmr-detail-section-head" },
+        h("b", null, "标峰谱图预览"),
+        selectedRow.artifacts?.spectrum || selectedRow.artifacts?.report ? h("button", { type: "button", className: "ib-nmr-mini-link", onClick: () => setPreview({ row: selectedRow, kind: selectedRow.artifacts?.spectrum ? "spectrum" : "report" }) }, "放大查看") : null
+      ),
+      h(NmrSpectrumPreview, { row: selectedRow, projectId })
+    ),
+    h(
+      "div",
+      { className: "ib-nmr-detail-section" },
+      h("div", { className: "ib-nmr-detail-section-head" }, h("b", null, "操作")),
+      h(
+        "div",
+        { className: "ib-nmr-detail-actions" },
+        detailAction(["queued", "running"].includes(selectedRow.simulationJob?.status) ? "模拟中…" : "模拟谱 · Mnova", ["queued", "running"].includes(selectedRow.simulationJob?.status) ? h(SpinSvg, null) : miniIcon("simulation"), !!selectedRow.simulationArtifact, () => selectedRow.simulationArtifact ? void openMnova(selectedRow, "simulation") : setSimulation(selectedRow), !selectedRow.structurePath && !selectedRow.compound?.smiles || ["queued", "running"].includes(selectedRow.simulationJob?.status) || !!selectedRow.simulationArtifact && !mnova.canUseMnova),
+        detailAction("输入结构式", miniIcon("structure"), !!selectedRow.structurePath || !!selectedRow.compound?.smiles, () => openStructure(selectedRow)),
+        detailAction("原始核磁 · Mnova", miniIcon("raw"), !!selectedRow.inputPath || !!selectedRow.fidPath, () => selectedRow.inputPath || selectedRow.fidPath ? void openMnova(selectedRow, "raw") : setForm(newForm(selectedRow)), (!!selectedRow.inputPath || !!selectedRow.fidPath) && !mnova.canUseMnova),
+        detailAction("标峰文件 · Mnova", miniIcon("spectrum"), !!selectedRow.artifacts?.spectrum, () => void openMnova(selectedRow, "spectrum"), !selectedRow.artifacts?.spectrum || !mnova.canUseMnova),
+        detailAction("标峰报告预览", h(ReadingNoteSvg, null), !!selectedRow.artifacts?.report, () => setPreview({ row: selectedRow, kind: "report" }), !selectedRow.artifacts?.report),
+        detailAction("期刊格式文本", miniIcon("journal"), !!selectedRow.journalData?.peaks?.length, () => setJournal({ mode: "entry", row: selectedRow }), !selectedRow.journalData?.peaks?.length, selectedRow.journalData?.peaks?.length ? "复制/预览该条目的期刊格式核磁文本" : "尚未登记峰表；完成分析时由科研助手从 Mnova 登记"),
+        (() => {
+          const gate = assistantGate(selectedRow, { onSubmitTask, onOpenConversation });
+          return detailAction("异常峰问助手", miniIcon("ask"), gate.enabled, () => setAssistant(selectedRow), !gate.enabled, gate.enabled ? "把异常峰位或归属疑问发到该条目对话" : gate.reason);
+        })(),
+        detailAction("打开条目文件夹", miniIcon("folder"), true, () => void openFolder(selectedRow)),
+        h(EntryConversationButton, { sessionId: selectedRow.sessionId || selectedRow.conversationSessionId, onOpen: onOpenConversation, notify: setError })
+      )
+    )
+  ) : null;
   return h(
     "section",
     {
@@ -4403,7 +4570,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
       }
     },
     headerTarget ? (0, import_react_dom4.createPortal)(toolbarActions, headerTarget) : h("div", { className: "ib-group-head" }, h("h3", null, "核磁解析"), toolbarActions, h("span", { className: "ib-group-count" }, `${rows.length} 条`)),
-    h(NmrProgressTray, { snapshot: progress.snapshot, error: progress.error, local: busy && busyLabel ? { title: busyLabel, subtitle: "面板操作", stage: "执行中" } : void 0, onCancel: cancelProgress, onRetry: retryProgress, onOpenConversation, busy }),
+    unassociatedProgress.length || busy && busyLabel ? h(NmrProgressTray, { entries: unassociatedProgress, variant: "detail", title: "当前处理进度", error: progress.error, local: busy && busyLabel ? { title: busyLabel, subtitle: "面板操作", stage: "执行中" } : void 0, onCancel: cancelProgress, onRetry: retryProgress, onOpenConversation, busy }) : null,
     simulation ? h(NmrSimulationSettings, { key: simulation.id, row: simulation, onClose: () => setSimulation(false), onGenerate: (parameters) => void startSimulation(simulation, parameters) }) : null,
     deleteRow ? h(NmrDeleteDialog, { row: deleteRow, mode: deleteMode, busy, error, onCancel: () => {
       setDeleteRow(null);
@@ -4412,71 +4579,70 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
     notice ? h("p", { className: "ib-muted", role: "status" }, notice) : null,
     dragging ? h("div", { className: "ib-literature-drop-label", role: "status" }, "松开以选择核磁输入文件") : null,
-    busy ? h("div", { className: "ib-nmr-working", role: "status" }, h(SpinSvg, null), "正在处理…") : null,
-    rows.length ? h("div", { className: "ib-nmr-list" }, rows.map((row) => h(
-      "article",
-      {
-        key: row.id,
-        className: "ib-nmr-entry",
-        "data-nmr-id": row.id,
-        "data-status": row.status,
-        tabIndex: 0,
-        title: row.status === "draft" ? "双击编辑输入" : void 0,
-        onDoubleClick: (event) => {
-          if (!event.target.closest("button") && row.status === "draft") setForm(newForm(row));
-        },
-        onKeyDown: (event) => {
-          if (event.target === event.currentTarget && event.key === "Enter" && row.status === "draft") setForm(newForm(row));
-        },
-        onContextMenu: (event) => {
-          event.preventDefault();
-          setMenu({ x: event.clientX, y: event.clientY, reportIds: [row.id] });
-        }
-      },
-      h(NmrStructure, { row, projectId, call }),
+    h(
+      "div",
+      { className: "ib-nmr-workbench", "data-has-detail": detailNode ? "true" : "false" },
       h(
         "div",
-        { className: "ib-nmr-identity" },
-        h("b", null, row.compound?.name || row.title || row.name),
-        row.compound?.formula ? h("span", null, row.compound.formula) : null,
-        row.compound?.casNumber ? h("span", null, "CAS " + row.compound.casNumber) : null,
-        ["draft", "failed", "queued", "running"].includes(row.status) ? h("button", {
-          className: "ib-nmr-analysis",
-          "data-active": ["queued", "running"].includes(row.status) ? "true" : "false",
-          disabled: busy || !["queued", "running"].includes(row.status) && !mnova.canUseMnova,
-          title: ["queued", "running"].includes(row.status) ? "单击终止分析" : mnova.canUseMnova ? "开始分析" : "未检测到 Mnova，无法开始分析",
-          onClick: () => void run(async () => {
-            if (["queued", "running"].includes(row.status)) {
-              await cancelNmrProgress(projectId, { kind: "nmr-task", refs: { taskId: row.id } }, row.attempt);
-              await refresh();
-              await progress.refresh();
-            } else if (!row.inputPath || !row.structurePath && !row.compound?.smiles) setForm(newForm(row));
-            else await start(row);
-          }, ["queued", "running"].includes(row.status) ? "停止核磁分析" : "启动核磁分析")
-        }, ["queued", "running"].includes(row.status) ? h(SpinSvg, null) : null, ["queued", "running"].includes(row.status) ? stageFor(row.id) || "正在分析" : "开始分析") : h("small", null, row.status === "completed" ? "已完成" : row.status),
-        h("time", { className: "ib-nmr-date", dateTime: entryDate(row) || void 0 }, entryDate(row) ? "日期：" + entryDate(row) : "日期未记录"),
-        row.error ? h("span", { className: "ib-error" }, row.error) : null,
-        row.simulationJob?.status === "failed" ? h("span", { className: "ib-error" }, "模拟失败：" + row.simulationJob.error) : null,
-        row.simulationJob?.status === "cancelled" ? h("span", { className: "ib-muted" }, "模拟谱已取消，可从进度托盘重试") : null,
-        row.simulationJob?.status === "completed" && (row.simulationJob.assignmentSummary?.unresolved || row.simulationJob.assignmentSummary?.unmatched) ? h("span", { className: "ib-muted" }, `模拟谱部分标注：${row.simulationJob.assignmentSummary.assigned} 处已标，${row.simulationJob.assignmentSummary.unresolved} 个峰及 ${row.simulationJob.assignmentSummary.unmatched} 个环境待确认`) : null
+        { className: "ib-nmr-catalog" },
+        rows.length ? h("div", { className: "ib-nmr-list", role: "listbox", "aria-label": "核磁条目列表" }, rows.map((row) => {
+          const selected = selectedRow?.id === row.id;
+          const attention = nmrAttentionFor(progress.snapshot, row);
+          const activeEntries = progressEntriesForTask(progress.snapshot, row.id).filter((entry) => entry.state === "running" || entry.state === "queued");
+          return h(
+            "article",
+            {
+              key: row.id,
+              className: "ib-nmr-entry" + (selected ? " ib-nmr-entry-selected" : ""),
+              "data-nmr-id": row.id,
+              "data-status": row.status,
+              "data-selected": selected ? "true" : void 0,
+              "data-attention": attention?.tone,
+              role: "option",
+              "aria-selected": selected,
+              tabIndex: 0,
+              title: row.status === "draft" ? "单击查看详情，双击编辑输入" : "单击查看核磁详情",
+              onClick: () => setSelectedId(row.id),
+              onDoubleClick: (event) => {
+                if (!event.target.closest("button") && row.status === "draft") setForm(newForm(row));
+              },
+              onKeyDown: (event) => {
+                if (event.target === event.currentTarget && event.key === "Enter") {
+                  if (row.status === "draft") setForm(newForm(row));
+                  else setSelectedId(row.id);
+                }
+              },
+              onContextMenu: (event) => {
+                event.preventDefault();
+                setSelectedId(row.id);
+                setMenu({ x: event.clientX, y: event.clientY, reportIds: [row.id] });
+              }
+            },
+            attention ? h("span", { className: "ib-nmr-attention-badge", "data-tone": attention.tone, title: attention.title, "aria-label": attention.title }, "!") : null,
+            h(NmrStructure, { row, projectId, call }),
+            h(
+              "div",
+              { className: "ib-nmr-identity" },
+              h(
+                "div",
+                { className: "ib-nmr-identity-head" },
+                h("b", null, row.compound?.name || row.title || row.name),
+                h("span", { className: "ib-nmr-status-chip", "data-status": row.status }, statusLabelOf(row))
+              ),
+              h(
+                "div",
+                { className: "ib-nmr-identity-meta" },
+                row.compound?.formula ? h("span", null, row.compound.formula) : null,
+                row.compound?.casNumber ? h("span", null, "CAS " + row.compound.casNumber) : null,
+                h("time", { className: "ib-nmr-date", dateTime: entryDate(row) || void 0 }, entryDate(row) ? "日期：" + entryDate(row) : "日期未记录")
+              ),
+              activeEntries.length ? h("div", { className: "ib-nmr-inline-progress" }, h(SpinSvg, null), h("span", null, activeEntries[0].stage?.label || "正在处理…")) : null
+            )
+          );
+        })) : h("div", { className: "ib-lit-empty" }, loading ? "正在读取核磁条目…" : "点击右上角「＋ 新建条目」，选择核磁原始数据和分子结构式。")
       ),
-      h(
-        "div",
-        { className: "ib-nmr-actions" },
-        iconButton(["queued", "running"].includes(row.simulationJob?.status) ? "模拟中" : "模拟谱 · Mnova", ["queued", "running"].includes(row.simulationJob?.status) ? h(SpinSvg, null) : miniIcon("simulation"), !!row.simulationArtifact, () => row.simulationArtifact ? void openMnova(row, "simulation") : setSimulation(row), !row.structurePath && !row.compound?.smiles || ["queued", "running"].includes(row.simulationJob?.status) || !!row.simulationArtifact && !mnova.canUseMnova),
-        iconButton("输入结构式", miniIcon("structure"), !!row.structurePath || !!row.compound?.smiles, () => openStructure(row)),
-        iconButton("核磁原始文件 · Mnova", miniIcon("raw"), !!row.inputPath || !!row.fidPath, () => row.inputPath || row.fidPath ? void openMnova(row, "raw") : setForm(newForm(row)), (!!row.inputPath || !!row.fidPath) && !mnova.canUseMnova),
-        iconButton("标峰后核磁文件 · Mnova", miniIcon("spectrum"), !!row.artifacts?.spectrum, () => void openMnova(row, "spectrum"), !row.artifacts?.spectrum || !mnova.canUseMnova),
-        iconButton("标峰报告 · 软件内预览", h(ReadingNoteSvg, null), !!row.artifacts?.report, () => setPreview({ row, kind: "report" }), !row.artifacts?.report),
-        iconButton("期刊格式文本", miniIcon("journal"), !!row.journalData?.peaks?.length, () => setJournal({ mode: "entry", row }), !row.journalData?.peaks?.length, row.journalData?.peaks?.length ? "复制/预览该条目的期刊格式核磁文本" : "尚未登记峰表；完成分析时由科研助手从 Mnova 登记"),
-        (() => {
-          const gate = assistantGate(row, { onSubmitTask, onOpenConversation });
-          return iconButton("异常峰位问科研助手", miniIcon("ask"), gate.enabled, () => setAssistant(row), !gate.enabled, gate.enabled ? "把异常峰位或归属疑问发到该条目对话" : gate.reason);
-        })(),
-        iconButton("打开条目文件夹", miniIcon("folder"), true, () => void openFolder(row)),
-        h(EntryConversationButton, { sessionId: row.sessionId || row.conversationSessionId, onOpen: onOpenConversation, notify: setError })
-      )
-    ))) : h("div", { className: "ib-lit-empty" }, loading ? "正在读取核磁条目…" : "点击新建条目，选择核磁原始数据和分子结构式。"),
+      detailNode
+    ),
     form ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-overlay ib-nmr-modal-backdrop" }, h(
       "section",
       { className: "ib-nmr-form", role: "dialog", "aria-modal": true, "aria-label": "核磁条目输入", onDragOver: (event) => {
@@ -4517,7 +4683,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
     }, onCancel: () => setDrawing(false) })), document.body) : null,
     preview ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-overlay ib-nmr-modal-backdrop", onClick: (event) => {
       if (event.target === event.currentTarget) setPreview(null);
-    } }, h("section", { className: "ib-nmr-preview", role: "dialog", "aria-modal": true, "aria-label": preview.kind === "structure" ? "输入结构式预览" : "标峰报告预览" }, h("header", null, h("b", null, preview.row.compound?.name || preview.row.title), h("button", { className: "ib-act", onClick: () => setPreview(null) }, "关闭")), preview.kind === "structure" ? h(NmrStructure, { row: preview.row, projectId, call, large: true }) : h("iframe", { title: "核磁标峰报告", src: artifactUrl(projectId, preview.row, "report") + "&preview=1&v=" + encodeURIComponent(preview.row.updatedAt || "current") }))), document.body) : null,
+    } }, h("section", { className: "ib-nmr-preview", role: "dialog", "aria-modal": true, "aria-label": preview.kind === "structure" ? "输入结构式预览" : preview.kind === "spectrum" ? "标峰谱图预览" : "标峰报告预览" }, h("header", null, h("b", null, preview.row.compound?.name || preview.row.title), h("button", { className: "ib-act", onClick: () => setPreview(null) }, "关闭")), preview.kind === "structure" ? h(NmrStructure, { row: preview.row, projectId, call, large: true }) : preview.kind === "spectrum" ? h(NmrSpectrumPreview, { row: preview.row, projectId, large: true }) : h("iframe", { title: "核磁标峰报告", src: artifactUrl(projectId, preview.row, "report") + "&preview=1&v=" + encodeURIComponent(preview.row.updatedAt || "current") }))), document.body) : null,
     journal ? (0, import_react_dom4.createPortal)(h(NmrJournalDialog, { key: `journal-${journal.mode}-${journal.row?.id || "all"}`, mode: journal.mode, row: journal.row, rows, onClose: () => setJournal(null), notify: setNotice }), document.body) : null,
     assistant ? (0, import_react_dom4.createPortal)(h(NmrAssistantDialog, { key: `assistant-${assistant.id}`, projectId, row: assistant, onSubmitTask, onOpenConversation, onClose: () => setAssistant(null), notify: setNotice }), document.body) : null,
     onboarding ? (0, import_react_dom4.createPortal)(h(NmrOnboarding, { projectId, mnova, help: onboarding.help, onClose: closeOnboarding }), document.body) : null,
@@ -4545,20 +4711,60 @@ var nmrCss = `
 .ib-overlay .ib-nmr-sim-result table{width:100%;border-collapse:collapse;font-size:13px}
 .ib-overlay .ib-nmr-sim-result td,.ib-overlay .ib-nmr-sim-result th{padding:7px;border-bottom:1px solid var(--ib-hair);text-align:left}
 @media(max-width:800px){.ib-overlay .ib-nmr-sim-layout{grid-template-columns:1fr}}
-.ib-overlay .ib-nmr-panel{min-height:100%;box-sizing:border-box;padding:0 0 40px;position:relative}
-.ib-overlay .ib-nmr-list{display:grid;margin-top:14px;container-type:inline-size}
-.ib-overlay .ib-nmr-entry{display:grid;grid-template-columns:180px minmax(0,1fr) auto;align-items:center;gap:20px;padding:18px 12px;border-bottom:1px solid var(--ib-hair);background:var(--ib-row-base)}
-.ib-overlay .ib-nmr-entry:nth-child(even){background:var(--ib-row-alt)}
-.ib-overlay .ib-nmr-entry:is([data-status=queued],[data-status=running]){background:var(--ib-row-alt)}
-.ib-overlay .ib-nmr-entry:hover{background:var(--ib-accent-soft)}
-.ib-overlay .ib-nmr-molecule{display:grid;place-items:center;min-width:0;min-height:120px;max-height:200px;padding:10px;background:#fff;border-radius:8px;color:var(--ib-soft);font-size:14px;text-align:center}
-.ib-overlay .ib-nmr-molecule img{display:block;max-width:100%;max-height:180px;object-fit:contain}
-.ib-overlay .ib-nmr-identity{display:grid;gap:7px;min-width:0;overflow-wrap:anywhere}
-.ib-overlay .ib-nmr-identity b{font-size:18px;line-height:1.5}
-.ib-overlay .ib-nmr-identity>span{font-size:16px;color:var(--ib-soft)}
-.ib-overlay .ib-nmr-identity small{display:flex;align-items:center;gap:7px;color:var(--ib-soft);font-size:14px}
-.ib-overlay .ib-nmr-date{color:var(--ib-soft);font-size:14px;line-height:1.5}
-.ib-overlay .ib-nmr-identity small[data-status=failed]{color:var(--ib-red)}
+.ib-overlay .ib-nmr-panel{min-height:100%;box-sizing:border-box;padding:0 0 24px;position:relative}
+.ib-overlay .ib-nmr-workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,460px);gap:20px;align-items:start}
+.ib-overlay .ib-nmr-workbench[data-has-detail=false]{grid-template-columns:minmax(0,1fr)}
+.ib-overlay .ib-nmr-catalog{min-width:0}
+.ib-overlay .ib-nmr-list{display:grid;gap:10px;margin-top:6px;container-type:inline-size}
+.ib-overlay .ib-nmr-entry{position:relative;display:grid;grid-template-columns:132px minmax(0,1fr);align-items:center;gap:16px;padding:14px;border:1px solid var(--ib-hair,#e5e7eb);border-radius:12px;background:var(--ib-panel,#ffffff);cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease,background .15s ease}
+.ib-overlay .ib-nmr-entry:hover{border-color:color-mix(in srgb,var(--ib-accent,#2563eb) 45%,var(--ib-line,#cbd5e1));background:color-mix(in srgb,var(--ib-accent,#2563eb) 4%,var(--ib-panel,#ffffff))}
+.ib-overlay .ib-nmr-entry[data-selected=true]{border-color:var(--ib-accent,#2563eb);box-shadow:0 0 0 1px color-mix(in srgb,var(--ib-accent,#2563eb) 35%,transparent);background:color-mix(in srgb,var(--ib-accent,#2563eb) 6%,var(--ib-panel,#ffffff))}
+.ib-overlay .ib-nmr-attention-badge{position:absolute;top:8px;left:8px;z-index:2;width:20px;height:20px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;line-height:1;color:#fff;box-shadow:0 2px 6px #0003}
+.ib-overlay .ib-nmr-attention-badge[data-tone=warn]{background:#d97706}
+.ib-overlay .ib-nmr-attention-badge[data-tone=danger]{background:#dc2626}
+.ib-overlay .ib-nmr-molecule{display:grid;place-items:center;min-width:0;min-height:92px;max-height:130px;padding:8px;background:#fff;border:1px solid var(--ib-hair,#edf0f5);border-radius:8px;color:var(--ib-muted,#64748b);font-size:12.5px;text-align:center}
+.ib-overlay .ib-nmr-molecule img{display:block;max-width:100%;max-height:112px;object-fit:contain}
+.ib-overlay .ib-nmr-identity{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.ib-overlay .ib-nmr-identity-head{display:flex;align-items:center;gap:8px;min-width:0}
+.ib-overlay .ib-nmr-identity-head b{font-size:15.5px;line-height:1.4;color:var(--ib-text,#172b42);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ib-overlay .ib-nmr-identity-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;color:var(--ib-muted,#64748b)}
+.ib-overlay .ib-nmr-status-chip{flex:none;margin-left:auto;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--ib-text,#172b42) 8%,var(--ib-panel,#fff));color:var(--ib-muted,#64748b)}
+.ib-overlay .ib-nmr-status-chip[data-status=completed]{background:color-mix(in srgb,#16a34a 14%,var(--ib-panel,#fff));color:#15803d}
+.ib-overlay .ib-nmr-status-chip[data-status=running],.ib-overlay .ib-nmr-status-chip[data-status=queued]{background:color-mix(in srgb,#2563eb 14%,var(--ib-panel,#fff));color:#1d4ed8}
+.ib-overlay .ib-nmr-status-chip[data-status=failed]{background:color-mix(in srgb,#dc2626 14%,var(--ib-panel,#fff));color:#b91c1c}
+.ib-overlay .ib-nmr-inline-progress{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ib-accent,#2563eb)}
+.ib-overlay .ib-nmr-date{color:var(--ib-muted,#64748b);font-size:12.5px;line-height:1.4}
+.ib-overlay .ib-nmr-detail{position:sticky;top:0;display:flex;flex-direction:column;gap:14px;padding:16px 18px;border:1px solid var(--ib-hair,#e5e7eb);border-radius:14px;background:var(--ib-panel,#ffffff);max-height:calc(100vh - 170px);overflow-y:auto;box-sizing:border-box}
+.ib-overlay .ib-nmr-detail-head{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--ib-hair,#e5e7eb)}
+.ib-overlay .ib-nmr-detail-head h2{margin:0;font-size:15px;font-weight:700;color:var(--ib-text,#172b42)}
+.ib-overlay .ib-nmr-detail-lead{display:flex;flex-direction:column;gap:6px}
+.ib-overlay .ib-nmr-detail-lead h3{margin:0;font-size:17px;line-height:1.4;color:var(--ib-text,#172b42);overflow-wrap:anywhere}
+.ib-overlay .ib-nmr-detail-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px;color:var(--ib-muted,#64748b)}
+.ib-overlay .ib-nmr-detail-summary{margin:4px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--ib-accent,#2563eb) 6%,var(--ib-panel,#fff));font-size:12.5px;line-height:1.55;color:var(--ib-text,#172b42)}
+.ib-overlay .ib-nmr-detail-primary{width:100%;justify-content:center}
+.ib-overlay .ib-nmr-detail-section{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--ib-hair,#e5e7eb)}
+.ib-overlay .ib-nmr-detail-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ib-overlay .ib-nmr-detail-section-head b{font-size:13px;font-weight:700;color:var(--ib-text,#172b42)}
+.ib-overlay .ib-nmr-mini-link{border:0;background:transparent;color:var(--ib-accent,#2563eb);font:inherit;font-size:12px;cursor:pointer;padding:2px 4px;border-radius:4px}
+.ib-overlay .ib-nmr-mini-link:hover{background:color-mix(in srgb,var(--ib-accent,#2563eb) 10%,transparent)}
+.ib-overlay .ib-nmr-detail-card{cursor:pointer}
+.ib-overlay .ib-nmr-detail-card .ib-nmr-molecule{min-height:150px;max-height:220px}
+.ib-overlay .ib-nmr-detail-card .ib-nmr-molecule img{max-height:196px}
+.ib-overlay .ib-nmr-spectrum-preview{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:180px;border:1px solid var(--ib-hair,#e5e7eb);border-radius:10px;background:#fff;overflow:hidden;color:var(--ib-muted,#64748b);font-size:12.5px;text-align:center;padding:8px;box-sizing:border-box}
+.ib-overlay .ib-nmr-spectrum-preview[data-state=loaded]{padding:0;min-height:240px}
+.ib-overlay .ib-nmr-spectrum-preview[data-large=true]{flex:1;min-height:0;border:0;border-radius:0;padding:0}
+.ib-overlay .ib-nmr-spectrum-preview img{display:block;width:100%;height:auto;max-height:320px;object-fit:contain;background:#fff}
+.ib-overlay .ib-nmr-spectrum-preview[data-large=true] img{max-height:100%;height:100%;padding:16px;box-sizing:border-box}
+.ib-overlay .ib-nmr-spectrum-preview iframe{display:block;width:100%;height:280px;border:0;background:#fff}
+.ib-overlay .ib-nmr-spectrum-preview[data-large=true] iframe{height:100%;flex:1}
+.ib-overlay .ib-nmr-detail-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ib-overlay .ib-nmr-detail-btn{display:inline-flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid var(--ib-line,#d8e0e8);border-radius:8px;background:var(--ib-panel,#ffffff);color:var(--ib-text,#172b42);font:inherit;font-size:12.5px;cursor:pointer;text-align:left;min-width:0;transition:border-color .15s ease,background .15s ease}
+.ib-overlay .ib-nmr-detail-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-overlay .ib-nmr-detail-btn svg{flex:none}
+.ib-overlay .ib-nmr-detail-btn[data-ready=true]{border-color:color-mix(in srgb,var(--ib-accent,#2563eb) 36%,var(--ib-line,#d8e0e8));color:var(--ib-accent,#2563eb);background:color-mix(in srgb,var(--ib-accent,#2563eb) 6%,var(--ib-panel,#fff))}
+.ib-overlay .ib-nmr-detail-btn:hover:enabled{border-color:var(--ib-accent,#2563eb);background:color-mix(in srgb,var(--ib-accent,#2563eb) 10%,var(--ib-panel,#fff))}
+.ib-overlay .ib-nmr-detail-btn:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:960px){.ib-overlay .ib-nmr-workbench{grid-template-columns:minmax(0,1fr)}.ib-overlay .ib-nmr-detail{position:static;max-height:none}}
 .ib-overlay .ib-nmr-analysis{display:flex;align-items:center;justify-self:start;gap:7px;border:1px solid var(--ib-fill);border-radius:7px;background:var(--ib-fill);color:var(--ib-fill-ink);padding:7px 12px;font:inherit;font-size:14px;cursor:pointer}
 .ib-overlay .ib-nmr-analysis[data-active=true]{color:var(--ib-accent-ink);background:var(--ib-accent-soft)}
 .ib-overlay .ib-nmr-analysis:disabled{opacity:.6;cursor:wait}
@@ -4682,32 +4888,33 @@ var nmrCss = `
 
 // client/src/progress/nmr-progress.css.js
 var nmrProgressCss = `
-.ib-nmr-progress{--ib-np-line:var(--ib-hair,#e3e8e5);--ib-np-ink:var(--ib-text,#17242f);--ib-np-muted:var(--ib-soft,#64748b);--ib-np-bg:var(--ib-bg,#fff);--ib-np-soft:var(--ib-soft,#f7f9fc);--ib-np-run:#2f7a4f;--ib-np-warn:#946a16;--ib-np-danger:#b91c1c;display:flex;flex-direction:column;gap:8px;margin:0 0 14px;padding:10px 12px;border:1px solid var(--ib-np-line);border-radius:10px;background:var(--ib-np-bg);font-size:12px;color:var(--ib-np-ink)}
+.ib-nmr-progress{--ib-np-line:var(--ib-line,#d8e0e8);--ib-np-ink:var(--ib-text,#17242f);--ib-np-muted:var(--ib-muted,#5b6b7c);--ib-np-bg:var(--ib-panel,#ffffff);--ib-np-card:color-mix(in srgb,var(--ib-np-bg) 96%,var(--ib-np-ink) 4%);--ib-np-run:#1f7a53;--ib-np-warn:#b45309;--ib-np-danger:#b91c1c;display:flex;flex-direction:column;gap:8px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--ib-np-line);border-radius:10px;background:var(--ib-np-bg);font-size:12px;color:var(--ib-np-ink)}
+.ib-nmr-progress[data-variant=detail]{margin:10px 0 0;padding:10px;background:var(--ib-np-card);border-radius:10px}
 .ib-nmr-progress-head{display:flex;align-items:center;gap:8px}
-.ib-nmr-progress-head b{font-size:13px}
-.ib-nmr-progress-head small{margin-left:auto;color:var(--ib-np-muted)}
-.ib-nmr-progress-list{display:flex;flex-direction:column;gap:6px;min-width:0}
-.ib-nmr-progress-item{display:flex;flex-direction:column;gap:5px;min-width:0;padding:7px 8px;border:1px solid var(--ib-np-line);border-radius:8px;background:var(--ib-np-soft)}
-.ib-nmr-progress-item[data-state=failed]{border-color:color-mix(in srgb,var(--ib-np-danger) 30%,var(--ib-np-line))}
-.ib-nmr-progress-item[data-liveness=stalled]{border-color:color-mix(in srgb,var(--ib-np-warn) 45%,var(--ib-np-line))}
+.ib-nmr-progress-head b{font-size:12.5px;color:var(--ib-np-ink)}
+.ib-nmr-progress-head small{margin-left:auto;color:var(--ib-np-muted);font-size:11.5px}
+.ib-nmr-progress-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ib-nmr-progress-item{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--ib-np-line);border-radius:8px;background:var(--ib-np-bg);color:var(--ib-np-ink)}
+.ib-nmr-progress-item[data-state=failed]{border-color:color-mix(in srgb,var(--ib-np-danger) 40%,var(--ib-np-line))}
+.ib-nmr-progress-item[data-liveness=stalled]{border-color:color-mix(in srgb,var(--ib-np-warn) 48%,var(--ib-np-line))}
 .ib-nmr-progress-row{display:flex;align-items:center;gap:6px;min-width:0}
-.ib-nmr-progress-title{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ib-nmr-progress-kind{flex:none;color:var(--ib-np-muted);font-size:10px;border:1px solid var(--ib-np-line);border-radius:999px;padding:1px 6px}
-.ib-nmr-progress-chip{flex:none;font-size:10px;border-radius:999px;padding:1px 7px;background:#eef3f0;color:var(--ib-np-muted)}
-.ib-nmr-progress-chip[data-tone=run]{background:#e9f5ee;color:var(--ib-np-run)}
-.ib-nmr-progress-chip[data-tone=warn]{background:#fbf1dd;color:var(--ib-np-warn)}
-.ib-nmr-progress-chip[data-tone=danger]{background:#fdeeee;color:var(--ib-np-danger)}
-.ib-nmr-progress-chip[data-tone=ok]{background:#e9f5ee;color:var(--ib-np-run)}
-.ib-nmr-progress-meta{display:flex;align-items:center;gap:8px;min-width:0;color:var(--ib-np-muted);font-size:11px}
+.ib-nmr-progress-title{flex:1;min-width:0;font-weight:600;color:var(--ib-np-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-nmr-progress-kind{flex:none;color:var(--ib-np-muted);font-size:10.5px;border:1px solid var(--ib-np-line);border-radius:999px;padding:1px 7px;background:var(--ib-np-card)}
+.ib-nmr-progress-chip{flex:none;font-size:10.5px;font-weight:600;border-radius:999px;padding:1px 8px;background:color-mix(in srgb,var(--ib-np-ink) 8%,var(--ib-np-bg));color:var(--ib-np-muted)}
+.ib-nmr-progress-chip[data-tone=run]{background:color-mix(in srgb,var(--ib-np-run) 14%,var(--ib-np-bg));color:var(--ib-np-run)}
+.ib-nmr-progress-chip[data-tone=warn]{background:color-mix(in srgb,var(--ib-np-warn) 16%,var(--ib-np-bg));color:var(--ib-np-warn)}
+.ib-nmr-progress-chip[data-tone=danger]{background:color-mix(in srgb,var(--ib-np-danger) 14%,var(--ib-np-bg));color:var(--ib-np-danger)}
+.ib-nmr-progress-chip[data-tone=ok]{background:color-mix(in srgb,var(--ib-np-run) 14%,var(--ib-np-bg));color:var(--ib-np-run)}
+.ib-nmr-progress-meta{display:flex;align-items:center;gap:8px;min-width:0;color:var(--ib-np-muted);font-size:11.5px}
 .ib-nmr-progress-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ib-nmr-progress-stage{flex:1;min-width:0;color:var(--ib-np-ink)}
-.ib-nmr-progress-bar{height:4px;border-radius:999px;background:#e4eae6;overflow:hidden;position:relative}
+.ib-nmr-progress-bar{height:5px;border-radius:999px;background:color-mix(in srgb,var(--ib-np-ink) 10%,var(--ib-np-bg));overflow:hidden;position:relative}
 .ib-nmr-progress-bar>i{display:block;height:100%;background:var(--ib-np-run);border-radius:999px;transition:width .3s ease}
 .ib-nmr-progress-bar[data-indeterminate=true]>i{width:38%;animation:ib-nmr-progress-indeterminate 1.2s ease-in-out infinite}
 @keyframes ib-nmr-progress-indeterminate{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
-.ib-nmr-progress-error{color:var(--ib-np-danger);font-size:11px;line-height:1.45;word-break:break-word}
+.ib-nmr-progress-error{color:var(--ib-np-danger);font-size:11.5px;line-height:1.45;word-break:break-word}
 .ib-nmr-progress-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.ib-nmr-progress-btn{appearance:none;border:1px solid var(--ib-np-line);background:var(--ib-np-bg);color:var(--ib-np-ink);border-radius:7px;padding:2px 8px;font:inherit;font-size:11px;line-height:18px;cursor:pointer}
+.ib-nmr-progress-btn{appearance:none;border:1px solid var(--ib-np-line);background:var(--ib-np-bg);color:var(--ib-np-ink);border-radius:7px;padding:3px 10px;font:inherit;font-size:11.5px;line-height:18px;cursor:pointer}
 .ib-nmr-progress-btn:hover:enabled{border-color:var(--ib-np-run);color:var(--ib-np-run)}
 .ib-nmr-progress-btn:disabled{opacity:.55;cursor:default}
 `;
