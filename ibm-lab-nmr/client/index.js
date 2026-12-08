@@ -2599,6 +2599,38 @@ async function nativeArtifact(action, input) {
   return await host().call("desktop_artifact", { request: { action, ...input } });
 }
 
+// ../dsh-lab-agent/client/src/lib.js
+var openInEdgeViaShell = (url) => new Promise((resolve, reject) => {
+  const requestId = globalThis.crypto?.randomUUID?.() ?? `edge-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let settled = false;
+  const finish = (callback, value) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    window.removeEventListener("message", onResult);
+    callback(value);
+  };
+  const onResult = (event) => {
+    if (event.source !== window.parent) return;
+    const data = event.data;
+    if (!data || data.source !== "ibm-lab-agent-shell" || data.type !== "OPEN_IN_EDGE_RESULT" || data.requestId !== requestId) return;
+    if (data.payload?.ok) finish(resolve, data.payload);
+    else finish(reject, new Error(data.payload?.error || "桌面客户端未能在 Edge 中打开页面"));
+  };
+  const timer = setTimeout(() => finish(reject, new Error("桌面客户端未响应（未收到 open_in_edge 确认）；请检查是否运行在 iBM Lab 桌面版")), 4e3);
+  window.addEventListener("message", onResult);
+  try {
+    window.parent.postMessage({ source: "ibm-lab-agent", type: "OPEN_IN_EDGE", requestId, url }, "*");
+  } catch (reason) {
+    finish(reject, reason);
+  }
+});
+var openExternalUrl = async (url) => {
+  if (!url) return;
+  if (window.parent !== window) return openInEdgeViaShell(url);
+  window.open(url, "_blank", "noopener,noreferrer");
+};
+
 // ../dsh-lab-agent/client/src/components-core.js
 function KetcherEditorModal({ entry, onSave, onCancel }) {
   const iframeRef = (0, import_react3.useRef)(null);
@@ -2973,6 +3005,7 @@ var import_react12 = require("react");
 
 // client/src/mnova-state.js
 var MNOVA_STATUS_URL = "/api/lab-nmr-mnova-status";
+var MNOVA_SETUP_GUIDE_URL = "";
 function mnovaUiState(report, error = "") {
   if (!report) {
     const unknown = Boolean(error);
@@ -3043,6 +3076,20 @@ function mnovaDiagnosticMeta(state2) {
     return { label: "Mnova 状态异常", tone: "danger", hasProblem: true };
   }
   return { label: "Mnova 检测中", tone: "loading", hasProblem: false };
+}
+function mnovaGuideLink(state2, overrides = {}) {
+  const phase = state2?.phase ?? "loading";
+  const issues = Array.isArray(state2?.issues) ? state2.issues : [];
+  const hasBridgeError = Boolean(state2?.report?.bridge?.error);
+  const needsSetup = phase === "degraded" || hasBridgeError || issues.some((item) => item?.code && item.code !== "synthetic-bridge-missing");
+  const raw = overrides.url ?? state2?.report?.docsUrl ?? globalThis.__IBM_LAB_DOCS__?.mnovaSetupUrl ?? MNOVA_SETUP_GUIDE_URL;
+  const url = typeof raw === "string" && /^https?:\/\//i.test(raw.trim()) ? raw.trim() : "";
+  return {
+    visible: Boolean(needsSetup && url),
+    needsSetup,
+    url,
+    label: "查看安装与配置指引 ↗"
+  };
 }
 
 // client/src/use-mnova-status.js
@@ -3937,35 +3984,32 @@ function writeOnboardingState(storage, projectId, status, updatedAt = (/* @__PUR
     return false;
   }
 }
-function phaseSecondStep(phase, guidance = []) {
-  const notes = Array.isArray(guidance) ? guidance.filter(Boolean).slice(0, 3) : [];
-  const suffix = notes.length ? `
-定位提示：${notes.join("；")}` : "";
+function phaseSecondStep(phase) {
   if (phase === "ready") {
     return {
       tone: "ok",
-      body: `Mnova 与桥接已就绪：启动分析后，科研助手会调用 Mnova 完成基线/相位处理、峰位识别和标峰；进度、取消与重试显示在面板顶部。${suffix}`
+      body: "显示本机 Mnova 连接状态，点击可测试桥接或重新检测。"
     };
   }
   if (phase === "partial") {
     return {
       tone: "warning",
-      body: `Mnova 可用，但桥接能力部分受限：已有数据仍可处理；自动标峰或合成 FID 可能需要先修复桥接。${suffix}`
+      body: "显示本机 Mnova 连接状态（当前部分能力受限），点击可查看详情或重新检测。"
     };
   }
   if (phase === "degraded") {
     return {
       tone: "warning",
-      body: `当前未检测到可用的 Mnova 或 Python 桥接。已有条目仍可查看，模拟设置也能调整；实际处理、合成 FID 与自动标峰需要先按面板提示安装/配置。${suffix}`
+      body: "当前未检测到 Mnova 或桥接，点击可查看诊断并跳转到安装配置指引。"
     };
   }
   return {
     tone: "info",
-    body: `正在检测本机 Mnova 与 Python 桥接。检测失败时面板会保留已有数据并给出降级提示，不会阻止查看或调整模拟设置。${suffix}`
+    body: "显示本机 Mnova 连接状态，点击可查看诊断、测试桥接或重新检测。"
   };
 }
-function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
-  const second = phaseSecondStep(phase, guidance);
+function onboardingSteps({ phase = "unknown" } = {}) {
+  const second = phaseSecondStep(phase);
   return [
     {
       key: "import",
@@ -3974,8 +4018,7 @@ function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
       placement: "bottom",
       title: "新建核磁条目",
       tone: "info",
-      body: "点击「＋ 新建条目」，或直接将 FID 文件夹/ZIP、.mnova、JCAMP 与分子结构文件（MOL/SDF/CDX 或手绘）拖入页面，系统会自动识别谱核、溶剂与日期。",
-      hint: "支持直接拖拽文件到列表区域创建或补全条目。"
+      body: "点击上传 FID / .mnova 与分子结构式，或直接拖拽文件到列表即可创建条目。"
     },
     {
       key: "process",
@@ -3984,8 +4027,7 @@ function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
       placement: "bottom",
       title: "Mnova 连接与诊断",
       tone: second.tone,
-      body: second.body,
-      hint: "点击此按钮可随时查看本机 Mnova 与桥接诊断、测试桥接或重新检测；有异常时会自动弹窗提示。"
+      body: second.body
     },
     {
       key: "simulation",
@@ -3994,18 +4036,16 @@ function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
       placement: "left",
       title: "核磁详情与预览",
       tone: "info",
-      body: "点击左侧任意条目，在右侧「核磁详情」中直接查看分子结构预览、标峰后谱图预览与任务进度；右上角文件夹按钮可一键打开该条目的本地目录。",
-      hint: "点击预览图可放大查看。"
+      body: "选中条目后在此查看结构预览、标峰谱图与任务进度，右上角可一键打开本地文件夹。"
     },
     {
       key: "journal",
       target: '[data-nmr-guide="actions"]',
       fallbackTarget: '[data-nmr-guide="catalog"]',
       placement: "left",
-      title: "快捷操作与文件打开",
+      title: "快捷操作",
       tone: "info",
-      body: "在详情底部的「操作」区可一键生成 Mnova 模拟谱、打开原始或标峰后的 .mnova 文件、预览标峰报告或复制该条目的期刊格式文本；右键条目还可打开历史对话或删除。",
-      hint: "操作按钮会按当前条目的文件就绪状态自动高亮。"
+      body: "一键用 Mnova 打开原始/标峰文件、生成模拟谱、预览标峰报告或复制期刊格式文本。"
     }
   ];
 }
@@ -4287,6 +4327,7 @@ function NmrSpectrumPreview({ row, projectId, large = false }) {
 }
 function MnovaDiagnosticButton({ mnova }) {
   const meta = mnovaDiagnosticMeta(mnova);
+  const guide = mnovaGuideLink(mnova);
   const [open, setOpen] = (0, import_react16.useState)(false);
   const wrapRef = (0, import_react16.useRef)(null);
   const autoOpenedRef = (0, import_react16.useRef)(false);
@@ -4342,7 +4383,11 @@ function MnovaDiagnosticButton({ mnova }) {
         "div",
         { className: "ib-nmr-diag-actions" },
         h("button", { type: "button", className: "ib-btn", disabled: mnova.testing, onClick: () => void mnova.testBridge() }, mnova.testing ? "测试中…" : "测试桥接"),
-        h("button", { type: "button", className: "ib-btn", disabled: mnova.loading, onClick: () => void mnova.refresh() }, mnova.loading ? "检测中…" : "重新检测")
+        h("button", { type: "button", className: "ib-btn", disabled: mnova.loading, onClick: () => void mnova.refresh() }, mnova.loading ? "检测中…" : "重新检测"),
+        guide.visible ? h("button", { type: "button", className: "ib-btn", "data-primary": "true", onClick: () => {
+          if (typeof openExternalUrl === "function") void openExternalUrl(guide.url);
+          else window.open(guide.url, "_blank", "noopener,noreferrer");
+        } }, guide.label) : null
       )
     ) : null
   );

@@ -8,6 +8,8 @@
  */
 
 export const MNOVA_STATUS_URL = "/api/lab-nmr-mnova-status";
+/** 官网 Mnova 安装与桥接配置指引页预留入口（可通过服务端 report.docsUrl 或 globalThis.__IBM_LAB_DOCS__.mnovaSetupUrl 覆盖）。 */
+export const MNOVA_SETUP_GUIDE_URL = "";
 
 export function mnovaUiState(report, error = "") {
 	if (!report) {
@@ -96,4 +98,29 @@ export function mnovaDiagnosticMeta(state) {
 		return { label: "Mnova 状态异常", tone: "danger", hasProblem: true };
 	}
 	return { label: "Mnova 检测中", tone: "loading", hasProblem: false };
+}
+
+/**
+ * 预留官网指导页跳转解析：
+ * 当用户未安装 Mnova 或桥接缺失/异常时显示跳转入口。
+ * 优先级：overrides.url > report.docsUrl (服务端 env IBM_NMR_DOCS_URL) > globalThis.__IBM_LAB_DOCS__.mnovaSetupUrl > MNOVA_SETUP_GUIDE_URL。
+ */
+export function mnovaGuideLink(state, overrides = {}) {
+	const phase = state?.phase ?? "loading";
+	const issues = Array.isArray(state?.issues) ? state.issues : [];
+	const hasBridgeError = Boolean(state?.report?.bridge?.error);
+	const needsSetup = phase === "degraded"
+		|| hasBridgeError
+		|| issues.some((item) => item?.code && item.code !== "synthetic-bridge-missing");
+	const raw = overrides.url
+		?? state?.report?.docsUrl
+		?? globalThis.__IBM_LAB_DOCS__?.mnovaSetupUrl
+		?? MNOVA_SETUP_GUIDE_URL;
+	const url = typeof raw === "string" && /^https?:\/\//i.test(raw.trim()) ? raw.trim() : "";
+	return {
+		visible: Boolean(needsSetup && url),
+		needsSetup,
+		url,
+		label: "查看安装与配置指引 ↗"
+	};
 }

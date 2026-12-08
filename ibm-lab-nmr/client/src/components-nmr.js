@@ -1,6 +1,6 @@
 import {useState,useEffect,useCallback,useRef} from 'react';
 import {createPortal} from 'react-dom';
-import {
+ import {
  h,
  KetcherEditorModal,
  ketcherRenderSmiles,
@@ -9,14 +9,15 @@ import {
  EntryConversationButton,
  ReadingContextMenu,
  fileToBase64,
- nativeArtifact
+ nativeArtifact,
+ openExternalUrl
 } from 'dsh-lab-agent/client-sdk';
 import {NmrInputZone} from './nmr-input-zone.js';
 import {NmrSimulationSettings} from './nmr-simulation-settings.js';
 import {NmrDeleteDialog} from './nmr-delete-dialog.js';
 import {isNmrData,isNmrStructure,nmrDropFiles} from './nmr-files.js';
 import {useMnovaStatus} from './use-mnova-status.js';
-import {mnovaDiagnosticMeta} from './mnova-state.js';
+import {mnovaDiagnosticMeta,mnovaGuideLink} from './mnova-state.js';
 import {cancelNmrProgress,useNmrProgress} from './progress/use-nmr-progress.js';
 import {NmrProgressTray} from './progress/nmr-progress.js';
 import {nmrAttentionFor,progressEntriesForTask,unassociatedProgressEntries} from './progress/state.js';
@@ -88,6 +89,7 @@ function NmrSpectrumPreview({row,projectId,large=false}){
 
 function MnovaDiagnosticButton({mnova}){
  const meta=mnovaDiagnosticMeta(mnova);
+ const guide=mnovaGuideLink(mnova);
  const [open,setOpen]=useState(false);
  const wrapRef=useRef(null);
  const autoOpenedRef=useRef(false);
@@ -120,7 +122,8 @@ function MnovaDiagnosticButton({mnova}){
    mnova.guidance.length?h('ol',{className:'ib-nmr-diag-guidance'},mnova.guidance.map((line,index)=>h('li',{key:index},line))):null,
    h('div',{className:'ib-nmr-diag-actions'},
     h('button',{type:'button',className:'ib-btn',disabled:mnova.testing,onClick:()=>void mnova.testBridge()},mnova.testing?'测试中…':'测试桥接'),
-    h('button',{type:'button',className:'ib-btn',disabled:mnova.loading,onClick:()=>void mnova.refresh()},mnova.loading?'检测中…':'重新检测'))):null);
+    h('button',{type:'button',className:'ib-btn',disabled:mnova.loading,onClick:()=>void mnova.refresh()},mnova.loading?'检测中…':'重新检测'),
+    guide.visible?h('button',{type:'button',className:'ib-btn','data-primary':'true',onClick:()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');}},guide.label):null)):null);
 }
 
 export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChanged,nmrRows=[],headerTarget=null}){
