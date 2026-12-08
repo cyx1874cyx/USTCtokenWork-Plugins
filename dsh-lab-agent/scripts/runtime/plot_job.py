@@ -129,6 +129,51 @@ def inspect_table(args):
                 warnings.append(f'{frame.columns[i]} 混有文本和数字，按类别处理；请核对表头行和单位行')
         return frame, columns, warnings, numeric_count
 
+    def is_finite_number(value):
+        if value is None or isinstance(value, bool):
+            return False
+        if isinstance(value, (int, float)):
+            return math.isfinite(float(value))
+        text_val = str(value).strip()
+        if not text_val:
+            return False
+        try:
+            return math.isfinite(float(text_val))
+        except ValueError:
+            return False
+
+    def read_raw_prefix(limit=22):
+        if extension in ('.xlsx', '.xls'):
+            try:
+                raw_frame = pd.read_excel(book, sheet_name=sheet, header=None, nrows=limit, keep_default_na=False, na_values=[''])
+            except ValueError:
+                return []
+            return [[None if pd.isna(v) else v for v in row] for row in raw_frame.itertuples(index=False, name=None)]
+        rows_out = []
+        for idx, row in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter)):
+            if idx >= limit:
+                break
+            rows_out.append(row)
+        return rows_out
+
+    def is_safe_preamble(raw_rows, candidate, cand_columns):
+        if candidate >= len(raw_rows):
+            return False
+        header_cells = [cell for cell in raw_rows[candidate] if cell is not None and str(cell).strip() != '']
+        if not header_cells or all(is_finite_number(cell) for cell in header_cells):
+            return False
+        numeric_indices = {col['index'] for col in cand_columns if col['type'] == 'number'}
+        for skipped in raw_rows[:candidate]:
+            non_empty = [cell for cell in skipped if cell is not None and str(cell).strip() != '']
+            if not non_empty:
+                continue
+            num_in_row = sum(1 for cell in non_empty if is_finite_number(cell))
+            if num_in_row >= 2 or num_in_row == len(non_empty):
+                return False
+            if any(idx < len(skipped) and is_finite_number(skipped[idx]) for idx in numeric_indices):
+                return False
+        return True
+
     with (book if book is not None else contextlib.nullcontext()):
         used_header = header
         initial_error = None
@@ -140,12 +185,13 @@ def inspect_table(args):
                 raise
             initial_error = error
         if auto_header and (initial_error is not None or numeric_count == 0):
-            for candidate in range(1, 21):
+            raw_prefix = read_raw_prefix(22)
+            for candidate in range(1, min(21, len(raw_prefix))):
                 try:
                     cand_frame, cand_columns, cand_warnings, cand_numeric = analyze_frame(read_frame(candidate), candidate)
                 except (ValueError, pd.errors.ParserError, pd.errors.EmptyDataError):
                     continue
-                if cand_numeric > 0:
+                if cand_numeric > 0 and is_safe_preamble(raw_prefix, candidate, cand_columns):
                     frame, columns, warnings, used_header = cand_frame, cand_columns, cand_warnings, candidate
                     warnings.insert(0, f'已自动跳过前 {candidate} 行说明并将第 {candidate + 1} 行识别为表头，可按需手动调整「表头所在行」')
                     initial_error = None
