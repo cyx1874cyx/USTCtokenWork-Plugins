@@ -51407,15 +51407,29 @@ function JournalMetricTiles({ journal, call }) {
     box("TOP期刊", data === void 0 ? "…" : data?.top === true ? "是" : data?.top === false ? "否" : "待核实", "top")
   );
 }
-function DatabaseRow({ id, name, value, status, call, projectId, onChange, onSaved, onMessage, keyless = false }) {
+function DatabaseRow({ id, name, value, status, cloudAuthorized = false, call, projectId, onChange, onSaved, onMessage, keyless = false }) {
+  const usingCloud = cloudAuthorized && !String(value || "").trim();
   return h(
     "div",
     { className: "ib-db-db" },
-    h("div", { className: "ib-db-name" }, h("span", { className: "ib-db-dot", "data-ok": status ? status.ok ? "true" : "false" : "pending" }), h("b", null, name)),
+    h(
+      "div",
+      { className: "ib-db-name" },
+      h("span", { className: "ib-db-dot", "data-ok": status ? status.ok ? "true" : "false" : "pending" }),
+      h("b", null, name),
+      usingCloud ? h("span", { className: "ib-db-cloud-pill" }, "实验室已授权") : null
+    ),
     h(
       "div",
       { className: "ib-db-keyline" },
-      h("input", { className: "ib-db-input", type: "text", value: keyless ? "" : value || "", placeholder: keyless ? "无需 Key" : "API Key（可留空）", disabled: keyless, onChange: keyless ? void 0 : onChange }),
+      h("input", {
+        className: "ib-db-input",
+        type: "text",
+        value: keyless ? "" : value || "",
+        placeholder: keyless ? "无需 Key" : usingCloud ? "已由实验室自动授权（留空即使用，可输入个人 Key 覆盖）" : "API Key（可留空）",
+        disabled: keyless,
+        onChange: keyless ? void 0 : onChange
+      }),
       keyless ? null : h("button", { type: "button", className: "ib-lit-link-submit", onClick: async () => {
         try {
           await call("search_tasks_save_database_key", { request: { projectId, database: id, apiKey: value || "" } });
@@ -51430,7 +51444,10 @@ function DatabaseRow({ id, name, value, status, call, projectId, onChange, onSav
 }
 var BATCH_HINT_CSS = `.ib-capture-failures{margin-top:4px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--ib-danger,#a33);word-break:break-word}
 .ib-capture-failure{line-height:1.4}
-.ib-capture-recent{margin-top:4px;font-size:11px;opacity:.8;word-break:break-word}`;
+.ib-capture-recent{margin-top:4px;font-size:11px;opacity:.8;word-break:break-word}
+.ib-db-cloud{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;margin-bottom:10px;border-radius:8px;border:1px solid var(--ib-line,#d8dee6);background:var(--ib-surface-alt,rgba(15,23,42,.03));font-size:12px}
+.ib-db-cloud[data-matched="true"]{border-color:rgba(16,185,129,.35);background:rgba(16,185,129,.08)}
+.ib-db-cloud-pill{margin-left:6px;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:500;background:rgba(16,185,129,.14);color:#047857}`;
 function LitPanel({ projectId, searches, reports, bundles, presentations, call, notify, onRequestArtifact, onOpenConversation, onChanged, headerTarget = null, onHideChat = null, onShowChat = null, onStartSearchChat = null, onStartReviewChat = null, searchRevision, active = true }) {
   const titleByBundle = bundleIndex(bundles);
   const bundleById = bundleRecordIndex(bundles);
@@ -51915,6 +51932,9 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const [databaseWosBusy, setDatabaseWosBusy] = (0, import_react24.useState)("");
   const [databaseWosMessage, setDatabaseWosMessage] = (0, import_react24.useState)("");
   const [databaseKeys, setDatabaseKeys] = (0, import_react24.useState)({});
+  const [databaseCloud, setDatabaseCloud] = (0, import_react24.useState)(null);
+  const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = (0, import_react24.useState)([]);
+  const [databaseSyncing, setDatabaseSyncing] = (0, import_react24.useState)(false);
   const [databaseStatus, setDatabaseStatus] = (0, import_react24.useState)({});
   const [databaseTesting, setDatabaseTesting] = (0, import_react24.useState)(false);
   const [databaseBusy, setDatabaseBusy] = (0, import_react24.useState)("");
@@ -52787,9 +52807,17 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       setDatabaseOpen(true);
       setDatabaseMessage("");
       setDatabaseStatus({});
-      void call("search_tasks_database_keys", { request: { projectId } }).then((value) => setDatabaseKeys(value?.keys || {})).catch(() => {
+      void call("search_tasks_database_keys", { request: { projectId } }).then((value) => {
+        setDatabaseKeys(value?.keys || {});
+        setDatabaseCloud(value?.cloud || null);
+        setDatabaseCloudAuthorized(value?.cloudAuthorized || []);
+      }).catch(() => {
       });
-      void call("search_tasks_test_databases", { request: { projectId } }).then((value) => setDatabaseStatus(Object.fromEntries((value?.results || []).map((row) => [row.id, row])))).catch(() => {
+      void call("search_tasks_test_databases", { request: { projectId } }).then((value) => {
+        setDatabaseStatus(Object.fromEntries((value?.results || []).map((row) => [row.id, row])));
+        if (value?.cloud) setDatabaseCloud(value.cloud);
+        if (Array.isArray(value?.cloudAuthorized)) setDatabaseCloudAuthorized(value.cloudAuthorized);
+      }).catch(() => {
       });
       setPublicSources([{ id: "openalex", ok: true, message: "公开库 · 无需 Key" }, { id: "crossref", ok: true, message: "公开库 · 无需 Key" }, { id: "pubmed", ok: true, message: "公开库 · 无需 Key" }, { id: "arxiv", ok: true, message: "公开库 · 无需 Key" }]);
       void call("search_tasks_public_sources_test").then((result) => setPublicSources(result?.publicSources || [])).catch(() => {
@@ -52995,6 +53023,28 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
         h(
           "div",
           { className: "ib-db-body" },
+          databaseCloud?.message ? h(
+            "div",
+            { className: "ib-db-cloud", "data-matched": databaseCloud.matched ? "true" : "false", role: "status" },
+            h("span", null, databaseCloud.message),
+            h("button", { type: "button", className: "ib-lit-mini-btn", disabled: databaseSyncing, onClick: async () => {
+              setDatabaseSyncing(true);
+              setDatabaseMessage("");
+              try {
+                const synced = await call("search_tasks_database_keys", { request: { projectId, forceRefresh: true } });
+                setDatabaseKeys(synced?.keys || {});
+                setDatabaseCloud(synced?.cloud || null);
+                setDatabaseCloudAuthorized(synced?.cloudAuthorized || []);
+                const tested = await call("search_tasks_test_databases", { request: { projectId } });
+                setDatabaseStatus(Object.fromEntries((tested?.results || []).map((row) => [row.id, row])));
+                setDatabaseMessage("实验室授权状态已刷新");
+              } catch (error) {
+                setDatabaseMessage(error.message);
+              } finally {
+                setDatabaseSyncing(false);
+              }
+            } }, databaseSyncing ? "同步中…" : "刷新授权")
+          ) : null,
           [["scopus", "Scopus / Elsevier"], ["wos", "Web of Science"], ["openalex", "OpenAlex"], ["semanticscholar", "Semantic Scholar"], ["core", "CORE"], ["pubmed", "PubMed"], ["crossref", "Crossref", true], ["arxiv", "arXiv", true]].map(([id, name, keyless]) => h(DatabaseRow, {
             key: id,
             id,
@@ -53002,12 +53052,15 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
             keyless,
             value: databaseKeys[id] || "",
             status: databaseStatus[id],
+            cloudAuthorized: databaseCloudAuthorized.includes(id),
             call,
             projectId,
             onChange: (event) => setDatabaseKeys((previous) => ({ ...previous, [id]: event.target.value })),
             onSaved: async () => {
               const tested = await call("search_tasks_test_databases", { request: { projectId } });
               setDatabaseStatus(Object.fromEntries((tested?.results || []).map((row) => [row.id, row])));
+              if (tested?.cloud) setDatabaseCloud(tested.cloud);
+              if (Array.isArray(tested?.cloudAuthorized)) setDatabaseCloudAuthorized(tested.cloudAuthorized);
             },
             onMessage: setDatabaseMessage
           })),

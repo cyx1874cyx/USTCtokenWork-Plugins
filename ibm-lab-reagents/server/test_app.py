@@ -21,11 +21,11 @@ def write_json(path, data):
 
 
 class ServerHarness:
-    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv"):
+    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv", jwks_fetcher=None, oidc_audience=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / "data").mkdir(exist_ok=True)
-        write_json(self.root / "config.json", {
+        cfg = {
             "labName": "测试库存",
             "bind": "127.0.0.1",
             "port": 0,
@@ -36,7 +36,10 @@ class ServerHarness:
             "rateLimitPerMinute": 1000,
             "allowlistFile": "allowlist.json",
             "inventoryFile": "data/" + inventory_name,
-        })
+        }
+        if oidc_audience is not None:
+            cfg["oidcAudience"] = oidc_audience
+        write_json(self.root / "config.json", cfg)
         write_json(self.root / "allowlist.json", {"members": allowlist or []})
         (self.root / "data" / inventory_name).write_text(
             inventory
@@ -44,7 +47,7 @@ class ServerHarness:
             encoding="utf-8-sig",
         )
         self.config = app.Config(self.root / "config.json")
-        self.httpd = app.build_server(self.config)
+        self.httpd = app.build_server(self.config, jwks_fetcher=jwks_fetcher)
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
@@ -417,6 +420,150 @@ class CloudApiTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(result["total"], 1)
             self.assertEqual(result["records"][0]["badges"], [{"label": "CAS", "value": "60-29-7"}])
+        finally:
+            harness.close()
+
+    def test_database_keys_requires_allowlist_and_reloads(self):
+        import hashlib
+        import secrets
+        import time
+
+        def is_prime(num, rounds=16):
+            if num < 2:
+                return False
+            for small in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
+                if num == small:
+                    return True
+                if num % small == 0:
+                    return False
+            d, s = num - 1, 0
+            while d % 2 == 0:
+                d //= 2
+                s += 1
+            for _ in range(rounds):
+                a = secrets.randbelow(num - 3) + 2
+                x = pow(a, d, num)
+                if x in (1, num - 1):
+                    continue
+                for _ in range(s - 1):
+                    x = pow(x, 2, num)
+                    if x == num - 1:
+                        break
+                else:
+                    return False
+            return True
+
+        def gen_prime(bits):
+            while True:
+                cand = secrets.randbits(bits) | (1 << (bits - 1)) | 1
+                if is_prime(cand):
+                    return cand
+
+        p, q = gen_prime(1024), gen_prime(1024)
+        n, e = p * q, 65537
+        d = pow(e, -1, (p - 1) * (q - 1))
+        k = (n.bit_length() + 7) // 8
+        jwk = {
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "RS256",
+            "kid": "test-kid-1",
+            "n": app._b64encode(n.to_bytes(k, "big")),
+            "e": app._b64encode(e.to_bytes((e.bit_length() + 7) // 8, "big")),
+        }
+
+        def sign_oidc(payload, alg="RS256", kid="test-kid-1"):
+            header_b64 = app._b64encode(json.dumps({"alg": alg, "typ": "JWT", "kid": kid}, separators=(",", ":")).encode("utf-8"))
+            payload_b64 = app._b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+            signing_input = (header_b64 + "." + payload_b64).encode("ascii")
+            t = app.DIGEST_INFO_SHA256 + hashlib.sha256(signing_input).digest()
+            em = b"\x00\x01" + (b"\xff" * (k - len(t) - 3)) + b"\x00" + t
+            sig = pow(int.from_bytes(em, "big"), d, n).to_bytes(k, "big")
+            return header_b64 + "." + payload_b64 + "." + app._b64encode(sig)
+
+        # 未配置 oidcAudience 时必须 fail-closed 返回 503
+        unconfigured = ServerHarness(
+            Path(self.tmp.name) / "dbkeys-no-aud",
+            allowlist=[{"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang"}],
+            jwks_fetcher=lambda _uri: {"keys": [jwk]},
+        )
+        try:
+            now = int(time.time())
+            any_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "aud": "tokenworks-ustc", "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
+            status, _, _ = unconfigured.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + any_jwt})
+            self.assertEqual(status, 503)
+        finally:
+            unconfigured.close()
+
+        harness = ServerHarness(
+            Path(self.tmp.name) / "dbkeys",
+            allowlist=[
+                {"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang", "role": "admin"},
+                {"name": "李四", "email": "lisi@mail.ustc.edu.cn", "sub": "sub-li", "role": "member"},
+            ],
+            jwks_fetcher=lambda _uri: {"keys": [jwk]},
+            oidc_audience=["tokenworks-ustc"],
+        )
+        try:
+            # 1. 未带令牌拒绝
+            status, _, _ = harness.request("POST", "/database-keys", {})
+            self.assertEqual(status, 401)
+
+            # 2. /auth/match 签发的未验签会话令牌不能访问 /database-keys
+            _, match, _ = harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+            self.assertTrue(match["matched"])
+            status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + match["accessToken"]})
+            self.assertEqual(status, 401)
+
+            # 3. 缺少 aud、错误 aud、过期或篡改的 OIDC JWT 全部拒绝
+            now = int(time.time())
+            missing_aud_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
+            status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + missing_aud_jwt})
+            self.assertEqual(status, 401)
+
+            wrong_aud_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "aud": "other-ustc-app", "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
+            status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + wrong_aud_jwt})
+            self.assertEqual(status, 401)
+
+            expired_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "aud": "tokenworks-ustc", "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 600, "exp": now - 10})
+            status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + expired_jwt})
+            self.assertEqual(status, 401)
+
+            valid_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "aud": "tokenworks-ustc", "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
+            tampered_jwt = valid_jwt[:-4] + ("AAAA" if not valid_jwt.endswith("AAAA") else "BBBB")
+            status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + tampered_jwt})
+            self.assertEqual(status, 401)
+
+            # 4. 合法 RS256 OIDC JWT + 白名单成员可拉取，初始为空
+            headers = {"Authorization": "Bearer " + valid_jwt}
+            status, empty_res, _ = harness.request("POST", "/database-keys", {}, headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(empty_res["keys"], {})
+
+            # 5. 通过 manage.py 写入共享数据库 Key 后热加载生效，且 list 输出脱敏
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                manage.main(["--dir", str(harness.root), "db-keys", "set", "--database", "scopus", "--key", "secret-scopus-123456"])
+                manage.main(["--dir", str(harness.root), "db-keys", "set", "--database", "wos", "--key", "secret-wos-654321"])
+                manage.main(["--dir", str(harness.root), "db-keys", "list"])
+            output = buf.getvalue()
+            self.assertIn("sec...456", output)
+            self.assertNotIn("secret-scopus-123456", output)
+
+            status, populated, _ = harness.request("POST", "/database-keys", {}, headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(populated["keys"], {"scopus": "secret-scopus-123456", "wos": "secret-wos-654321"})
+
+            # 6. 移出白名单后即使 OIDC JWT 仍有效也立刻 403 拒绝
+            write_json(harness.root / "allowlist.json", {"members": [{"name": "李四", "email": "lisi@mail.ustc.edu.cn", "sub": "sub-li"}]})
+            status, _, _ = harness.request("POST", "/database-keys", {}, headers)
+            self.assertEqual(status, 403)
+
+            # 7. manage.py remove 可移除单个 Key
+            with contextlib.redirect_stdout(io.StringIO()):
+                manage.main(["--dir", str(harness.root), "db-keys", "remove", "--database", "wos"])
+            remaining, _ = app.DatabaseKeysStore(harness.root / "database-keys.json").load()
+            self.assertEqual(remaining, {"scopus": "secret-scopus-123456"})
         finally:
             harness.close()
 

@@ -15,6 +15,7 @@ import { tokenizeRisLenient } from "./literature/ris-tokenize.js";
 import { stampTaskProgress } from "./progress/model.js";
 import { buildSearchChain } from "./progress/scenarios.js";
 import { labAgentRoot, resolveDshHome } from "dsh-lab-agent/paths";
+import { resolveCloudDatabaseKeys } from "./lab-cloud-keys.js";
 
 const SCOPUS_SEARCH = "https://api.elsevier.com/content/search/scopus";
 const responseCache = new Map();
@@ -227,9 +228,31 @@ export async function resolveScopusKey(core, projectId) {
 }
 
 export const DATABASE_IDS = ["scopus", "wos", "openalex", "semanticscholar", "core", "pubmed", "crossref", "arxiv"];
-export async function getDatabaseKeys(core, projectId) {
-	const { keys } = await readKeysConfig(core, projectId);
-	return { keys: Object.fromEntries(DATABASE_IDS.map((id) => [id, String(keys[id] || "")])) };
+export async function getDatabaseKeys(core, projectId, options = {}) {
+	const { keys: rawLocal } = await readKeysConfig(core, projectId);
+	const localKeys = Object.fromEntries(DATABASE_IDS.map((id) => [id, String(rawLocal[id] || "")]));
+	const cloudCtx = options.ctx ?? core?.ctx;
+	const cloud = (cloudCtx || options.cloudClient)
+		? await resolveCloudDatabaseKeys(cloudCtx, { forceRefresh: Boolean(options.forceRefresh), cloudClient: options.cloudClient })
+		: { status: "unavailable", matched: false, labName: "", message: "", keys: {}, authorizedIds: [] };
+	const keys = Object.fromEntries(DATABASE_IDS.map((id) => [id, localKeys[id] || String(cloud.keys?.[id] || "")]));
+	return {
+		keys,
+		localKeys,
+		cloudAuthorized: cloud.authorizedIds || [],
+		cloud: {
+			status: cloud.status,
+			matched: Boolean(cloud.matched),
+			labName: cloud.labName || "",
+			message: cloud.message || "",
+			authorizedIds: cloud.authorizedIds || []
+		}
+	};
+}
+/** 面向前端 UI 的数据库 Key 视图：仅返回用户本地保存的 Key，服务端白名单授权 Key 仅以状态标记呈现、不下发原文。 */
+export async function getDatabaseKeysPublic(core, projectId, options = {}) {
+	const { localKeys, cloudAuthorized, cloud } = await getDatabaseKeys(core, projectId, options);
+	return { keys: localKeys, cloudAuthorized, cloud };
 }
 export async function saveDatabaseKey(core, projectId, database, apiKey) {
 	const id = String(database || "").trim();
@@ -281,15 +304,15 @@ async function probeDatabase(id, key) {
 	if (id === "arxiv") return check("https://export.arxiv.org/api/query?search_query=all:science&max_results=1");
 	return { ok: false, message: "未知数据库" };
 }
-export async function testDatabases(core, projectId) {
-	const { keys } = await getDatabaseKeys(core, projectId);
+export async function testDatabases(core, projectId, options = {}) {
+	const { keys, localKeys, cloudAuthorized, cloud } = await getDatabaseKeys(core, projectId, options);
 	const results = [];
 	for (const id of DATABASE_IDS) results.push({ id, ...(await probeDatabase(id, keys[id])) });
-	return { keys, results };
+	return { keys: localKeys, cloudAuthorized, cloud, results };
 }
-export async function getSearchKeys(core, projectId) {
-	const { keys } = await getDatabaseKeys(core, projectId);
-	return { scopusApiKey: keys.scopus, wosApiKey: keys.wos };
+export async function getSearchKeys(core, projectId, options = {}) {
+	const { localKeys } = await getDatabaseKeys(core, projectId, options);
+	return { scopusApiKey: localKeys.scopus, wosApiKey: localKeys.wos };
 }
 export async function saveScopusKey(core, projectId, apiKey) {
 	const value = String(apiKey || "").trim();

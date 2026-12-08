@@ -11,6 +11,8 @@ from pathlib import Path
 DEFAULT_DIR = Path(__file__).resolve().parent
 CONFIG_NAME = "config.json"
 ALLOWLIST_NAME = "allowlist.json"
+DATABASE_KEYS_NAME = "database-keys.json"
+DATABASE_KEY_IDS = ("scopus", "wos", "openalex", "semanticscholar", "core", "pubmed", "crossref", "arxiv")
 
 
 def config_path(directory):
@@ -23,6 +25,21 @@ def allowlist_path(directory):
     relative = str(config.get("allowlistFile") or ALLOWLIST_NAME)
     path = Path(relative)
     return path if path.is_absolute() else (directory / path)
+
+
+def database_keys_path(directory):
+    directory = Path(directory).resolve()
+    config = read_json(config_path(directory), {})
+    relative = str(config.get("databaseKeysFile") or DATABASE_KEYS_NAME)
+    path = Path(relative)
+    return path if path.is_absolute() else (directory / path)
+
+
+def _mask_key(value):
+    text = str(value or "").strip()
+    if len(text) <= 6:
+        return "*" * len(text)
+    return text[:3] + "..." + text[-3:]
 
 
 def write_json(path, data):
@@ -65,11 +82,18 @@ def cmd_init(args):
         "lowStockThreshold": 1,
         "allowlistFile": ALLOWLIST_NAME,
         "inventoryFile": "data/inventory.csv",
+        "databaseKeysFile": DATABASE_KEYS_NAME,
+        "oidcIssuer": "https://id.ustc.edu.cn/oidc",
+        "oidcJwksUri": "https://id.ustc.edu.cn/oidc/jwks",
+        "oidcAudience": [],
     }
     write_json(path, config)
     allow = allowlist_path(directory)
     if not allow.exists():
         write_json(allow, {"members": []})
+    db_keys = database_keys_path(directory)
+    if not db_keys.exists():
+        write_json(db_keys, {"keys": {}})
     example = directory / "data" / "inventory.example.csv"
     if not example.exists():
         example.write_text(
@@ -145,20 +169,66 @@ def cmd_members(args):
     raise SystemExit("未知操作：%s" % args.action)
 
 
+def cmd_db_keys(args):
+    import datetime
+
+    path = database_keys_path(args.dir)
+    data = read_json(path, {"keys": {}})
+    if not isinstance(data, dict):
+        raise SystemExit("database-keys.json 格式错误")
+    keys = data.get("keys")
+    if not isinstance(keys, dict):
+        keys = {}
+        data["keys"] = keys
+    if args.action == "list":
+        configured = [(db_id, str(keys.get(db_id) or "").strip()) for db_id in DATABASE_KEY_IDS if str(keys.get(db_id) or "").strip()]
+        if not configured:
+            print("尚未配置任何数据库 API Key")
+            return
+        for db_id, val in configured:
+            print("%-18s %s" % (db_id, _mask_key(val)))
+        return
+    db_id = str(args.database or "").strip().lower()
+    if db_id not in DATABASE_KEY_IDS:
+        raise SystemExit("未知数据库：%s（可选：%s）" % (db_id, ", ".join(DATABASE_KEY_IDS)))
+    if args.action == "set":
+        val = str(args.key or "").strip()
+        if not val:
+            raise SystemExit("请提供非空的 --key")
+        keys[db_id] = val
+        data["updatedAt"] = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        write_json(path, data)
+        print("已保存数据库 Key：%s (%s)" % (db_id, _mask_key(val)))
+        return
+    if args.action == "remove":
+        if db_id in keys:
+            keys.pop(db_id, None)
+            data["updatedAt"] = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+            write_json(path, data)
+            print("已移除数据库 Key：%s" % db_id)
+        else:
+            print("未配置该数据库 Key：%s" % db_id)
+        return
+    raise SystemExit("未知操作：%s" % args.action)
+
+
 def cmd_check(args):
     sys.path.insert(0, str(DEFAULT_DIR))
-    from app import Config, Inventory  # noqa: E402
+    from app import Config, DatabaseKeysStore, Inventory  # noqa: E402
 
     config = Config(config_path(args.dir))
     allow = read_json(allowlist_path(args.dir), {"members": []})
     inventory = Inventory(config.inventory_file)
     records, filters, sources = inventory.load()
+    db_keys, _ = DatabaseKeysStore(config.database_keys_file).load()
     print("配置文件：%s" % config.path)
     print("成员数量：%d" % len(allow.get("members", [])))
     print("库存文件：%s" % config.inventory_file)
     print("库存条目：%d" % len(records))
     print("筛选字段：%s" % (", ".join(item["column"] for item in filters) or "无"))
     print("文件来源：%s" % (", ".join("%s(%d)" % (item["label"], item["count"]) for item in sources) or "无"))
+    print("数据库 Key：%s" % (", ".join(sorted(db_keys.keys())) or "无"))
+    print("OIDC Audience：%s" % (", ".join(config.oidc_audiences) or "未配置（/database-keys 将拒绝访问）"))
 
 
 def main(argv=None):
@@ -179,6 +249,12 @@ def main(argv=None):
     members.add_argument("--sub")
     members.add_argument("--role", default="member")
     members.set_defaults(func=cmd_members)
+
+    db_keys = sub.add_parser("db-keys", help="manage shared database API keys")
+    db_keys.add_argument("action", choices=["list", "set", "remove"])
+    db_keys.add_argument("--database", choices=list(DATABASE_KEY_IDS))
+    db_keys.add_argument("--key")
+    db_keys.set_defaults(func=cmd_db_keys)
 
     check = sub.add_parser("check", help="validate config, allowlist and inventory")
     check.set_defaults(func=cmd_check)

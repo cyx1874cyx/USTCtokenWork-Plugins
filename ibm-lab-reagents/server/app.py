@@ -21,6 +21,10 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import Request as UrlRequest, urlopen
+
+DEFAULT_OIDC_ISSUER = "https://id.ustc.edu.cn/oidc"
+DIGEST_INFO_SHA256 = bytes.fromhex("3031300d060960864801650304020105000420")
 
 MAX_BODY_BYTES = 256 * 1024
 MAX_INVENTORY_ROWS = 50000
@@ -38,6 +42,7 @@ FILTER_PREFERRED = (
 )
 META_KEYS = frozenset({"_file", "_category", "_sheet", "fileName", "sheet", "sourceId", "sourceLabel"})
 TOKEN_VERSION = "v1"
+DATABASE_KEY_IDS = ("scopus", "wos", "openalex", "semanticscholar", "core", "pubmed", "crossref", "arxiv")
 TITLE_KEYS = ("名称", "品名", "试剂名称", "试剂", "name", "title", "标题", "item")
 ID_KEYS = ("id", "ID", "编号", "试剂编号", "货号")
 LOCATION_KEYS = ("位置", "存放位置", "库位", "location", "存储位置")
@@ -151,6 +156,16 @@ class Config:
 
         self.allowlist_file = self._resolve(raw.get("allowlistFile", "allowlist.json"))
         self.inventory_file = self._resolve(raw.get("inventoryFile", "data/inventory.csv"))
+        self.database_keys_file = self._resolve(raw.get("databaseKeysFile", "database-keys.json"))
+        self.oidc_issuer = _clean(raw.get("oidcIssuer")) or DEFAULT_OIDC_ISSUER
+        self.oidc_jwks_uri = _clean(raw.get("oidcJwksUri")) or (self.oidc_issuer.rstrip("/") + "/jwks")
+        raw_aud = raw.get("oidcAudience")
+        if isinstance(raw_aud, str):
+            self.oidc_audiences = [_clean(raw_aud)] if _clean(raw_aud) else []
+        elif isinstance(raw_aud, list) and all(isinstance(item, str) for item in raw_aud):
+            self.oidc_audiences = [_clean(item) for item in raw_aud if _clean(item)]
+        else:
+            self.oidc_audiences = []
 
     def _resolve(self, value):
         path = Path(str(value))
@@ -482,11 +497,186 @@ class RateLimiter:
             return True
 
 
+def _verify_rs256(signing_input, signature_bytes, jwk):
+    if not isinstance(jwk, dict) or jwk.get("kty") != "RSA":
+        return False
+    if jwk.get("use") not in (None, "sig"):
+        return False
+    if jwk.get("alg") not in (None, "RS256"):
+        return False
+    try:
+        n_bytes = _b64decode(str(jwk["n"]))
+        e_bytes = _b64decode(str(jwk["e"]))
+    except Exception:
+        return False
+    n = int.from_bytes(n_bytes, "big")
+    e = int.from_bytes(e_bytes, "big")
+    k = (n.bit_length() + 7) // 8
+    if k < 256 or e < 3 or len(signature_bytes) != k:
+        return False
+    sig_int = int.from_bytes(signature_bytes, "big")
+    if sig_int >= n:
+        return False
+    em = pow(sig_int, e, n).to_bytes(k, "big")
+    t = DIGEST_INFO_SHA256 + hashlib.sha256(signing_input).digest()
+    ps_len = k - len(t) - 3
+    if ps_len < 8:
+        return False
+    expected = b"\x00\x01" + (b"\xff" * ps_len) + b"\x00" + t
+    return hmac.compare_digest(em, expected)
+
+
+class OidcVerifier:
+    def __init__(self, issuer, jwks_uri, audiences=None, jwks_fetcher=None):
+        self.issuer = str(issuer or DEFAULT_OIDC_ISSUER).rstrip("/")
+        self.jwks_uri = str(jwks_uri or (self.issuer + "/jwks"))
+        self.audiences = list(audiences or [])
+        self._fetcher = jwks_fetcher
+        self._lock = threading.Lock()
+        self._keys = []
+        self._fetched_at = 0.0
+
+    def _fetch_jwks(self):
+        if self._fetcher is not None:
+            data = self._fetcher(self.jwks_uri)
+        else:
+            req = UrlRequest(self.jwks_uri, headers={"Accept": "application/json", "User-Agent": "IBMLabReagentsCloud/1.0"})
+            with urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read(256 * 1024).decode("utf-8"))
+        keys = data.get("keys") if isinstance(data, dict) else None
+        return keys if isinstance(keys, list) else []
+
+    def _get_keys(self, kid=None):
+        now = time.time()
+        with self._lock:
+            need_refresh = (not self._keys) or (now - self._fetched_at > 3600)
+            if not need_refresh and kid is not None:
+                if not any(k.get("kid") == kid for k in self._keys if isinstance(k, dict)) and (now - self._fetched_at > 30):
+                    need_refresh = True
+            if need_refresh:
+                try:
+                    fetched = self._fetch_jwks()
+                    if fetched:
+                        self._keys = fetched
+                        self._fetched_at = now
+                except Exception as error:
+                    print("oidc jwks fetch failed: %s" % error, file=sys.stderr, flush=True)
+            keys = list(self._keys)
+        if kid is not None:
+            matched = [k for k in keys if isinstance(k, dict) and k.get("kid") == kid]
+            return matched if matched else keys
+        return keys
+
+    def verify_id_token(self, token):
+        if not token or not isinstance(token, str):
+            return None
+        parts = token.split(".")
+        if len(parts) != 3 or not all(parts):
+            return None
+        header_b64, payload_b64, sig_b64 = parts
+        try:
+            header = json.loads(_b64decode(header_b64).decode("utf-8"))
+            payload = json.loads(_b64decode(payload_b64).decode("utf-8"))
+            sig_bytes = _b64decode(sig_b64)
+        except Exception:
+            return None
+        if not isinstance(header, dict) or not isinstance(payload, dict):
+            return None
+        if header.get("alg") != "RS256":
+            return None
+        iss = str(payload.get("iss") or "").rstrip("/")
+        if iss != self.issuer:
+            return None
+        now = _now()
+        exp = payload.get("exp")
+        if not isinstance(exp, (int, float)) or exp <= now:
+            return None
+        iat = payload.get("iat")
+        if iat is not None and (not isinstance(iat, (int, float)) or iat > now + 60):
+            return None
+        nbf = payload.get("nbf")
+        if nbf is not None and (not isinstance(nbf, (int, float)) or nbf > now + 60):
+            return None
+        if not self.audiences:
+            return None
+        aud = payload.get("aud")
+        if isinstance(aud, str):
+            aud_list = [aud]
+        elif isinstance(aud, list) and all(isinstance(item, str) for item in aud):
+            aud_list = aud
+        else:
+            return None
+        if not any(item in self.audiences for item in aud_list):
+            return None
+        if len(aud_list) > 1:
+            azp = payload.get("azp")
+            if not isinstance(azp, str) or azp not in self.audiences:
+                return None
+        signing_input = (header_b64 + "." + payload_b64).encode("ascii")
+        candidates = self._get_keys(header.get("kid"))
+        if not any(_verify_rs256(signing_input, sig_bytes, jwk) for jwk in candidates):
+            return None
+        sub = _clean(payload.get("sub"))
+        email = "" if payload.get("email_verified") is False else _norm_email(payload.get("email"))
+        name = _clean(payload.get("name") or payload.get("preferred_username"))
+        if not (sub or email):
+            return None
+        return {"sub": sub, "email": email, "name": name}
+
+
+class DatabaseKeysStore:
+    def __init__(self, path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._stamp = None
+        self._keys = {}
+        self._updated_at = ""
+
+    def load(self):
+        with self._lock:
+            try:
+                stat = self.path.stat()
+            except OSError:
+                self._stamp = None
+                self._keys = {}
+                self._updated_at = ""
+                return {}, ""
+            stamp = (stat.st_mtime_ns, stat.st_size)
+            if stamp == self._stamp:
+                return dict(self._keys), self._updated_at
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
+            except (OSError, json.JSONDecodeError) as error:
+                print("database keys load failed: %s" % error, file=sys.stderr, flush=True)
+                self._stamp = stamp
+                self._keys = {}
+                self._updated_at = ""
+                return {}, ""
+            source = raw.get("keys") if isinstance(raw, dict) and isinstance(raw.get("keys"), dict) else (raw if isinstance(raw, dict) else {})
+            keys = {}
+            for db_id in DATABASE_KEY_IDS:
+                val = str(source.get(db_id) or "").strip()
+                if val:
+                    keys[db_id] = val
+            updated_at = str(raw.get("updatedAt") or "") if isinstance(raw, dict) else ""
+            self._keys = keys
+            self._updated_at = updated_at
+            self._stamp = stamp
+            return dict(self._keys), self._updated_at
+
+
 class Service:
-    def __init__(self, config):
+    def __init__(self, config, jwks_fetcher=None):
         self.config = config
         self.allowlist = AllowList(config.allowlist_file)
         self.inventory = Inventory(config.inventory_file, config.low_stock_threshold)
+        self.database_keys = DatabaseKeysStore(config.database_keys_file)
+        self.oidc = OidcVerifier(
+            config.oidc_issuer,
+            config.oidc_jwks_uri,
+            config.oidc_audiences,
+            jwks_fetcher=jwks_fetcher,
+        )
         self.limiter = RateLimiter(config.rate_limit)
 
     def issue_token(self, member):
@@ -553,6 +743,14 @@ class Service:
             "role": member["role"],
             "accessToken": self.issue_token(member),
             "_field": field,
+        }
+
+    def get_database_keys(self):
+        keys, updated_at = self.database_keys.load()
+        return {
+            "labName": self.config.lab_name,
+            "keys": keys,
+            "updatedAt": updated_at,
         }
 
     def search(self, identity, request):
@@ -670,7 +868,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path.rstrip("/")
-        if path not in ("/auth/match", "/search"):
+        if path not in ("/auth/match", "/search", "/database-keys"):
             self._error(404, "not found")
             return
         client_ip = self.headers.get("X-Real-IP") or self.client_address[0]
@@ -684,6 +882,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/auth/match":
             self._handle_match(request)
+        elif path == "/database-keys":
+            self._handle_database_keys(request)
         else:
             self._handle_search(request)
 
@@ -738,7 +938,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(200, result)
         self.log_message("match ok field=%s", field)
 
-    def _handle_search(self, request):
+    def _authorize_member(self, request):
         token = self._bearer_token()
         payload = self.service.verify_token(token) if token else None
         if payload is None and token and self.service.matches_static_token(token):
@@ -749,18 +949,24 @@ class Handler(BaseHTTPRequestHandler):
             })
             if member is None:
                 self._error(403, "当前账号不在实验室成员名单中")
-                return
+                return None
             payload = {"name": member["name"], "role": member["role"], "static": True, "field": field}
         if payload is None:
             self._error(401, "未授权：请先完成 /auth/match 获取访问令牌")
-            return
+            return None
         if not payload.get("static"):
             has_strong_identity = any(_clean(payload.get(key)) for key in ("sub", "email"))
             member, _ = self.service.allowlist.match(payload, allow_name=not has_strong_identity)
             if member is None:
                 self._error(403, "当前账号不在实验室成员名单中")
-                return
+                return None
             payload["role"] = member["role"]
+        return payload
+
+    def _handle_search(self, request):
+        payload = self._authorize_member(request)
+        if payload is None:
+            return
         try:
             result = self.service.search(payload, request)
         except Exception as error:
@@ -769,9 +975,26 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send_json(200, result)
 
+    def _handle_database_keys(self, request):
+        if not self.service.config.oidc_audiences:
+            self._error(503, "服务端尚未配置 oidcAudience，数据库 Key 自动授权未启用")
+            return
+        token = self._bearer_token()
+        verified = self.service.oidc.verify_id_token(token) if token else None
+        if verified is None:
+            self._error(401, "未授权：需要有效的科大 OIDC 身份令牌")
+            return
+        member, field = self.service.allowlist.match(verified, allow_name=False)
+        if member is None:
+            self._error(403, "当前账号不在实验室成员名单中")
+            return
+        result = self.service.get_database_keys()
+        self._send_json(200, result)
+        self.log_message("database-keys ok field=%s count=%d", field, len(result["keys"]))
 
-def build_server(config):
-    service = Service(config)
+
+def build_server(config, jwks_fetcher=None):
+    service = Service(config, jwks_fetcher=jwks_fetcher)
     handler = type("BoundHandler", (Handler,), {"service": service})
     httpd = ThreadingHTTPServer((config.bind, config.port), handler)
     httpd.daemon_threads = True
