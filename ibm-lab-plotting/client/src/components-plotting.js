@@ -38,7 +38,7 @@ export function OriginConnection({projectId,call,guideTarget=null}){
  const [status,setStatus]=useState(null),[diag,setDiag]=useState(null),[checking,setChecking]=useState(false),[details,setDetails]=useState(false);
  const probe=useRef(null),wrapRef=useRef(null),autoOpenedRef=useRef(false);
  useEffect(()=>{
-  let alive=true,timer,pending=false;
+  let alive=true,timer,pending=false,wasConnected=null;
   const checkDiag=async(force=false)=>{
    try{
     const report=await loadPlotStartupDiagnostics({call,projectId,trigger:force?'retry':'startup',useCache:!force});
@@ -49,10 +49,13 @@ export function OriginConnection({projectId,call,guideTarget=null}){
    if(pending)return;pending=true;if(alive)setChecking(true);
    try{
     const result=await call('plot_origin_connection',{request:{projectId,force}});
-    if(alive)setStatus(typeof result.connected==='boolean'||result.busy?result:{connected:false,error:'连接诊断未返回状态'});
-    if(force)await checkDiag(true);
+    const normalized=typeof result.connected==='boolean'||result.busy?result:{connected:false,error:'连接诊断未返回状态'};
+    const recovered=normalized.connected===true&&wasConnected===false;
+    wasConnected=normalized.connected===true;
+    if(alive)setStatus(normalized);
+    if(force||recovered)await checkDiag(true);
    }
-   catch(error){if(alive)setStatus({connected:false,error:error.message,checkedAt:new Date().toISOString()});if(force)await checkDiag(true);}
+   catch(error){wasConnected=false;if(alive)setStatus({connected:false,error:error.message,checkedAt:new Date().toISOString()});if(force)await checkDiag(true);}
    finally{pending=false;if(alive)setChecking(false);}
   };
   probe.current=check;setStatus(null);setDiag(null);autoOpenedRef.current=false;setDetails(false);

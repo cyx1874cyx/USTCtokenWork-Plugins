@@ -185,4 +185,17 @@ test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，
 	const busy = summarizeOriginDiagnostics({ connected: false, busy: true }, null);
 	assert.equal(busy.hasProblem, false);
 	assert.equal(busy.label, "Origin 忙碌，等待响应");
+
+	const recoveredFromStaleBridge = summarizeOriginDiagnostics(
+		{ connected: true, bridgeVersion: "0.1.4" },
+		{
+			status: "blocked",
+			bridge: { state: "not_running" },
+			issues: [{ code: "bridge_not_running", message: "桥接未启动" }],
+			suggestions: ["启动桥接"]
+		}
+	);
+	assert.equal(recoveredFromStaleBridge.hasProblem, false);
+	assert.equal(recoveredFromStaleBridge.label, "Origin 已连接");
+	assert.deepEqual(recoveredFromStaleBridge.issues, []);
 });

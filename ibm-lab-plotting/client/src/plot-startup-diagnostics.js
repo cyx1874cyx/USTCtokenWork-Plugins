@@ -136,10 +136,19 @@ export function summarizeOriginDiagnostics(connectionStatus, startupReport) {
 		&& Array.isArray(startupReport?.issues)
 		&& startupReport.issues.length > 0
 		&& startupReport.issues.every((item) => item?.code === 'origin_mcp_missing_bundled');
-	const effectiveStatus = !startupReport ? null : (onlyBundledPythonHint ? 'ready' : (startupReport.status ?? 'unknown'));
 	const busy = connectionStatus?.busy === true;
 	const connected = connectionStatus?.connected === true;
 	const disconnected = connectionStatus?.connected === false && !busy;
+	const staleBridgeOnly = connected
+		&& startupReport?.status === 'blocked'
+		&& startupReport?.bridge?.state !== 'ready'
+		&& (
+			startupReport?.source === 'connection'
+			|| (Array.isArray(startupReport?.issues)
+				&& startupReport.issues.length > 0
+				&& startupReport.issues.every((item) => /^bridge_|^origin_bridge_|^origin_mcp_missing_bundled$/.test(String(item?.code ?? ''))))
+		);
+	const effectiveStatus = !startupReport ? null : (onlyBundledPythonHint || staleBridgeOnly ? 'ready' : (startupReport.status ?? 'unknown'));
 	const hasProblem = !busy && (disconnected || effectiveStatus === 'blocked' || effectiveStatus === 'degraded');
 
 	let label = 'Origin 检查中';
@@ -168,10 +177,12 @@ export function summarizeOriginDiagnostics(connectionStatus, startupReport) {
 		effectiveStatus,
 		summary: onlyBundledPythonHint
 			? 'Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）'
-			: (startupReport?.summary ?? ''),
+			: staleBridgeOnly
+				? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ''}`
+				: (startupReport?.summary ?? ''),
 		productLine: originLabel(startupReport),
-		issues: onlyBundledPythonHint ? [] : (Array.isArray(startupReport?.issues) ? startupReport.issues : []),
-		suggestions: onlyBundledPythonHint ? [] : (Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : [])
+		issues: onlyBundledPythonHint || staleBridgeOnly ? [] : (Array.isArray(startupReport?.issues) ? startupReport.issues : []),
+		suggestions: onlyBundledPythonHint || staleBridgeOnly ? [] : (Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : [])
 	};
 }
 

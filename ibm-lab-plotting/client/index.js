@@ -21132,10 +21132,11 @@ function originLabel(report) {
 }
 function summarizeOriginDiagnostics(connectionStatus, startupReport) {
   const onlyBundledPythonHint = startupReport?.status === "degraded" && startupReport?.bridge?.state === "ready" && startupReport?.python?.originMcp === true && Array.isArray(startupReport?.issues) && startupReport.issues.length > 0 && startupReport.issues.every((item) => item?.code === "origin_mcp_missing_bundled");
-  const effectiveStatus = !startupReport ? null : onlyBundledPythonHint ? "ready" : startupReport.status ?? "unknown";
   const busy = connectionStatus?.busy === true;
   const connected = connectionStatus?.connected === true;
   const disconnected = connectionStatus?.connected === false && !busy;
+  const staleBridgeOnly = connected && startupReport?.status === "blocked" && startupReport?.bridge?.state !== "ready" && (startupReport?.source === "connection" || Array.isArray(startupReport?.issues) && startupReport.issues.length > 0 && startupReport.issues.every((item) => /^bridge_|^origin_bridge_|^origin_mcp_missing_bundled$/.test(String(item?.code ?? ""))));
+  const effectiveStatus = !startupReport ? null : onlyBundledPythonHint || staleBridgeOnly ? "ready" : startupReport.status ?? "unknown";
   const hasProblem = !busy && (disconnected || effectiveStatus === "blocked" || effectiveStatus === "degraded");
   let label2 = "Origin 检查中";
   let tone = "loading";
@@ -21160,10 +21161,10 @@ function summarizeOriginDiagnostics(connectionStatus, startupReport) {
     tone,
     hasProblem,
     effectiveStatus,
-    summary: onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : startupReport?.summary ?? "",
+    summary: onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : staleBridgeOnly ? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ""}` : startupReport?.summary ?? "",
     productLine: originLabel(startupReport),
-    issues: onlyBundledPythonHint ? [] : Array.isArray(startupReport?.issues) ? startupReport.issues : [],
-    suggestions: onlyBundledPythonHint ? [] : Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : []
+    issues: onlyBundledPythonHint || staleBridgeOnly ? [] : Array.isArray(startupReport?.issues) ? startupReport.issues : [],
+    suggestions: onlyBundledPythonHint || staleBridgeOnly ? [] : Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : []
   };
 }
 
@@ -23302,7 +23303,7 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
   const [status, setStatus] = (0, import_react18.useState)(null), [diag, setDiag] = (0, import_react18.useState)(null), [checking, setChecking] = (0, import_react18.useState)(false), [details, setDetails] = (0, import_react18.useState)(false);
   const probe = (0, import_react18.useRef)(null), wrapRef = (0, import_react18.useRef)(null), autoOpenedRef = (0, import_react18.useRef)(false);
   (0, import_react18.useEffect)(() => {
-    let alive = true, timer, pending = false;
+    let alive = true, timer, pending = false, wasConnected = null;
     const checkDiag = async (force = false) => {
       try {
         const report = await loadPlotStartupDiagnostics({ call, projectId, trigger: force ? "retry" : "startup", useCache: !force });
@@ -23316,9 +23317,13 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       if (alive) setChecking(true);
       try {
         const result = await call("plot_origin_connection", { request: { projectId, force } });
-        if (alive) setStatus(typeof result.connected === "boolean" || result.busy ? result : { connected: false, error: "连接诊断未返回状态" });
-        if (force) await checkDiag(true);
+        const normalized = typeof result.connected === "boolean" || result.busy ? result : { connected: false, error: "连接诊断未返回状态" };
+        const recovered = normalized.connected === true && wasConnected === false;
+        wasConnected = normalized.connected === true;
+        if (alive) setStatus(normalized);
+        if (force || recovered) await checkDiag(true);
       } catch (error62) {
+        wasConnected = false;
         if (alive) setStatus({ connected: false, error: error62.message, checkedAt: (/* @__PURE__ */ new Date()).toISOString() });
         if (force) await checkDiag(true);
       } finally {
