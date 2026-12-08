@@ -1,5 +1,6 @@
 config.json
 allowlist.json
+database-keys.json
 data/inventory.csv
 data/inventory.json
 __pycache__/

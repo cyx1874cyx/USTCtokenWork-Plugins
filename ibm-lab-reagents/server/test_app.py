@@ -420,6 +420,44 @@ class CloudApiTests(unittest.TestCase):
         finally:
             harness.close()
 
+    def test_database_keys_requires_allowlist_and_reloads(self):
+        # 未带令牌拒绝
+        status, _, _ = self.harness.request("POST", "/database-keys", {})
+        self.assertEqual(status, 401)
+
+        # 白名单成员登录后可拉取，初始为空
+        _, match, _ = self.harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+        self.assertTrue(match["matched"])
+        headers = {"Authorization": "Bearer " + match["accessToken"]}
+        status, empty_res, _ = self.harness.request("POST", "/database-keys", {}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(empty_res["keys"], {})
+
+        # 通过 manage.py 写入共享数据库 Key 后热加载生效，且忽略未知字段
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            manage.main(["--dir", str(self.harness.root), "db-keys", "set", "--database", "scopus", "--key", "secret-scopus-123456"])
+            manage.main(["--dir", str(self.harness.root), "db-keys", "set", "--database", "wos", "--key", "secret-wos-654321"])
+            manage.main(["--dir", str(self.harness.root), "db-keys", "list"])
+        output = buf.getvalue()
+        self.assertIn("sec...456", output)
+        self.assertNotIn("secret-scopus-123456", output)
+
+        status, populated, _ = self.harness.request("POST", "/database-keys", {}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(populated["keys"], {"scopus": "secret-scopus-123456", "wos": "secret-wos-654321"})
+
+        # 移出白名单后即使令牌尚未过期也立刻 403 拒绝
+        write_json(self.harness.root / "allowlist.json", {"members": [{"name": "李四", "email": "lisi@mail.ustc.edu.cn", "sub": "sub-li"}]})
+        status, _, _ = self.harness.request("POST", "/database-keys", {}, headers)
+        self.assertEqual(status, 403)
+
+        # manage.py remove 可移除单个 Key
+        with contextlib.redirect_stdout(io.StringIO()):
+            manage.main(["--dir", str(self.harness.root), "db-keys", "remove", "--database", "wos"])
+        remaining, _ = app.DatabaseKeysStore(self.harness.root / "database-keys.json").load()
+        self.assertEqual(remaining, {"scopus": "secret-scopus-123456"})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
