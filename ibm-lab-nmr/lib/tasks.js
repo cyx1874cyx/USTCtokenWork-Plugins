@@ -893,7 +893,12 @@ export class LabNmrTasksService extends Service {
 				match = lowerMap.get(match);
 			}
 			if (!match) continue;
-			const full = join(dir, match);
+			let full;
+			try {
+				full = await this.filePath(projectId, join(dir, match));
+			} catch {
+				continue;
+			}
 			const info = await stat(full).catch(() => null);
 			if (!info?.isFile() || !info.size || info.size > 64 * 1024 * 1024) continue;
 			const buffer = await readFile(full);
