@@ -23343,8 +23343,9 @@ function ChartGlyph({ kind }) {
   );
 }
 function OriginConnection({ projectId, call, guideTarget = null }) {
-  const [status, setStatus] = (0, import_react18.useState)(null), [diag, setDiag] = (0, import_react18.useState)(null), [checking, setChecking] = (0, import_react18.useState)(false), [details, setDetails] = (0, import_react18.useState)(false);
-  const probe = (0, import_react18.useRef)(null), wrapRef = (0, import_react18.useRef)(null), autoOpenedRef = (0, import_react18.useRef)(false);
+  const [status, setStatus] = (0, import_react18.useState)(null), [diag, setDiag] = (0, import_react18.useState)(null), [checking, setChecking] = (0, import_react18.useState)(false), [installing2, setInstalling] = (0, import_react18.useState)(false), [installFeedback, setInstallFeedback] = (0, import_react18.useState)(null), [details, setDetails] = (0, import_react18.useState)(false);
+  const probe = (0, import_react18.useRef)(null), wrapRef = (0, import_react18.useRef)(null), autoOpenedRef = (0, import_react18.useRef)(false), projectRef = (0, import_react18.useRef)(projectId);
+  projectRef.current = projectId;
   (0, import_react18.useEffect)(() => {
     let alive = true, timer, pending = false, wasConnected = null;
     const checkDiag = async (force = false) => {
@@ -23377,6 +23378,8 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
     probe.current = check4;
     setStatus(null);
     setDiag(null);
+    setInstalling(false);
+    setInstallFeedback(null);
     autoOpenedRef.current = false;
     setDetails(false);
     void checkDiag(false);
@@ -23391,6 +23394,25 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       if (probe.current === check4) probe.current = null;
     };
   }, [projectId, call]);
+  const installBridge = async () => {
+    if (installing2) return;
+    const target = projectId;
+    setInstalling(true);
+    setInstallFeedback(null);
+    try {
+      const res = await call("plot_origin_install_bridge", { request: { projectId: target, force: true } });
+      if (projectRef.current !== target) return;
+      const ver = res?.version ? ` ${res.version}` : "";
+      const dir = res?.appsDir || "Origin Apps 目录";
+      setInstallFeedback({ ok: true, text: `已自动安装 Origin MCP Bridge${ver} 到 ${dir}。请打开 Origin，在右侧 Apps 面板点击「Origin MCP Bridge Start」启动桥接，再点击「立即检查」。` });
+      void probe.current?.(true);
+    } catch (error62) {
+      if (projectRef.current !== target) return;
+      setInstallFeedback({ ok: false, text: "自动配置桥接失败：" + (error62?.message || String(error62)) });
+    } finally {
+      if (projectRef.current === target) setInstalling(false);
+    }
+  };
   const summary = summarizeOriginDiagnostics(status, diag);
   const guide = originGuideLink(summary, diag);
   (0, import_react18.useEffect)(() => {
@@ -23433,6 +23455,7 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       status?.checkedAt ? h("p", null, "检查时间：" + new Date(status.checkedAt).toLocaleTimeString() + " · 响应 " + status.latencyMs + " ms") : null,
       status?.busy ? h("p", null, "绘图任务正在执行，响应可能延后。") : null,
       status?.error ? h("p", { className: "ib-error" }, status.error) : null,
+      installFeedback ? h("p", { className: installFeedback.ok ? "ib-plot-notice" : "ib-error", role: "status" }, installFeedback.text) : null,
       summary.hasProblem && summary.summary ? h("p", null, summary.summary) : null,
       summary.issues.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.issues.slice(0, 4).map((item, i) => h("li", { key: item?.code || i }, item?.message || String(item)))) : null,
       summary.suggestions.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.suggestions.slice(0, 4).map((text, i) => h("li", { key: `s-${i}` }, text))) : null,
@@ -23440,11 +23463,12 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       h(
         "div",
         { className: "ib-plot-origin-actions" },
-        button4(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking),
+        button4(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking || installing2),
+        !status?.connected ? button4(installing2 ? "配置中…" : "一键配置桥接", () => void installBridge(), installing2 || checking, true) : null,
         guide.visible ? button4(guide.label, () => {
           if (typeof openExternalUrl === "function") void openExternalUrl(guide.url);
           else window.open(guide.url, "_blank", "noopener,noreferrer");
-        }, false, true) : null
+        }, false, false) : null
       )
     ) : null
   );

@@ -9,14 +9,17 @@ const source = (relative) => readFileSync(fileURLToPath(new URL(relative, root))
 test("母包暴露绘图诊断与进度 RPC 并加入 remote 标记", () => {
 	const remote = source("lib/remote.js");
 	assert.match(remote, /async plot_origin_diagnostics\(request\)\s*\{\s*return cleanJson\(await this\.require\("labPlotRecords"\)\.plotOriginDiagnostics\(request\)\);\s*\}/);
+	assert.match(remote, /async plot_origin_install_bridge\(request\)\s*\{\s*return cleanJson\(await this\.require\("labPlotRecords"\)\.plotInstallOriginBridge\(request\)\);\s*\}/);
 	assert.match(remote, /async plot_workspace_progress\(request\)\s*\{\s*return cleanJson\(await this\.require\("labPlotRecords"\)\.plotProgress\(request\)\);\s*\}/);
 	assert.match(remote, /markRemote\(LabRemoteService\.prototype, "plot_origin_diagnostics"\)/);
+	assert.match(remote, /markRemote\(LabRemoteService\.prototype, "plot_origin_install_bridge"\)/);
 	assert.match(remote, /markRemote\(LabRemoteService\.prototype, "plot_workspace_progress"\)/);
 });
 
 test("客户端 descriptors 将绘图诊断与进度视为 request RPC", () => {
 	const descriptors = source("client/src/descriptors.js");
 	assert.match(descriptors, /"plot_origin_diagnostics"/);
+	assert.match(descriptors, /"plot_origin_install_bridge"/);
 	assert.match(descriptors, /"plot_workspace_progress"/);
 });
 
