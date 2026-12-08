@@ -4379,13 +4379,13 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, nmrRows =
   const selectedName = (file, path) => file?.name || path?.split(/[\\/]/).at(-1) || "";
   const openMnova = (row, slot) => run(async () => {
     if (!mnova.canUseMnova) throw Error("未检测到 Mnova 或 Python 桥接；请先按面板提示安装/配置");
-    const result = await nativeArtifact("openMnova", { url: artifactUrl(projectId, row, slot) });
-    if (!result) throw Error("请在 iBM Lab 桌面版中使用 Mnova 打开核磁文件");
-    setNotice("已在 Mnova 中打开" + (slot === "raw" ? "输入核磁文件" : "标峰后的核磁文件"));
+    const result = await nativeArtifact("openMnova", { url: artifactUrl(projectId, row, slot) }) || await call("characterization_nmr_open", { request: { projectId, taskId: row.id, slot } });
+    if (!result) throw Error("无法在 Mnova 中打开核磁文件");
+    setNotice("已在 Mnova 中打开" + (slot === "raw" ? "输入核磁文件" : slot === "simulation" ? "模拟谱文件" : "标峰后的核磁文件"));
   }, "打开 Mnova 文件");
   const openFolder = (row) => run(async () => {
-    const result = await nativeArtifact("openNmrFolder", { url: artifactUrl(projectId, row, "folder") });
-    if (!result) throw Error("请在 iBM Lab 桌面版中打开条目文件夹");
+    const result = await nativeArtifact("openNmrFolder", { url: artifactUrl(projectId, row, "folder") }) || await call("characterization_nmr_open_folder", { request: { projectId, taskId: row.id } });
+    if (!result) throw Error("无法打开条目文件夹");
   }, "打开条目文件夹");
   const remove = (ids, mode = "all") => {
     const row = rows.find((row2) => row2.id === ids[0]);
