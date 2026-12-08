@@ -6,6 +6,8 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 
 const STATUS_TEXT = { ready: '就绪', degraded: '部分可用', blocked: '不可用', unknown: '未检查' };
 const BRIDGE_TEXT = { ready: '已连接', not_running: '未启动', port_occupied: '端口被占用', auth_failed: '认证失败', unhealthy: '连接异常', unknown: '未知' };
+/** 官网 Origin 安装与桥接配置指引页预留入口（可通过服务端 report.docsUrl 或 globalThis.__IBM_LAB_DOCS__.originSetupUrl 覆盖）。 */
+export const ORIGIN_SETUP_GUIDE_URL = '';
 
 function withTimeout(promise, timeoutMs) {
 	if (!(timeoutMs > 0)) return promise;
@@ -33,7 +35,8 @@ export function normalizeStartupDiagnostics(result, { projectId = null, source =
 			checkedAt: report.checkedAt ?? null,
 			origin: report.origin ?? null,
 			python: report.python ?? null,
-			bridge: report.bridge ?? null
+			bridge: report.bridge ?? null,
+			docsUrl: report.docsUrl ?? null
 		};
 	}
 	if (report && typeof report.connected === 'boolean') {
@@ -183,6 +186,26 @@ export function summarizeOriginDiagnostics(connectionStatus, startupReport) {
 		productLine: originLabel(startupReport),
 		issues: onlyBundledPythonHint || staleBridgeOnly ? [] : (Array.isArray(startupReport?.issues) ? startupReport.issues : []),
 		suggestions: onlyBundledPythonHint || staleBridgeOnly ? [] : (Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : [])
+	};
+}
+
+/**
+ * 预留官网指导页跳转解析：
+ * 当用户未安装 Origin 或桥接未启动/异常时显示跳转入口。
+ * 优先级：overrides.url > startupReport.docsUrl (服务端 env IBM_PLOT_DOCS_URL) > globalThis.__IBM_LAB_DOCS__.originSetupUrl > ORIGIN_SETUP_GUIDE_URL。
+ */
+export function originGuideLink(summary, startupReport = null, overrides = {}) {
+	const needsSetup = Boolean(summary?.hasProblem);
+	const raw = overrides.url
+		?? startupReport?.docsUrl
+		?? globalThis.__IBM_LAB_DOCS__?.originSetupUrl
+		?? ORIGIN_SETUP_GUIDE_URL;
+	const url = typeof raw === 'string' && /^https?:\/\//i.test(raw.trim()) ? raw.trim() : '';
+	return {
+		visible: Boolean(needsSetup && url),
+		needsSetup,
+		url,
+		label: '查看安装与配置指引 ↗'
 	};
 }
 

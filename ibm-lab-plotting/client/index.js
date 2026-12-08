@@ -302,6 +302,36 @@ async function openOfficeArtifact(url2, application) {
   const fileName = await browserDownloadVerifiedBinary(url2);
   return { fileName, native: false };
 }
+var openInEdgeViaShell = (url2) => new Promise((resolve, reject) => {
+  const requestId = globalThis.crypto?.randomUUID?.() ?? `edge-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let settled = false;
+  const finish = (callback, value) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    window.removeEventListener("message", onResult);
+    callback(value);
+  };
+  const onResult = (event) => {
+    if (event.source !== window.parent) return;
+    const data = event.data;
+    if (!data || data.source !== "ibm-lab-agent-shell" || data.type !== "OPEN_IN_EDGE_RESULT" || data.requestId !== requestId) return;
+    if (data.payload?.ok) finish(resolve, data.payload);
+    else finish(reject, new Error(data.payload?.error || "桌面客户端未能在 Edge 中打开页面"));
+  };
+  const timer = setTimeout(() => finish(reject, new Error("桌面客户端未响应（未收到 open_in_edge 确认）；请检查是否运行在 iBM Lab 桌面版")), 4e3);
+  window.addEventListener("message", onResult);
+  try {
+    window.parent.postMessage({ source: "ibm-lab-agent", type: "OPEN_IN_EDGE", requestId, url: url2 }, "*");
+  } catch (reason) {
+    finish(reject, reason);
+  }
+});
+var openExternalUrl = async (url2) => {
+  if (!url2) return;
+  if (window.parent !== window) return openInEdgeViaShell(url2);
+  window.open(url2, "_blank", "noopener,noreferrer");
+};
 
 // ../dsh-lab-agent/client/src/components-templates.js
 var import_react4 = require("react");
@@ -21025,6 +21055,7 @@ var STARTUP_CACHE = /* @__PURE__ */ new Map();
 var CACHE_TTL_MS = 5 * 60 * 1e3;
 var STATUS_TEXT = { ready: "就绪", degraded: "部分可用", blocked: "不可用", unknown: "未检查" };
 var BRIDGE_TEXT = { ready: "已连接", not_running: "未启动", port_occupied: "端口被占用", auth_failed: "认证失败", unhealthy: "连接异常", unknown: "未知" };
+var ORIGIN_SETUP_GUIDE_URL = "";
 function withTimeout(promise2, timeoutMs) {
   if (!(timeoutMs > 0)) return promise2;
   let timer;
@@ -21051,7 +21082,8 @@ function normalizeStartupDiagnostics(result, { projectId = null, source = "diagn
       checkedAt: report.checkedAt ?? null,
       origin: report.origin ?? null,
       python: report.python ?? null,
-      bridge: report.bridge ?? null
+      bridge: report.bridge ?? null,
+      docsUrl: report.docsUrl ?? null
     };
   }
   if (report && typeof report.connected === "boolean") {
@@ -21165,6 +21197,17 @@ function summarizeOriginDiagnostics(connectionStatus, startupReport) {
     productLine: originLabel(startupReport),
     issues: onlyBundledPythonHint || staleBridgeOnly ? [] : Array.isArray(startupReport?.issues) ? startupReport.issues : [],
     suggestions: onlyBundledPythonHint || staleBridgeOnly ? [] : Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : []
+  };
+}
+function originGuideLink(summary, startupReport = null, overrides = {}) {
+  const needsSetup = Boolean(summary?.hasProblem);
+  const raw = overrides.url ?? startupReport?.docsUrl ?? globalThis.__IBM_LAB_DOCS__?.originSetupUrl ?? ORIGIN_SETUP_GUIDE_URL;
+  const url2 = typeof raw === "string" && /^https?:\/\//i.test(raw.trim()) ? raw.trim() : "";
+  return {
+    visible: Boolean(needsSetup && url2),
+    needsSetup,
+    url: url2,
+    label: "查看安装与配置指引 ↗"
   };
 }
 
@@ -23349,6 +23392,7 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
     };
   }, [projectId, call]);
   const summary = summarizeOriginDiagnostics(status, diag);
+  const guide = originGuideLink(summary, diag);
   (0, import_react18.useEffect)(() => {
     if (summary.hasProblem) {
       if (!autoOpenedRef.current) {
@@ -23393,7 +23437,15 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       summary.issues.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.issues.slice(0, 4).map((item, i) => h("li", { key: item?.code || i }, item?.message || String(item)))) : null,
       summary.suggestions.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.suggestions.slice(0, 4).map((text, i) => h("li", { key: `s-${i}` }, text))) : null,
       !summary.suggestions.length && status?.connected === false ? h("p", null, "请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。") : null,
-      button4(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking)
+      h(
+        "div",
+        { className: "ib-plot-origin-actions" },
+        button4(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking),
+        guide.visible ? button4(guide.label, () => {
+          if (typeof openExternalUrl === "function") void openExternalUrl(guide.url);
+          else window.open(guide.url, "_blank", "noopener,noreferrer");
+        }, false, true) : null
+      )
     ) : null
   );
 }
@@ -24115,7 +24167,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
 var plottingCss = `
 .ib-layout-picker{max-height:90vh;display:flex;flex-direction:column;gap:12px}.ib-layout-candidates{overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;min-height:80px}.ib-layout-candidate{display:flex!important;align-items:center;gap:10px;padding:8px;border:1px solid var(--ib-line);border-radius:8px;cursor:pointer}.ib-layout-candidate[data-selected=true]{border-color:var(--ib-accent)}.ib-layout-candidate input{width:auto!important}.ib-layout-candidate img{width:72px;height:60px;object-fit:contain;background:#fff}.ib-layout-candidate span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.ib-layout-picker-actions{display:flex;align-items:center;gap:10px}.ib-layout-editor{display:flex;flex-direction:column;width:min(1700px,100%)}.ib-layout-editor>.ib-plot-wizard-head input{font:600 18px Arial;width:min(450px,60vw);padding:4px}.ib-layout-body{display:grid;grid-template-columns:160px minmax(0,1fr) 260px;flex:1;min-height:0;overflow:hidden}.ib-layout-library,.ib-layout-properties{padding:12px;overflow:auto;min-width:0;border-right:1px solid var(--ib-line)}.ib-layout-properties{border-right:0;border-left:1px solid var(--ib-line)}.ib-layout-properties fieldset{border:0;padding:0;margin:0;min-width:0}.ib-layout-properties fieldset>div{display:flex;flex-direction:column;gap:10px}.ib-layout-properties label{display:flex!important;align-items:center;justify-content:space-between;gap:6px;font-size:15px!important}.ib-layout-properties input[type=number]{width:92px;min-width:0;font:inherit;padding:5px}.ib-layout-properties select{width:125px;min-width:0;font:inherit}.ib-layout-properties textarea{width:100%;font:inherit}.ib-layout-check input{width:auto!important}.ib-layout-properties .ib-btn{font-size:13px;padding:5px 7px}.ib-layout-asset{display:grid;width:100%;padding:6px;margin:8px 0;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);cursor:pointer;text-align:left;font:12px Arial;overflow-wrap:anywhere}.ib-layout-asset img{width:100%;height:75px;object-fit:contain;background:white}.ib-layout-layer{display:block;width:100%;padding:7px 3px;border:0;border-radius:4px;background:transparent;text-align:left;font:13px Arial;color:var(--ib-text);cursor:pointer;overflow-wrap:anywhere}.ib-layout-layer[data-selected=true]{background:var(--ib-accent-soft,#daf0e8)}.ib-layout-stage{min-width:0;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--ib-panel2,#e9efed)}.ib-layout-page{flex:none;display:block;touch-action:none;user-select:none;box-shadow:0 1px 14px #0002;background:repeating-conic-gradient(#eee 0% 25%,#fff 0% 50%) 0 0/16px 16px}.ib-layout-button-grid{display:grid!important;grid-template-columns:1fr 1fr;gap:5px}.ib-layout-editor .ib-plot-editor-foot{flex-wrap:wrap;gap:8px}.ib-layout-editor .ib-plot-editor-foot label{display:flex;gap:5px;align-items:center}.ib-layout-editor .ib-plot-editor-foot [role=alert]{flex-basis:100%;overflow-wrap:anywhere}.ib-layout-editor .ib-plot-editor-foot small{flex-basis:100%;color:var(--ib-muted)}@media(max-width:900px){.ib-layout-body{grid-template-columns:100px minmax(0,1fr) 210px}.ib-layout-properties{padding:8px}.ib-layout-stage{padding:12px}}@media(max-width:650px){.ib-layout-body{grid-template-columns:minmax(0,1fr) 180px}.ib-layout-library{display:none}.ib-layout-properties label{font-size:12px!important}.ib-layout-properties input[type=number]{width:75px}.ib-layout-stage{padding:5px}}
 .ib-image-editor{display:flex;flex-direction:column}.ib-image-editor-body{display:grid;grid-template-columns:minmax(0,1fr) 240px;flex:1;min-height:0;overflow:auto;gap:16px;padding:16px}.ib-image-stage{display:flex;align-items:center;justify-content:center;min-width:0;min-height:240px;overflow:hidden;background:repeating-conic-gradient(#e8e8e8 0% 25%,#fff 0% 50%) 0 0/20px 20px}.ib-image-stage canvas{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.ib-image-crop-stage{position:relative;overflow:hidden;max-width:100%;flex:none;touch-action:none}.ib-image-crop-stage>img{display:block;width:100%;height:auto;user-select:none}.ib-image-crop-box{position:absolute;border:2px solid #168b6a;box-shadow:0 0 0 9999px #0007;box-sizing:border-box;cursor:move;touch-action:none}.ib-image-crop-handle{position:absolute;width:16px;height:16px;padding:0;border:2px solid white;background:#168b6a;touch-action:none}.ib-image-crop-handle[data-corner=nw]{left:0;top:0;cursor:nwse-resize}.ib-image-crop-handle[data-corner=ne]{right:0;top:0;cursor:nesw-resize}.ib-image-crop-handle[data-corner=sw]{left:0;bottom:0;cursor:nesw-resize}.ib-image-crop-handle[data-corner=se]{right:0;bottom:0;cursor:nwse-resize}.ib-image-properties{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:16px}.ib-image-editor .ib-image-properties label{display:flex;align-items:center;justify-content:space-between;gap:8px}.ib-image-properties input{width:110px;min-width:0;font:inherit;padding:5px}.ib-image-properties p{margin:4px 0}.ib-image-editor .ib-plot-editor-foot{flex-wrap:wrap}.ib-image-editor .ib-plot-editor-foot [role=alert]{flex:1;min-width:160px}@media(max-width:650px){.ib-image-editor-body{grid-template-columns:minmax(0,1fr)}.ib-image-properties{display:grid;grid-template-columns:1fr 1fr}}
-.ib-plot-origin-connection{position:relative;display:inline-block;margin:0 0 10px}.ib-plot-canvas-toolbar .ib-plot-origin-connection,.ib-plot-main-actions .ib-plot-origin-connection{margin:0}.ib-plot-origin-connection[data-connected=true]>button,.ib-plot-origin-connection[data-tone=ready]>button{color:var(--ib-accent,#248464)}.ib-plot-origin-connection[data-tone=warn]>button{color:#b45309}.ib-plot-origin-connection[data-connected=false]>button,.ib-plot-origin-connection[data-tone=danger]>button{color:var(--ib-red,#b54235)}.ib-plot-origin-details{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:360px;max-width:85vw;padding:14px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel,#fff);color:var(--ib-text);box-shadow:0 8px 25px #0002;white-space:normal;font-size:13.5px;line-height:1.55;text-align:left}.ib-plot-origin-details p{margin:6px 0;overflow-wrap:anywhere}.ib-plot-origin-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.ib-plot-origin-close{border:0;background:transparent;color:var(--ib-muted,#64748b);cursor:pointer;font-size:18px;line-height:1;padding:2px 6px;border-radius:4px}.ib-plot-origin-close:hover{background:var(--ib-hover,#f1f5f9);color:var(--ib-text)}.ib-plot-origin-suggestions{margin:6px 0 10px 18px;padding:0;font-size:12.5px;line-height:1.55}.ib-plot-origin-suggestions li+li{margin-top:4px}
+.ib-plot-origin-connection{position:relative;display:inline-block;margin:0 0 10px}.ib-plot-canvas-toolbar .ib-plot-origin-connection,.ib-plot-main-actions .ib-plot-origin-connection{margin:0}.ib-plot-origin-connection[data-connected=true]>button,.ib-plot-origin-connection[data-tone=ready]>button{color:var(--ib-accent,#248464)}.ib-plot-origin-connection[data-tone=warn]>button{color:#b45309}.ib-plot-origin-connection[data-connected=false]>button,.ib-plot-origin-connection[data-tone=danger]>button{color:var(--ib-red,#b54235)}.ib-plot-origin-details{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:360px;max-width:85vw;padding:14px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel,#fff);color:var(--ib-text);box-shadow:0 8px 25px #0002;white-space:normal;font-size:13.5px;line-height:1.55;text-align:left}.ib-plot-origin-details p{margin:6px 0;overflow-wrap:anywhere}.ib-plot-origin-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.ib-plot-origin-close{border:0;background:transparent;color:var(--ib-muted,#64748b);cursor:pointer;font-size:18px;line-height:1;padding:2px 6px;border-radius:4px}.ib-plot-origin-close:hover{background:var(--ib-hover,#f1f5f9);color:var(--ib-text)}.ib-plot-origin-suggestions{margin:6px 0 10px 18px;padding:0;font-size:12.5px;line-height:1.55}.ib-plot-origin-suggestions li+li{margin-top:4px}.ib-plot-origin-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
 .ib-plot-thumb svg[data-live-preview]{width:100%;height:100%;pointer-events:none}.ib-plot-local-full{width:min(900px,100%);background:#fff}.ib-plot-thumb svg text{pointer-events:none}
 .ib-plot-axis-tabs{display:flex;gap:4px;margin-bottom:12px}.ib-plot-axis-tabs button{flex:1;padding:7px 3px;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);cursor:pointer}.ib-plot-axis-tabs button[aria-selected=true]{background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent,#248464)}
 .ib-plot-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px;width:100%}.ib-plot-comparison figure{margin:0;min-width:0}.ib-plot-comparison figcaption{font-size:12px}.ib-plot-comparison figure img,.ib-plot-comparison>svg{display:block;width:100%;max-width:100%;height:auto;max-height:max(120px,calc(100vh - 340px));object-fit:contain;object-position:top center}.ib-plot-paper:has(.ib-plot-comparison){width:95%!important}.ib-plot-native-warning{padding:8px;color:#8c5a00}
