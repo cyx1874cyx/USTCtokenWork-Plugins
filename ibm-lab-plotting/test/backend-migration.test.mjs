@@ -183,3 +183,90 @@ test("未改动的迁移源码与母插件逐行一致，仅替换跨包 import"
 		assert.equal(normalize(source(relative)), expected, `${relative} 与母插件源码不一致`);
 	}
 });
+
+test("plotRecommend 首次导入启用 autoHeader 并同步识别到的表头行", async () => {
+	const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { createHash } = await import("node:crypto");
+	const { plotWorkspaceMethods } = await import("../lib/plot-workspace.js");
+	const { plotWorkflowSchema } = await import("../src/plot/workspace.js");
+
+	const dir = mkdtempSync(join(tmpdir(), "ibm-plot-auto-header-"));
+	try {
+		const rawPath = join(dir, "5txsa0.csv");
+		const content = Buffer.from("DateTime,2026/08/13 22:17:26,General conditions\nZ,Z,dz\n1.37E-01,1.37E-01,-1.38E+02\n");
+		writeFileSync(rawPath, content);
+		const sha256 = createHash("sha256").update(content).digest("hex");
+
+		const inspectCalls = [];
+		let row = {
+			id: "plot-auto-1",
+			projectId: "proj-1",
+			workflow: {
+				version: 1,
+				status: "failed",
+				stage: "待识别数据",
+				revision: 0,
+				headerRow: 0,
+				raw: { path: rawPath, fileName: "5txsa0.csv", sha256, byteLength: content.length }
+			}
+		};
+
+		const host = {
+			...plotWorkspaceMethods,
+			plotStarting: new Set(),
+			plotJobs: new Map(),
+			plotClosed: false,
+			ctx: {
+				get: (name) => name === "ibmRuntime" ? {
+					async plot(_projectId, action, payload) {
+						inspectCalls.push({ action, payload });
+						return {
+							sheets: ["数据"],
+							sheet: "数据",
+							headerRow: payload.autoHeader ? 1 : payload.headerRow,
+							rows: 1,
+							columns: [
+								{ index: 0, name: "Z", type: "number", count: 1, missing: 0, unique: 1, min: 0.137, max: 0.137, monotonic: true },
+								{ index: 1, name: "Z.1", type: "number", count: 1, missing: 0, unique: 1, min: 0.137, max: 0.137, monotonic: true },
+								{ index: 2, name: "dz", type: "number", count: 1, missing: 0, unique: 1, min: -138, max: -138, monotonic: true }
+							],
+							sample: [[0.137, 0.137, -138]],
+							warnings: [],
+							normalizedPath: join(dir, "table.csv")
+						};
+					}
+				} : null
+			},
+			async plotEntry() { return row; },
+			async get() { return row; },
+			async plotDirectory() { return dir; },
+			async plotSafePath(_projectId, p) { return p; },
+			async plotStore(_id, patch) {
+				row = { ...row, workflow: plotWorkflowSchema.parse({ ...row.workflow, ...patch }) };
+				return row;
+			}
+		};
+
+		await host.plotRecommend({ projectId: "proj-1", id: row.id, initial: true, inspectOnly: true });
+		await host.plotJobs.get(row.id)?.job;
+		assert.equal(inspectCalls.length, 1);
+		assert.equal(inspectCalls[0].action, "inspect");
+		assert.equal(inspectCalls[0].payload.autoHeader, true);
+		assert.equal(inspectCalls[0].payload.headerRow, 0);
+		assert.equal(row.workflow.headerRow, 1);
+		assert.equal(row.workflow.profile.headerRow, 1);
+		assert.equal(row.workflow.status, "inspected");
+
+		// 用户手动指定表头行时不应触发自动跳行
+		await host.plotRecommend({ projectId: "proj-1", id: row.id, headerRow: 0, initial: false, inspectOnly: true });
+		await host.plotJobs.get(row.id)?.job;
+		assert.equal(inspectCalls.length, 2);
+		assert.equal(inspectCalls[1].payload.autoHeader, false);
+		assert.equal(inspectCalls[1].payload.headerRow, 0);
+		assert.equal(row.workflow.headerRow, 0);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

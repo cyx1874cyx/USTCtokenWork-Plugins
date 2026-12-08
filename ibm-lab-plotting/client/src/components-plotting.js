@@ -228,7 +228,9 @@ function PlotWizard({row,layoutOnly=false,projectId,call,onRequestGuide=null,onO
  const [topic,setTopic]=useState(row.topic);
  useEffect(()=>{if(w.spec)setStep(3);else if(profile)setStep(w.status==='inspected'?1:2);},[w.spec?.kind,profile?.normalizedPath,w.status==='inspected']);
  useEffect(()=>{if(profile)setSheet(profile.sheet);},[profile?.sheet]);
+ useEffect(()=>{setHeader(w.headerRow+1);},[w.headerRow]);
  const choices=profile?manualChartChoices(profile,w.recommendations):[],recommendationsKey=JSON.stringify(choices);
+ const dataSelectionDirty=Boolean(profile&&(sheet!==profile.sheet||Number(header)-1!==w.headerRow));
  useEffect(()=>{setSelected(choices[0]?{...choices[0]}:null);},[recommendationsKey]);
  const lock=useRef(false);
  const run=async work=>{if(lock.current)return;lock.current=true;setSubmitting(true);setError('');try{await work();}catch(reason){setError(reason.message);}finally{lock.current=false;setSubmitting(false);}};
@@ -256,8 +258,10 @@ function PlotWizard({row,layoutOnly=false,projectId,call,onRequestGuide=null,onO
     h('label',null,'工作表',h('select',{value:sheet,disabled:disabled||!!w.draft,onChange:e=>setSheet(e.target.value)},...(profile?.sheets||[sheet||'读取中']).map(name=>h('option',{key:name,value:name},name)))),
     h('label',null,'表头所在行（0 表示无表头）',h('input',{type:'number',min:0,max:101,value:header,disabled:disabled||!!w.draft,onChange:e=>setHeader(e.target.value)}))),
    h('label',{className:'ib-plot-intent'},'绘图目的（可选）',h('textarea',{value:intent,onChange:e=>setIntent(e.target.value),disabled:disabled||!!w.draft,placeholder:'例如：比较各样本的分布，或观察随时间的变化趋势'})),
-   profile?h(DataProfile,{profile}):null,
-   h('footer',null,button('预览所选数据',()=>recommend(true),disabled||!!w.draft),button('AI 推荐（可选）',()=>recommend(false),disabled||!!w.draft||!choices.length||sheet!==profile?.sheet||Number(header)-1!==w.headerRow),button('查看图样式',()=>setStep(2),disabled||!choices.length||sheet!==profile?.sheet||Number(header)-1!==w.headerRow,true))):null,
+   profile?h(DataProfile,{profile,autoOpenWarnings:!choices.length}):null,
+   !busy&&dataSelectionDirty?h('div',{className:'ib-plot-native-warning',role:'status'},'工作表或「表头所在行」已修改，请先点击下方「预览所选数据」重新识别数据列。'):null,
+   !busy&&profile&&!choices.length&&!dataSelectionDirty?h('div',{className:'ib-plot-native-warning',role:'status'},'当前表头设置下未识别到数值列，暂时无法进入图样式选择。若前几行为仪器参数、标题或单位说明，请调整上方「表头所在行」（例如改为 2）后点击「预览所选数据」。'):null,
+   h('footer',null,button('预览所选数据',()=>recommend(true),disabled||!!w.draft,dataSelectionDirty),button('AI 推荐（可选）',()=>recommend(false),disabled||!!w.draft||!choices.length||dataSelectionDirty),button('查看图样式',()=>setStep(2),disabled||!choices.length||dataSelectionDirty,!dataSelectionDirty))):null,
   step===2?h('div',{className:'ib-plot-choose','data-plot-guide':'wizard-choose'},h('div',{className:'ib-plot-choose-head'},h('h3',null,'全部适用图型（AI 仅作排序参考）'),h('p',null,profile?`${profile.rows} 行 · ${profile.columns.length} 列 · ${profile.sheet}，${w.recommendationSource==='ai'?'AI 排序供参考，全部适用图型均可选择':'可直接手动选择，无需 AI'}`:'正在读取数据结构…')),
    choices.length?h('div',{className:'ib-plot-recommendations'},...choices.map((choice,i)=>h('button',{key:choice.kind,className:'ib-plot-choice','data-selected':selected?.kind===choice.kind,disabled,onClick:()=>setSelected({...choice}),'aria-pressed':selected?.kind===choice.kind},h('span',{className:'ib-plot-rank'},String(i+1).padStart(2,'0')),h(ChartGlyph,{kind:choice.kind}),h('div',null,h('b',null,chartName(choice.kind)),w.recommendations.some(c=>c.kind===choice.kind)&&w.recommendationSource==='ai'?h('em',null,'AI 推荐'):null,h('p',null,choice.reason)),h('small',null,'样式示意')))):!busy?h('div',{className:'ib-plot-empty'},h('p',null,'未找到适用图型，请返回检查工作表、表头和数值列。')):null,
    selected&&profile?h('div',{className:'ib-plot-mapping'},h('h4',null,'确认数据列'),h(ColumnMapping,{profile,spec:selected,disabled,onChange:patch=>setSelected(old=>({...old,...patch}))}),h('p',{className:'ib-muted'},'保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。')):null,
@@ -265,8 +269,8 @@ function PlotWizard({row,layoutOnly=false,projectId,call,onRequestGuide=null,onO
   step===3?h(PlotCanvas,{row,layoutOnly,projectId,call,onRequestGuide,onOpenGuide,onAutoLayout:spec=>run(()=>onAutoLayout(spec)),onRender:spec=>run(()=>onRender(spec)),onSave:(spec,localPreviewBase64,confirmRefinement)=>run(()=>onSave(spec,localPreviewBase64,confirmRefinement)),disabled:submitting||w.status==='saving',renderDisabled:disabled,onRestore:(index,mode)=>run(async()=>{await call('plot_workspace_restore',{request:{projectId,id:row.id,index,mode,revision:w.revision}});await onRefresh();}),onDiscard:()=>run(async()=>{await call('plot_workspace_discard',{request:{projectId,id:row.id,revision:w.revision}});await onRefresh();setSelected(null);setStep(w.saved?3:2);})}):null));
 }
 
-function DataProfile({profile}){
- return h('div',{className:'ib-plot-profile'},h('p',null,`${profile.rows} 行 · ${profile.columns.length} 列`),h('div',{className:'ib-plot-table-scroll'},h('table',null,h('thead',null,h('tr',null,...profile.columns.map(col=>h('th',{key:col.index},col.name,h('small',null,typeName[col.type]))))),h('tbody',null,...profile.sample.map((row,i)=>h('tr',{key:i},...row.map((value,j)=>h('td',{key:j},value===null?'—':String(value)))))))),profile.warnings.length?h('details',null,h('summary',null,`数据提示（${profile.warnings.length}）`),...profile.warnings.map((text,i)=>h('p',{key:i},text))):null);
+function DataProfile({profile,autoOpenWarnings=false}){
+ return h('div',{className:'ib-plot-profile'},h('p',null,`${profile.rows} 行 · ${profile.columns.length} 列`),h('div',{className:'ib-plot-table-scroll'},h('table',null,h('thead',null,h('tr',null,...profile.columns.map(col=>h('th',{key:col.index},col.name,h('small',null,typeName[col.type]))))),h('tbody',null,...profile.sample.map((row,i)=>h('tr',{key:i},...row.map((value,j)=>h('td',{key:j},value===null?'—':String(value)))))))),profile.warnings.length?h('details',{open:autoOpenWarnings||undefined},h('summary',null,`数据提示（${profile.warnings.length}）`),...profile.warnings.map((text,i)=>h('p',{key:i},text))):null);
 }
 
 function ColumnMapping({profile,spec,onChange,disabled}){

@@ -50,7 +50,11 @@ def inspect_table(args):
     if not -1 <= header <= 100:
         raise ValueError('表头行必须为 0–100 或 -1（无表头）')
     header = None if header == -1 else header
+    auto_header = bool(args.get('autoHeader')) and header == 0
     extension = source.suffix.lower()
+    book = None
+    text = None
+    delimiter = ','
     if extension in ('.xlsx', '.xls'):
         if extension == '.xlsx':
             with zipfile.ZipFile(source) as archive:
@@ -60,13 +64,8 @@ def inspect_table(args):
         sheets = book.sheet_names
         sheet = args.get('sheet') or sheets[0]
         if sheet not in sheets:
+            book.close()
             raise ValueError('所选工作表不存在')
-        with book:
-            try:
-                frame = pd.read_excel(book, sheet_name=sheet, header=header, nrows=100001, keep_default_na=False, na_values=[''])
-            except ValueError as error:
-                if 'header' not in str(error).lower():raise
-                frame=pd.DataFrame()
     elif extension in ('.csv', '.tsv', '.txt'):
         sheets, sheet = ['数据'], '数据'
         raw = source.read_bytes()
@@ -84,41 +83,84 @@ def inspect_table(args):
             delimiter = csv.Sniffer().sniff(text[:65536], delimiters=',\t;|').delimiter
         except csv.Error:
             delimiter = '\t' if extension == '.tsv' else ','
-        frame = pd.read_csv(io.StringIO(text), sep=delimiter, header=header, nrows=100001, keep_default_na=False, na_values=[''])
     else:
         raise ValueError('支持 CSV、TSV、TXT、XLSX 和 XLS 文件')
-    if len(frame) > 100000 or frame.shape[1] > 256 or frame.size > 2000000:
-        raise ValueError('数据超过 10 万行、256 列或 200 万单元格，请拆分后导入')
-    frame.columns = [str(name) if header is not None else f'Column {i+1}' for i, name in enumerate(frame.columns)]
-    if any(len(name) > 160 or re.search(r'[\x00-\x1f]', name) for name in frame.columns):
-        if extension in ('.xlsx','.xls'):frame=pd.DataFrame()
-        else:raise ValueError('列名过长或含控制字符，请调整表头行')
-    columns, warnings = [], []
-    if frame.empty:warnings.append('所选工作表没有数据，请选择其他工作表或调整表头行')
-    for i in range(frame.shape[1]):
-        series = frame.iloc[:, i]
-        present = series.dropna()
-        values = pd.to_numeric(present, errors='coerce')
-        numeric = len(present) > 0 and values.notna().all() and all(math.isfinite(float(v)) for v in values)
-        is_date = len(present) > 0 and all(isinstance(v, (datetime.date, datetime.datetime, pd.Timestamp)) for v in present)
-        kind = 'empty' if not len(present) else 'number' if numeric else 'date' if is_date else 'category'
-        if numeric:
-            frame.isetitem(i, pd.to_numeric(series, errors='coerce'))
-        columns.append({'index': i, 'name': frame.columns[i], 'type': kind, 'count': len(present),
-                        'missing': int(series.isna().sum()), 'unique': int(present.nunique()),
-                        'min': float(values.min()) if numeric else None, 'max': float(values.max()) if numeric else None,
-                        'monotonic': bool(values.is_monotonic_increasing or values.is_monotonic_decreasing) if numeric else False})
-        if series.isna().any():
-            warnings.append(f'{frame.columns[i]}：{int(series.isna().sum())} 个空值，绘图时保留缺失值')
-        if not numeric and values.notna().any():
-            warnings.append(f'{frame.columns[i]} 混有文本和数字，按类别处理；请核对表头行和单位行')
+
+    def read_frame(header_row):
+        if extension in ('.xlsx', '.xls'):
+            try:
+                return pd.read_excel(book, sheet_name=sheet, header=header_row, nrows=100001, keep_default_na=False, na_values=[''])
+            except ValueError as error:
+                if 'header' not in str(error).lower():
+                    raise
+                return pd.DataFrame()
+        return pd.read_csv(io.StringIO(text), sep=delimiter, header=header_row, nrows=100001, keep_default_na=False, na_values=[''])
+
+    def analyze_frame(frame, header_row):
+        if len(frame) > 100000 or frame.shape[1] > 256 or frame.size > 2000000:
+            raise ValueError('数据超过 10 万行、256 列或 200 万单元格，请拆分后导入')
+        frame.columns = [str(name) if header_row is not None else f'Column {i+1}' for i, name in enumerate(frame.columns)]
+        if any(len(name) > 160 or re.search(r'[\x00-\x1f]', name) for name in frame.columns):
+            if extension in ('.xlsx', '.xls'):
+                frame = pd.DataFrame()
+            else:
+                raise ValueError('列名过长或含控制字符，请调整表头行')
+        columns, warnings = [], []
+        numeric_count = 0
+        if frame.empty:
+            warnings.append('所选工作表没有数据，请选择其他工作表或调整表头行')
+        for i in range(frame.shape[1]):
+            series = frame.iloc[:, i]
+            present = series.dropna()
+            values = pd.to_numeric(present, errors='coerce')
+            numeric = len(present) > 0 and values.notna().all() and all(math.isfinite(float(v)) for v in values)
+            is_date = len(present) > 0 and all(isinstance(v, (datetime.date, datetime.datetime, pd.Timestamp)) for v in present)
+            kind = 'empty' if not len(present) else 'number' if numeric else 'date' if is_date else 'category'
+            if numeric:
+                numeric_count += 1
+                frame.isetitem(i, pd.to_numeric(series, errors='coerce'))
+            columns.append({'index': i, 'name': frame.columns[i], 'type': kind, 'count': len(present),
+                            'missing': int(series.isna().sum()), 'unique': int(present.nunique()),
+                            'min': float(values.min()) if numeric else None, 'max': float(values.max()) if numeric else None,
+                            'monotonic': bool(values.is_monotonic_increasing or values.is_monotonic_decreasing) if numeric else False})
+            if series.isna().any():
+                warnings.append(f'{frame.columns[i]}：{int(series.isna().sum())} 个空值，绘图时保留缺失值')
+            if not numeric and values.notna().any():
+                warnings.append(f'{frame.columns[i]} 混有文本和数字，按类别处理；请核对表头行和单位行')
+        return frame, columns, warnings, numeric_count
+
+    with (book if book is not None else contextlib.nullcontext()):
+        used_header = header
+        initial_error = None
+        frame, columns, warnings, numeric_count = None, [], [], 0
+        try:
+            frame, columns, warnings, numeric_count = analyze_frame(read_frame(header), header)
+        except (ValueError, pd.errors.ParserError, pd.errors.EmptyDataError) as error:
+            if not auto_header:
+                raise
+            initial_error = error
+        if auto_header and (initial_error is not None or numeric_count == 0):
+            for candidate in range(1, 21):
+                try:
+                    cand_frame, cand_columns, cand_warnings, cand_numeric = analyze_frame(read_frame(candidate), candidate)
+                except (ValueError, pd.errors.ParserError, pd.errors.EmptyDataError):
+                    continue
+                if cand_numeric > 0:
+                    frame, columns, warnings, used_header = cand_frame, cand_columns, cand_warnings, candidate
+                    warnings.insert(0, f'已自动跳过前 {candidate} 行说明并将第 {candidate + 1} 行识别为表头，可按需手动调整「表头所在行」')
+                    initial_error = None
+                    break
+            if initial_error is not None:
+                raise initial_error
+
     destination = output / ('table-' + uuid.uuid4().hex[:12] + '.csv')
     frame.to_csv(destination, index=False, encoding='utf-8-sig')
     sample = []
     for row in frame.head(8).itertuples(index=False, name=None):
         sample.append([None if pd.isna(v) else float(v) if isinstance(v, (float, int)) else str(v)[:200] for v in row])
-    return {'sheets': sheets, 'sheet': sheet, 'rows': len(frame), 'columns': columns, 'sample': sample,
-            'warnings': warnings, 'normalizedPath': str(destination), 'normalizedSha256': hashlib.sha256(destination.read_bytes()).hexdigest()}
+    return {'sheets': sheets, 'sheet': sheet, 'headerRow': -1 if used_header is None else used_header,
+            'rows': len(frame), 'columns': columns, 'sample': sample, 'warnings': warnings,
+            'normalizedPath': str(destination), 'normalizedSha256': hashlib.sha256(destination.read_bytes()).hexdigest()}
 
 
 def lt_quote(value):

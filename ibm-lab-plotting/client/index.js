@@ -20238,7 +20238,7 @@ var plotWorkflowSchema = external_exports.object({
   originData: file2.optional(),
   sheet: external_exports.string().optional(),
   headerRow: external_exports.number().int().min(-1).max(100).default(0),
-  profile: external_exports.object({ sheets: external_exports.array(external_exports.string()), sheet: external_exports.string(), rows: external_exports.number(), columns: external_exports.array(external_exports.object({ index, name: external_exports.string(), type: external_exports.enum(["number", "category", "date", "empty"]), count: external_exports.number(), missing: external_exports.number(), unique: external_exports.number(), min: external_exports.number().nullable(), max: external_exports.number().nullable(), monotonic: external_exports.boolean() })), sample: external_exports.array(external_exports.array(external_exports.union([external_exports.string(), external_exports.number(), external_exports.null()]))), warnings: external_exports.array(external_exports.string()), normalizedPath: external_exports.string(), normalizedSha256: external_exports.string().optional() }).optional(),
+  profile: external_exports.object({ sheets: external_exports.array(external_exports.string()), sheet: external_exports.string(), headerRow: external_exports.number().int().min(-1).max(100).optional(), rows: external_exports.number(), columns: external_exports.array(external_exports.object({ index, name: external_exports.string(), type: external_exports.enum(["number", "category", "date", "empty"]), count: external_exports.number(), missing: external_exports.number(), unique: external_exports.number(), min: external_exports.number().nullable(), max: external_exports.number().nullable(), monotonic: external_exports.boolean() })), sample: external_exports.array(external_exports.array(external_exports.union([external_exports.string(), external_exports.number(), external_exports.null()]))), warnings: external_exports.array(external_exports.string()), normalizedPath: external_exports.string(), normalizedSha256: external_exports.string().optional() }).optional(),
   recommendations: external_exports.array(external_exports.object({ kind: external_exports.enum(chartIds), reason: external_exports.string().max(600), xCol: index.optional(), yCols: external_exports.array(index).min(1).max(16) })).default([]),
   spec: plotSpecSchema.optional(),
   renderedSpec: plotSpecSchema.optional(),
@@ -23798,7 +23798,11 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
   (0, import_react18.useEffect)(() => {
     if (profile) setSheet(profile.sheet);
   }, [profile?.sheet]);
+  (0, import_react18.useEffect)(() => {
+    setHeader(w.headerRow + 1);
+  }, [w.headerRow]);
   const choices = profile ? manualChartChoices(profile, w.recommendations) : [], recommendationsKey = JSON.stringify(choices);
+  const dataSelectionDirty = Boolean(profile && (sheet !== profile.sheet || Number(header) - 1 !== w.headerRow));
   (0, import_react18.useEffect)(() => {
     setSelected(choices[0] ? { ...choices[0] } : null);
   }, [recommendationsKey]);
@@ -23873,8 +23877,10 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
         h("label", null, "表头所在行（0 表示无表头）", h("input", { type: "number", min: 0, max: 101, value: header, disabled: disabled || !!w.draft, onChange: (e) => setHeader(e.target.value) }))
       ),
       h("label", { className: "ib-plot-intent" }, "绘图目的（可选）", h("textarea", { value: intent, onChange: (e) => setIntent(e.target.value), disabled: disabled || !!w.draft, placeholder: "例如：比较各样本的分布，或观察随时间的变化趋势" })),
-      profile ? h(DataProfile, { profile }) : null,
-      h("footer", null, button4("预览所选数据", () => recommend(true), disabled || !!w.draft), button4("AI 推荐（可选）", () => recommend(false), disabled || !!w.draft || !choices.length || sheet !== profile?.sheet || Number(header) - 1 !== w.headerRow), button4("查看图样式", () => setStep(2), disabled || !choices.length || sheet !== profile?.sheet || Number(header) - 1 !== w.headerRow, true))
+      profile ? h(DataProfile, { profile, autoOpenWarnings: !choices.length }) : null,
+      !busy && dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "工作表或「表头所在行」已修改，请先点击下方「预览所选数据」重新识别数据列。") : null,
+      !busy && profile && !choices.length && !dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "当前表头设置下未识别到数值列，暂时无法进入图样式选择。若前几行为仪器参数、标题或单位说明，请调整上方「表头所在行」（例如改为 2）后点击「预览所选数据」。") : null,
+      h("footer", null, button4("预览所选数据", () => recommend(true), disabled || !!w.draft, dataSelectionDirty), button4("AI 推荐（可选）", () => recommend(false), disabled || !!w.draft || !choices.length || dataSelectionDirty), button4("查看图样式", () => setStep(2), disabled || !choices.length || dataSelectionDirty, !dataSelectionDirty))
     ) : null,
     step2 === 2 ? h(
       "div",
@@ -23895,8 +23901,8 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
     }) }) : null
   ));
 }
-function DataProfile({ profile }) {
-  return h("div", { className: "ib-plot-profile" }, h("p", null, `${profile.rows} 行 · ${profile.columns.length} 列`), h("div", { className: "ib-plot-table-scroll" }, h("table", null, h("thead", null, h("tr", null, ...profile.columns.map((col) => h("th", { key: col.index }, col.name, h("small", null, typeName[col.type]))))), h("tbody", null, ...profile.sample.map((row, i) => h("tr", { key: i }, ...row.map((value, j) => h("td", { key: j }, value === null ? "—" : String(value)))))))), profile.warnings.length ? h("details", null, h("summary", null, `数据提示（${profile.warnings.length}）`), ...profile.warnings.map((text, i) => h("p", { key: i }, text))) : null);
+function DataProfile({ profile, autoOpenWarnings = false }) {
+  return h("div", { className: "ib-plot-profile" }, h("p", null, `${profile.rows} 行 · ${profile.columns.length} 列`), h("div", { className: "ib-plot-table-scroll" }, h("table", null, h("thead", null, h("tr", null, ...profile.columns.map((col) => h("th", { key: col.index }, col.name, h("small", null, typeName[col.type]))))), h("tbody", null, ...profile.sample.map((row, i) => h("tr", { key: i }, ...row.map((value, j) => h("td", { key: j }, value === null ? "—" : String(value)))))))), profile.warnings.length ? h("details", { open: autoOpenWarnings || void 0 }, h("summary", null, `数据提示（${profile.warnings.length}）`), ...profile.warnings.map((text, i) => h("p", { key: i }, text))) : null);
 }
 function ColumnMapping({ profile, spec, onChange, disabled }) {
   const numeric2 = profile.columns.filter((col) => col.type === "number" && col.count > 0), distribution = ["box", "histogram"].includes(spec.kind), allowedX = ["line", "line_symbol", "scatter"].includes(spec.kind) ? numeric2 : profile.columns.filter((col) => col.count > 0);
