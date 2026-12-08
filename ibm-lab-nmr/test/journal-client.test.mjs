@@ -140,7 +140,7 @@ test("面板接入期刊导出/追问，追问按条目身份提交且不自行�
 	const dialog = readFileSync(new URL("../client/src/journal/nmr-journal-dialog.js", import.meta.url), "utf8");
 	assert.match(components, /NmrJournalDialog/);
 	assert.match(components, /NmrAssistantDialog/);
-	assert.match(components, /期刊格式 · 全部/);
+	assert.match(components, /期刊格式文本/);
 	assert.match(dialog, /onSubmitTask\(prompt, \{ taskId: row\.id, attempt: row\.attempt \}\)/);
 	assert.match(dialog, /onOpenConversation\(gate\.sessionId\)/);
 	assert.doesNotMatch(dialog, /entryIdentity/);

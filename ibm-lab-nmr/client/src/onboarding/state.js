@@ -108,39 +108,77 @@ function phaseSecondStep(phase, guidance = []) {
 	};
 }
 
-/** 四步指引；第二步根据 D4 环境状态动态变化。 */
+/** 四步按钮指引；第二步根据 D4 环境状态动态变化。 */
 export function onboardingSteps({ phase = "unknown", guidance = [] } = {}) {
 	const second = phaseSecondStep(phase, guidance);
 	return [
 		{
 			key: "import",
-			title: "导入核磁数据与结构",
+			target: '[data-nmr-guide="new"]',
+			fallbackTarget: '[data-nmr-guide="catalog"]',
+			placement: "bottom",
+			title: "新建核磁条目",
 			tone: "info",
-			body: "把 FID 文件夹/ZIP、.mnova 或 JCAMP 拖入核磁面板，并同时提供 MOL、SDF、CDX 等机器可读结构文件；面板会自动读取谱核、溶剂和采集日期。",
-			hint: "入口：面板“新建条目”，或直接把文件拖到面板空白处。"
+			body: "点击「＋ 新建条目」，或直接将 FID 文件夹/ZIP、.mnova、JCAMP 与分子结构文件（MOL/SDF/CDX 或手绘）拖入页面，系统会自动识别谱核、溶剂与日期。",
+			hint: "支持直接拖拽文件到列表区域创建或补全条目。"
 		},
 		{
 			key: "process",
-			title: "处理与标峰",
+			target: '[data-nmr-guide="mnova"]',
+			fallbackTarget: '[data-nmr-guide="catalog"]',
+			placement: "bottom",
+			title: "Mnova 连接与诊断",
 			tone: second.tone,
 			body: second.body,
-			hint: "入口：条目上的“开始分析”；环境有问题时可点击 Mnova 状态条的“重新检测/测试桥接”。"
+			hint: "点击此按钮可随时查看本机 Mnova 与桥接诊断、测试桥接或重新检测；有异常时会自动弹窗提示。"
 		},
 		{
 			key: "simulation",
-			title: "结构式模拟谱",
+			target: '[data-nmr-guide="detail"]',
+			fallbackTarget: '[data-nmr-guide="catalog"]',
+			placement: "left",
+			title: "核磁详情与预览",
 			tone: "info",
-			body: "在条目上打开模拟谱设置，选择谱核、氘代溶剂和频率，由科研助手按带依据的峰模型生成合成 FID 与标峰文件。模拟谱会标记 SYNTHETIC，不能当作实测数据。",
-			hint: "入口：条目上的“模拟谱 · Mnova”图标。"
+			body: "点击左侧任意条目，在右侧「核磁详情」中直接查看分子结构预览、标峰后谱图预览与任务进度；右上角文件夹按钮可一键打开该条目的本地目录。",
+			hint: "点击预览图可放大查看。"
 		},
 		{
 			key: "journal",
-			title: "期刊导出与助手联动",
+			target: '[data-nmr-guide="actions"]',
+			fallbackTarget: '[data-nmr-guide="catalog"]',
+			placement: "left",
+			title: "快捷操作与文件打开",
 			tone: "info",
-			body: "已登记峰表的条目可从操作栏复制期刊格式文本，也可汇总整个数据集；异常峰位/归属疑问可发到该条目已绑定的科研助手对话。",
-			hint: "入口：条目“期刊格式文本”“异常峰位问科研助手”；面板标题栏“期刊格式 · 全部”。"
+			body: "在详情底部的「操作」区可一键生成 Mnova 模拟谱、打开原始或标峰后的 .mnova 文件、预览标峰报告或复制该条目的期刊格式文本；右键条目还可打开历史对话或删除。",
+			hint: "操作按钮会按当前条目的文件就绪状态自动高亮。"
 		}
 	];
+}
+
+export function computeNmrGuideLayout(targetRect, viewport = { width: 1280, height: 800 }, popover = { width: 368, height: 220 }, preferred = "bottom") {
+	const margin = 16;
+	const gap = 14;
+	const vw = Math.max(320, Number(viewport?.width) || 1280);
+	const vh = Math.max(320, Number(viewport?.height) || 800);
+	const pw = Math.min(Number(popover?.width) || 368, vw - margin * 2);
+	const ph = Math.min(Number(popover?.height) || 220, vh - margin * 2);
+	const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+	if (!targetRect) {
+		return { centered: true, top: Math.round((vh - ph) / 2), left: Math.round((vw - pw) / 2) };
+	}
+	const candidates = {
+		bottom: { top: targetRect.top + targetRect.height + gap, left: targetRect.left + (targetRect.width - pw) / 2, fits: targetRect.top + targetRect.height + gap + ph + margin <= vh },
+		top: { top: targetRect.top - gap - ph, left: targetRect.left + (targetRect.width - pw) / 2, fits: targetRect.top - gap - ph >= margin },
+		left: { top: targetRect.top + (targetRect.height - ph) / 2, left: targetRect.left - gap - pw, fits: targetRect.left - gap - pw >= margin },
+		right: { top: targetRect.top + (targetRect.height - ph) / 2, left: targetRect.left + targetRect.width + gap, fits: targetRect.left + targetRect.width + gap + pw + margin <= vw }
+	};
+	const order = [preferred, "bottom", "left", "top", "right"].filter((k, i, a) => candidates[k] && a.indexOf(k) === i);
+	const chosen = order.map((k) => candidates[k]).find((item) => item.fits) || candidates[order[0]];
+	return {
+		centered: false,
+		top: Math.round(clamp(chosen.top, margin, vh - ph - margin)),
+		left: Math.round(clamp(chosen.left, margin, vw - pw - margin))
+	};
 }
 
 export function clampOnboardingIndex(index, total) {

@@ -106,7 +106,7 @@ function MnovaDiagnosticButton({mnova}){
   document.addEventListener('keydown',onKey);
   return()=>{document.removeEventListener('mousedown',onDown);document.removeEventListener('keydown',onKey);};
  },[open]);
- return h('div',{ref:wrapRef,className:'ib-nmr-diag-wrap','data-state':mnova.phase,'data-ibm-nmr-mnova-status':true},
+ return h('div',{ref:wrapRef,className:'ib-nmr-diag-wrap','data-state':mnova.phase,'data-ibm-nmr-mnova-status':true,'data-nmr-guide':'mnova'},
   h('button',{type:'button',className:'ib-btn ib-nmr-diag-btn','data-tone':meta.tone,'aria-expanded':open,title:mnova.banner,onClick:()=>setOpen(v=>!v)},meta.label),
   open?h('div',{className:'ib-nmr-diag-popover',role:'dialog','aria-label':'Mnova 连接诊断'},
    h('div',{className:'ib-nmr-diag-head'},
@@ -247,9 +247,8 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
  const toolbarActions=h('span',{className:'ib-nmr-main-actions'},
   h(MnovaDiagnosticButton,{mnova}),
   h('button',{type:'button',className:'ib-btn',disabled:busy,onClick:()=>setOnboarding({help:true})},'新手指引'),
-  h('button',{type:'button',className:'ib-btn',disabled:busy||!exportRows.length,title:exportRows.length?'把已登记峰表汇总为期刊格式文本':'还没有登记峰表的条目',onClick:()=>setJournal({mode:'dataset'})},'期刊格式 · 全部'),
-  h('button',{type:'button',className:'ib-btn','data-primary':'true',disabled:busy,onClick:()=>setForm(newForm())},'＋ 新建条目'));
- const detailNode=selectedRow?h('aside',{className:'ib-nmr-detail','aria-label':'核磁详情'},
+  h('button',{type:'button',className:'ib-btn','data-primary':'true','data-nmr-guide':'new',disabled:busy,onClick:()=>setForm(newForm())},'＋ 新建条目'));
+ const detailNode=selectedRow?h('aside',{className:'ib-nmr-detail','aria-label':'核磁详情','data-nmr-guide':'detail'},
   h('div',{className:'ib-nmr-detail-head'},
    h('h2',null,'核磁详情'),
    h('div',{className:'ib-nmr-detail-head-right'},
@@ -286,7 +285,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
     h('b',null,'标峰谱图预览'),
     (selectedRow.artifacts?.spectrum||selectedRow.artifacts?.report)?h('button',{type:'button',className:'ib-nmr-mini-link',onClick:()=>setPreview({row:selectedRow,kind:selectedRow.artifacts?.spectrum?'spectrum':'report'})},'放大查看'):null),
    h(NmrSpectrumPreview,{row:selectedRow,projectId})),
-  h('div',{className:'ib-nmr-detail-section'},
+  h('div',{className:'ib-nmr-detail-section','data-nmr-guide':'actions'},
    h('div',{className:'ib-nmr-detail-section-head'},h('b',null,'操作')),
    h('div',{className:'ib-nmr-detail-actions'},
     detailAction(['queued','running'].includes(selectedRow.simulationJob?.status)?'模拟中…':'模拟谱 · Mnova',['queued','running'].includes(selectedRow.simulationJob?.status)?h(SpinSvg,null):miniIcon('simulation'),!!selectedRow.simulationArtifact,()=>selectedRow.simulationArtifact?void openMnova(selectedRow,'simulation'):setSimulation(selectedRow),(!selectedRow.structurePath&&!selectedRow.compound?.smiles)||['queued','running'].includes(selectedRow.simulationJob?.status)||(!!selectedRow.simulationArtifact&&!mnova.canUseMnova)),
@@ -308,7 +307,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
  error?h('div',{className:'ib-error',role:'alert'},error):null,notice?h('p',{className:'ib-muted',role:'status'},notice):null,
  dragging?h('div',{className:'ib-literature-drop-label',role:'status'},'松开以选择核磁输入文件'):null,
  h('div',{className:'ib-nmr-workbench','data-has-detail':detailNode?'true':'false'},
-  h('div',{className:'ib-nmr-catalog'},
+  h('div',{className:'ib-nmr-catalog','data-nmr-guide':'catalog'},
    rows.length?h('div',{className:'ib-nmr-list',role:'listbox','aria-label':'核磁条目列表'},rows.map(row=>{
     const selected=selectedRow?.id===row.id;
     const attention=nmrAttentionFor(progress.snapshot,row);
