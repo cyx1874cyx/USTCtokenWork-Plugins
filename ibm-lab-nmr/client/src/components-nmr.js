@@ -346,6 +346,15 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
  journal?createPortal(h(NmrJournalDialog,{key:`journal-${journal.mode}-${journal.row?.id||'all'}`,mode:journal.mode,row:journal.row,rows,onClose:()=>setJournal(null),notify:setNotice}),document.body):null,
  assistant?createPortal(h(NmrAssistantDialog,{key:`assistant-${assistant.id}`,projectId,row:assistant,onSubmitTask,onOpenConversation,onClose:()=>setAssistant(null),notify:setNotice}),document.body):null,
  onboarding?createPortal(h(NmrOnboarding,{projectId,mnova,help:onboarding.help,onClose:closeOnboarding}),document.body):null,
- menu?h(ReadingContextMenu,{menu,onClose:closeMenu,onDelete:ids=>remove(ids,'all'),onDeleteOutputs:ids=>remove(ids,'outputs'),label:'核磁条目操作'}):null
+ menu?(()=>{
+  const row=rows.find(item=>item.id===menu.reportIds?.[0]);
+  const sessionId=row?.sessionId||row?.conversationSessionId;
+  const gate=row?assistantGate(row,{onSubmitTask,onOpenConversation}):{enabled:false};
+  const extraItems=[
+   sessionId&&onOpenConversation?{label:'打开条目对话',onSelect:()=>void Promise.resolve(onOpenConversation(sessionId)).catch(reason=>setError(reason?.message||String(reason)))}:null,
+   row&&gate.enabled?{label:'异常峰位问科研助手',onSelect:()=>setAssistant(row)}:null
+  ].filter(Boolean);
+  return h(ReadingContextMenu,{menu,onClose:closeMenu,onDelete:ids=>remove(ids,'all'),onDeleteOutputs:ids=>remove(ids,'outputs'),extraItems,label:'核磁条目操作'});
+ })():null
  );
 }
