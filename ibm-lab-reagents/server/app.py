@@ -159,6 +159,7 @@ class Config:
         self.database_keys_file = self._resolve(raw.get("databaseKeysFile", "database-keys.json"))
         self.oidc_issuer = _clean(raw.get("oidcIssuer")) or DEFAULT_OIDC_ISSUER
         self.oidc_jwks_uri = _clean(raw.get("oidcJwksUri")) or (self.oidc_issuer.rstrip("/") + "/jwks")
+        self.allow_match_token_for_db_keys = bool(raw.get("allowMatchTokenForDatabaseKeys", False))
         raw_aud = raw.get("oidcAudience")
         if isinstance(raw_aud, str):
             self.oidc_audiences = [_clean(raw_aud)] if _clean(raw_aud) else []
@@ -976,21 +977,32 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(200, result)
 
     def _handle_database_keys(self, request):
-        if not self.service.config.oidc_audiences:
-            self._error(503, "服务端尚未配置 oidcAudience，数据库 Key 自动授权未启用")
+        has_oidc = bool(self.service.config.oidc_audiences)
+        allow_match = bool(self.service.config.allow_match_token_for_db_keys)
+        if not has_oidc and not allow_match:
+            self._error(503, "服务端尚未启用数据库 Key 自动授权")
             return
         token = self._bearer_token()
-        verified = self.service.oidc.verify_id_token(token) if token else None
-        if verified is None:
-            self._error(401, "未授权：需要有效的科大 OIDC 身份令牌")
+        if has_oidc and token:
+            verified = self.service.oidc.verify_id_token(token)
+            if verified is not None:
+                member, field = self.service.allowlist.match(verified, allow_name=False)
+                if member is None:
+                    self._error(403, "当前账号不在实验室成员名单中")
+                    return
+                result = self.service.get_database_keys()
+                self._send_json(200, result)
+                self.log_message("database-keys ok mode=oidc field=%s count=%d", field, len(result["keys"]))
+                return
+        if allow_match:
+            payload = self._authorize_member(request)
+            if payload is None:
+                return
+            result = self.service.get_database_keys()
+            self._send_json(200, result)
+            self.log_message("database-keys ok mode=match count=%d", len(result["keys"]))
             return
-        member, field = self.service.allowlist.match(verified, allow_name=False)
-        if member is None:
-            self._error(403, "当前账号不在实验室成员名单中")
-            return
-        result = self.service.get_database_keys()
-        self._send_json(200, result)
-        self.log_message("database-keys ok field=%s count=%d", field, len(result["keys"]))
+        self._error(401, "未授权：需要有效的科大 OIDC 身份令牌")
 
 
 def build_server(config, jwks_fetcher=None):

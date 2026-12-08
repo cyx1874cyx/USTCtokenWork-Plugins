@@ -97,6 +97,44 @@ test("云端数据库 Key 自动授权：直传 OIDC ID Token、内存缓存、�
 	assert.deepEqual(fourth.keys, {});
 });
 
+test("宿主未暴露 identityToken 时自动经 authorizedFetch UserInfo + /auth/match 获取授权 Key", async () => {
+	const ctx = {
+		get(name) {
+			if (name !== "oidcAccounts") return null;
+			return {
+				async status() { return { state: "connected", userName: "张三" }; },
+				async identityToken() { throw Object.assign(new Error("unavailable"), { code: "oidc_identity_token_unavailable" }); },
+				async authorizedFetch() {
+					return { ok: true, async json() { return { sub: "sub-zhang", email: "zhangsan@mail.ustc.edu.cn", name: "张三" }; } };
+				}
+			};
+		},
+		on() { return () => {}; }
+	};
+	const called = [];
+	const client = new LabCloudDatabaseKeysClient(ctx, {
+		endpoint: "http://127.0.0.1:18760",
+		fetchImpl: async (url, init) => {
+			called.push(url);
+			if (url.endsWith("/auth/match")) {
+				const body = JSON.parse(init.body);
+				assert.equal(body.email, "zhangsan@mail.ustc.edu.cn");
+				return { ok: true, status: 200, text: async () => JSON.stringify({ matched: true, labName: "iBM Lab", accessToken: "v1.match.tok" }) };
+			}
+			if (url.endsWith("/database-keys")) {
+				assert.equal(init.headers.Authorization, "Bearer v1.match.tok");
+				return { ok: true, status: 200, text: async () => JSON.stringify({ labName: "iBM Lab", keys: { scopus: "match-scopus-key" } }) };
+			}
+			throw new Error("unexpected " + url);
+		}
+	});
+	const res = await client.fetchAuthorizedKeys();
+	assert.equal(res.status, "authorized");
+	assert.equal(res.matched, true);
+	assert.deepEqual(res.keys, { scopus: "match-scopus-key" });
+	assert.equal(called.length, 2);
+});
+
 test("本地手动 Key 优先于云端授权 Key，且 getDatabaseKeysPublic 不泄露云端 Key 原文", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "ibm-lit-cloud-keys-"));
 	try {

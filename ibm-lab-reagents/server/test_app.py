@@ -21,7 +21,7 @@ def write_json(path, data):
 
 
 class ServerHarness:
-    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv", jwks_fetcher=None, oidc_audience=None):
+    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv", jwks_fetcher=None, oidc_audience=None, allow_match_db_keys=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / "data").mkdir(exist_ok=True)
@@ -39,6 +39,8 @@ class ServerHarness:
         }
         if oidc_audience is not None:
             cfg["oidcAudience"] = oidc_audience
+        if allow_match_db_keys is not None:
+            cfg["allowMatchTokenForDatabaseKeys"] = allow_match_db_keys
         write_json(self.root / "config.json", cfg)
         write_json(self.root / "allowlist.json", {"members": allowlist or []})
         (self.root / "data" / inventory_name).write_text(
@@ -566,6 +568,26 @@ class CloudApiTests(unittest.TestCase):
             self.assertEqual(remaining, {"scopus": "secret-scopus-123456"})
         finally:
             harness.close()
+
+        # 8. 显式开启 allowMatchTokenForDatabaseKeys 时允许与试剂管理一致的 /auth/match 令牌，且移出白名单后仍 403
+        match_harness = ServerHarness(
+            Path(self.tmp.name) / "dbkeys-match",
+            allowlist=[{"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang"}],
+            allow_match_db_keys=True,
+        )
+        try:
+            write_json(match_harness.root / "database-keys.json", {"keys": {"scopus": "lab-scopus-key"}})
+            _, match, _ = match_harness.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+            self.assertTrue(match["matched"])
+            status, payload, _ = match_harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + match["accessToken"]})
+            self.assertEqual(status, 200)
+            self.assertEqual(payload["keys"], {"scopus": "lab-scopus-key"})
+
+            write_json(match_harness.root / "allowlist.json", {"members": []})
+            status, _, _ = match_harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + match["accessToken"]})
+            self.assertEqual(status, 403)
+        finally:
+            match_harness.close()
 
 
 if __name__ == "__main__":
