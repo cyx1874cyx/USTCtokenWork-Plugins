@@ -141,7 +141,9 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
   if(!window.confirm(`确认删除绘图条目“${row.topic||row.title||id}”？\n\n课题目录中的原始数据、已归档工程和关联对话会保留。`))return;
   deleteLock.current=true;const target=projectId;setError('');
   try{
-   await call('characterization_remove',{request:{taskId:id,projectId,kind:'plot'}});
+   const isPlotRecord=rows.some(item=>item.id===id);
+   if(isPlotRecord)await call('plot_records_remove',{request:{id,projectId}});
+   else await call('characterization_remove',{request:{taskId:id,projectId,kind:'plot'}});
    if(projectRef.current!==target)return;
    setRows(old=>old.filter(item=>item.id!==id));setLegacy(old=>old.filter(item=>item.id!==id));
    if(openId===id)setOpenId(null);if(previewId===id)setPreviewId(null);if(finalizing.current?.id===id)finalizing.current=null;
