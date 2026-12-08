@@ -60,6 +60,15 @@ export const plotWorkspaceMethods={
   const workspace=await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
   return startOriginDiagnostics({workdir:workspace?.path||project?.workspacePath,trigger,expectedProducts:['2025b']});
  },
+ /** 一键调用内置 origin-mcp 将 Start/Stop 桥接 App 安装到当前用户的 Origin Apps 目录。 */
+ async plotInstallOriginBridge({projectId,force=true}={}){
+  this.ctx.ibmCore.requireProject(projectId);
+  const runtime=this.ctx.get('ibmRuntime');
+  if(!runtime)throw Error('科学运行环境尚未就绪');
+  const result=await runtime.plot(projectId,'install-bridge',{force:Boolean(force)});
+  this.plotConnectionCache=null;
+  return result;
+ },
  plotInvalidatePreview(id){const state=this.plotPreviews.get(id);if(state){state.token=randomUUID();state.pending=null;state.current=null;state.error=undefined;}},
  async plotAutoLayout({projectId,id,spec,revision}){
   const row=await this.plotEntry(projectId,id);

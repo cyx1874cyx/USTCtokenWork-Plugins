@@ -294,3 +294,26 @@ test("LabPlotRecordsService.remove 校验课题归属并安全删除条目", asy
 	assert.equal(service.plotPreviewCache.size, 0);
 	assert.equal(service.plotProgressState.size, 0);
 });
+
+test("plotInstallOriginBridge 调用 runtime install-bridge 并清空连接缓存", async () => {
+	const { plotWorkspaceMethods } = await import("../lib/plot-workspace.js");
+	const calls = [];
+	const host = {
+		...plotWorkspaceMethods,
+		plotConnectionCache: { time: Date.now(), result: { connected: false } },
+		ctx: {
+			ibmCore: { requireProject: (id) => ({ id }) },
+			get: (name) => name === "ibmRuntime" ? {
+				async plot(projectId, action, payload) {
+					calls.push({ projectId, action, payload });
+					return { installed: true, version: "0.1.4", appsDir: "C:\\Apps" };
+				}
+			} : null
+		}
+	};
+	const res = await host.plotInstallOriginBridge({ projectId: "proj-1", force: true });
+	assert.equal(res.installed, true);
+	assert.equal(res.version, "0.1.4");
+	assert.equal(host.plotConnectionCache, null);
+	assert.deepEqual(calls, [{ projectId: "proj-1", action: "install-bridge", payload: { force: true } }]);
+});

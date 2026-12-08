@@ -98,6 +98,7 @@ const withRequest = [
 	"plot_layout_save",
 	"plot_origin_connection",
 	"plot_origin_diagnostics",
+	"plot_origin_install_bridge",
 	"plot_records_bind_session",
 	"plot_records_create",
 	"plot_records_list",

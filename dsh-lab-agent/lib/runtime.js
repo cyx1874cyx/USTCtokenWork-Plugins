@@ -84,7 +84,7 @@ export class IbmRuntimeService extends Service {
   return await this.track(() => runtimeEnvironment({ ...options, officeToPdf, venvPython: this.python(), setupError: this.pythonSetupError, inventory: this.pythonInventory }));
  }
  async plot(projectId,action,args,options={}){
-  if(!['inspect','prepare','render','status','image','layout'].includes(action))throw Error('不支持的绘图操作');
+  if(!['inspect','prepare','render','status','image','layout','install-bridge'].includes(action))throw Error('不支持的绘图操作');
   if(action==='render'&&args.tier!=='preview'&&!args.layoutMode&&process.env.IBM_PLOT_FIXED_PAGE_MARGIN==='true')args={...args,layoutMode:'fixed'};
   const workspace=await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
   const config=this.mcpConfig('origin',{projectId});config.cwd=workspace.path;
@@ -92,7 +92,7 @@ export class IbmRuntimeService extends Service {
    if(!this.plotSession||this.plotSession.closed){const session=createPlotSession(config,this.processes.spawn);this.plotSession=session;this.ownResource(()=>session.close());}
    return this.track(()=>this.plotSession.run(args,{signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal}));
   }
-  return this.track(()=>runPlotJob(config,action,args,{spawnImpl:this.processes.spawn,onProgress:options.onProgress,timeoutMs:action==='status'?8000:undefined,signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal}));
+  return this.track(()=>runPlotJob(config,action,args,{spawnImpl:this.processes.spawn,onProgress:options.onProgress,timeoutMs:action==='status'?8000:action==='install-bridge'?30000:undefined,signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal}));
  }
  async renderDeck(args,options={}) { return await this.track(()=>renderDeckJob(args,{spawnImpl:this.processes.spawn,signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal})); }
  applications(options) { this.assertActive(); return describeApplications(options); }

@@ -609,6 +609,22 @@ def origin_connection_status():
     return {'bridgeVersion': info.get('version', ''), 'originPid': info.get('origin_pid')}
 
 
+def install_origin_bridge(args):
+    if sys.platform != 'win32':
+        raise ValueError('Origin 桥接 App 仅支持 Windows 系统')
+    from origin_mcp import __version__ as origin_mcp_version
+    from origin_mcp.app_installer import install_origin_apps
+    force = bool(args.get('force', True))
+    start_dir, stop_dir = install_origin_apps(force=force)
+    return {
+        'installed': True,
+        'version': origin_mcp_version,
+        'appsDir': str(start_dir.parent),
+        'startApp': str(start_dir),
+        'stopApp': str(stop_dir),
+    }
+
+
 def main():
     payload=sys.argv[2]
     action, args = sys.argv[1], json.loads(Path(payload[1:]).read_text(encoding='utf-8') if payload.startswith('@') else payload)
@@ -621,7 +637,7 @@ def main():
                 from plot_image import image_job
                 result = image_job(args)
             else:
-                result = inspect_table(args) if action == 'inspect' else asyncio.run(render_origin(args)) if action == 'render' else asyncio.run(prepare_origin_data(args)) if action == 'prepare' else origin_connection_status() if action == 'status' else None
+                result = inspect_table(args) if action == 'inspect' else asyncio.run(render_origin(args)) if action == 'render' else asyncio.run(prepare_origin_data(args)) if action == 'prepare' else origin_connection_status() if action == 'status' else install_origin_bridge(args) if action == 'install-bridge' else None
             if result is None:
                 raise ValueError('不支持的绘图操作')
         print(json.dumps({'ok': True, 'result': result}, ensure_ascii=False, allow_nan=False))

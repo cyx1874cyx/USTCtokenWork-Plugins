@@ -35,8 +35,9 @@ export function ChartGlyph({kind}){
 }
 
 export function OriginConnection({projectId,call,guideTarget=null}){
- const [status,setStatus]=useState(null),[diag,setDiag]=useState(null),[checking,setChecking]=useState(false),[details,setDetails]=useState(false);
- const probe=useRef(null),wrapRef=useRef(null),autoOpenedRef=useRef(false);
+ const [status,setStatus]=useState(null),[diag,setDiag]=useState(null),[checking,setChecking]=useState(false),[installing,setInstalling]=useState(false),[installFeedback,setInstallFeedback]=useState(null),[details,setDetails]=useState(false);
+ const probe=useRef(null),wrapRef=useRef(null),autoOpenedRef=useRef(false),projectRef=useRef(projectId);
+ projectRef.current=projectId;
  useEffect(()=>{
   let alive=true,timer,pending=false,wasConnected=null;
   const checkDiag=async(force=false)=>{
@@ -58,11 +59,27 @@ export function OriginConnection({projectId,call,guideTarget=null}){
    catch(error){wasConnected=false;if(alive)setStatus({connected:false,error:error.message,checkedAt:new Date().toISOString()});if(force)await checkDiag(true);}
    finally{pending=false;if(alive)setChecking(false);}
   };
-  probe.current=check;setStatus(null);setDiag(null);autoOpenedRef.current=false;setDetails(false);
+  probe.current=check;setStatus(null);setDiag(null);setInstalling(false);setInstallFeedback(null);autoOpenedRef.current=false;setDetails(false);
   void checkDiag(false);
   const poll=async()=>{if(document.visibilityState!=='hidden')await check();if(alive)timer=setTimeout(poll,5000);};void poll();
   return()=>{alive=false;clearTimeout(timer);if(probe.current===check)probe.current=null;};
  },[projectId,call]);
+ const installBridge=async()=>{
+  if(installing)return;
+  const target=projectId;
+  setInstalling(true);setInstallFeedback(null);
+  try{
+   const res=await call('plot_origin_install_bridge',{request:{projectId:target,force:true}});
+   if(projectRef.current!==target)return;
+   const ver=res?.version?` ${res.version}`:'';
+   const dir=res?.appsDir||'Origin Apps 目录';
+   setInstallFeedback({ok:true,text:`已自动安装 Origin MCP Bridge${ver} 到 ${dir}。请打开 Origin，在右侧 Apps 面板点击「Origin MCP Bridge Start」启动桥接，再点击「立即检查」。`});
+   void probe.current?.(true);
+  }catch(error){
+   if(projectRef.current!==target)return;
+   setInstallFeedback({ok:false,text:'自动配置桥接失败：'+(error?.message||String(error))});
+  }finally{if(projectRef.current===target)setInstalling(false);}
+ };
  const summary=summarizeOriginDiagnostics(status,diag);
  const guide=originGuideLink(summary,diag);
  useEffect(()=>{
@@ -90,13 +107,15 @@ export function OriginConnection({projectId,call,guideTarget=null}){
    status?.checkedAt?h('p',null,'检查时间：'+new Date(status.checkedAt).toLocaleTimeString()+' · 响应 '+status.latencyMs+' ms'):null,
    status?.busy?h('p',null,'绘图任务正在执行，响应可能延后。'):null,
    status?.error?h('p',{className:'ib-error'},status.error):null,
+   installFeedback?h('p',{className:installFeedback.ok?'ib-plot-notice':'ib-error',role:'status'},installFeedback.text):null,
    summary.hasProblem&&summary.summary?h('p',null,summary.summary):null,
    summary.issues.length?h('ul',{className:'ib-plot-origin-suggestions'},summary.issues.slice(0,4).map((item,i)=>h('li',{key:item?.code||i},item?.message||String(item)))):null,
    summary.suggestions.length?h('ul',{className:'ib-plot-origin-suggestions'},summary.suggestions.slice(0,4).map((text,i)=>h('li',{key:`s-${i}`},text))):null,
    !summary.suggestions.length&&status?.connected===false?h('p',null,'请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。'):null,
    h('div',{className:'ib-plot-origin-actions'},
-    button(checking?'检查中…':'立即检查',()=>void probe.current?.(true),checking),
-    guide.visible?button(guide.label,()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');},false,true):null)):null);
+    button(checking?'检查中…':'立即检查',()=>void probe.current?.(true),checking||installing),
+    !status?.connected?button(installing?'配置中…':'一键配置桥接',()=>void installBridge(),installing||checking,true):null,
+    guide.visible?button(guide.label,()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');},false,false):null)):null);
 }
 
 export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=null,progressAdapter=null}){
