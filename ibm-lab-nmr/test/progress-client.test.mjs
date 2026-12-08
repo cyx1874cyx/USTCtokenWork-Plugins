@@ -101,3 +101,16 @@ test("nmrAttentionFor 识别失败/卡住条目，且进度样式不再误用 --
 	assert.equal(nmrProgressCss.includes("var(--ib-soft"), false);
 	assert.match(nmrProgressCss, /\[data-variant=detail\]/);
 });
+
+test("终态任务进度不再显示进行中或无限加载动画", () => {
+	const done = entry({ state: "succeeded", progress: { mode: "indeterminate" }, stage: { label: "分析完成" } });
+	assert.equal(progressPercent(done), 100);
+	assert.equal(progressBarText(done), "100%");
+
+	const failed = entry({ state: "failed", progress: { mode: "indeterminate" } });
+	assert.equal(progressPercent(failed), undefined);
+	assert.equal(progressBarText(failed), "已失败");
+
+	const cancelled = entry({ state: "cancelled", progress: { mode: "indeterminate" } });
+	assert.equal(progressBarText(cancelled), "已取消");
+});

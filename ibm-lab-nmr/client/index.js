@@ -3125,11 +3125,15 @@ function progressTone(entry) {
   return "queued";
 }
 function progressPercent(entry) {
+  if (entry?.state === "succeeded") return 100;
   const value = Number(entry?.progress?.percent);
   if (entry?.progress?.mode !== "determinate" || !Number.isFinite(value)) return void 0;
   return Math.max(0, Math.min(100, value));
 }
 function progressBarText(entry) {
+  if (entry?.state === "succeeded") return "100%";
+  if (entry?.state === "failed") return "已失败";
+  if (entry?.state === "cancelled") return "已取消";
   const percent = progressPercent(entry);
   if (percent !== void 0) return `${percent}%`;
   const stage = entry?.stage;
@@ -3281,14 +3285,17 @@ function StateChip({ entry }) {
 }
 function ProgressBar({ entry }) {
   const percent = progressPercent(entry);
+  const active = entry?.state === "running" || entry?.state === "queued";
+  const indeterminate = percent === void 0 && active;
+  if (percent === void 0 && !active) return null;
   return h("div", {
     className: "ib-nmr-progress-bar",
-    "data-indeterminate": percent === void 0 ? "true" : "false",
+    "data-indeterminate": indeterminate ? "true" : "false",
     role: "progressbar",
     "aria-valuemin": 0,
     "aria-valuemax": 100,
     "aria-valuenow": percent
-  }, h("i", { style: percent === void 0 ? void 0 : { width: `${percent}%` } }));
+  }, h("i", { style: indeterminate ? void 0 : { width: `${percent}%` } }));
 }
 function ProgressItem({ entry, onCancel, onRetry, onOpenConversation, busy }) {
   const sessionId = progressSessionId(entry);

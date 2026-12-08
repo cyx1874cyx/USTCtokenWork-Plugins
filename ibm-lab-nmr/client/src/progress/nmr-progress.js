@@ -21,14 +21,17 @@ function StateChip({ entry }) {
 
 function ProgressBar({ entry }) {
 	const percent = progressPercent(entry);
+	const active = entry?.state === "running" || entry?.state === "queued";
+	const indeterminate = percent === undefined && active;
+	if (percent === undefined && !active) return null;
 	return h("div", {
 		className: "ib-nmr-progress-bar",
-		"data-indeterminate": percent === undefined ? "true" : "false",
+		"data-indeterminate": indeterminate ? "true" : "false",
 		role: "progressbar",
 		"aria-valuemin": 0,
 		"aria-valuemax": 100,
 		"aria-valuenow": percent
-	}, h("i", { style: percent === undefined ? undefined : { width: `${percent}%` } }));
+	}, h("i", { style: indeterminate ? undefined : { width: `${percent}%` } }));
 }
 
 function ProgressItem({ entry, onCancel, onRetry, onOpenConversation, busy }) {
