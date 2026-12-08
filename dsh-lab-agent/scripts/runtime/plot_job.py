@@ -149,8 +149,12 @@ def inspect_table(args):
             except ValueError:
                 return []
             return [[None if pd.isna(v) else v for v in row] for row in raw_frame.itertuples(index=False, name=None)]
+        # Match pandas read_csv(skip_blank_lines=True) by ignoring blank physical lines
+        # before feeding csv.reader so row indices stay aligned with pandas header=<n>.
+        strip_chars = ' \r\n' if delimiter == '\t' else ' \t\r\n'
+        non_blank_text = '\n'.join(line for line in text.splitlines() if line.strip(strip_chars))
         rows_out = []
-        for idx, row in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter)):
+        for idx, row in enumerate(csv.reader(io.StringIO(non_blank_text), delimiter=delimiter)):
             if idx >= limit:
                 break
             rows_out.append(row)
