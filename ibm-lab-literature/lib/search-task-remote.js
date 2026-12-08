@@ -1,4 +1,4 @@
-import { bindSearchTaskSession, deleteSearchTask, diagnoseSearch, enrichTaskAbstracts, getDatabaseKeysPublic, getSearchKeys, saveDatabaseKey, testDatabases, importRisTask, publicSourcesTest, listSearchTasks, mutateSearchTaskStore, patchTaskCandidate, readSearchTaskStore, runSearchTaskWithFallback, saveScopusKey, scopusTest, taskRis, runWosSearch, saveWosKey, wosTest, upsertSearchTask } from "./search-tasks-core.js";
+import { bindSearchTaskSession, deleteSearchTask, diagnoseSearch, enrichTaskAbstracts, getDatabaseKeysPublic, getSearchKeys, saveCloudAccessCode, saveDatabaseKey, testDatabases, importRisTask, publicSourcesTest, listSearchTasks, mutateSearchTaskStore, patchTaskCandidate, readSearchTaskStore, runSearchTaskWithFallback, saveScopusKey, scopusTest, taskRis, runWosSearch, saveWosKey, wosTest, upsertSearchTask } from "./search-tasks-core.js";
 
 /** Methods mixed into LabRemoteService. Kept in a separate file so the large remote
  *  service does not need another 200-line insertion. */
@@ -30,7 +30,11 @@ export const searchTaskRemoteMethods = {
 	async search_tasks_patch_candidate(request) { return patchTaskCandidate(this.require("ibmCore"), request.projectId, request); },
 	async search_tasks_public_sources_test() { return publicSourcesTest(); },
 	async search_tasks_get_keys(request) { return getSearchKeys(this.require("ibmCore"), request.projectId, { ctx: this.ctx }); },
-	async search_tasks_database_keys(request) { return getDatabaseKeysPublic(this.require("ibmCore"), request.projectId, { ctx: this.ctx, forceRefresh: Boolean(request?.forceRefresh) }); },
+	async search_tasks_database_keys(request) {
+		const core = this.require("ibmCore");
+		if (typeof request?.accessCode === "string") await saveCloudAccessCode(core, request.accessCode);
+		return getDatabaseKeysPublic(core, request.projectId, { ctx: this.ctx, forceRefresh: Boolean(request?.forceRefresh || typeof request?.accessCode === "string") });
+	},
 	async search_tasks_save_database_key(request) { return saveDatabaseKey(this.require("ibmCore"), request.projectId, request.database, request.apiKey); },
 	async search_tasks_test_databases(request) { return testDatabases(this.require("ibmCore"), request.projectId, { ctx: this.ctx, forceRefresh: Boolean(request?.forceRefresh) }); },
 	async search_tasks_save_key(request) { await saveScopusKey(this.require("ibmCore"), request.projectId, request.apiKey); return { saved: true }; },

@@ -451,6 +451,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 	const [databaseKeys, setDatabaseKeys] = useState({});
 	const [databaseCloud, setDatabaseCloud] = useState(null);
 	const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = useState([]);
+	const [databaseAccessCode, setDatabaseAccessCode] = useState('');
 	const [databaseSyncing, setDatabaseSyncing] = useState(false);
 	const [databaseStatus, setDatabaseStatus] = useState({});
 	const [databaseTesting, setDatabaseTesting] = useState(false);
@@ -1140,21 +1141,31 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 					h('section', { className: 'ib-lit-link-dialog ib-db-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': '数据库管理', onClick: (event) => event.stopPropagation() },
 						h('header', { className: 'ib-lit-link-head' }, h('span', { className: 'ib-lit-link-icon' }, '⚙'), h('div', { className: 'ib-lit-link-head-copy' }, h('h2', null, '数据库管理'), h('p', null, '配置检索数据库的访问凭据；密钥保存在本机后端配置中。')), h('button', { type: 'button', className: 'ib-lit-link-close', 'aria-label': '关闭', onClick: () => setDatabaseOpen(false) }, '×')),
 						h('div', { className: 'ib-db-body' },
-							databaseCloud?.message ? h('div', { className: 'ib-db-cloud', 'data-matched': databaseCloud.matched ? 'true' : 'false', role: 'status' },
-								h('span', null, databaseCloud.message),
+							databaseCloud?.message ? h('div', { className: 'ib-db-cloud', 'data-matched': databaseCloud.matched ? 'true' : 'false', role: 'status', style: { flexWrap: 'wrap' } },
+								h('span', { style: { flex: '1 1 200px' } }, databaseCloud.message),
+								databaseCloud.status === 'access-code-required' ? h('input', {
+									type: 'password',
+									className: 'ib-db-input',
+									style: { width: '160px', padding: '4px 8px', fontSize: '12px' },
+									value: databaseAccessCode,
+									placeholder: '输入实验室授权码',
+									onChange: (event) => setDatabaseAccessCode(event.target.value)
+								}) : null,
 								h('button', { type: 'button', className: 'ib-lit-mini-btn', disabled: databaseSyncing, onClick: async () => {
 									setDatabaseSyncing(true); setDatabaseMessage('');
 									try {
-										const synced = await call('search_tasks_database_keys', { request: { projectId, forceRefresh: true } });
+										const req = { projectId, forceRefresh: true, ...(databaseCloud.status === 'access-code-required' && databaseAccessCode.trim() ? { accessCode: databaseAccessCode.trim() } : {}) };
+										const synced = await call('search_tasks_database_keys', { request: req });
 										setDatabaseKeys(synced?.keys || {});
 										setDatabaseCloud(synced?.cloud || null);
 										setDatabaseCloudAuthorized(synced?.cloudAuthorized || []);
+										if (synced?.cloud?.status === 'authorized') setDatabaseAccessCode('');
 										const tested = await call('search_tasks_test_databases', { request: { projectId } });
 										setDatabaseStatus(Object.fromEntries((tested?.results || []).map((row) => [row.id, row])));
-										setDatabaseMessage('实验室授权状态已刷新');
+										setDatabaseMessage(synced?.cloud?.status === 'authorized' ? '实验室授权已生效' : '实验室授权状态已刷新');
 									} catch (error) { setDatabaseMessage(error.message); }
 									finally { setDatabaseSyncing(false); }
-								} }, databaseSyncing ? '同步中…' : '刷新授权')) : null,
+								} }, databaseSyncing ? '同步中…' : (databaseCloud.status === 'access-code-required' ? '验证授权' : '刷新授权'))) : null,
 							[['scopus', 'Scopus / Elsevier'], ['wos', 'Web of Science'], ['openalex', 'OpenAlex'], ['semanticscholar', 'Semantic Scholar'], ['core', 'CORE'], ['pubmed', 'PubMed'], ['crossref', 'Crossref', true], ['arxiv', 'arXiv', true]].map(([id, name, keyless]) => h(DatabaseRow, {
 								key: id, id, name, keyless, value: databaseKeys[id] || '', status: databaseStatus[id], cloudAuthorized: databaseCloudAuthorized.includes(id), call, projectId,
 								onChange: (event) => setDatabaseKeys((previous) => ({ ...previous, [id]: event.target.value })),

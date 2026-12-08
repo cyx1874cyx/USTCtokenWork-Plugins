@@ -160,6 +160,11 @@ class Config:
         self.oidc_issuer = _clean(raw.get("oidcIssuer")) or DEFAULT_OIDC_ISSUER
         self.oidc_jwks_uri = _clean(raw.get("oidcJwksUri")) or (self.oidc_issuer.rstrip("/") + "/jwks")
         self.allow_match_token_for_db_keys = bool(raw.get("allowMatchTokenForDatabaseKeys", False))
+        self.database_keys_access_code = str(raw.get("databaseKeysAccessCode") or "")
+        if self.database_keys_access_code and len(self.database_keys_access_code) < 16:
+            raise ConfigError("databaseKeysAccessCode 至少 16 个字符")
+        if self.allow_match_token_for_db_keys and not (self.database_keys_access_code or self.static_token):
+            raise ConfigError("开启 allowMatchTokenForDatabaseKeys 时必须配置 databaseKeysAccessCode 或 staticToken")
         raw_aud = raw.get("oidcAudience")
         if isinstance(raw_aud, str):
             self.oidc_audiences = [_clean(raw_aud)] if _clean(raw_aud) else []
@@ -734,6 +739,10 @@ class Service:
     def matches_static_token(self, token):
         return bool(self.config.static_token) and hmac.compare_digest(str(token), self.config.static_token)
 
+    def matches_db_keys_access_code(self, code):
+        expected = self.config.database_keys_access_code or self.config.static_token
+        return bool(expected) and bool(code) and hmac.compare_digest(str(code), expected)
+
     def match(self, identity):
         member, field = self.allowlist.match(identity)
         if member is None:
@@ -855,7 +864,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self._common_headers()
         self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Lab-User-Name")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Lab-User-Name, X-Lab-Access-Code")
         self.send_header("Access-Control-Max-Age", "600")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -995,6 +1004,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.log_message("database-keys ok mode=oidc field=%s count=%d", field, len(result["keys"]))
                 return
         if allow_match:
+            access_code = self.headers.get("X-Lab-Access-Code", "").strip()
+            if not self.service.matches_db_keys_access_code(access_code):
+                self._error(401, "未授权：需要有效的实验室授权码（X-Lab-Access-Code）")
+                return
             payload = self._authorize_member(request)
             if payload is None:
                 return

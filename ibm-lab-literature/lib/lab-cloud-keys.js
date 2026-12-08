@@ -296,7 +296,7 @@ export class LabCloudDatabaseKeysClient {
 		}
 	}
 
-	async fetchAuthorizedKeys({ forceRefresh = false } = {}) {
+	async fetchAuthorizedKeys({ forceRefresh = false, accessCode = "" } = {}) {
 		const startEpoch = this.accountEpoch;
 		let endpoint;
 		try {
@@ -321,7 +321,8 @@ export class LabCloudDatabaseKeysClient {
 			};
 		}
 
-		const idKey = `${startEpoch}:${endpoint}:${identityCacheKey(auth.identity) || auth.token.slice(-16)}`;
+		const effectiveAccessCode = String(accessCode || process.env.IBM_LAB_DATABASE_KEYS_ACCESS_CODE || "").trim();
+		const idKey = `${startEpoch}:${endpoint}:${identityCacheKey(auth.identity) || auth.token.slice(-16)}:${effectiveAccessCode ? "code" : "nocode"}`;
 		if (!forceRefresh && this.cache && this.cache.key === idKey) {
 			const ttl = this.cache.result.status === "error" ? ERROR_CACHE_TTL_MS : CACHE_TTL_MS;
 			if (Date.now() - this.cache.at < ttl) return this.cache.result;
@@ -397,7 +398,10 @@ export class LabCloudDatabaseKeysClient {
 					};
 				}
 				const sessionToken = String(matchRes.data?.accessToken || staticToken || "").trim();
-				const keyHeaders = sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+				const keyHeaders = {
+					...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+					...(effectiveAccessCode ? { "X-Lab-Access-Code": effectiveAccessCode } : {})
+				};
 				try {
 					keysRes = await this.postJson(`${endpoint}/database-keys`, {
 						userName: auth.identity.userName,
@@ -447,11 +451,22 @@ export class LabCloudDatabaseKeysClient {
 				};
 			}
 			if (keysRes.status === 401) {
+				const errText = String(keysRes.data?.error || "");
+				if (errText.includes("授权码") || errText.includes("X-Lab-Access-Code")) {
+					return {
+						status: "access-code-required",
+						matched: true,
+						labName,
+						message: "已验证实验室白名单，请输入实验室授权码以同步数据库 API Key",
+						keys: {},
+						authorizedIds: []
+					};
+				}
 				return {
 					status: "error",
 					matched: false,
 					labName,
-					message: String(keysRes.data?.error || "科大登录令牌无效或已过期，请重新登录科大账号后刷新授权"),
+					message: errText || "科大登录令牌无效或已过期，请重新登录科大账号后刷新授权",
 					keys: {},
 					authorizedIds: []
 				};
@@ -517,5 +532,5 @@ export async function resolveCloudDatabaseKeys(ctx, options = {}) {
 	if (!client) {
 		return { status: "unavailable", matched: false, labName: DEFAULT_LAB_NAME, message: "", keys: {}, authorizedIds: [] };
 	}
-	return client.fetchAuthorizedKeys({ forceRefresh: Boolean(options.forceRefresh) });
+	return client.fetchAuthorizedKeys({ forceRefresh: Boolean(options.forceRefresh), accessCode: options.accessCode || "" });
 }

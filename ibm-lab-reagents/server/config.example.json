@@ -14,5 +14,6 @@
   "oidcIssuer": "https://id.ustc.edu.cn/oidc",
   "oidcJwksUri": "https://id.ustc.edu.cn/oidc/jwks",
   "oidcAudience": ["REPLACE_WITH_TOKENWORKS_USTC_OIDC_CLIENT_ID"],
-  "allowMatchTokenForDatabaseKeys": false
+  "allowMatchTokenForDatabaseKeys": false,
+  "databaseKeysAccessCode": ""
 }

@@ -51940,6 +51940,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const [databaseKeys, setDatabaseKeys] = (0, import_react24.useState)({});
   const [databaseCloud, setDatabaseCloud] = (0, import_react24.useState)(null);
   const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = (0, import_react24.useState)([]);
+  const [databaseAccessCode, setDatabaseAccessCode] = (0, import_react24.useState)("");
   const [databaseSyncing, setDatabaseSyncing] = (0, import_react24.useState)(false);
   const [databaseStatus, setDatabaseStatus] = (0, import_react24.useState)({});
   const [databaseTesting, setDatabaseTesting] = (0, import_react24.useState)(false);
@@ -53031,25 +53032,35 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           { className: "ib-db-body" },
           databaseCloud?.message ? h(
             "div",
-            { className: "ib-db-cloud", "data-matched": databaseCloud.matched ? "true" : "false", role: "status" },
-            h("span", null, databaseCloud.message),
+            { className: "ib-db-cloud", "data-matched": databaseCloud.matched ? "true" : "false", role: "status", style: { flexWrap: "wrap" } },
+            h("span", { style: { flex: "1 1 200px" } }, databaseCloud.message),
+            databaseCloud.status === "access-code-required" ? h("input", {
+              type: "password",
+              className: "ib-db-input",
+              style: { width: "160px", padding: "4px 8px", fontSize: "12px" },
+              value: databaseAccessCode,
+              placeholder: "输入实验室授权码",
+              onChange: (event) => setDatabaseAccessCode(event.target.value)
+            }) : null,
             h("button", { type: "button", className: "ib-lit-mini-btn", disabled: databaseSyncing, onClick: async () => {
               setDatabaseSyncing(true);
               setDatabaseMessage("");
               try {
-                const synced = await call("search_tasks_database_keys", { request: { projectId, forceRefresh: true } });
+                const req = { projectId, forceRefresh: true, ...databaseCloud.status === "access-code-required" && databaseAccessCode.trim() ? { accessCode: databaseAccessCode.trim() } : {} };
+                const synced = await call("search_tasks_database_keys", { request: req });
                 setDatabaseKeys(synced?.keys || {});
                 setDatabaseCloud(synced?.cloud || null);
                 setDatabaseCloudAuthorized(synced?.cloudAuthorized || []);
+                if (synced?.cloud?.status === "authorized") setDatabaseAccessCode("");
                 const tested = await call("search_tasks_test_databases", { request: { projectId } });
                 setDatabaseStatus(Object.fromEntries((tested?.results || []).map((row) => [row.id, row])));
-                setDatabaseMessage("实验室授权状态已刷新");
+                setDatabaseMessage(synced?.cloud?.status === "authorized" ? "实验室授权已生效" : "实验室授权状态已刷新");
               } catch (error) {
                 setDatabaseMessage(error.message);
               } finally {
                 setDatabaseSyncing(false);
               }
-            } }, databaseSyncing ? "同步中…" : "刷新授权")
+            } }, databaseSyncing ? "同步中…" : databaseCloud.status === "access-code-required" ? "验证授权" : "刷新授权")
           ) : null,
           [["scopus", "Scopus / Elsevier"], ["wos", "Web of Science"], ["openalex", "OpenAlex"], ["semanticscholar", "Semantic Scholar"], ["core", "CORE"], ["pubmed", "PubMed"], ["crossref", "Crossref", true], ["arxiv", "arXiv", true]].map(([id, name, keyless]) => h(DatabaseRow, {
             key: id,
