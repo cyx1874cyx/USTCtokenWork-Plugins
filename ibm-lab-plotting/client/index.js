@@ -23558,7 +23558,9 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     const target = projectId;
     setError("");
     try {
-      await call("characterization_remove", { request: { taskId: id, projectId, kind: "plot" } });
+      const isPlotRecord = rows.some((item) => item.id === id);
+      if (isPlotRecord) await call("plot_records_remove", { request: { id, projectId } });
+      else await call("characterization_remove", { request: { taskId: id, projectId, kind: "plot" } });
       if (projectRef.current !== target) return;
       setRows((old) => old.filter((item) => item.id !== id));
       setLegacy((old) => old.filter((item) => item.id !== id));

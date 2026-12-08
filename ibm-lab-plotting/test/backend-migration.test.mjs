@@ -270,3 +270,27 @@ test("plotRecommend 首次导入启用 autoHeader 并同步识别到的表头行
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("LabPlotRecordsService.remove 校验课题归属并安全删除条目", async () => {
+	const { LabPlotRecordsService } = await import("../lib/plot-records.js");
+	const records = new Map([["plot-del-1", { id: "plot-del-1", projectId: "proj-a", topic: "demo" }]]);
+	const deleted = [];
+	const service = Object.create(LabPlotRecordsService.prototype);
+	service.plotStarting = new Set();
+	service.plotJobs = new Map();
+	service.plotPreviews = new Map();
+	service.plotPreviewCache = new Map([["proj-a:plot-del-1:v1", {}]]);
+	service.plotProgressState = new Map([["plot-del-1", {}]]);
+	service.table = {
+		get: (id) => records.get(id),
+		delete: async (id) => { records.delete(id); deleted.push(id); }
+	};
+
+	await assert.rejects(() => service.remove("plot-del-1", "proj-b"), /不属于当前课题/);
+	assert.equal(records.has("plot-del-1"), true);
+
+	assert.equal(await service.remove("plot-del-1", "proj-a"), true);
+	assert.deepEqual(deleted, ["plot-del-1"]);
+	assert.equal(service.plotPreviewCache.size, 0);
+	assert.equal(service.plotProgressState.size, 0);
+});

@@ -76,11 +76,15 @@ export class LabPlotRecordsService extends Service {
 		await this.table.put(id, row);
 		return this.table.get(id);
 	}
-	async remove(id) {
+	async remove(id, projectId) {
 		if(this.plotStarting.has(id))throw Error('绘图条目正在处理，请等待完成后移除');
 		if(this.plotJobs.has(id))throw Error('绘图条目正在处理，请等待完成后移除');
 		if(this.plotPreviews.get(id)?.job)throw Error('绘图预览正在更新，请等待完成后移除');
-		if (this.table.get(id) === undefined) throw new Error(`plot record '${id}' not found`);
+		const existing = this.table.get(id);
+		if (existing === undefined) throw new Error(`plot record '${id}' not found`);
+		if (projectId !== undefined && existing.projectId && existing.projectId !== projectId) {
+			throw new Error('绘图条目不属于当前课题');
+		}
 		await this.table.delete(id);
 		this.plotPreviews.delete(id);this.plotProgressState?.delete(id);
 		for(const key of this.plotPreviewCache.keys())if(key.split(':')[1]===id)this.plotPreviewCache.delete(key);
