@@ -155,3 +155,34 @@ test("样式文件与母插件完全一致", () => {
 		normalize(source("../dsh-lab-agent/client/src/plotting.css.js"))
 	);
 });
+
+test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，忽略已连通时的捆绑 Python 提示", async () => {
+	const { summarizeOriginDiagnostics } = await import("../client/src/plot-startup-diagnostics.js");
+	const healthy = summarizeOriginDiagnostics({ connected: true }, { status: "ready", origin: { product: "2025b" }, bridge: { state: "ready" }, issues: [], suggestions: [] });
+	assert.equal(healthy.hasProblem, false);
+	assert.equal(healthy.label, "Origin 已连接");
+	assert.equal(healthy.productLine, "Origin 2025b · MCP 已连接");
+
+	const bundledHintOnly = summarizeOriginDiagnostics(
+		{ connected: true },
+		{
+			status: "degraded",
+			bridge: { state: "ready" },
+			python: { originMcp: true },
+			issues: [{ code: "origin_mcp_missing_bundled", message: "bundled missing" }],
+			suggestions: ["ignore"]
+		}
+	);
+	assert.equal(bundledHintOnly.hasProblem, false);
+	assert.equal(bundledHintOnly.label, "Origin 已连接");
+	assert.deepEqual(bundledHintOnly.issues, []);
+
+	const disconnected = summarizeOriginDiagnostics({ connected: false, error: "refused" }, null);
+	assert.equal(disconnected.hasProblem, true);
+	assert.equal(disconnected.label, "Origin 未连接");
+	assert.equal(disconnected.tone, "danger");
+
+	const busy = summarizeOriginDiagnostics({ connected: false, busy: true }, null);
+	assert.equal(busy.hasProblem, false);
+	assert.equal(busy.label, "Origin 忙碌，等待响应");
+});

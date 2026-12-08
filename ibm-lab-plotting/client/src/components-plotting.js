@@ -5,7 +5,7 @@ import {chartCatalog,plotSpecSchema,materializeNumericAxes,validatePlotSelection
 import {BufferedEditorProperties} from './plot-editor-controls.js';
 import {LivePlotPreview} from './plot-live-preview.js';
 import {PlotStageProgress} from './plot-progress-view.js';
-import {PlottingStartupCheck} from './plot-startup-diagnostics.js';
+import {loadPlotStartupDiagnostics,summarizeOriginDiagnostics} from './plot-startup-diagnostics.js';
 import {NativeSceneOverlay} from './plot-native-scene.js';
 import {ImageEntryEditor,imageArtifact} from './plot-image-editor.js';
 import {LayoutPicker,LayoutEditor,layoutArtifact} from './plot-layout-editor.js';
@@ -35,28 +35,61 @@ export function ChartGlyph({kind}){
 }
 
 export function OriginConnection({projectId,call,guideTarget=null}){
- const [status,setStatus]=useState(null),[checking,setChecking]=useState(false),[details,setDetails]=useState(false),probe=useRef(null);
+ const [status,setStatus]=useState(null),[diag,setDiag]=useState(null),[checking,setChecking]=useState(false),[details,setDetails]=useState(false);
+ const probe=useRef(null),wrapRef=useRef(null),autoOpenedRef=useRef(false);
  useEffect(()=>{
   let alive=true,timer,pending=false;
+  const checkDiag=async(force=false)=>{
+   try{
+    const report=await loadPlotStartupDiagnostics({call,projectId,trigger:force?'retry':'startup',useCache:!force});
+    if(alive)setDiag(report);
+   }catch{}
+  };
   const check=async(force=false)=>{
    if(pending)return;pending=true;if(alive)setChecking(true);
-   try{const result=await call('plot_origin_connection',{request:{projectId,force}});if(alive)setStatus(typeof result.connected==='boolean'||result.busy?result:{connected:false,error:'连接诊断未返回状态'});}
-   catch(error){if(alive)setStatus({connected:false,error:error.message,checkedAt:new Date().toISOString()});}
+   try{
+    const result=await call('plot_origin_connection',{request:{projectId,force}});
+    if(alive)setStatus(typeof result.connected==='boolean'||result.busy?result:{connected:false,error:'连接诊断未返回状态'});
+    if(force)await checkDiag(true);
+   }
+   catch(error){if(alive)setStatus({connected:false,error:error.message,checkedAt:new Date().toISOString()});if(force)await checkDiag(true);}
    finally{pending=false;if(alive)setChecking(false);}
   };
-  probe.current=check;setStatus(null);
+  probe.current=check;setStatus(null);setDiag(null);autoOpenedRef.current=false;setDetails(false);
+  void checkDiag(false);
   const poll=async()=>{if(document.visibilityState!=='hidden')await check();if(alive)timer=setTimeout(poll,5000);};void poll();
   return()=>{alive=false;clearTimeout(timer);if(probe.current===check)probe.current=null;};
  },[projectId,call]);
- const label=!status?'检查中':status.connected?'已连接':status.busy?'忙碌，等待响应':'未连接';
- return h('div',{className:'ib-plot-origin-connection','data-connected':status?.connected,'data-plot-guide':guideTarget||undefined,'aria-label':'Origin 连接状态'},
-  button('Origin '+label,()=>setDetails(v=>!v),false,false,{'aria-expanded':details,title:'Origin 连接诊断，每 5 秒检查'}),
-  details?h('div',{className:'ib-plot-origin-details',role:'status'},h('b',null,'Origin 连接诊断'),
-   h('p',null,'连接：'+label+(status?.bridgeVersion?' · 桥接 '+status.bridgeVersion:'')),
+ const summary=summarizeOriginDiagnostics(status,diag);
+ useEffect(()=>{
+  if(summary.hasProblem){
+   if(!autoOpenedRef.current){autoOpenedRef.current=true;setDetails(true);}
+  }else if(status?.connected===true||summary.effectiveStatus==='ready'){
+   autoOpenedRef.current=false;setDetails(false);
+  }
+ },[summary.hasProblem,status?.connected,summary.effectiveStatus]);
+ useEffect(()=>{
+  if(!details)return;
+  const onDown=event=>{if(wrapRef.current&&!wrapRef.current.contains(event.target))setDetails(false);};
+  const onKey=event=>{if(event.key==='Escape')setDetails(false);};
+  document.addEventListener('mousedown',onDown);
+  document.addEventListener('keydown',onKey);
+  return()=>{document.removeEventListener('mousedown',onDown);document.removeEventListener('keydown',onKey);};
+ },[details]);
+ const connLabel=!status?'检查中':status.connected?'已连接':status.busy?'忙碌，等待响应':'未连接';
+ return h('div',{ref:wrapRef,className:'ib-plot-origin-connection','data-connected':status?.connected,'data-tone':summary.tone,'data-plot-guide':guideTarget||undefined,'aria-label':'Origin 连接状态'},
+  button(summary.label,()=>setDetails(v=>!v),false,false,{'aria-expanded':details,title:summary.summary||'Origin 连接诊断，每 5 秒检查'}),
+  details?h('div',{className:'ib-plot-origin-details',role:'dialog','aria-label':'Origin 连接诊断'},
+   h('div',{className:'ib-plot-origin-head'},h('b',null,'Origin 连接诊断'),h('button',{type:'button',className:'ib-plot-origin-close','aria-label':'关闭',onClick:()=>setDetails(false)},'×')),
+   h('p',null,'连接：'+connLabel+(status?.bridgeVersion?' · 桥接 '+status.bridgeVersion:'')),
+   summary.productLine?h('p',null,'环境：'+summary.productLine):null,
    status?.checkedAt?h('p',null,'检查时间：'+new Date(status.checkedAt).toLocaleTimeString()+' · 响应 '+status.latencyMs+' ms'):null,
    status?.busy?h('p',null,'绘图任务正在执行，响应可能延后。'):null,
    status?.error?h('p',{className:'ib-error'},status.error):null,
-   status?.connected===false?h('p',null,'请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。'):null,
+   summary.hasProblem&&summary.summary?h('p',null,summary.summary):null,
+   summary.issues.length?h('ul',{className:'ib-plot-origin-suggestions'},summary.issues.slice(0,4).map((item,i)=>h('li',{key:item?.code||i},item?.message||String(item)))):null,
+   summary.suggestions.length?h('ul',{className:'ib-plot-origin-suggestions'},summary.suggestions.slice(0,4).map((text,i)=>h('li',{key:`s-${i}`},text))):null,
+   !summary.suggestions.length&&status?.connected===false?h('p',null,'请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。'):null,
    button(checking?'检查中…':'立即检查',()=>void probe.current?.(true),checking)):null);
 }
 
@@ -153,7 +186,6 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
   onDragLeave:e=>{if(!hasFiles(e)&&!drag)return;e.preventDefault();e.stopPropagation();if(--depth.current<=0){depth.current=0;setDrag(false);}},
   onDrop:e=>{if(!hasFiles(e))return;e.preventDefault();e.stopPropagation();depth.current=0;setDrag(false);void upload(Array.from(e.dataTransfer.files||[]));}},
   headerTarget?createPortal(actions,headerTarget):h('div',{className:'ib-plot-toolbar'},h('div',null,h('h2',null,'科研绘图'),h('p',null,'导入数据生成 Origin 图，或拖入图片进行裁剪、旋转与归档。')),actions),
-  h(PlottingStartupCheck,{call,projectId,guideTarget:'panel-startup'}),
   error?h('div',{className:'ib-error',role:'alert'},error):null,notice?h('p',{className:'ib-plot-notice',role:'status'},notice):null,
   h('input',{ref:fileInput,type:'file',hidden:true,multiple:true,accept:'.csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif',onChange:e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(files.length)void upload(files);}}),
   loading?h('p',{className:'ib-muted'},'正在读取绘图条目…'):!list.length?h('button',{className:'ib-plot-empty','data-plot-guide':'panel-empty',onClick:()=>setNewPlot(true)},h(ChartGlyph,{kind:'line_symbol'}),h('b',null,'创建第一张科研图'),h('span',null,'拖入 CSV / Excel 或图片，也可点击选择文件')):
