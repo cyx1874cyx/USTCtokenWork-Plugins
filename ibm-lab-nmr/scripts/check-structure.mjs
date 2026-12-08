@@ -243,8 +243,8 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 		["src/task-schema.js", "journalData", "任务 schema 必须登记期刊格式峰表"],
 		["lib/journal.js", "journalDataFromSimulation", "期刊导出层必须支持模拟峰表"],
 		["src/journal/format.js", "formatJournalDataset", "期刊格式化必须支持整个数据集"],
-		["scripts/fetch-mnova-mcp.mjs", "e015c3424e7165dc9aa518d63d8195f643f4f169", "mnova-mcp 必须锁定 0.3.1 的 commit"],
-		["scripts/fetch-mnova-mcp.mjs", '"0.3.1"', "mnova-mcp 版本必须为 0.3.1"]
+		["scripts/fetch-mnova-mcp.mjs", "553de9ae1cae1c8a363d08e795061b5a5177cb98", "mnova-mcp 必须锁定 0.3.2 的 commit"],
+		["scripts/fetch-mnova-mcp.mjs", '"0.3.2"', "mnova-mcp 版本必须为 0.3.2"]
 	];
 	for (const [relative, marker, message] of serviceChecks) {
 		const file = join(root, relative);
@@ -258,8 +258,8 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 	} else {
 		try {
 			const lock = JSON.parse(readFileSync(vendorLockPath, "utf8"));
-			if (lock.pinnedCommit !== "e015c3424e7165dc9aa518d63d8195f643f4f169") fail("vendor lock 的 commit 与固定版本不一致");
-			if (lock.version !== "0.3.1") fail("vendor lock 的版本必须是 0.3.1");
+			if (lock.pinnedCommit !== "553de9ae1cae1c8a363d08e795061b5a5177cb98") fail("vendor lock 的 commit 与固定版本不一致");
+			if (lock.version !== "0.3.2") fail("vendor lock 的版本必须是 0.3.2");
 		} catch (error) {
 			fail(`vendor/mnova-mcp.lock.json 无法解析：${error.message}`);
 		}
