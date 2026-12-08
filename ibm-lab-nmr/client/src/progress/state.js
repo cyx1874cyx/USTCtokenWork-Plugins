@@ -39,12 +39,16 @@ export function progressTone(entry) {
 }
 
 export function progressPercent(entry) {
+	if (entry?.state === "succeeded") return 100;
 	const value = Number(entry?.progress?.percent);
 	if (entry?.progress?.mode !== "determinate" || !Number.isFinite(value)) return undefined;
 	return Math.max(0, Math.min(100, value));
 }
 
 export function progressBarText(entry) {
+	if (entry?.state === "succeeded") return "100%";
+	if (entry?.state === "failed") return "已失败";
+	if (entry?.state === "cancelled") return "已取消";
 	const percent = progressPercent(entry);
 	if (percent !== undefined) return `${percent}%`;
 	const stage = entry?.stage;
