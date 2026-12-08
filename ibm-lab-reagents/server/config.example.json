@@ -12,5 +12,6 @@
   "inventoryFile": "data/inventory.csv",
   "databaseKeysFile": "database-keys.json",
   "oidcIssuer": "https://id.ustc.edu.cn/oidc",
-  "oidcJwksUri": "https://id.ustc.edu.cn/oidc/jwks"
+  "oidcJwksUri": "https://id.ustc.edu.cn/oidc/jwks",
+  "oidcAudience": ["REPLACE_WITH_TOKENWORKS_USTC_OIDC_CLIENT_ID"]
 }

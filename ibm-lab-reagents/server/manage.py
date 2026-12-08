@@ -83,6 +83,9 @@ def cmd_init(args):
         "allowlistFile": ALLOWLIST_NAME,
         "inventoryFile": "data/inventory.csv",
         "databaseKeysFile": DATABASE_KEYS_NAME,
+        "oidcIssuer": "https://id.ustc.edu.cn/oidc",
+        "oidcJwksUri": "https://id.ustc.edu.cn/oidc/jwks",
+        "oidcAudience": [],
     }
     write_json(path, config)
     allow = allowlist_path(directory)
@@ -225,6 +228,7 @@ def cmd_check(args):
     print("筛选字段：%s" % (", ".join(item["column"] for item in filters) or "无"))
     print("文件来源：%s" % (", ".join("%s(%d)" % (item["label"], item["count"]) for item in sources) or "无"))
     print("数据库 Key：%s" % (", ".join(sorted(db_keys.keys())) or "无"))
+    print("OIDC Audience：%s" % (", ".join(config.oidc_audiences) or "未配置（/database-keys 将拒绝访问）"))
 
 
 def main(argv=None):

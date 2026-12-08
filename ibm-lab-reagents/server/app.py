@@ -597,10 +597,20 @@ class OidcVerifier:
         nbf = payload.get("nbf")
         if nbf is not None and (not isinstance(nbf, (int, float)) or nbf > now + 60):
             return None
-        if self.audiences:
-            aud = payload.get("aud")
-            aud_list = [aud] if isinstance(aud, str) else (aud if isinstance(aud, list) else [])
-            if not any(item in self.audiences for item in aud_list):
+        if not self.audiences:
+            return None
+        aud = payload.get("aud")
+        if isinstance(aud, str):
+            aud_list = [aud]
+        elif isinstance(aud, list) and all(isinstance(item, str) for item in aud):
+            aud_list = aud
+        else:
+            return None
+        if not any(item in self.audiences for item in aud_list):
+            return None
+        if len(aud_list) > 1:
+            azp = payload.get("azp")
+            if not isinstance(azp, str) or azp not in self.audiences:
                 return None
         signing_input = (header_b64 + "." + payload_b64).encode("ascii")
         candidates = self._get_keys(header.get("kid"))
@@ -966,6 +976,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(200, result)
 
     def _handle_database_keys(self, request):
+        if not self.service.config.oidc_audiences:
+            self._error(503, "服务端尚未配置 oidcAudience，数据库 Key 自动授权未启用")
+            return
         token = self._bearer_token()
         verified = self.service.oidc.verify_id_token(token) if token else None
         if verified is None:

@@ -21,11 +21,11 @@ def write_json(path, data):
 
 
 class ServerHarness:
-    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv", jwks_fetcher=None):
+    def __init__(self, root, allowlist=None, inventory=None, static_token="", inventory_name="inventory.csv", jwks_fetcher=None, oidc_audience=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / "data").mkdir(exist_ok=True)
-        write_json(self.root / "config.json", {
+        cfg = {
             "labName": "测试库存",
             "bind": "127.0.0.1",
             "port": 0,
@@ -36,7 +36,10 @@ class ServerHarness:
             "rateLimitPerMinute": 1000,
             "allowlistFile": "allowlist.json",
             "inventoryFile": "data/" + inventory_name,
-        })
+        }
+        if oidc_audience is not None:
+            cfg["oidcAudience"] = oidc_audience
+        write_json(self.root / "config.json", cfg)
         write_json(self.root / "allowlist.json", {"members": allowlist or []})
         (self.root / "data" / inventory_name).write_text(
             inventory
@@ -478,6 +481,20 @@ class CloudApiTests(unittest.TestCase):
             sig = pow(int.from_bytes(em, "big"), d, n).to_bytes(k, "big")
             return header_b64 + "." + payload_b64 + "." + app._b64encode(sig)
 
+        # 未配置 oidcAudience 时必须 fail-closed 返回 503
+        unconfigured = ServerHarness(
+            Path(self.tmp.name) / "dbkeys-no-aud",
+            allowlist=[{"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang"}],
+            jwks_fetcher=lambda _uri: {"keys": [jwk]},
+        )
+        try:
+            now = int(time.time())
+            any_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "aud": "tokenworks-ustc", "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
+            status, _, _ = unconfigured.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + any_jwt})
+            self.assertEqual(status, 503)
+        finally:
+            unconfigured.close()
+
         harness = ServerHarness(
             Path(self.tmp.name) / "dbkeys",
             allowlist=[
@@ -485,6 +502,7 @@ class CloudApiTests(unittest.TestCase):
                 {"name": "李四", "email": "lisi@mail.ustc.edu.cn", "sub": "sub-li", "role": "member"},
             ],
             jwks_fetcher=lambda _uri: {"keys": [jwk]},
+            oidc_audience=["tokenworks-ustc"],
         )
         try:
             # 1. 未带令牌拒绝
@@ -497,13 +515,21 @@ class CloudApiTests(unittest.TestCase):
             status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + match["accessToken"]})
             self.assertEqual(status, 401)
 
-            # 3. 过期或篡改的 OIDC JWT 拒绝
+            # 3. 缺少 aud、错误 aud、过期或篡改的 OIDC JWT 全部拒绝
             now = int(time.time())
-            expired_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 600, "exp": now - 10})
+            missing_aud_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
+            status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + missing_aud_jwt})
+            self.assertEqual(status, 401)
+
+            wrong_aud_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "aud": "other-ustc-app", "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
+            status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + wrong_aud_jwt})
+            self.assertEqual(status, 401)
+
+            expired_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "aud": "tokenworks-ustc", "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 600, "exp": now - 10})
             status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + expired_jwt})
             self.assertEqual(status, 401)
 
-            valid_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
+            valid_jwt = sign_oidc({"iss": app.DEFAULT_OIDC_ISSUER, "aud": "tokenworks-ustc", "sub": "sub-zhang", "email": "zhangsan@mail.ustc.edu.cn", "iat": now - 10, "exp": now + 600})
             tampered_jwt = valid_jwt[:-4] + ("AAAA" if not valid_jwt.endswith("AAAA") else "BBBB")
             status, _, _ = harness.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + tampered_jwt})
             self.assertEqual(status, 401)
