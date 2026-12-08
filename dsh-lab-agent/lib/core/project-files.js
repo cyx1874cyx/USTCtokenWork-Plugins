@@ -16,7 +16,7 @@ const MAX_SIZE = 64 * 1024 * 1024;
 const schemas = {
  lab_tasks: Object.fromEntries(Object.entries(labTasksDomainSpec.tables).map(([key, value]) => [key, value.valueSchema])),
  lab_chemistry: { chemical_entities: chemicalEntitySchema, chemical_properties: chemicalPropertySchema, experiment_plans: experimentPlanSchema },
- lab_nmr: { nmr_datasets: nmrDatasetSchema },
+ lab_nmr: { nmr_datasets: nmrDatasetSchema, tasks: taskSchema },
  lab_synthesis: { synthesis_targets: synthesisTargetSchema, synthesis_routes: synthesisRouteSchema, synthesis_evidence: synthesisEvidenceSchema, synthesis_extraction_jobs: extractionJobSchema, synthesis_review_batches: synthesisReviewBatchSchema },
  lab_plot_records: { plot_records: plotRecordSchema },
  lab_characterization: { tasks: taskSchema },
@@ -267,13 +267,15 @@ export class ProjectFileStore {
   const ids = new Set();
   const rows = [];
   for (const [name, domain] of Object.entries(document.domains)) {
-   if (!Object.hasOwn(schemas, name) || domain.version !== 0 || !domain.tables || typeof domain.tables !== 'object') throw Error('不支持的项目数据域或版本');
+   const attachedSpec = this.domains.get(name)?.spec;
+   if ((!Object.hasOwn(schemas, name) && !attachedSpec) || domain.version !== 0 || !domain.tables || typeof domain.tables !== 'object') throw Error('不支持的项目数据域或版本');
    for (const [table, items] of Object.entries(domain.tables)) {
-    if (!Object.hasOwn(schemas[name], table) || localOnly(name, table) || !Array.isArray(items)) throw Error('工程文件包含未知的数据表');
+    const tableSchema = attachedSpec?.tables?.[table]?.valueSchema ?? (Object.hasOwn(schemas[name] ?? {}, table) ? schemas[name][table] : null);
+    if (!tableSchema || localOnly(name, table) || !Array.isArray(items)) throw Error('工程文件包含未知的数据表');
     const keys = new Set();
     domain.tables[table] = items.map(item => {
      if (!Array.isArray(item) || item.length !== 2 || typeof item[0] !== 'string' || keys.has(item[0])) throw Error('工程文件包含重复或无效的记录键');
-     keys.add(item[0]); const row = schemas[name][table].parse(item[1]);
+     keys.add(item[0]); const row = tableSchema.parse(item[1]);
      const keyMatches = name === 'lab_chemistry' && table === 'chemical_properties' ? item[0].startsWith(`${row.entityId}@${row.property}@`) : row.id === item[0];
      if (!keyMatches || row.projectId && row.projectId !== document.project.id) throw Error('工程文件包含其他课题的记录');
      if (row.projectId === document.project.id) ids.add(row.id);

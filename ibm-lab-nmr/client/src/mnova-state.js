@@ -79,6 +79,14 @@ export function mnovaDiagnosticMeta(state) {
 		return { label: "Mnova 已连接", tone: "ready", hasProblem: false };
 	}
 	if (phase === "partial") {
+		const issues = Array.isArray(state?.issues) ? state.issues : [];
+		const hasBridgeError = Boolean(state?.report?.bridge?.error);
+		const onlyKnownSyntheticLimitation = !hasBridgeError
+			&& state?.canUseMnova === true
+			&& (issues.length === 0 || issues.every((item) => item?.code === "synthetic-bridge-missing"));
+		if (onlyKnownSyntheticLimitation) {
+			return { label: "Mnova 已连接", tone: "ready", hasProblem: false };
+		}
 		return { label: "Mnova 部分可用", tone: "warn", hasProblem: true };
 	}
 	if (phase === "degraded") {

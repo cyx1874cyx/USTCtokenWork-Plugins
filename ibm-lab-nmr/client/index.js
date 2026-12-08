@@ -3028,6 +3028,12 @@ function mnovaDiagnosticMeta(state2) {
     return { label: "Mnova 已连接", tone: "ready", hasProblem: false };
   }
   if (phase === "partial") {
+    const issues = Array.isArray(state2?.issues) ? state2.issues : [];
+    const hasBridgeError = Boolean(state2?.report?.bridge?.error);
+    const onlyKnownSyntheticLimitation = !hasBridgeError && state2?.canUseMnova === true && (issues.length === 0 || issues.every((item) => item?.code === "synthetic-bridge-missing"));
+    if (onlyKnownSyntheticLimitation) {
+      return { label: "Mnova 已连接", tone: "ready", hasProblem: false };
+    }
     return { label: "Mnova 部分可用", tone: "warn", hasProblem: true };
   }
   if (phase === "degraded") {
