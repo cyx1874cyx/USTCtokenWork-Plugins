@@ -475,10 +475,10 @@ export class LabRemoteService extends TypertRemoteService {
  async characterization_retry(request) {return cleanJson(await this.nmrTaskService(request.taskId).retry(request.taskId,request.projectId));}
  async characterization_remove(request) {
   if(request.kind==='plot'){
+   const legacy=this.ctx.get('labCharacterization');
+   if(legacy?.table?.get(request.taskId)?.kind==='plot')return cleanJson({removed:await legacy.remove(request.taskId,request.projectId,'plot',request.deleteFiles,request.mode)});
    const plot=this.ctx.get('labPlotRecords');
    if(plot&&await plot.get(request.taskId))return cleanJson({removed:await plot.remove(request.taskId,request.projectId)});
-   const legacy=this.ctx.get('labCharacterization');
-   if(legacy)return cleanJson({removed:await legacy.remove(request.taskId,request.projectId,request.kind,request.deleteFiles,request.mode)});
    throw Error('绘图条目不存在或已删除');
   }
   return cleanJson({removed:await this.nmrTaskService(request.taskId).remove(request.taskId,request.projectId,request.kind,request.deleteFiles,request.mode)});
@@ -600,7 +600,16 @@ export class LabRemoteService extends TypertRemoteService {
   if(row?.workflow&&Object.keys(request.patch||{}).some(key=>!['topic','date','notes'].includes(key)))throw Error('绘图配置请通过画布编辑后保存');
   return cleanJson({record:await service.update(request.id,request.patch)});
  }
-	async plot_records_remove(request) { return cleanJson({ removed: await this.require("labPlotRecords").remove(request.id, request.projectId) }); }
+	async plot_records_remove(request) {
+		const plot = this.require("labPlotRecords");
+		const existing = await plot.get(request.id);
+		const projectId = request.projectId ?? existing?.projectId;
+		const legacy = this.ctx.get("labCharacterization");
+		if (legacy?.table?.get(request.id)?.kind === "plot") {
+			return cleanJson({ removed: await legacy.remove(request.id, projectId, "plot") });
+		}
+		return cleanJson({ removed: await plot.remove(request.id, request.projectId) });
+	}
 	async plot_origin_diagnostics(request) { return cleanJson(await this.require("labPlotRecords").plotOriginDiagnostics(request)); }
 	async plot_workspace_progress(request) { return cleanJson(await this.require("labPlotRecords").plotProgress(request)); }
 
