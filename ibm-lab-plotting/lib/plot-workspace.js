@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {mkdir,readFile,realpath,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {basename,dirname,extname,isAbsolute,join,relative} from 'node:path';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {z} from 'zod';
@@ -17,13 +18,6 @@ import {probeOriginInstallation,startOriginDiagnostics} from './origin-diagnosti
 
 const busy=new Set(['analyzing','recommending','generating','saving']);
 const digest=data=>createHash('sha256').update(data).digest('hex');
-const LAUNCH_ORIGIN_PS_B64=Buffer.from([
- '$exe = $env:IBM_ORIGIN_EXE',
- '$script = $env:IBM_ORIGIN_SCRIPT',
- '$dir = Split-Path -Parent $exe',
- '$arg = \'-rs run -pyf "\' + $script + \'";\'',
- 'Start-Process -FilePath $exe -ArgumentList $arg -WorkingDirectory $dir'
-].join('; '),'utf16le').toString('base64');
 const recommendationsSchema=z.object({recommendations:z.array(z.object({kind:z.enum(chartIds),reason:z.string().trim().min(2).max(600),xCol:z.number().int().nonnegative().nullish().transform(value=>value??undefined),yCols:z.array(z.number().int().nonnegative()).min(1).max(16)})).min(1).max(7)});
 
 export const plotWorkspaceMethods={
@@ -69,8 +63,8 @@ export const plotWorkspaceMethods={
   const workspace=await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
   return startOriginDiagnostics({workdir:workspace?.path||project?.workspacePath,trigger,expectedProducts:['2025b']});
  },
- /** 一键调用内置 origin-mcp 将 Start/Stop 桥接 App 安装到当前用户的 Origin Apps 目录；launch=true 时在主进程（脱离短生命周期 Job）通过 Start-Process 拉起 Origin 并启动桥接监听。 */
- async plotInstallOriginBridge({projectId,force=true,launch=false,probeOrigin=probeOriginInstallation,spawnOrigin=spawn,exists=existsSync,pollAttempts=12,pollIntervalMs=1500}={}){
+ /** 一键调用内置 origin-mcp 将 Start/Stop 桥接 App 安装到当前用户的 Origin Apps 目录；launch=true 时直接拉起 Origin64.exe 并通过 .ogs 脚本启动桥接监听（不经过 PowerShell/cmd，避免杀软误报与短生命周期 Job 杀进程）。 */
+ async plotInstallOriginBridge({projectId,force=true,launch=false,probeOrigin=probeOriginInstallation,spawnOrigin=spawn,exists=existsSync,writeLauncher=writeFile,launcherDir=tmpdir(),pollAttempts=12,pollIntervalMs=1500}={}){
   this.ctx.ibmCore.requireProject(projectId);
   const runtime=this.ctx.get('ibmRuntime');
   if(!runtime)throw Error('科学运行环境尚未就绪');
@@ -98,12 +92,20 @@ export const plotWorkspaceMethods={
   if(!result?.appsDir||!exists(startScript)||/[";\r\n]/.test(startScript)){
    throw Error('未找到有效的 Origin MCP Bridge 启动脚本');
   }
-  const child=spawnOrigin('powershell.exe',['-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand',LAUNCH_ORIGIN_PS_B64],{
-   detached:true,
-   stdio:'ignore',
-   windowsHide:true,
-   env:{...process.env,IBM_ORIGIN_EXE:origin.executable,IBM_ORIGIN_SCRIPT:startScript}
-  });
+  // Origin 的 -rs 参数不剥离外层双引号；若参数含空格，Node.js libuv 会自动套双引号导致解析失败。
+  // 写入临时 .ogs 文件并传无空格的 run.section(<ogs>,Main);（若临时目录本身含空格则退回 windowsVerbatimArguments）。
+  const ogsPath=join(String(launcherDir||tmpdir()),'ibm_origin_start.ogs');
+  const useOgs=!/[\s,";\r\n]/.test(ogsPath);
+  let launchArgs;
+  let spawnOpts={cwd:dirname(origin.executable),detached:true,stdio:'ignore',windowsHide:false};
+  if(useOgs){
+   await writeLauncher(ogsPath,`[Main]\r\nrun -pyf "${startScript}";\r\n`,'utf8');
+   launchArgs=['-rs',`run.section(${ogsPath},Main);`];
+  }else{
+   launchArgs=['-rs','run','-pyf',`"${startScript}";`];
+   spawnOpts={...spawnOpts,windowsVerbatimArguments:true};
+  }
+  const child=spawnOrigin(origin.executable,launchArgs,spawnOpts);
   child?.on?.('error',()=>{});
   child?.unref?.();
 
