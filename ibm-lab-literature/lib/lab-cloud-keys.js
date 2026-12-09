@@ -140,6 +140,7 @@ export class LabCloudDatabaseKeysClient {
 		this.userinfoCache = null;
 		this.accountEpoch = 0;
 		this.inflight = null;
+		this.authInflight = null;
 
 		if (typeof ctx?.on === "function") {
 			const off = ctx.on("oidc/accounts-changed", (event) => {
@@ -147,6 +148,8 @@ export class LabCloudDatabaseKeysClient {
 					this.accountEpoch += 1;
 					this.userinfoCache = null;
 					this.cache = null;
+					this.inflight = null;
+					this.authInflight = null;
 				}
 			});
 			if (typeof off === "function" && typeof ctx?.effect === "function") {
@@ -177,6 +180,21 @@ export class LabCloudDatabaseKeysClient {
 	}
 
 	async resolveCurrentAuth(depth = 0) {
+		if (depth === 0 && this.authInflight && this.authInflight.epoch === this.accountEpoch) {
+			return this.authInflight.promise;
+		}
+		const startEpoch = this.accountEpoch;
+		const promise = this._resolveCurrentAuthOnce(depth, startEpoch);
+		if (depth === 0) {
+			this.authInflight = { epoch: startEpoch, promise };
+			promise.finally(() => {
+				if (this.authInflight?.promise === promise) this.authInflight = null;
+			});
+		}
+		return promise;
+	}
+
+	async _resolveCurrentAuthOnce(depth, startEpoch) {
 		if (this.resolveIdentityOverride) {
 			const override = await this.resolveIdentityOverride();
 			if (typeof override === "string" && override.trim()) {
@@ -192,7 +210,6 @@ export class LabCloudDatabaseKeysClient {
 		const accounts = this.ctx?.get?.("oidcAccounts");
 		if (!accounts || typeof accounts.status !== "function") return null;
 
-		const startEpoch = this.accountEpoch;
 		let status;
 		try {
 			const res = await accounts.status(USTC_PROFILE_ID);
@@ -308,30 +325,36 @@ export class LabCloudDatabaseKeysClient {
 			return { status: "disabled", matched: false, labName: DEFAULT_LAB_NAME, message: "未配置云端授权服务", keys: {}, authorizedIds: [] };
 		}
 
-		const auth = await this.resolveCurrentAuth();
-		if (!auth || (!auth.token && !auth.identity)) {
-			this.cache = null;
-			return {
-				status: "unauthenticated",
-				matched: false,
-				labName: DEFAULT_LAB_NAME,
-				message: "登录科大账号后，实验室白名单成员将自动获得数据库 API Key 授权",
-				keys: {},
-				authorizedIds: []
-			};
-		}
-
 		const effectiveAccessCode = String(accessCode || process.env.IBM_LAB_DATABASE_KEYS_ACCESS_CODE || "").trim();
-		const idKey = `${startEpoch}:${endpoint}:${identityCacheKey(auth.identity) || auth.token.slice(-16)}:${effectiveAccessCode ? "code" : "nocode"}`;
-		if (!forceRefresh && this.cache && this.cache.key === idKey) {
+		const requestKey = `${startEpoch}:${endpoint}:${effectiveAccessCode ? "code" : "nocode"}`;
+		if (!forceRefresh && this.cache && this.cache.requestKey === requestKey) {
 			const ttl = this.cache.result.status === "error" ? ERROR_CACHE_TTL_MS : CACHE_TTL_MS;
 			if (Date.now() - this.cache.at < ttl) return this.cache.result;
 		}
-		if (!forceRefresh && this.inflight && this.inflight.key === idKey) {
+		if (!forceRefresh && this.inflight && this.inflight.requestKey === requestKey) {
 			return this.inflight.promise;
 		}
 
 		const run = (async () => {
+			const auth = await this.resolveCurrentAuth();
+			if (!auth || (!auth.token && !auth.identity)) {
+				if (this.accountEpoch === startEpoch) this.cache = null;
+				return {
+					status: "unauthenticated",
+					matched: false,
+					labName: DEFAULT_LAB_NAME,
+					message: "登录科大账号后，实验室白名单成员将自动获得数据库 API Key 授权",
+					keys: {},
+					authorizedIds: []
+				};
+			}
+
+			const idKey = `${requestKey}:${identityCacheKey(auth.identity) || auth.token.slice(-16)}`;
+			if (!forceRefresh && this.cache && this.cache.key === idKey) {
+				const ttl = this.cache.result.status === "error" ? ERROR_CACHE_TTL_MS : CACHE_TTL_MS;
+				if (Date.now() - this.cache.at < ttl) return this.cache.result;
+			}
+
 			let keysRes = null;
 			let labName = DEFAULT_LAB_NAME;
 
@@ -502,11 +525,11 @@ export class LabCloudDatabaseKeysClient {
 			};
 		})();
 
-		this.inflight = { key: idKey, promise: run };
+		this.inflight = { requestKey, promise: run };
 		try {
 			const result = await run;
-			if (this.accountEpoch === startEpoch) {
-				this.cache = { key: idKey, at: Date.now(), result };
+			if (this.accountEpoch === startEpoch && result.status !== "unauthenticated") {
+				this.cache = { requestKey, key: `${requestKey}:${identityCacheKey(this.userinfoCache?.identity)}`, at: Date.now(), result };
 			}
 			return result;
 		} finally {
@@ -519,10 +542,11 @@ const clientsByCtx = new WeakMap();
 
 export function getCloudKeysClient(ctx) {
 	if (!ctx || typeof ctx !== "object") return null;
-	let client = clientsByCtx.get(ctx);
+	const rootCtx = ctx.root && typeof ctx.root === "object" ? ctx.root : ctx;
+	let client = clientsByCtx.get(rootCtx);
 	if (!client) {
-		client = new LabCloudDatabaseKeysClient(ctx);
-		clientsByCtx.set(ctx, client);
+		client = new LabCloudDatabaseKeysClient(rootCtx);
+		clientsByCtx.set(rootCtx, client);
 	}
 	return client;
 }

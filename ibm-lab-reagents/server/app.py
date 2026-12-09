@@ -163,8 +163,6 @@ class Config:
         self.database_keys_access_code = str(raw.get("databaseKeysAccessCode") or "")
         if self.database_keys_access_code and len(self.database_keys_access_code) < 16:
             raise ConfigError("databaseKeysAccessCode 至少 16 个字符")
-        if self.allow_match_token_for_db_keys and not (self.database_keys_access_code or self.static_token):
-            raise ConfigError("开启 allowMatchTokenForDatabaseKeys 时必须配置 databaseKeysAccessCode 或 staticToken")
         raw_aud = raw.get("oidcAudience")
         if isinstance(raw_aud, str):
             self.oidc_audiences = [_clean(raw_aud)] if _clean(raw_aud) else []
@@ -1004,10 +1002,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.log_message("database-keys ok mode=oidc field=%s count=%d", field, len(result["keys"]))
                 return
         if allow_match:
-            access_code = self.headers.get("X-Lab-Access-Code", "").strip()
-            if not self.service.matches_db_keys_access_code(access_code):
-                self._error(401, "未授权：需要有效的实验室授权码（X-Lab-Access-Code）")
-                return
+            if self.service.config.database_keys_access_code:
+                access_code = self.headers.get("X-Lab-Access-Code", "").strip()
+                if not self.service.matches_db_keys_access_code(access_code):
+                    self._error(401, "未授权：需要有效的实验室授权码（X-Lab-Access-Code）")
+                    return
             payload = self._authorize_member(request)
             if payload is None:
                 return
