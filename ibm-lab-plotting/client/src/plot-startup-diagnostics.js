@@ -180,6 +180,9 @@ export function summarizeOriginDiagnostics(connectionStatus, startupReport) {
 		tone = 'loading';
 	}
 
+	const originInstalled = typeof startupReport?.origin?.installed === 'boolean'
+		? startupReport.origin.installed
+		: null;
 	const filteredSuggestions = (Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : [])
 		.filter((text) => !(hasUsablePython && /桌面端捆绑 Python 缺少 origin_mcp/.test(String(text))));
 
@@ -188,17 +191,20 @@ export function summarizeOriginDiagnostics(connectionStatus, startupReport) {
 		tone,
 		hasProblem,
 		effectiveStatus,
-		hideRawError: bridgeNotRunningOnly,
+		originInstalled,
+		hideRawError: bridgeNotRunningOnly || originInstalled === false,
 		summary: onlyBundledPythonHint
 			? 'Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）'
 			: staleBridgeOnly
 				? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ''}`
-				: bridgeNotRunningOnly
-					? '请打开 Origin，点击右侧 Apps 面板中的「Origin MCP Bridge Start」启动桥接。'
-					: (startupReport?.summary ?? ''),
+				: originInstalled === false
+					? '未检测到本机 Origin 安装，请先前往安装指引完成安装。'
+					: bridgeNotRunningOnly
+						? '检测到已安装 Origin，但桥接未启动。点击「一键修复并启动 Origin」自动打开并连接。'
+						: (startupReport?.summary ?? ''),
 		productLine: originLabel(startupReport),
-		issues: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly ? [] : nonBundledIssues,
-		suggestions: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly ? [] : filteredSuggestions
+		issues: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly || originInstalled === false ? [] : nonBundledIssues,
+		suggestions: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly || originInstalled === false ? [] : filteredSuggestions
 	};
 }
 

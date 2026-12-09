@@ -121,9 +121,11 @@ function MnovaDiagnosticButton({mnova}){
    mnova.issues.length?h('ul',{className:'ib-nmr-diag-issues'},mnova.issues.map(item=>h('li',{key:item.code,'data-severity':item.severity},item.message))):null,
    mnova.guidance.length?h('ol',{className:'ib-nmr-diag-guidance'},mnova.guidance.map((line,index)=>h('li',{key:index},line))):null,
    h('div',{className:'ib-nmr-diag-actions'},
-    h('button',{type:'button',className:'ib-btn',disabled:mnova.testing,onClick:()=>void mnova.testBridge()},mnova.testing?'测试中…':'测试桥接'),
+    mnova.report?.mnova?.installed===false
+     ? (guide.visible?h('button',{type:'button',className:'ib-btn','data-primary':'true',onClick:()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');}},'前往安装指引 ↗'):null)
+     : h('button',{type:'button',className:'ib-btn','data-primary':meta.hasProblem?'true':undefined,disabled:mnova.testing,onClick:()=>void mnova.testBridge()},mnova.testing?'修复检测中…':(meta.hasProblem?'一键修复检测':'测试桥接')),
     h('button',{type:'button',className:'ib-btn',disabled:mnova.loading,onClick:()=>void mnova.refresh()},mnova.loading?'检测中…':'重新检测'),
-    guide.visible?h('button',{type:'button',className:'ib-btn','data-primary':'true',onClick:()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');}},guide.label):null)):null);
+    mnova.report?.mnova?.installed!==false&&guide.visible?h('button',{type:'button',className:'ib-btn',onClick:()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');}},guide.label):null)):null);
 }
 
 export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChanged,nmrRows=[],headerTarget=null}){

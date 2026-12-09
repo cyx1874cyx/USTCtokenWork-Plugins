@@ -195,10 +195,28 @@ test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，
 		backendStoppedReport
 	);
 	assert.equal(bridgeStoppedOnly.hasProblem, true);
+	assert.equal(bridgeStoppedOnly.originInstalled, true);
 	assert.equal(bridgeStoppedOnly.hideRawError, true);
-	assert.match(bridgeStoppedOnly.summary, /Origin MCP Bridge Start/);
+	assert.match(bridgeStoppedOnly.summary, /一键修复并启动 Origin/);
 	assert.deepEqual(bridgeStoppedOnly.issues, []);
 	assert.deepEqual(bridgeStoppedOnly.suggestions, []);
+
+	const originMissing = summarizeOriginDiagnostics(
+		{ connected: false, error: "timed out" },
+		buildOriginDiagnosticReport({
+			trigger: "startup",
+			origin: { installed: false },
+			python: { available: true, originMcp: true, missingDependencies: [] },
+			bridge: { state: "not_running", address: "127.0.0.1:47631" },
+			workspace: { writable: true, path: "C:\\Users\\demo\\ws" }
+		})
+	);
+	assert.equal(originMissing.hasProblem, true);
+	assert.equal(originMissing.originInstalled, false);
+	assert.equal(originMissing.hideRawError, true);
+	assert.match(originMissing.summary, /前往安装指引/);
+	assert.deepEqual(originMissing.issues, []);
+	assert.deepEqual(originMissing.suggestions, []);
 
 	const busy = summarizeOriginDiagnostics({ connected: false, busy: true }, null);
 	assert.equal(busy.hasProblem, false);

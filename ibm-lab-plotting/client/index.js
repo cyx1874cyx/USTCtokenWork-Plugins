@@ -21192,17 +21192,19 @@ function summarizeOriginDiagnostics(connectionStatus, startupReport) {
     label2 = "Origin 未检查";
     tone = "loading";
   }
+  const originInstalled = typeof startupReport?.origin?.installed === "boolean" ? startupReport.origin.installed : null;
   const filteredSuggestions = (Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : []).filter((text) => !(hasUsablePython && /桌面端捆绑 Python 缺少 origin_mcp/.test(String(text))));
   return {
     label: label2,
     tone,
     hasProblem,
     effectiveStatus,
-    hideRawError: bridgeNotRunningOnly,
-    summary: onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : staleBridgeOnly ? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ""}` : bridgeNotRunningOnly ? "请打开 Origin，点击右侧 Apps 面板中的「Origin MCP Bridge Start」启动桥接。" : startupReport?.summary ?? "",
+    originInstalled,
+    hideRawError: bridgeNotRunningOnly || originInstalled === false,
+    summary: onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : staleBridgeOnly ? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ""}` : originInstalled === false ? "未检测到本机 Origin 安装，请先前往安装指引完成安装。" : bridgeNotRunningOnly ? "检测到已安装 Origin，但桥接未启动。点击「一键修复并启动 Origin」自动打开并连接。" : startupReport?.summary ?? "",
     productLine: originLabel(startupReport),
-    issues: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly ? [] : nonBundledIssues,
-    suggestions: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly ? [] : filteredSuggestions
+    issues: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly || originInstalled === false ? [] : nonBundledIssues,
+    suggestions: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly || originInstalled === false ? [] : filteredSuggestions
   };
 }
 function originGuideLink(summary, startupReport = null, overrides = {}) {
@@ -23406,15 +23408,20 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
     setInstalling(true);
     setInstallFeedback(null);
     try {
-      const res = await call("plot_origin_install_bridge", { request: { projectId: target, force: true } });
+      const res = await call("plot_origin_install_bridge", { request: { projectId: target, force: true, launch: true } });
       if (projectRef.current !== target) return;
-      const ver = res?.version ? ` ${res.version}` : "";
-      const dir = res?.appsDir || "Origin Apps 目录";
-      setInstallFeedback({ ok: true, text: `已自动安装 Origin MCP Bridge${ver} 到 ${dir}。请打开 Origin，在右侧 Apps 面板点击「Origin MCP Bridge Start」启动桥接，再点击「立即检查」。` });
+      if (res?.connected) {
+        const ver = res?.bridgeVersion ? `（桥接 ${res.bridgeVersion}）` : "";
+        setInstallFeedback({ ok: true, text: `Origin 已启动并连接成功${ver}。` });
+      } else if (res?.originInstalled === false) {
+        setInstallFeedback({ ok: false, text: "未检测到本机 Origin 安装，请先点击「前往安装指引」完成软件安装。" });
+      } else {
+        setInstallFeedback({ ok: true, text: "已自动修复桥接并拉起 Origin，如仍在启动中请稍候数秒后点击「立即检查」。" });
+      }
       void probe.current?.(true);
     } catch (error62) {
       if (projectRef.current !== target) return;
-      setInstallFeedback({ ok: false, text: "自动配置桥接失败：" + (error62?.message || String(error62)) });
+      setInstallFeedback({ ok: false, text: "自动修复启动失败：" + (error62?.message || String(error62)) });
     } finally {
       if (projectRef.current === target) setInstalling(false);
     }
@@ -23469,9 +23476,12 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       h(
         "div",
         { className: "ib-plot-origin-actions" },
+        summary.originInstalled === false ? guide.visible ? button4("前往安装指引 ↗", () => {
+          if (typeof openExternalUrl === "function") void openExternalUrl(guide.url);
+          else window.open(guide.url, "_blank", "noopener,noreferrer");
+        }, false, true) : null : !status?.connected ? button4(installing2 ? "正在启动 Origin…" : "一键修复并启动 Origin", () => void installBridge(), installing2 || checking, true) : null,
         button4(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking || installing2),
-        !status?.connected ? button4(installing2 ? "配置中…" : "一键配置桥接", () => void installBridge(), installing2 || checking, true) : null,
-        guide.visible ? button4(guide.label, () => {
+        summary.originInstalled !== false && guide.visible ? button4(guide.label, () => {
           if (typeof openExternalUrl === "function") void openExternalUrl(guide.url);
           else window.open(guide.url, "_blank", "noopener,noreferrer");
         }, false, false) : null
