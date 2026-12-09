@@ -318,9 +318,9 @@ test("plotInstallOriginBridge 调用 runtime install-bridge 并清空连接缓�
 	assert.deepEqual(calls, [{ projectId: "proj-1", action: "install-bridge", payload: { force: true } }]);
 });
 
-test("plotInstallOriginBridge(launch=true) 自动修复桥接、经 runtime ShellExecuteW 拉起 Origin 并轮询至连接就绪", async () => {
+test("plotInstallOriginBridge(launch=true) 自动修复桥接、脱离 Job 通过 Start-Process 拉起 Origin 并轮询至连接就绪", async () => {
 	const { plotWorkspaceMethods } = await import("../lib/plot-workspace.js");
-	const installPayloads = [];
+	const spawned = [];
 	let statusCalls = 0;
 	const host = {
 		...plotWorkspaceMethods,
@@ -328,11 +328,8 @@ test("plotInstallOriginBridge(launch=true) 自动修复桥接、经 runtime Shel
 		ctx: {
 			ibmCore: { requireProject: (id) => ({ id }) },
 			get: (name) => name === "ibmRuntime" ? {
-				async plot(_projectId, action, payload) {
-					if (action === "install-bridge") {
-						installPayloads.push(payload);
-						return { installed: true, launched: Boolean(payload?.launch), version: "0.1.4", appsDir: "C:\\Users\\demo\\Apps" };
-					}
+				async plot(_projectId, action) {
+					if (action === "install-bridge") return { installed: true, version: "0.1.4", appsDir: "C:\\Users\\demo\\Apps" };
 					if (action === "status") {
 						statusCalls += 1;
 						if (statusCalls < 3) throw new Error("timed out");
@@ -348,6 +345,11 @@ test("plotInstallOriginBridge(launch=true) 自动修复桥接、经 runtime Shel
 		force: true,
 		launch: true,
 		probeOrigin: async () => ({ installed: true, executable: "C:\\Program Files\\OriginLab\\Origin2025b\\Origin64.exe" }),
+		exists: (p) => p.endsWith("start_bridge.py"),
+		spawnOrigin: (exe, args, opts) => {
+			spawned.push({ exe, args, opts });
+			return { on() {}, unref() {} };
+		},
 		pollAttempts: 5,
 		pollIntervalMs: 50
 	});
@@ -355,21 +357,22 @@ test("plotInstallOriginBridge(launch=true) 自动修复桥接、经 runtime Shel
 	assert.equal(launched.connected, true);
 	assert.equal(launched.originInstalled, true);
 	assert.equal(launched.bridgeVersion, "0.1.4");
-	assert.deepEqual(installPayloads[0], {
-		force: true,
-		launch: true,
-		originExe: "C:\\Program Files\\OriginLab\\Origin2025b\\Origin64.exe"
-	});
+	assert.equal(spawned.length, 1);
+	assert.equal(spawned[0].exe, "powershell.exe");
+	assert.ok(spawned[0].args.includes("-EncodedCommand"));
+	assert.equal(spawned[0].opts.detached, true);
+	assert.equal(spawned[0].opts.env.IBM_ORIGIN_EXE, "C:\\Program Files\\OriginLab\\Origin2025b\\Origin64.exe");
+	assert.match(spawned[0].opts.env.IBM_ORIGIN_SCRIPT, /start_bridge\.py$/);
 
-	// 未安装 Origin 时不传 launch=true，直接返回 originInstalled=false
+	// 未安装 Origin 时不拉起进程，直接返回 originInstalled=false
 	statusCalls = 0;
 	const notInstalled = await host.plotInstallOriginBridge({
 		projectId: "proj-1",
 		force: true,
 		launch: true,
-		probeOrigin: async () => ({ installed: false, executable: null })
+		probeOrigin: async () => ({ installed: false, executable: null }),
+		spawnOrigin: () => { throw new Error("should not spawn"); }
 	});
 	assert.equal(notInstalled.launched, false);
 	assert.equal(notInstalled.originInstalled, false);
-	assert.deepEqual(installPayloads[1], { force: true });
 });
