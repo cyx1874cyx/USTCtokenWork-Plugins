@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { LabCloudDatabaseKeysClient } from "../lib/lab-cloud-keys.js";
+import { getCloudKeysClient, LabCloudDatabaseKeysClient } from "../lib/lab-cloud-keys.js";
 import {
 	getDatabaseKeys,
 	getDatabaseKeysPublic,
@@ -133,6 +133,52 @@ test("宿主未暴露 identityToken 时自动经 authorizedFetch UserInfo + /aut
 	assert.equal(res.matched, true);
 	assert.deepEqual(res.keys, { scopus: "match-scopus-key" });
 	assert.equal(called.length, 2);
+});
+
+test("并发调用 fetchAuthorizedKeys 与子 ctx 复用同一个实例，避免请求风暴触发 429", async () => {
+	let statusCalls = 0;
+	const rootCtx = {
+		get(name) {
+			if (name !== "oidcAccounts") return null;
+			return {
+				async status() {
+					statusCalls += 1;
+					await new Promise((r) => setTimeout(r, 25));
+					return { state: "connected", userName: "张三" };
+				},
+				async identityToken() { throw new Error("unavailable"); },
+				async authorizedFetch() {
+					await new Promise((r) => setTimeout(r, 25));
+					return { ok: true, async json() { return { sub: "sub-zhang", email: "zhangsan@mail.ustc.edu.cn", name: "张三" }; } };
+				}
+			};
+		},
+		on() { return () => {}; }
+	};
+	const childA = { root: rootCtx, get: rootCtx.get, on: rootCtx.on };
+	const childB = { root: rootCtx, get: rootCtx.get, on: rootCtx.on };
+	assert.equal(getCloudKeysClient(childA), getCloudKeysClient(childB));
+
+	let httpCalls = 0;
+	const client = new LabCloudDatabaseKeysClient(rootCtx, {
+		endpoint: "http://127.0.0.1:18760",
+		fetchImpl: async (url) => {
+			httpCalls += 1;
+			await new Promise((r) => setTimeout(r, 15));
+			if (url.endsWith("/auth/match")) {
+				return { ok: true, status: 200, text: async () => JSON.stringify({ matched: true, labName: "iBM Lab", accessToken: "v1.tok" }) };
+			}
+			return { ok: true, status: 200, text: async () => JSON.stringify({ labName: "iBM Lab", keys: { scopus: "k1" } }) };
+		}
+	});
+	const results = await Promise.all(Array.from({ length: 20 }, () => client.fetchAuthorizedKeys()));
+	assert.equal(results.length, 20);
+	for (const r of results) {
+		assert.equal(r.status, "authorized");
+		assert.equal(r.keys.scopus, "k1");
+	}
+	assert.equal(statusCalls, 1, "20 次并发只应查询一次 OIDC 状态");
+	assert.equal(httpCalls, 2, "20 次并发只应发送一次 /auth/match + 一次 /database-keys");
 });
 
 test("本地手动 Key 优先于云端授权 Key，且 getDatabaseKeysPublic 不泄露云端 Key 原文", async () => {

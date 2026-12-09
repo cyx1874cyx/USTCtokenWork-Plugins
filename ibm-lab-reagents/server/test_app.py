@@ -571,18 +571,27 @@ class CloudApiTests(unittest.TestCase):
         finally:
             harness.close()
 
-        # 8. 开启 allowMatchTokenForDatabaseKeys 但未配置授权码/staticToken 时拒绝启动
-        bad_cfg_dir = Path(self.tmp.name) / "dbkeys-match-no-code"
-        bad_cfg_dir.mkdir(parents=True, exist_ok=True)
-        write_json(bad_cfg_dir / "config.json", {
-            "labName": "测试库存",
-            "sessionSecret": "x" * 48,
-            "allowMatchTokenForDatabaseKeys": True,
-        })
-        with self.assertRaises(app.ConfigError):
-            app.Config(bad_cfg_dir / "config.json")
+        # 8. 开启 allowMatchTokenForDatabaseKeys 且未配置额外授权码时，直接使用与试剂库一致的 /auth/match 白名单令牌授权
+        match_plain = ServerHarness(
+            Path(self.tmp.name) / "dbkeys-match-plain",
+            allowlist=[{"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang"}],
+            allow_match_db_keys=True,
+        )
+        try:
+            write_json(match_plain.root / "database-keys.json", {"keys": {"scopus": "lab-scopus-plain"}})
+            _, match, _ = match_plain.request("POST", "/auth/match", {"email": "zhangsan@mail.ustc.edu.cn"})
+            self.assertTrue(match["matched"])
+            status, payload, _ = match_plain.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + match["accessToken"]})
+            self.assertEqual(status, 200)
+            self.assertEqual(payload["keys"], {"scopus": "lab-scopus-plain"})
 
-        # 9. 配置 databaseKeysAccessCode 后，缺少或错误授权码返回 401，正确授权码 + 白名单令牌返回 200，移出白名单返回 403
+            write_json(match_plain.root / "allowlist.json", {"members": []})
+            status, _, _ = match_plain.request("POST", "/database-keys", {}, {"Authorization": "Bearer " + match["accessToken"]})
+            self.assertEqual(status, 403)
+        finally:
+            match_plain.close()
+
+        # 9. 可选配置 databaseKeysAccessCode 时，缺少或错误授权码返回 401，正确授权码 + 白名单令牌返回 200，移出白名单返回 403
         match_harness = ServerHarness(
             Path(self.tmp.name) / "dbkeys-match",
             allowlist=[{"name": "张三", "email": "zhangsan@mail.ustc.edu.cn", "sub": "sub-zhang"}],
