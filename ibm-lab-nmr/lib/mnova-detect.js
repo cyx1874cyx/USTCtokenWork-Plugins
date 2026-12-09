@@ -91,9 +91,6 @@ export function buildMnovaReport({ platform = process.platform, mnova = {}, brid
 		issues.push(issue("bridge-test-failed", "error", `桥接深度测试失败：${bridge.error}`));
 		guidance.push("检查 mnova_mcp 版本与 Mnova 安装是否匹配，或在本机终端执行 mnova_status 查看完整错误；修复后点击「重新检测」。");
 	}
-	if (bridgeAvailable && bridge.probeRuntime === false) {
-		issues.push(issue("probe-runtime-missing", "warning", "mnova-mcp 0.3.1 未提供 runner.probe_runtime，当前使用只读兼容层（status + 数据集解析）。"));
-	}
 	if (bridge.syntheticBridge === false) {
 		issues.push(issue("synthetic-bridge-missing", "warning", "bridge.qs 未包含 IBM_SYNTHETIC_FID_BRIDGE_V1；模拟谱自动标峰不可用。"));
 	}

@@ -87,7 +87,7 @@ test("缺合成桥时降为 partial，但 Mnova 仍可用", () => {
 	assert.equal(report.capabilities.openMnova, true);
 	assert.equal(report.capabilities.simulationLabel, false);
 	const codes = report.issues.map((item) => item.code);
-	assert.ok(codes.includes("probe-runtime-missing"));
+	assert.ok(!codes.includes("probe-runtime-missing"));
 	assert.ok(codes.includes("synthetic-bridge-missing"));
 });
 
