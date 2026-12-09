@@ -1,6 +1,4 @@
-import {spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {existsSync} from 'node:fs';
 import {mkdir,readFile,realpath,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative} from 'node:path';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
@@ -62,35 +60,32 @@ export const plotWorkspaceMethods={
   const workspace=await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
   return startOriginDiagnostics({workdir:workspace?.path||project?.workspacePath,trigger,expectedProducts:['2025b']});
  },
- /** 一键调用内置 origin-mcp 将 Start/Stop 桥接 App 安装到当前用户的 Origin Apps 目录；launch=true 时同时自动拉起 Origin 并启动桥接监听。 */
- async plotInstallOriginBridge({projectId,force=true,launch=false,probeOrigin=probeOriginInstallation,spawnOrigin=spawn,exists=existsSync,pollAttempts=12,pollIntervalMs=1500}={}){
+ /** 一键调用内置 origin-mcp 将 Start/Stop 桥接 App 安装到当前用户的 Origin Apps 目录；launch=true 时通过 Windows ShellExecuteW 拉起 Origin 并启动桥接监听。 */
+ async plotInstallOriginBridge({projectId,force=true,launch=false,probeOrigin=probeOriginInstallation,pollAttempts=12,pollIntervalMs=1500}={}){
   this.ctx.ibmCore.requireProject(projectId);
   const runtime=this.ctx.get('ibmRuntime');
   if(!runtime)throw Error('科学运行环境尚未就绪');
-  if(launch){
-   try{
-    const info=await runtime.plot(projectId,'status',{});
-    if(info?.bridgeVersion||info?.originPid){
-     this.plotConnectionCache=null;
-     return {installed:true,launched:false,alreadyConnected:true,connected:true,originInstalled:true,bridgeVersion:String(info.bridgeVersion??''),originPid:info.originPid};
-    }
-   }catch{}
+  if(!launch){
+   const result=await runtime.plot(projectId,'install-bridge',{force:Boolean(force)});
+   this.plotConnectionCache=null;
+   return result;
   }
-  const result=await runtime.plot(projectId,'install-bridge',{force:Boolean(force)});
-  this.plotConnectionCache=null;
-  if(!launch)return result;
+  try{
+   const info=await runtime.plot(projectId,'status',{});
+   if(info?.bridgeVersion||info?.originPid){
+    this.plotConnectionCache=null;
+    return {installed:true,launched:false,alreadyConnected:true,connected:true,originInstalled:true,bridgeVersion:String(info.bridgeVersion??''),originPid:info.originPid};
+   }
+  }catch{}
 
   const origin=await probeOrigin();
   if(!origin?.installed||!origin?.executable){
+   const result=await runtime.plot(projectId,'install-bridge',{force:Boolean(force)});
+   this.plotConnectionCache=null;
    return {...result,launched:false,connected:false,originInstalled:false};
   }
-  const startScript=join(String(result?.appsDir||''),'Origin MCP Bridge Start','start_bridge.py');
-  if(!result?.appsDir||!exists(startScript)||/[";\r\n]/.test(startScript)){
-   throw Error('未找到有效的 Origin MCP Bridge 启动脚本');
-  }
-  const child=spawnOrigin(origin.executable,['-rs',`run -pyf "${startScript}";`],{detached:true,stdio:'ignore',windowsHide:false});
-  child?.on?.('error',()=>{});
-  child?.unref?.();
+  const result=await runtime.plot(projectId,'install-bridge',{force:Boolean(force),launch:true,originExe:origin.executable});
+  this.plotConnectionCache=null;
 
   const attempts=Math.max(1,Math.min(30,Number(pollAttempts)||12));
   const waitMs=Math.max(50,Math.min(5000,Number(pollIntervalMs)||1500));
@@ -105,7 +100,7 @@ export const plotWorkspaceMethods={
    }catch{}
   }
   this.plotConnectionCache=null;
-  return {...result,launched:true,connected:false,originInstalled:true};
+  return {...result,launched:Boolean(result?.launched??true),connected:false,originInstalled:true};
  },
  plotInvalidatePreview(id){const state=this.plotPreviews.get(id);if(state){state.token=randomUUID();state.pending=null;state.current=null;state.error=undefined;}},
  async plotAutoLayout({projectId,id,spec,revision}){

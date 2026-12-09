@@ -616,8 +616,29 @@ def install_origin_bridge(args):
     from origin_mcp.app_installer import install_origin_apps
     force = bool(args.get('force', True))
     start_dir, stop_dir = install_origin_apps(force=force)
+    launched = False
+    if args.get('launch'):
+        origin_exe = str(args.get('originExe') or '').strip()
+        if not origin_exe:
+            raise ValueError('缺少 Origin 可执行文件路径')
+        exe_path = Path(origin_exe).resolve()
+        if not exe_path.is_file():
+            raise FileNotFoundError(f'未找到 Origin 可执行文件：{exe_path}')
+        start_script = (start_dir / 'start_bridge.py').resolve()
+        if not start_script.is_file():
+            raise FileNotFoundError(f'未找到 Origin MCP Bridge 启动脚本：{start_script}')
+        script_str = str(start_script)
+        if any(ch in script_str for ch in ('"', ';', '\r', '\n')):
+            raise ValueError('Origin MCP Bridge 启动脚本路径包含非法字符')
+        import ctypes
+        params = f'-rs run -pyf "{script_str}";'
+        rc = ctypes.windll.shell32.ShellExecuteW(None, 'open', str(exe_path), params, str(exe_path.parent), 1)
+        if rc <= 32:
+            raise RuntimeError(f'启动 Origin 失败（ShellExecuteW 返回代码 {rc}）')
+        launched = True
     return {
         'installed': True,
+        'launched': launched,
         'version': origin_mcp_version,
         'appsDir': str(start_dir.parent),
         'startApp': str(start_dir),
