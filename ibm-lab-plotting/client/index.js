@@ -21167,7 +21167,7 @@ function summarizeOriginDiagnostics(connectionStatus, startupReport) {
   const hasUsablePython = startupReport?.python?.originMcp === true;
   const nonBundledIssues = hasUsablePython ? rawIssues.filter((item) => item?.code !== "origin_mcp_missing_bundled") : rawIssues;
   const onlyBundledPythonHint = startupReport?.status === "degraded" && startupReport?.bridge?.state === "ready" && hasUsablePython && rawIssues.length > 0 && nonBundledIssues.length === 0;
-  const bridgeNotRunningOnly = hasUsablePython && startupReport?.bridge?.state === "not_running" && nonBundledIssues.length > 0 && nonBundledIssues.every((item) => item?.code === "bridge_not_running");
+  const bridgeNotRunningOnly = hasUsablePython && startupReport?.bridge?.state === "not_running" && nonBundledIssues.length > 0 && nonBundledIssues.every((item) => item?.code === "origin_bridge_not_running" || item?.code === "bridge_not_running");
   const busy = connectionStatus?.busy === true;
   const connected = connectionStatus?.connected === true;
   const disconnected = connectionStatus?.connected === false && !busy;

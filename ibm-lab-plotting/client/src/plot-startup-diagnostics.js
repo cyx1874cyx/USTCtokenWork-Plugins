@@ -146,7 +146,7 @@ export function summarizeOriginDiagnostics(connectionStatus, startupReport) {
 	const bridgeNotRunningOnly = hasUsablePython
 		&& startupReport?.bridge?.state === 'not_running'
 		&& nonBundledIssues.length > 0
-		&& nonBundledIssues.every((item) => item?.code === 'bridge_not_running');
+		&& nonBundledIssues.every((item) => item?.code === 'origin_bridge_not_running' || item?.code === 'bridge_not_running');
 	const busy = connectionStatus?.busy === true;
 	const connected = connectionStatus?.connected === true;
 	const disconnected = connectionStatus?.connected === false && !busy;

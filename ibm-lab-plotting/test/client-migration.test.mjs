@@ -182,19 +182,17 @@ test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，
 	assert.equal(disconnected.label, "Origin 未连接");
 	assert.equal(disconnected.tone, "danger");
 
+	const { buildOriginDiagnosticReport } = await import("../lib/origin-diagnostics.js");
+	const backendStoppedReport = buildOriginDiagnosticReport({
+		trigger: "startup",
+		origin: { installed: true, product: "2025b", version: "10.2.0", executable: "C:\\Program Files\\OriginLab\\Origin2025b\\Origin64.exe", comReady: true, supported: true },
+		python: { available: true, path: "C:\\Users\\demo\\lab-agent\\.venv\\Scripts\\python.exe", version: "3.11.9", originMcp: true, originMcpVersion: "0.1.4", missingDependencies: [], bundled: { present: true, path: "C:\\Program Files\\TokenWorks\\python.exe", originMcp: false } },
+		bridge: { state: "not_running", address: "127.0.0.1:47631", statusFile: { running: false, message: "stopped" } },
+		workspace: { writable: true, path: "C:\\Users\\demo\\ws" }
+	});
 	const bridgeStoppedOnly = summarizeOriginDiagnostics(
 		{ connected: false, error: "Origin bridge is unavailable at 127.0.0.1:47631: timed out" },
-		{
-			status: "blocked",
-			origin: { product: "2025b" },
-			bridge: { state: "not_running" },
-			python: { originMcp: true },
-			issues: [
-				{ code: "origin_mcp_missing_bundled", message: "桌面端捆绑 Python 缺少 origin_mcp" },
-				{ code: "bridge_not_running", message: "Origin MCP 未在 127.0.0.1:47631 监听" }
-			],
-			suggestions: ["桌面端捆绑 Python 缺少 origin_mcp...", "启动 Origin..."]
-		}
+		backendStoppedReport
 	);
 	assert.equal(bridgeStoppedOnly.hasProblem, true);
 	assert.equal(bridgeStoppedOnly.hideRawError, true);
