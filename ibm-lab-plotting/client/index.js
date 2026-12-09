@@ -21163,11 +21163,15 @@ function originLabel(report) {
   return [product ? `Origin ${product}` : "Origin", bridge ? `MCP ${BRIDGE_TEXT[bridge] ?? bridge}` : ""].filter(Boolean).join(" · ");
 }
 function summarizeOriginDiagnostics(connectionStatus, startupReport) {
-  const onlyBundledPythonHint = startupReport?.status === "degraded" && startupReport?.bridge?.state === "ready" && startupReport?.python?.originMcp === true && Array.isArray(startupReport?.issues) && startupReport.issues.length > 0 && startupReport.issues.every((item) => item?.code === "origin_mcp_missing_bundled");
+  const rawIssues = Array.isArray(startupReport?.issues) ? startupReport.issues : [];
+  const hasUsablePython = startupReport?.python?.originMcp === true;
+  const nonBundledIssues = hasUsablePython ? rawIssues.filter((item) => item?.code !== "origin_mcp_missing_bundled") : rawIssues;
+  const onlyBundledPythonHint = startupReport?.status === "degraded" && startupReport?.bridge?.state === "ready" && hasUsablePython && rawIssues.length > 0 && nonBundledIssues.length === 0;
+  const bridgeNotRunningOnly = hasUsablePython && startupReport?.bridge?.state === "not_running" && nonBundledIssues.length > 0 && nonBundledIssues.every((item) => item?.code === "origin_bridge_not_running" || item?.code === "bridge_not_running");
   const busy = connectionStatus?.busy === true;
   const connected = connectionStatus?.connected === true;
   const disconnected = connectionStatus?.connected === false && !busy;
-  const staleBridgeOnly = connected && startupReport?.status === "blocked" && startupReport?.bridge?.state !== "ready" && (startupReport?.source === "connection" || Array.isArray(startupReport?.issues) && startupReport.issues.length > 0 && startupReport.issues.every((item) => /^bridge_|^origin_bridge_|^origin_mcp_missing_bundled$/.test(String(item?.code ?? ""))));
+  const staleBridgeOnly = connected && startupReport?.status === "blocked" && startupReport?.bridge?.state !== "ready" && (startupReport?.source === "connection" || rawIssues.length > 0 && rawIssues.every((item) => /^bridge_|^origin_bridge_|^origin_mcp_missing_bundled$/.test(String(item?.code ?? ""))));
   const effectiveStatus = !startupReport ? null : onlyBundledPythonHint || staleBridgeOnly ? "ready" : startupReport.status ?? "unknown";
   const hasProblem = !busy && (disconnected || effectiveStatus === "blocked" || effectiveStatus === "degraded");
   let label2 = "Origin 检查中";
@@ -21188,15 +21192,17 @@ function summarizeOriginDiagnostics(connectionStatus, startupReport) {
     label2 = "Origin 未检查";
     tone = "loading";
   }
+  const filteredSuggestions = (Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : []).filter((text) => !(hasUsablePython && /桌面端捆绑 Python 缺少 origin_mcp/.test(String(text))));
   return {
     label: label2,
     tone,
     hasProblem,
     effectiveStatus,
-    summary: onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : staleBridgeOnly ? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ""}` : startupReport?.summary ?? "",
+    hideRawError: bridgeNotRunningOnly,
+    summary: onlyBundledPythonHint ? "Origin 绘图环境就绪（已自动使用可用的 origin_mcp Python 环境）" : staleBridgeOnly ? `Origin 已连接${connectionStatus?.bridgeVersion ? ` · 桥接 ${connectionStatus.bridgeVersion}` : ""}` : bridgeNotRunningOnly ? "请打开 Origin，点击右侧 Apps 面板中的「Origin MCP Bridge Start」启动桥接。" : startupReport?.summary ?? "",
     productLine: originLabel(startupReport),
-    issues: onlyBundledPythonHint || staleBridgeOnly ? [] : Array.isArray(startupReport?.issues) ? startupReport.issues : [],
-    suggestions: onlyBundledPythonHint || staleBridgeOnly ? [] : Array.isArray(startupReport?.suggestions) ? startupReport.suggestions : []
+    issues: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly ? [] : nonBundledIssues,
+    suggestions: onlyBundledPythonHint || staleBridgeOnly || bridgeNotRunningOnly ? [] : filteredSuggestions
   };
 }
 function originGuideLink(summary, startupReport = null, overrides = {}) {
@@ -23454,12 +23460,12 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       summary.productLine ? h("p", null, "环境：" + summary.productLine) : null,
       status?.checkedAt ? h("p", null, "检查时间：" + new Date(status.checkedAt).toLocaleTimeString() + " · 响应 " + status.latencyMs + " ms") : null,
       status?.busy ? h("p", null, "绘图任务正在执行，响应可能延后。") : null,
-      status?.error ? h("p", { className: "ib-error" }, status.error) : null,
+      status?.error && !summary.hideRawError ? h("p", { className: "ib-error" }, status.error) : null,
       installFeedback ? h("p", { className: installFeedback.ok ? "ib-plot-notice" : "ib-error", role: "status" }, installFeedback.text) : null,
       summary.hasProblem && summary.summary ? h("p", null, summary.summary) : null,
       summary.issues.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.issues.slice(0, 4).map((item, i) => h("li", { key: item?.code || i }, item?.message || String(item)))) : null,
       summary.suggestions.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.suggestions.slice(0, 4).map((text, i) => h("li", { key: `s-${i}` }, text))) : null,
-      !summary.suggestions.length && status?.connected === false ? h("p", null, "请确认 Origin 已打开且 GUI 桥接服务已启动，再重新检查。") : null,
+      !summary.suggestions.length && !summary.summary && status?.connected === false ? h("p", null, "请打开 Origin，点击右侧 Apps 面板中的「Origin MCP Bridge Start」启动桥接。") : null,
       h(
         "div",
         { className: "ib-plot-origin-actions" },

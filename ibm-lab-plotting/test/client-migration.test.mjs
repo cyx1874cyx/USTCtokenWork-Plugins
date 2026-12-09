@@ -182,6 +182,24 @@ test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，
 	assert.equal(disconnected.label, "Origin 未连接");
 	assert.equal(disconnected.tone, "danger");
 
+	const { buildOriginDiagnosticReport } = await import("../lib/origin-diagnostics.js");
+	const backendStoppedReport = buildOriginDiagnosticReport({
+		trigger: "startup",
+		origin: { installed: true, product: "2025b", version: "10.2.0", executable: "C:\\Program Files\\OriginLab\\Origin2025b\\Origin64.exe", comReady: true, supported: true },
+		python: { available: true, path: "C:\\Users\\demo\\lab-agent\\.venv\\Scripts\\python.exe", version: "3.11.9", originMcp: true, originMcpVersion: "0.1.4", missingDependencies: [], bundled: { present: true, path: "C:\\Program Files\\TokenWorks\\python.exe", originMcp: false } },
+		bridge: { state: "not_running", address: "127.0.0.1:47631", statusFile: { running: false, message: "stopped" } },
+		workspace: { writable: true, path: "C:\\Users\\demo\\ws" }
+	});
+	const bridgeStoppedOnly = summarizeOriginDiagnostics(
+		{ connected: false, error: "Origin bridge is unavailable at 127.0.0.1:47631: timed out" },
+		backendStoppedReport
+	);
+	assert.equal(bridgeStoppedOnly.hasProblem, true);
+	assert.equal(bridgeStoppedOnly.hideRawError, true);
+	assert.match(bridgeStoppedOnly.summary, /Origin MCP Bridge Start/);
+	assert.deepEqual(bridgeStoppedOnly.issues, []);
+	assert.deepEqual(bridgeStoppedOnly.suggestions, []);
+
 	const busy = summarizeOriginDiagnostics({ connected: false, busy: true }, null);
 	assert.equal(busy.hasProblem, false);
 	assert.equal(busy.label, "Origin 忙碌，等待响应");
