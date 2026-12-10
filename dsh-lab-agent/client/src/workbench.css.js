@@ -339,8 +339,8 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-org-tip svg{flex:none}
 .ib-overview-open-folder{width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .ib-wb-nav-hint{padding:0 12px 8px;color:var(--ib-muted,#94a3b8);font-size:12.5px}
-.ib-overview-modal{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;background:rgba(15,23,42,.35);padding:24px}
-.ib-overview-modal-card{width:min(440px,94vw);background:var(--ib-bg,#fff);border:1px solid var(--ib-line,#e2e8f0);border-radius:14px;padding:20px;box-sizing:border-box;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.ib-overview-modal{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;background:rgba(15,23,42,.35);padding:20px;box-sizing:border-box;-webkit-app-region:no-drag}
+.ib-overview-modal-card{width:min(440px,94vw);max-height:calc(100vh - var(--dsh-windows-titlebar-height,40px) - 40px);overflow:auto;background:var(--ib-bg,#fff);border:1px solid var(--ib-line,#e2e8f0);border-radius:14px;padding:20px;box-sizing:border-box;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .ib-overview-modal-card h2{margin:0 0 6px;font-size:20px}
 .ib-overview-modal-card p{margin:0 0 14px;color:var(--ib-muted,#64748b);font-size:13.5px;line-height:1.6}
 .ib-overview-modal-card input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;box-sizing:border-box}
@@ -355,8 +355,9 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-du-channel-copy{min-width:0}
 .ib-du-channel-copy b{display:block;font-size:13.5px;color:#0f172a}
 .ib-du-channel-copy small{display:block;margin-top:2px;font-size:12px;color:#64748b}
-.ib-du-modal{position:fixed;inset:0;z-index:9200;display:grid;place-items:center;background:rgba(15,23,42,.38);padding:24px}
-.ib-du-card{position:relative;width:min(920px,94vw);max-height:88vh;display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
+.ib-du-modal{position:fixed;inset:0;z-index:9200;display:grid;place-items:center;background:rgba(15,23,42,.38);padding:20px;box-sizing:border-box;-webkit-app-region:no-drag}
+html[data-windows-titlebar] .ib-du-modal,html[data-windows-titlebar] .ib-overview-modal{top:var(--dsh-windows-titlebar-height,40px)}
+.ib-du-card{position:relative;width:min(920px,94vw);max-height:calc(100vh - var(--dsh-windows-titlebar-height,40px) - 40px);display:flex;flex-direction:column;background:var(--ib-bg,#fff);color:var(--ib-text,#0f172a);border:1px solid var(--ib-line,#e2e8f0);border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.28);overflow:hidden;font-size:13px;box-sizing:border-box}
 .ib-du-head{flex:none;display:flex;align-items:center;gap:12px;padding:18px 20px 12px}
 .ib-du-head-icon{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;background:var(--ib-accent-soft);color:var(--ib-accent-ink)}
 .ib-du-head h2{flex:1;margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
