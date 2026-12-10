@@ -62,4 +62,5 @@ test("reader UI exposes independent annotation scroll toggle and detached scroll
 	assert.match(ui, /ib-anno-detached-host/);
 	assert.match(anno, /ib-anno-panel-detached/);
 	assert.match(anno, /annotationsLinked = true/);
+	assert.match(anno, /if \(!host \|\| !flow \|\| !annotationsLinked\) return undefined;/);
 });

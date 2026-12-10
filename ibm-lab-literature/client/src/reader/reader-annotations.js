@@ -296,8 +296,8 @@ export function ReaderAnnotations({ call, request, source: sourceProp, doc, flow
 	useEffect(() => {
 		const host = marginHost;
 		const flow = flowRef.current;
-		if (!host || !flow) return undefined;
-		// 鼠标在页边批注上滚动时，滚动的是 PDF 正文。
+		if (!host || !flow || !annotationsLinked) return undefined;
+		// 仅在批注与正文联动时，将页边滚轮事件转发给 PDF 正文；独立滚动模式下由批注列表自行滚动。
 		const onWheel = (event) => {
 			if (event.target?.closest?.('.ib-anno-panel-menu')) return;
 			if (!event.deltaY && !event.deltaX) return;
@@ -307,7 +307,7 @@ export function ReaderAnnotations({ call, request, source: sourceProp, doc, flow
 		};
 		host.addEventListener('wheel', onWheel, { passive: false });
 		return () => host.removeEventListener('wheel', onWheel);
-	}, [marginHost, flowRef]);
+	}, [marginHost, flowRef, annotationsLinked]);
 
 	useEffect(() => {
 		const onKey = (event) => {

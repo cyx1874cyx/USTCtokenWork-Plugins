@@ -54287,7 +54287,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
   (0, import_react28.useEffect)(() => {
     const host2 = marginHost;
     const flow2 = flowRef.current;
-    if (!host2 || !flow2) return void 0;
+    if (!host2 || !flow2 || !annotationsLinked) return void 0;
     const onWheel = (event) => {
       if (event.target?.closest?.(".ib-anno-panel-menu")) return;
       if (!event.deltaY && !event.deltaX) return;
@@ -54297,7 +54297,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
     };
     host2.addEventListener("wheel", onWheel, { passive: false });
     return () => host2.removeEventListener("wheel", onWheel);
-  }, [marginHost, flowRef]);
+  }, [marginHost, flowRef, annotationsLinked]);
   (0, import_react28.useEffect)(() => {
     const onKey = (event) => {
       const tag = event.target?.tagName;
