@@ -53880,7 +53880,7 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
     setEntry(null);
     setDoc(null);
     setError("");
-    onDocument(props.side, null);
+    onDocument(props.side, null, "");
     props.onLoading(props.side, true);
     void (async () => {
       await loadPdf();
@@ -53901,7 +53901,7 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
       }
       show(pdf);
       setEntry(list[0].index);
-      onDocument(props.side, pdf);
+      onDocument(props.side, pdf, "si-zip:" + list[0].index);
     })().catch((reason) => {
       if (current()) setError(reason.message ?? String(reason));
     }).finally(() => {
@@ -53932,7 +53932,7 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
       }
       show(pdf);
       setEntry(index);
-      onDocument(props.side, pdf);
+      onDocument(props.side, pdf, "si-zip:" + index);
     } catch (reason) {
       if (current()) setError(reason.message ?? String(reason));
     } finally {
@@ -62193,7 +62193,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   };
   const [zoom, setZoom] = (0, import_react29.useState)({ original: 1, zh: 1 }), [pages, setPages] = (0, import_react29.useState)({ original: 1, zh: 1 }), [viewLoading, setViewLoading] = (0, import_react29.useState)({ original: true, zh: false });
   const [wantTranslation, setWantTranslation] = (0, import_react29.useState)(false), [translationAttempt, setTranslationAttempt] = (0, import_react29.useState)(0), [zhError, setZhError] = (0, import_react29.useState)("");
-  const [materials, setMaterials] = (0, import_react29.useState)([]), [choices, setChoices] = (0, import_react29.useState)({ original: "", zh: "" }), [materialDocs, setMaterialDocs] = (0, import_react29.useState)({});
+  const [materials, setMaterials] = (0, import_react29.useState)([]), [choices, setChoices] = (0, import_react29.useState)({ original: "", zh: "" }), [materialDocs, setMaterialDocs] = (0, import_react29.useState)({}), [materialSources, setMaterialSources] = (0, import_react29.useState)({});
   const [marginHost, setMarginHost] = (0, import_react29.useState)(null);
   const [leaderHost, setLeaderHost] = (0, import_react29.useState)(null);
   const [railHost, setRailHost] = (0, import_react29.useState)(null);
@@ -62217,7 +62217,10 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     timer = setTimeout(attempt, 260);
     return () => clearTimeout(timer);
   }, [state5.loading, state5.error, readerGuideOpen]);
-  const onDocument = (0, import_react29.useCallback)((side, pdf) => setMaterialDocs((old) => ({ ...old, [side]: pdf })), []);
+  const onDocument = (0, import_react29.useCallback)((side, pdf, sourceKey = "") => {
+    setMaterialDocs((old) => ({ ...old, [side]: pdf }));
+    setMaterialSources((old) => old[side] === sourceKey ? old : { ...old, [side]: sourceKey });
+  }, []);
   const materialLabel = (row) => row.officeKind === "docx" ? "精读报告" : row.officeKind === "pptx" ? "PPT" : row.translationId ? row.kind === "si" ? "SI 翻译" : "翻译" : row.kind === "si" ? "SI" : "原文", materialCategory = (row) => row.officeKind === "docx" ? "report" : row.officeKind === "pptx" ? "ppt" : row.kind === "si" ? row.translationId ? "siTranslation" : "si" : row.translationId ? "translation" : "original", paneCategories = [["original", "原文"], ["translation", "翻译"], ["si", "SI"], ["siTranslation", "SI 翻译"], ["report", "精读报告"], ["ppt", "PPT"]].map(([key3, label]) => ({ key: key3, label, material: materials.filter((row) => materialCategory(row) === key3).at(-1) }));
   const siMaterial = materials.find((row) => row.kind === "si" && !row.translationId);
   const [host2] = (0, import_react29.useState)(() => {
@@ -62543,8 +62546,12 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   panePdfRef.current = panePdf;
   const activeAnnoSide = mode === "zh" ? "zh" : "original";
   const activeAnnoDoc = mode === "zh" ? zhDoc : mode === "si" ? materialDocs.original : builtin("original") && state5.format === "pdf" ? doc : null;
-  const activeAnnoSource = mode === "si" ? "si" : mode === "zh" ? request.kind === "si" ? "si-zh" : "zh" : request.kind === "si" ? "si" : "pdf";
+  const activeAnnoSource = mode === "si" ? materialSources.original || "si" : mode === "zh" ? request.kind === "si" ? "si-zh" : "zh" : state5.sourceFormat === "zip" && Number.isInteger(state5.zipEntryIndex) ? "si-zip:" + state5.zipEntryIndex : request.kind === "si" ? "si" : "pdf";
   const regionAvailable = Boolean(activeAnnoDoc) && (mode === "original" || mode === "zh" || mode === "si" || mode === "dual" && builtin("original"));
+  (0, import_react29.useEffect)(() => {
+    setAnnotationDraft(null);
+    setAnnotationQuestion("");
+  }, [activeAnnoSource]);
   (0, import_react29.useEffect)(() => {
     if (regionMode && !regionAvailable) selectTool("hand");
   }, [regionMode, regionAvailable]);
@@ -62639,7 +62646,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
           const file = await call("tasks_reader_zip_pdf", { ...request, index: entry.index }), pdf = await pdfTypes().getDocument({ data: decode2(file.base64), ...pdfResources(call) }).promise;
           extraDocs.current.add(pdf);
           setDoc(pdf);
-          setState((old) => ({ ...old, format: "pdf", fileName: file.name }));
+          setState((old) => ({ ...old, format: "pdf", fileName: file.name, zipEntryIndex: entry.index }));
         } catch (error2) {
           onError(error2);
         }
@@ -62649,7 +62656,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
         void doc?.destroy().catch(() => {
         });
         extraDocs.current.delete(doc);
-        setState((old) => ({ ...old, format: "zip" }));
+        setState((old) => ({ ...old, format: "zip", zipEntryIndex: void 0 }));
       }) : null,
       state5.format === "unsupported" && mode !== "dual" && !["report", "ppt"].includes(mode) ? h("p", null, "此格式请保存后使用对应软件打开。", button("保存材料", () => void save("original").catch(onError))) : null
     ),

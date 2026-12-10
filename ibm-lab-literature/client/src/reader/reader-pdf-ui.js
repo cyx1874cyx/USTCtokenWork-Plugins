@@ -36,7 +36,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const selectTool=next=>{if(next==='region'){setHand(false);setTextLayer(false);setRegionMode(true);}else if(next==='text'){setHand(false);setTextLayer(true);setRegionMode(false);}else{setHand(true);setTextLayer(false);setRegionMode(false);}};
  const [zoom,setZoom]=useState({original:1,zh:1}),[pages,setPages]=useState({original:1,zh:1}),[viewLoading,setViewLoading]=useState({original:true,zh:false});
  const [wantTranslation,setWantTranslation]=useState(false),[translationAttempt,setTranslationAttempt]=useState(0),[zhError,setZhError]=useState('');
- const [materials,setMaterials]=useState([]),[choices,setChoices]=useState({original:'',zh:''}),[materialDocs,setMaterialDocs]=useState({});
+ const [materials,setMaterials]=useState([]),[choices,setChoices]=useState({original:'',zh:''}),[materialDocs,setMaterialDocs]=useState({}),[materialSources,setMaterialSources]=useState({});
  const [marginHost,setMarginHost]=useState(null);
  const [leaderHost,setLeaderHost]=useState(null);
  const [railHost,setRailHost]=useState(null);
@@ -54,7 +54,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
   timer=setTimeout(attempt,260);
   return()=>clearTimeout(timer);
  },[state.loading,state.error,readerGuideOpen]);
- const onDocument=useCallback((side,pdf)=>setMaterialDocs(old=>({...old,[side]:pdf})),[]);
+ const onDocument=useCallback((side,pdf,sourceKey='')=>{setMaterialDocs(old=>({...old,[side]:pdf}));setMaterialSources(old=>old[side]===sourceKey?old:{...old,[side]:sourceKey});},[]);
  const materialLabel=row=>row.officeKind==='docx'?'精读报告':row.officeKind==='pptx'?'PPT':row.translationId?(row.kind==='si'?'SI 翻译':'翻译'):row.kind==='si'?'SI':'原文',materialCategory=row=>row.officeKind==='docx'?'report':row.officeKind==='pptx'?'ppt':row.kind==='si'?(row.translationId?'siTranslation':'si'):row.translationId?'translation':'original',paneCategories=[['original','原文'],['translation','翻译'],['si','SI'],['siTranslation','SI 翻译'],['report','精读报告'],['ppt','PPT']].map(([key,label])=>({key,label,material:materials.filter(row=>materialCategory(row)===key).at(-1)}));
  const siMaterial=materials.find(row=>row.kind==='si'&&!row.translationId);
  const [host]=useState(()=>{const el=document.createElement('div');el.className='ib-reader-host';return el;});
@@ -162,8 +162,9 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  panePdfRef.current=panePdf;
  const activeAnnoSide=mode==='zh'?'zh':'original';
  const activeAnnoDoc=mode==='zh'?zhDoc:mode==='si'?materialDocs.original:(builtin('original')&&state.format==='pdf'?doc:null);
- const activeAnnoSource=mode==='si'?'si':mode==='zh'?(request.kind==='si'?'si-zh':'zh'):(request.kind==='si'?'si':'pdf');
+ const activeAnnoSource=mode==='si'?(materialSources.original||'si'):mode==='zh'?(request.kind==='si'?'si-zh':'zh'):(state.sourceFormat==='zip'&&Number.isInteger(state.zipEntryIndex)?'si-zip:'+state.zipEntryIndex:(request.kind==='si'?'si':'pdf'));
  const regionAvailable=Boolean(activeAnnoDoc)&&(mode==='original'||mode==='zh'||mode==='si'||(mode==='dual'&&builtin('original')));
+ useEffect(()=>{setAnnotationDraft(null);setAnnotationQuestion('');},[activeAnnoSource]);
  useEffect(()=>{if(regionMode&&!regionAvailable)selectTool('hand');},[regionMode,regionAvailable]);
  const modeLoading=mode==='dual'?viewLoading.original||viewLoading.zh:viewLoading[mode==='zh'?'zh':'original'];
  const modeButton=(label,next,disabled=false)=>h('button',{type:'button',className:'ib-act','data-active':mode===next||undefined,'aria-busy':mode===next&&modeLoading||undefined,onClick:()=>changeMode(next),disabled},mode===next&&modeLoading?spinner():null,label);
@@ -216,8 +217,8 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
    error?h('div',{className:'ib-reader-error',role:'alert'},error):null,
    translation?.status==='failed'?h('small',{className:'ib-reader-status',role:'alert'},'翻译失败：'+(translation.error||translation.stage||'请重新翻译')):null,
    state.format==='pdf'||mode==='dual'||mode==='si'||['report','ppt'].includes(mode)?h('div',{className:'ib-pdf-panes','data-stacked':stacked&&mode==='dual'||undefined},pane('original'),pane('zh'),modeLoading?h('div',{className:'ib-reader-view-status',role:'status','aria-live':'polite'},spinner(),'正在加载'+(mode==='dual'?'对照视图':mode==='zh'?'译文':mode==='report'?'精读':mode==='ppt'?'PPT':mode==='si'?'SI':'原文')+'…'):null):null,
-   state.format==='zip'&&mode!=='dual'&&!['report','ppt'].includes(mode)?h('div',{className:'ib-reader-files'},button('保存 SI',()=>void save('original').catch(onError)),h('p',null,'SI 文件列表'),(state.entries??[]).map(entry=>h('div',{key:entry.index},entry.name,' · '+Math.round(entry.bytes/1024)+' KB',entry.pdf?button('阅读 PDF',async()=>{try{const file=await call('tasks_reader_zip_pdf',{...request,index:entry.index}),pdf=await pdfTypes().getDocument({data:decode(file.base64),...pdfResources(call)}).promise;extraDocs.current.add(pdf);setDoc(pdf);setState(old=>({...old,format:'pdf',fileName:file.name}));}catch(error){onError(error);}}):null))):null,
-   state.sourceFormat==='zip'&&state.format==='pdf'?button('返回 SI 文件列表',()=>{setDoc(null);void doc?.destroy().catch(()=>{});extraDocs.current.delete(doc);setState(old=>({...old,format:'zip'}));}):null,
+   state.format==='zip'&&mode!=='dual'&&!['report','ppt'].includes(mode)?h('div',{className:'ib-reader-files'},button('保存 SI',()=>void save('original').catch(onError)),h('p',null,'SI 文件列表'),(state.entries??[]).map(entry=>h('div',{key:entry.index},entry.name,' · '+Math.round(entry.bytes/1024)+' KB',entry.pdf?button('阅读 PDF',async()=>{try{const file=await call('tasks_reader_zip_pdf',{...request,index:entry.index}),pdf=await pdfTypes().getDocument({data:decode(file.base64),...pdfResources(call)}).promise;extraDocs.current.add(pdf);setDoc(pdf);setState(old=>({...old,format:'pdf',fileName:file.name,zipEntryIndex:entry.index}));}catch(error){onError(error);}}):null))):null,
+   state.sourceFormat==='zip'&&state.format==='pdf'?button('返回 SI 文件列表',()=>{setDoc(null);void doc?.destroy().catch(()=>{});extraDocs.current.delete(doc);setState(old=>({...old,format:'zip',zipEntryIndex:undefined}));}):null,
    state.format==='unsupported'&&mode!=='dual'&&!['report','ppt'].includes(mode)?h('p',null,'此格式请保存后使用对应软件打开。',button('保存材料',()=>void save('original').catch(onError))):null),
   h(LitOnboardingGuide,{stage:'reader',active:readerGuideOpen,scopeRef:fullscreen,onFinish:finishReaderGuide,onSkip:finishReaderGuide}));
  return h(React.Fragment,null,h('div',{className:'ib-reader-mount'},h('div',{ref:slot,className:'ib-reader-slot',hidden:mode==='dual'}),mode==='dual'?h('div',{className:'ib-reader'},'材料对照已全屏打开',button('返回侧栏',exitDual)):null),ReactDOM.createPortal(content,host));
