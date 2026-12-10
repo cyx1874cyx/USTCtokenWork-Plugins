@@ -49,7 +49,7 @@ def inventory():
         except metadata.PackageNotFoundError:
             failures.append(f"{name}=={expected}: missing")
     modules = {}
-    for name in ("onnxruntime", "rapidocr_onnxruntime", "pymupdf", "pypdf",
+    for name in ("pymupdf", "onnxruntime", "rapidocr_onnxruntime", "pypdf",
                  "markitdown", "pdfplumber", "pdfminer.high_level", "mammoth",
                  "pptx", "pandas", "openpyxl", "xlrd"):
         try:
