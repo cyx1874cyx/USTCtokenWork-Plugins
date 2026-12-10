@@ -130,7 +130,7 @@ function MnovaDiagnosticButton({mnova}){
     installed!==false&&meta.hasProblem&&guide.visible?h('button',{type:'button',className:'ib-btn',onClick:()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');}},'安装指引 ↗'):null)):null);
 }
 
-export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChanged,nmrRows=[],headerTarget=null}){
+export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChanged,nmrRows=[],headerTarget=null,active=true}){
  const mnova=useMnovaStatus();
  const progress=useNmrProgress(projectId);
  const [simulation,setSimulation]=useState(false);
@@ -152,9 +152,9 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
  },[projectId,call]);
  useEffect(()=>{setForm(null);setPreview(null);setMenu(null);setDeleteRow(null);setJournal(null);setAssistant(null);setSelectedId(null);setDeletedIds(new Set());},[projectId]);
  useEffect(()=>{
-  if(!projectId){setOnboarding(null);return;}
+  if(!projectId||!active){setOnboarding(null);return;}
   setOnboarding(shouldShowOnboarding(readOnboardingState(onboardingStorage,projectId))?{help:false}:null);
- },[projectId,onboardingStorage]);
+ },[projectId,onboardingStorage,active]);
  const closeOnboarding=status=>{if(status)writeOnboardingState(onboardingStorage,projectId,status);setOnboarding(null);};
  const run=async(work,label='')=>{if(lock.current)return;lock.current=true;setBusy(true);setBusyLabel(label);setError('');try{await work();}catch(reason){setError(reason.message);}finally{lock.current=false;setBusy(false);setBusyLabel('');}};
  const upload=async file=>{
@@ -351,7 +351,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
  preview?createPortal(h('div',{className:'ib-overlay ib-nmr-modal-backdrop',onClick:event=>{if(event.target===event.currentTarget)setPreview(null);}},h('section',{className:'ib-nmr-preview',role:'dialog','aria-modal':true,'aria-label':preview.kind==='structure'?'输入结构式预览':preview.kind==='spectrum'?'标峰谱图预览':'标峰报告预览'},h('header',null,h('b',null,preview.row.compound?.name||preview.row.title),h('button',{className:'ib-act',onClick:()=>setPreview(null)},'关闭')),preview.kind==='structure'?h(NmrStructure,{row:preview.row,projectId,call,large:true}):preview.kind==='spectrum'?h(NmrSpectrumPreview,{row:preview.row,projectId,large:true}):h('iframe',{title:'核磁标峰报告',src:artifactUrl(projectId,preview.row,'report')+'&preview=1&v='+encodeURIComponent(preview.row.updatedAt||'current')}))),document.body):null,
  journal?createPortal(h(NmrJournalDialog,{key:`journal-${journal.mode}-${journal.row?.id||'all'}`,mode:journal.mode,row:journal.row,rows,onClose:()=>setJournal(null),notify:setNotice}),document.body):null,
  assistant?createPortal(h(NmrAssistantDialog,{key:`assistant-${assistant.id}`,projectId,row:assistant,onSubmitTask,onOpenConversation,onClose:()=>setAssistant(null),notify:setNotice}),document.body):null,
- onboarding?createPortal(h(NmrOnboarding,{projectId,mnova,help:onboarding.help,onClose:closeOnboarding}),document.body):null,
+ active&&onboarding?createPortal(h(NmrOnboarding,{projectId,mnova,help:onboarding.help,onClose:closeOnboarding}),document.body):null,
  menu?(()=>{
   const row=rows.find(item=>item.id===menu.reportIds?.[0]);
   const sessionId=row?.sessionId||row?.conversationSessionId;

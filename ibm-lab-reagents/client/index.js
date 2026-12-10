@@ -904,7 +904,7 @@ function useTokenWorksIdentity(ctx) {
   }, [ctx]);
   return identity;
 }
-function ReagentPanel({ call, project, ctx }) {
+function ReagentPanel({ call, project, ctx, active = true }) {
   const projectId = project?.id || "_lab";
   const identity = useTokenWorksIdentity(ctx);
   const panelRef = (0, import_react10.useRef)(null);
@@ -1011,7 +1011,7 @@ function ReagentPanel({ call, project, ctx }) {
   const favoriteIdsKey = onlyFavorites ? [...favorites].sort().join("\n") : "";
   const filtersKey = JSON.stringify(filters);
   (0, import_react10.useEffect)(() => {
-    let active = true;
+    let active2 = true;
     let sequence = 0;
     const load2 = async () => {
       const id = ++sequence;
@@ -1022,31 +1022,31 @@ function ReagentPanel({ call, project, ctx }) {
         const request = isCloudActive ? { query: "", sourceId: "all", filters: {}, offset: 0, limit: 1, refresh } : { query, sourceId: localSourceId, filters, stockLevel: stockLevel === "all" ? void 0 : stockLevel, offset, limit: 50, refresh };
         if (!isCloudActive && onlyFavorites) request.ids = [...favorites];
         const result = await call("reagents_search", { request });
-        if (active && id === sequence) {
+        if (active2 && id === sequence) {
           setData(result);
           if (!isCloudActive) setError("");
         }
       } catch (reason) {
-        if (active && id === sequence && !isCloudActive) {
+        if (active2 && id === sequence && !isCloudActive) {
           setCloudData(null);
           setSelected((current) => isCloudSourceId(current?.sourceId) ? null : current);
           setError(reason?.message || String(reason));
         }
       } finally {
-        if (active && id === sequence) setLoading(false);
+        if (active2 && id === sequence) setLoading(false);
       }
     };
     const initial = setTimeout(load2, SEARCH_DEBOUNCE_MS);
     const timer = setInterval(load2, 25e3);
     return () => {
-      active = false;
+      active2 = false;
       clearTimeout(initial);
       clearInterval(timer);
     };
   }, [call, isCloudActive, localSourceId, query, filtersKey, stockLevel, offset, onlyFavorites, favoriteIdsKey, revision]);
   (0, import_react10.useEffect)(() => {
     if (!isCloudActive) return void 0;
-    let active = true;
+    let active2 = true;
     let sequence = 0;
     const loadCloud = async () => {
       const id = ++sequence;
@@ -1066,23 +1066,23 @@ function ReagentPanel({ call, project, ctx }) {
         };
         if (onlyFavorites) request.ids = [...favorites];
         const result = await call("reagents_search", { request });
-        if (active && id === sequence) {
+        if (active2 && id === sequence) {
           setCloudData(result);
           setError("");
         }
       } catch (reason) {
-        if (active && id === sequence) {
+        if (active2 && id === sequence) {
           setCloudData(null);
           setSelected((current) => isCloudSourceId(current?.sourceId) ? null : current);
           setError(reason?.message || String(reason));
         }
       } finally {
-        if (active && id === sequence) setCloudLoading(false);
+        if (active2 && id === sequence) setCloudLoading(false);
       }
     };
     const initial = setTimeout(loadCloud, SEARCH_DEBOUNCE_MS);
     return () => {
-      active = false;
+      active2 = false;
       clearTimeout(initial);
     };
   }, [call, isCloudActive, sourceId, cloudStatus?.endpoint, identity.userName, identity.userId, identity.email, query, filtersKey, stockLevel, offset, onlyFavorites, favoriteIdsKey, revision]);
@@ -1639,7 +1639,7 @@ function ReagentPanel({ call, project, ctx }) {
       error: mappingError
     }) : null,
     h(ReagentsOnboardingGuide, {
-      active: guideOpen,
+      active: guideOpen && active,
       onFinish: finishGuide,
       onSkip: finishGuide,
       scopeRef: panelRef

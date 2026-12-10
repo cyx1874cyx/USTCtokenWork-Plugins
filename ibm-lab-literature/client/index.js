@@ -51448,12 +51448,19 @@ var BATCH_HINT_CSS = `.ib-capture-failures{margin-top:4px;display:flex;flex-dire
 .ib-db-cloud{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;margin-bottom:8px;border-radius:8px;border:1px solid var(--ib-line,#d8dee6);background:var(--ib-surface-alt,rgba(15,23,42,.03));font-size:12px}
 .ib-db-cloud[data-matched="true"]{border-color:rgba(16,185,129,.35);background:rgba(16,185,129,.08)}
 .ib-db-cloud-pill{margin-left:6px;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:500;background:rgba(16,185,129,.14);color:#047857}
-.ib-db-modal-overlay{z-index:9200 !important;padding:16px !important;box-sizing:border-box}
-.ib-db-dialog{width:min(540px,calc(100vw - 32px)) !important;max-height:calc(100vh - 32px) !important;display:flex !important;flex-direction:column !important;overflow:hidden !important}
-.ib-db-dialog .ib-lit-link-head{flex-shrink:0}
+.ib-db-modal-overlay{position:fixed !important;inset:0 !important;z-index:9200 !important;display:flex !important;align-items:center !important;justify-content:center !important;padding:48px 16px 16px !important;box-sizing:border-box;background:rgba(15,23,42,.38);-webkit-app-region:no-drag}
+.ib-db-dialog{width:min(540px,calc(100vw - 32px)) !important;max-height:calc(100vh - 64px) !important;display:flex !important;flex-direction:column !important;overflow:hidden !important;box-sizing:border-box;-webkit-app-region:no-drag}
+.ib-db-dialog .ib-lit-link-head{flex-shrink:0;display:flex;align-items:flex-start;gap:10px}
+.ib-db-dialog .ib-lit-link-head-copy{flex:1 1 auto;min-width:0}
+.ib-db-dialog .ib-lit-link-close{flex:0 0 auto;min-width:32px;min-height:32px;cursor:pointer;-webkit-app-region:no-drag}
 .ib-db-dialog .ib-db-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding-top:10px;padding-bottom:12px}
 .ib-db-dialog .ib-db-db{margin-bottom:8px}
-.ib-db-dialog .ib-db-actions{position:sticky;bottom:0;padding-top:8px;background:var(--ib-bg,#fff);border-top:1px solid var(--ib-hair,rgba(15,23,42,.08));margin-top:8px}`;
+.ib-db-dialog .ib-db-keyline{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ib-db-dialog .ib-db-input{flex:1 1 200px;min-width:0}
+.ib-db-dialog .ib-db-actions{position:sticky;bottom:0;padding-top:8px;background:var(--ib-bg,#fff);border-top:1px solid var(--ib-hair,rgba(15,23,42,.08));margin-top:8px}
+.ib-lit-toolbar{flex-wrap:wrap;max-width:100%}
+.ib-lit-workbench{min-width:0;max-width:100%;overflow-x:hidden}
+.ib-lit-templates-dialog{width:min(1020px,calc(100vw - 32px)) !important;height:min(760px,calc(100vh - 64px)) !important;max-height:calc(100vh - 64px) !important;display:flex;flex-direction:column;background:var(--ib-bg,#fff);border:1px solid var(--ib-line,#d8dee6);border-radius:14px;overflow:hidden;box-sizing:border-box;-webkit-app-region:no-drag}`;
 function LitPanel({ projectId, searches, reports, bundles, presentations, call, notify, onRequestArtifact, onOpenConversation, onChanged, headerTarget = null, onHideChat = null, onShowChat = null, onStartSearchChat = null, onStartReviewChat = null, searchRevision, active = true }) {
   const titleByBundle = bundleIndex(bundles);
   const bundleById = bundleRecordIndex(bundles);
@@ -51942,6 +51949,17 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = (0, import_react24.useState)([]);
   const [databaseAccessCode, setDatabaseAccessCode] = (0, import_react24.useState)("");
   const [databaseSyncing, setDatabaseSyncing] = (0, import_react24.useState)(false);
+  (0, import_react24.useEffect)(() => {
+    if (!databaseOpen && !linkOpen && !templatesOpen) return void 0;
+    const onKey = (event) => {
+      if (event.key !== "Escape") return;
+      if (databaseOpen) setDatabaseOpen(false);
+      if (linkOpen) setLinkOpen(false);
+      if (templatesOpen) setTemplatesOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [databaseOpen, linkOpen, templatesOpen]);
   const [databaseStatus, setDatabaseStatus] = (0, import_react24.useState)({});
   const [databaseTesting, setDatabaseTesting] = (0, import_react24.useState)(false);
   const [databaseBusy, setDatabaseBusy] = (0, import_react24.useState)("");
@@ -53102,25 +53120,25 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
         )
       )
     ), document.body) : null,
-    linkOpen ? h("div", { className: "ib-lit-link-modal", onClick: (event) => {
+    linkOpen && typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(h("div", { className: "ib-lit-link-modal ib-db-modal-overlay", onClick: (event) => {
       if (event.target === event.currentTarget) setLinkOpen(false);
-    } }, h("section", { className: "ib-lit-link-dialog", role: "dialog", "aria-modal": "true", "aria-label": "从链接导入文献", onClick: (event) => event.stopPropagation() }, h("header", { className: "ib-lit-link-head" }, h("span", { className: "ib-lit-link-icon" }, h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }, h("path", { d: "M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1" }), h("path", { d: "M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1" }))), h("div", { className: "ib-lit-link-head-copy" }, h("h2", null, "从链接导入"), h("p", null, "支持 DOI、出版商链接或微信公众号文章链接")), h("button", { type: "button", className: "ib-lit-link-close", "aria-label": "关闭", onClick: () => setLinkOpen(false) }, "×")), h("form", { className: "ib-lit-link-form", onSubmit: submitLink }, h("label", { className: "ib-lit-link-label", htmlFor: "ib-lit-link-url" }, "文献链接"), h("div", { className: "ib-lit-link-field" }, h("input", { id: "ib-lit-link-url", type: "text", required: true, autoFocus: true, value: linkUrl, placeholder: "粘贴 DOI 或文章链接", onChange: (event) => setLinkUrl(event.target.value) }), h("span", { className: "ib-lit-link-divider", "aria-hidden": "true" }), h("button", { type: "button", className: "ib-lit-link-paste", onClick: async () => {
+    } }, h("section", { className: "ib-lit-link-dialog ib-db-dialog", role: "dialog", "aria-modal": "true", "aria-label": "从链接导入文献", onClick: (event) => event.stopPropagation() }, h("header", { className: "ib-lit-link-head" }, h("span", { className: "ib-lit-link-icon" }, h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }, h("path", { d: "M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.1 1.1" }), h("path", { d: "M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.1-1.1" }))), h("div", { className: "ib-lit-link-head-copy" }, h("h2", null, "从链接导入"), h("p", null, "支持 DOI、出版商链接或微信公众号文章链接")), h("button", { type: "button", className: "ib-lit-link-close", "aria-label": "关闭", onClick: () => setLinkOpen(false) }, "×")), h("form", { className: "ib-lit-link-form ib-db-body", onSubmit: submitLink }, h("label", { className: "ib-lit-link-label", htmlFor: "ib-lit-link-url" }, "文献链接"), h("div", { className: "ib-lit-link-field" }, h("input", { id: "ib-lit-link-url", type: "text", required: true, autoFocus: true, value: linkUrl, placeholder: "粘贴 DOI 或文章链接", onChange: (event) => setLinkUrl(event.target.value) }), h("span", { className: "ib-lit-link-divider", "aria-hidden": "true" }), h("button", { type: "button", className: "ib-lit-link-paste", onClick: async () => {
       try {
         const text = await navigator.clipboard.readText();
         if (text) setLinkUrl(text.trim());
       } catch {
         notify("无法读取剪贴板，请手动粘贴链接");
       }
-    } }, "▤ 粘贴")), h("div", { className: "ib-lit-link-hint" }, "例如：10.xxxx/xxxxx 或 https://…"), linkError ? h("div", { className: "ib-lit-link-error", role: "alert" }, linkError) : null, h("footer", { className: "ib-lit-link-actions" }, h("button", { type: "button", className: "ib-lit-link-cancel", onClick: () => setLinkOpen(false) }, "取消"), h("button", { type: "submit", className: "ib-lit-link-submit", disabled: linkBusy || !linkUrl.trim() }, linkBusy ? "正在解析…" : "开始解析 →"))))) : null,
+    } }, "▤ 粘贴")), h("div", { className: "ib-lit-link-hint" }, "例如：10.xxxx/xxxxx 或 https://…"), linkError ? h("div", { className: "ib-lit-link-error", role: "alert" }, linkError) : null, h("footer", { className: "ib-lit-link-actions" }, h("button", { type: "button", className: "ib-lit-link-cancel", onClick: () => setLinkOpen(false) }, "取消"), h("button", { type: "submit", className: "ib-lit-link-submit", disabled: linkBusy || !linkUrl.trim() }, linkBusy ? "正在解析…" : "开始解析 →"))))), document.body) : null,
     entryMenu ? h(ReadingContextMenu2, {
       menu: entryMenu,
       onClose: closeEntryMenu,
       onDelete: deleteReports,
       extraItems: [{ label: entryMenu.reportIds.length > 1 ? `批量从浏览器获取正文（${entryMenu.reportIds.length} 篇）` : "从浏览器获取正文", onSelect: () => void batchCaptureReports(entryMenu.reportIds) }]
     }) : null,
-    templatesOpen ? h("div", { role: "presentation", onClick: (event) => {
+    templatesOpen && typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(h("div", { className: "ib-db-modal-overlay", role: "presentation", onClick: (event) => {
       if (event.target === event.currentTarget) setTemplatesOpen(false);
-    }, style: { position: "fixed", inset: 0, zIndex: 9e3, display: "grid", placeItems: "center", background: "rgba(15,23,42,0.35)", padding: "24px" } }, h("section", { role: "dialog", "aria-modal": "true", style: { width: "min(1020px,68vw)", height: "65vh", background: "var(--ib-bg)", border: "1px solid var(--ib-line)", borderRadius: "14px", overflow: "hidden" } }, h("div", { style: { display: "flex", padding: "12px 20px", borderBottom: "1px solid var(--ib-hair)" } }, h("b", null, "模板管理"), h("button", { className: "ib-btn", style: { marginLeft: "auto" }, onClick: () => setTemplatesOpen(false) }, "关闭")), h("div", { style: { padding: "16px 20px", overflow: "auto", height: "calc(100% - 56px)" } }, h(Templates, { call, projectId, sections: ["notes", "proposal", "skeleton", "final", "ppt"], onStartAgentChat: onRequestArtifact ? (prompt) => onRequestArtifact(prompt, true) : null, onCloseModal: () => setTemplatesOpen(false) })))) : null,
+    } }, h("section", { className: "ib-lit-templates-dialog", role: "dialog", "aria-modal": "true", onClick: (event) => event.stopPropagation() }, h("div", { style: { display: "flex", alignItems: "center", gap: "12px", padding: "12px 20px", borderBottom: "1px solid var(--ib-hair)", flexShrink: 0 } }, h("b", null, "模板管理"), h("button", { type: "button", className: "ib-btn", style: { marginLeft: "auto", flexShrink: 0 }, onClick: () => setTemplatesOpen(false) }, "关闭")), h("div", { style: { padding: "16px 20px", overflow: "auto", flex: "1 1 auto", minHeight: 0 } }, h(Templates, { call, projectId, sections: ["notes", "proposal", "skeleton", "final", "ppt"], onStartAgentChat: onRequestArtifact ? (prompt) => onRequestArtifact(prompt, true) : null, onCloseModal: () => setTemplatesOpen(false) })))), document.body) : null,
     previewNode,
     typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(h(LitOnboardingGuide, { stage: litGuideStage, active: Boolean(litGuideStage) && !litGuideBlocked, onFinish: finishLitGuide, onSkip: finishLitGuide }), document.body) : null
   );

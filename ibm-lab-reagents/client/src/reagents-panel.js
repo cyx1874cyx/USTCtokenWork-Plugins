@@ -199,7 +199,7 @@ function useTokenWorksIdentity(ctx) {
 	return identity;
 }
 
-export function ReagentPanel({ call, project, ctx }) {
+export function ReagentPanel({ call, project, ctx, active = true }) {
 	const projectId = project?.id || "_lab";
 	const identity = useTokenWorksIdentity(ctx);
 	const panelRef = useRef(null);
@@ -846,7 +846,7 @@ export function ReagentPanel({ call, project, ctx }) {
 			error: mappingError
 		}) : null,
 		h(ReagentsOnboardingGuide, {
-			active: guideOpen,
+			active: guideOpen && active,
 			onFinish: finishGuide,
 			onSkip: finishGuide,
 			scopeRef: panelRef

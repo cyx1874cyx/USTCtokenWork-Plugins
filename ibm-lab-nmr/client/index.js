@@ -4399,7 +4399,7 @@ function MnovaDiagnosticButton({ mnova }) {
     ) : null
   );
 }
-function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged, nmrRows = [], headerTarget = null }) {
+function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged, nmrRows = [], headerTarget = null, active = true }) {
   const mnova = useMnovaStatus();
   const progress = useNmrProgress(projectId);
   const [simulation, setSimulation] = (0, import_react16.useState)(false);
@@ -4453,12 +4453,12 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged
     setDeletedIds(/* @__PURE__ */ new Set());
   }, [projectId]);
   (0, import_react16.useEffect)(() => {
-    if (!projectId) {
+    if (!projectId || !active) {
       setOnboarding(null);
       return;
     }
     setOnboarding(shouldShowOnboarding(readOnboardingState(onboardingStorage, projectId)) ? { help: false } : null);
-  }, [projectId, onboardingStorage]);
+  }, [projectId, onboardingStorage, active]);
   const closeOnboarding = (status) => {
     if (status) writeOnboardingState(onboardingStorage, projectId, status);
     setOnboarding(null);
@@ -4874,7 +4874,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged
     } }, h("section", { className: "ib-nmr-preview", role: "dialog", "aria-modal": true, "aria-label": preview.kind === "structure" ? "输入结构式预览" : preview.kind === "spectrum" ? "标峰谱图预览" : "标峰报告预览" }, h("header", null, h("b", null, preview.row.compound?.name || preview.row.title), h("button", { className: "ib-act", onClick: () => setPreview(null) }, "关闭")), preview.kind === "structure" ? h(NmrStructure, { row: preview.row, projectId, call, large: true }) : preview.kind === "spectrum" ? h(NmrSpectrumPreview, { row: preview.row, projectId, large: true }) : h("iframe", { title: "核磁标峰报告", src: artifactUrl(projectId, preview.row, "report") + "&preview=1&v=" + encodeURIComponent(preview.row.updatedAt || "current") }))), document.body) : null,
     journal ? (0, import_react_dom4.createPortal)(h(NmrJournalDialog, { key: `journal-${journal.mode}-${journal.row?.id || "all"}`, mode: journal.mode, row: journal.row, rows, onClose: () => setJournal(null), notify: setNotice }), document.body) : null,
     assistant ? (0, import_react_dom4.createPortal)(h(NmrAssistantDialog, { key: `assistant-${assistant.id}`, projectId, row: assistant, onSubmitTask, onOpenConversation, onClose: () => setAssistant(null), notify: setNotice }), document.body) : null,
-    onboarding ? (0, import_react_dom4.createPortal)(h(NmrOnboarding, { projectId, mnova, help: onboarding.help, onClose: closeOnboarding }), document.body) : null,
+    active && onboarding ? (0, import_react_dom4.createPortal)(h(NmrOnboarding, { projectId, mnova, help: onboarding.help, onClose: closeOnboarding }), document.body) : null,
     menu ? (() => {
       const row = rows.find((item) => item.id === menu.reportIds?.[0]);
       const sessionId = row?.sessionId || row?.conversationSessionId;

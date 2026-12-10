@@ -122,7 +122,7 @@ export function OriginConnection({projectId,call,guideTarget=null}){
     summary.originInstalled!==false&&!status?.connected&&guide.visible?button('安装指引 ↗',()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');},false,false):null)):null);
 }
 
-export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=null,progressAdapter=null}){
+export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=null,progressAdapter=null,active=true}){
  const [rows,setRows]=useState([]),[legacy,setLegacy]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [layoutPicker,setLayoutPicker]=useState(false),[layoutOnly,setLayoutOnly]=useState(false),[openId,setOpenId]=useState(null),[previewId,setPreviewId]=useState(null),[newPlot,setNewPlot]=useState(false),[uploading,setUploading]=useState(false),[drag,setDrag]=useState(false);
  const [entryMenu,setEntryMenu]=useState(null),deleteLock=useRef(false);
@@ -202,12 +202,12 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
  const current=rows.find(row=>row.id===openId),hasFiles=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
  const guideContext=current?(current.layout?'layout':current.image?'image':'wizard'):(!loading&&!newPlot&&!layoutPicker&&!previewId?'panel':null);
  useEffect(()=>{
-  if(!guideContext||activeGuide)return;
+  if(!active||!guideContext||activeGuide)return;
   if(guideSeen.current.has(guideContext))return;
   if(!shouldAutoStartPlotGuide(guideContext)){guideSeen.current.add(guideContext);return;}
   const timer=setTimeout(()=>{if(!activeGuideRef.current){guideSeen.current.add(guideContext);setActiveGuide(guideContext);}},260);
   return()=>clearTimeout(timer);
- },[guideContext,activeGuide,loading]);
+ },[active,guideContext,activeGuide,loading]);
  useEffect(()=>{if(activeGuide==='panel'&&(current||newPlot||layoutPicker||previewId))setActiveGuide(null);},[activeGuide,current,newPlot,layoutPicker,previewId]);
  const createLayout=async(ids,name)=>{const result=await call('plot_layout_create',{request:{projectId,ids,name}});if(!result.record?.layout)throw Error('未返回有效版面');setRows(old=>[result.record,...old.filter(r=>r.id!==result.record.id)]);setLayoutPicker(false);setOpenId(result.record.id);};
  const actions=h('span',{className:'ib-plot-main-actions'},h(OriginConnection,{projectId,call,guideTarget:'panel-origin'}),button('指引',()=>openGuide(guideContext||'panel')),button('多面板排版',()=>setLayoutPicker(true),uploading,false,{'data-plot-guide':'panel-layout'}),button(uploading?'正在导入…':'＋ 新建绘图',()=>{setError('');setNewPlot(true);},uploading,true,{'data-plot-guide':'panel-new'}));
@@ -237,7 +237,7 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
   previewId&&rows.some(row=>row.id===previewId)?createPortal(h(PlotImagePreview,{row:rows.find(row=>row.id===previewId),projectId,onClose:()=>setPreviewId(null),onEdit:()=>{setPreviewId(null);setLayoutOnly(false);setOpenId(previewId);}}),document.body):null,
   layoutPicker?createPortal(h(LayoutPicker,{rows,projectId,onClose:()=>setLayoutPicker(false),onChoose:createLayout}),document.body):null,
   current?createPortal(current.layout?h(LayoutEditor,{key:projectId+current.id,row:current,rows,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onClose:()=>setOpenId(null),onSaved:record=>setRows(old=>old.map(item=>item.id===record.id?record:item))}):current.image?h(ImageEntryEditor,{key:projectId+current.id,row:current,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onClose:()=>setOpenId(null),onSaved:record=>{setRows(old=>old.map(item=>item.id===record.id?record:item));setOpenId(null);setNotice('图片已保存。');}}):h(PlotWizard,{key:projectId+current.id+layoutOnly,layoutOnly,row:current,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onAutoLayout:spec=>autoLayout(current,spec),onClose:()=>{setOpenId(null);setLayoutOnly(false);},onRefresh:refresh,onRender:spec=>queue(current.id,spec),onSave:(spec,localPreviewBase64,confirmRefinement)=>queue(current.id,spec,true,localPreviewBase64,confirmRefinement)}),document.body):null,
-  h(PlotGuide,{context:activeGuide,active:!!activeGuide,onFinish:finishGuide,onSkip:finishGuide}));
+  h(PlotGuide,{context:activeGuide,active:active&&!!activeGuide,onFinish:finishGuide,onSkip:finishGuide}));
 }
 
 function PlotImagePreview({row,projectId,onClose,onEdit}){
