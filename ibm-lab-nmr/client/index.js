@@ -3108,15 +3108,19 @@ function useMnovaStatus() {
   const [error, setError] = (0, import_react12.useState)("");
   const [loading, setLoading] = (0, import_react12.useState)(true);
   const [testing, setTesting] = (0, import_react12.useState)(false);
+  const [latencyMs, setLatencyMs] = (0, import_react12.useState)(null);
   const run = (0, import_react12.useCallback)(async (deep = false, force = false) => {
     deep ? setTesting(true) : setLoading(true);
     setError("");
+    const started = Date.now();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deep ? 45e3 : 2e4);
     try {
       setReport(await readStatus(deep, force, controller.signal));
+      setLatencyMs(Date.now() - started);
     } catch (reason) {
       setReport(null);
+      setLatencyMs(Date.now() - started);
       setError(reason?.name === "AbortError" ? "Mnova 状态检测超时" : reason.message);
     } finally {
       clearTimeout(timer);
@@ -3134,6 +3138,7 @@ function useMnovaStatus() {
     error,
     loading,
     testing,
+    latencyMs,
     refresh: () => run(false, true),
     testBridge: () => run(true, true)
   };
@@ -4357,6 +4362,10 @@ function MnovaDiagnosticButton({ mnova }) {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
+  const installed = mnova.report?.mnova?.installed;
+  const version = mnova.report?.mnova?.version;
+  const statusLabel = mnova.loading && !mnova.report ? "检测中" : mnova.phase === "ready" ? "已就绪" : installed === false ? "未安装" : meta.hasProblem ? "连接异常" : "部分可用";
+  const latencyText = typeof mnova.latencyMs === "number" ? `${mnova.latencyMs} ms` : "—";
   return h(
     "div",
     { ref: wrapRef, className: "ib-nmr-diag-wrap", "data-state": mnova.phase, "data-ibm-nmr-mnova-status": true, "data-nmr-guide": "mnova" },
@@ -4370,27 +4379,22 @@ function MnovaDiagnosticButton({ mnova }) {
         h("b", null, "Mnova 连接诊断"),
         h("button", { type: "button", className: "ib-nmr-diag-close", "aria-label": "关闭", onClick: () => setOpen(false) }, "×")
       ),
-      h(
-        "div",
-        { className: "ib-nmr-diag-status", "data-state": mnova.phase },
-        h("span", { className: "ib-nmr-mnova-dot", "aria-hidden": true }),
-        h("span", null, mnova.banner)
-      ),
-      h("p", { className: "ib-nmr-diag-detail" }, mnova.detail),
-      mnova.issues.length ? h("ul", { className: "ib-nmr-diag-issues" }, mnova.issues.map((item) => h("li", { key: item.code, "data-severity": item.severity }, item.message))) : null,
-      mnova.guidance.length ? h("ol", { className: "ib-nmr-diag-guidance" }, mnova.guidance.map((line, index) => h("li", { key: index }, line))) : null,
+      h("p", { className: "ib-nmr-diag-detail" }, "状态：" + statusLabel + (version ? " · " + version : "")),
+      h("p", { className: "ib-nmr-diag-detail" }, "延时：" + latencyText),
+      installed === false ? h("p", { className: "ib-nmr-diag-detail" }, "未检测到 Mnova，请先前往安装指引。") : null,
+      mnova.error || mnova.report?.bridge?.error ? h("p", { className: "ib-nmr-diag-detail", role: "status" }, mnova.error || mnova.report?.bridge?.error) : null,
       h(
         "div",
         { className: "ib-nmr-diag-actions" },
-        mnova.report?.mnova?.installed === false ? guide.visible ? h("button", { type: "button", className: "ib-btn", "data-primary": "true", onClick: () => {
+        installed === false ? guide.visible ? h("button", { type: "button", className: "ib-btn", "data-primary": "true", onClick: () => {
           if (typeof openExternalUrl === "function") void openExternalUrl(guide.url);
           else window.open(guide.url, "_blank", "noopener,noreferrer");
-        } }, "前往安装指引 ↗") : null : h("button", { type: "button", className: "ib-btn", "data-primary": meta.hasProblem ? "true" : void 0, disabled: mnova.testing, onClick: () => void mnova.testBridge() }, mnova.testing ? "修复检测中…" : meta.hasProblem ? "一键修复检测" : "测试桥接"),
+        } }, "前往安装指引 ↗") : null : h("button", { type: "button", className: "ib-btn", "data-primary": meta.hasProblem ? "true" : void 0, disabled: mnova.testing, onClick: () => void mnova.testBridge() }, mnova.testing ? "检测中…" : meta.hasProblem ? "一键修复检测" : "测试桥接"),
         h("button", { type: "button", className: "ib-btn", disabled: mnova.loading, onClick: () => void mnova.refresh() }, mnova.loading ? "检测中…" : "重新检测"),
-        mnova.report?.mnova?.installed !== false && guide.visible ? h("button", { type: "button", className: "ib-btn", onClick: () => {
+        installed !== false && meta.hasProblem && guide.visible ? h("button", { type: "button", className: "ib-btn", onClick: () => {
           if (typeof openExternalUrl === "function") void openExternalUrl(guide.url);
           else window.open(guide.url, "_blank", "noopener,noreferrer");
-        } }, guide.label) : null
+        } }, "安装指引 ↗") : null
       )
     ) : null
   );
