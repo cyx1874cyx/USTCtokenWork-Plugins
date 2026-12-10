@@ -23,8 +23,14 @@ const WEB_INTENT = /最新|进展|后续|影响因子|期刊|发表|引用|作�
 const webCache = new Map();
 
 const stamp = () => new Date().toISOString();
-/** 批注所属材料：正文 pdf 或补充材料 si；旧数据没有该字段时按正文处理。 */
-const annotationSource = (item) => item?.source === 'si' ? 'si' : 'pdf';
+/** 批注所属材料：正文 pdf、译文 zh、补充材料 si、si-zh 或 SI 压缩包内条目 si-zip:<index>；旧数据缺省按 pdf 处理。 */
+const ANNOTATION_SOURCES = new Set(['pdf', 'si', 'zh', 'si-zh']);
+const normalizeAnnotationSource = (value) => {
+	if (ANNOTATION_SOURCES.has(value)) return value;
+	if (typeof value === 'string' && /^si-zip:\d+$/.test(value)) return value;
+	return 'pdf';
+};
+const annotationSource = (item) => normalizeAnnotationSource(item?.source);
 
 function normalizeRects(rects) {
 	if (!Array.isArray(rects)) return [];
@@ -180,7 +186,7 @@ export const annotationMethods = {
 		const bundle = this.readerBundle({ projectId, bundleId });
 		const store = await this.readAnnotationStore(bundle);
 		const stale = Boolean(store.pdfSha256 && bundle.pdfSha256 && store.pdfSha256 !== bundle.pdfSha256);
-		const items = source === undefined ? store.items : store.items.filter((item) => annotationSource(item) === (source === 'si' ? 'si' : 'pdf'));
+		const items = source === undefined ? store.items : store.items.filter((item) => annotationSource(item) === normalizeAnnotationSource(source));
 		return {
 			bundleId: bundle.id,
 			pdfSha256: bundle.pdfSha256,
@@ -211,7 +217,7 @@ export const annotationMethods = {
 		const now = stamp();
 		const item = {
 			id: 'annotation-' + randomUUID(),
-			source: source === 'si' ? 'si' : 'pdf',
+			source: normalizeAnnotationSource(source),
 			page: pageNumber,
 			kind: kind === 'note' ? 'note' : kind === 'highlight' ? 'highlight' : kind === 'translation' ? 'translation' : kind === 'region' ? 'region' : 'text',
 			rects: normalizeRects(rects),

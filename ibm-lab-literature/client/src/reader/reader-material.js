@@ -52,7 +52,7 @@ export function ZipMaterial({material,request,onDocument,...props}){
  useEffect(()=>{
   let alive=true,opened,task;const runtime=readerRuntime(),identity={...request,kind:material.kind??request.kind},token=++requestSeq.current;
   const current=()=>alive&&mounted.current&&token===requestSeq.current;
-  setEntries([]);setEntry(null);setDoc(null);setError('');onDocument(props.side,null);props.onLoading(props.side,true);
+  setEntries([]);setEntry(null);setDoc(null);setError('');onDocument(props.side,null,'');props.onLoading(props.side,true);
   void(async()=>{
    await loadPdf();opened=await runtime.call('tasks_reader_open',{request:identity});if(!current())return;
    if(opened.format!=='zip')throw Error('该材料不是 SI 压缩包');
@@ -60,14 +60,14 @@ export function ZipMaterial({material,request,onDocument,...props}){
    const file=await runtime.call('tasks_reader_zip_pdf',{request:{...identity,index:list[0].index}});if(!current())return;
    task=pdfTypes().getDocument({data:decode(file.base64),...pdfResources((method,args)=>runtime.call(method,{request:args}))});
    const pdf=await task.promise;if(!current()){void pdf.destroy().catch(()=>{});return;}
-   show(pdf);setEntry(list[0].index);onDocument(props.side,pdf);
+   show(pdf);setEntry(list[0].index);onDocument(props.side,pdf,'si-zip:'+list[0].index);
   })().catch(reason=>{if(current())setError(reason.message??String(reason));}).finally(()=>{if(current())props.onLoading(props.side,false);});
   return()=>{alive=false;if(task)void task.destroy().catch(()=>{});if(opened?.lease)void runtime.call('tasks_reader_close',{request:{...identity,lease:opened.lease}}).catch(()=>{});};
  },[material.id,attempt]);
  const choose=async index=>{
   const token=++requestSeq.current,runtime=readerRuntime();props.onLoading(props.side,true);setError('');
   const current=()=>mounted.current&&token===requestSeq.current;
-  try{const identity={...request,kind:material.kind??request.kind};const file=await runtime.call('tasks_reader_zip_pdf',{request:{...identity,index}});if(!current())return;const pdf=await pdfTypes().getDocument({data:decode(file.base64),...pdfResources((method,args)=>runtime.call(method,{request:args}))}).promise;if(!current()){void pdf.destroy().catch(()=>{});return;}show(pdf);setEntry(index);onDocument(props.side,pdf);}catch(reason){if(current())setError(reason.message??String(reason));}finally{if(current())props.onLoading(props.side,false);}
+  try{const identity={...request,kind:material.kind??request.kind};const file=await runtime.call('tasks_reader_zip_pdf',{request:{...identity,index}});if(!current())return;const pdf=await pdfTypes().getDocument({data:decode(file.base64),...pdfResources((method,args)=>runtime.call(method,{request:args}))}).promise;if(!current()){void pdf.destroy().catch(()=>{});return;}show(pdf);setEntry(index);onDocument(props.side,pdf,'si-zip:'+index);}catch(reason){if(current())setError(reason.message??String(reason));}finally{if(current())props.onLoading(props.side,false);}
  };
  return h('div',{className:'ib-pane-zip'},
   entries.length>1?h('div',{className:'ib-pane-zip-bar'},h('select',{className:'ib-pane-zip-select','aria-label':'SI 文件',value:entry??'',onChange:event=>void choose(Number(event.target.value))},entries.map(row=>h('option',{key:row.index,value:row.index},row.name)))):null,

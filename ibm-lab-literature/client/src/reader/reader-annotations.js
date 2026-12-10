@@ -63,8 +63,8 @@ const followUpsOf = (item) => {
 	return result;
 };
 
-export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = '', setDraftQuestion, onRegionDone, onCreated }) {
-	const source = request?.kind === 'si' ? 'si' : 'pdf';
+export function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = '', setDraftQuestion, onRegionDone, onCreated }) {
+	const source = sourceProp ?? (request?.kind === 'si' ? 'si' : 'pdf');
 	const [items, setItems] = useState([]);
 	const [openId, setOpenId] = useState(null);
 	const [selectedFollow, setSelectedFollow] = useState(null);
@@ -333,7 +333,7 @@ export function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, e
 		} catch (reason) {
 			if (aliveRef.current && version === refreshVersionRef.current) setError(reason.message || String(reason));
 		}
-	}, [call, request.projectId, request.bundleId, request.kind]);
+	}, [call, request.projectId, request.bundleId, request.kind, source]);
 
 	useEffect(() => { void refresh(); }, [refresh]);
 
