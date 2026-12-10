@@ -39,12 +39,12 @@ const ENTRY_PATH_FIELDS = {
 	presentations: ["outlinePath", "pptxPath", "previewPdfPath", "speechNotesPath", "figureSourcesPath", "contractPath", "conformancePath"]
 };
 
-/** 目录内文件名随 stem 变化：SI 用（可能被缩短的）siStem，其余用 stem 前缀。 */
-function renameForNewStem(fileName, oldStem, newStem) {
+/** 目录内文件名随 stem 变化：先匹配完整 oldStem，再匹配被缩短的 oldSi + " SI"（避免正文 PDF 误命中 oldSi 而残留旧后缀）。 */
+export function renameForNewStem(fileName, oldStem, newStem) {
+	if (fileName.startsWith(oldStem)) return `${newStem}${fileName.slice(oldStem.length)}`;
 	const oldSi = siStemOf(oldStem);
 	const newSi = siStemOf(newStem);
-	if (oldSi !== oldStem && fileName.startsWith(`${oldSi} `)) return `${newSi}${fileName.slice(oldSi.length)}`;
-	if (fileName.startsWith(oldStem)) return `${newStem}${fileName.slice(oldStem.length)}`;
+	if (oldSi !== oldStem && fileName.startsWith(`${oldSi} SI`)) return `${newSi}${fileName.slice(oldSi.length)}`;
 	return fileName;
 }
 
