@@ -164,7 +164,7 @@ function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
       onDragEnd: () => setDragId(null),
       onClick: () => void mutate('plugins_set_enabled', { id: row.id, enabled: false }),
       style: { ...rowStyle, opacity: dragId === row.id ? 0.5 : 1, cursor: 'grab' }
-     }, h('span', null, h('b', null, row.name), h('small', { style: { display: 'block', color: 'var(--ib-soft)' } }, row.detail)), h('span', { style: { color: 'var(--ib-soft)', fontSize: '13px' } }, '移除'))))),
+     }, h('span', null, h('b', null, row.name, row.currentVersion ? h('small', { style: { marginLeft: '6px', fontWeight: 400, color: 'var(--ib-soft)' } }, `v${row.currentVersion}`) : null), h('small', { style: { display: 'block', color: 'var(--ib-soft)' } }, row.detail)), h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 } }, row.updateAvailable ? h('button', { type: 'button', className: 'ib-btn', 'data-primary': true, disabled: busy || installingId === row.id, onClick: event => { event.stopPropagation(); void add(row); } }, installingId === row.id ? '更新中…' : `更新到 ${row.availableVersion}`) : null, h('span', { style: { color: 'var(--ib-soft)', fontSize: '13px' } }, '移除')))))),
     h('div', null,
      h('h3', { style: { margin: '0 0 10px', fontSize: '15px' } }, `可选功能（${optional.length}）`),
      h('div', { style: { display: 'grid', gap: '8px' } }, optional.length === 0 ? h('p', { style: { color: 'var(--ib-soft)' } }, '全部功能都已添加') : optional.map(row => {
@@ -584,7 +584,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
     schoolHost ? h('button', { type: 'button', className: 'ib-btn', 'data-ibm-normal-escape': true, onClick: enterNormalMode, style: { marginLeft: 12, whiteSpace: 'nowrap' } }, '回到普通模式') : null) : null,
    notice ? h('div', { className: 'ib-wb-alert', role: 'status' }, notice) : null,
    openingProject ? h('div', { className: 'ib-wb-alert', role: 'status' }, '正在打开课题工作区与对话…') : null,
-   overviewActive ? h('div', { className: 'ib-wb-content ib-overlay ib-wb-overview' }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, onStartGuide: () => setActiveGuide('overview'), call })) : null,
+   overviewActive ? h('div', { className: 'ib-wb-content ib-overlay ib-wb-overview' }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, onRefreshPlugins: refreshPlugins, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, onStartGuide: () => setActiveGuide('overview'), call })) : null,
    h('div', { className: 'ib-wb-content ib-overlay ib-wb-business', hidden: !businessVisible },
     project && workspaceEntered ? h('div', { className: 'ib-wb-project-holder' },
      h('div', { className: 'ib-wb-project-seat', hidden: !['literature', 'characterization', 'plotting'].includes(module.id) }, h(Project, { key: project.id, project, call, activeTab: effectiveProjectTab, visible: businessVisible && ['literature', 'characterization', 'plotting'].includes(module.id), workbench: true, plottingHeaderTarget, characterizationHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),

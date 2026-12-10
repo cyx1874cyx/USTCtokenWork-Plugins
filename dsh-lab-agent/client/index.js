@@ -602,9 +602,12 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-main{display:grid;gap:18px;min-width:0}
 .ib-overview-banner{display:block;width:100%;height:auto;border-radius:14px}
 .ib-overview-card{border:1px solid var(--ib-border,#e2e8f0);border-radius:14px;background:var(--ib-card,#fff);padding:18px 20px;box-sizing:border-box}
-.ib-overview-tools-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.ib-overview-tools-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .ib-overview-tools-head h2,.ib-overview-org h2{margin:0;font-size:20px;color:var(--ib-text,#0f172a)}
 .ib-overview-tools-head p{margin:6px 0 0;color:var(--ib-muted,#64748b);font-size:13.5px}
+.ib-overview-tools-meta{display:inline-flex;align-items:center;gap:10px;flex-shrink:0}
+.ib-overview-refresh{height:30px;padding:0 10px;font-size:12px;display:inline-flex;align-items:center;gap:5px}
+.ib-overview-tools-note{margin-top:10px;font-size:12.5px;color:var(--ib-muted,#64748b)}
 .ib-overview-installed{color:var(--ib-muted,#64748b);font-size:13px;white-space:nowrap}
 .ib-overview-installed b{color:var(--ib-accent-ink,#0f766e);font-size:15px}
 .ib-overview-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
@@ -617,7 +620,9 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-status{flex:none;font-size:12px;color:#94a3b8;border:1px solid #e2e8f0;border-radius:999px;padding:1px 8px}
 .ib-overview-tool[data-state="已安装"] .ib-overview-status{color:var(--ib-accent-ink);border-color:var(--ib-accent-line);background:var(--ib-accent-soft)}
 .ib-overview-tool p{margin:5px 0 0;color:var(--ib-muted,#64748b);font-size:13px;line-height:1.5}
-.ib-overview-tool-foot{display:flex;justify-content:flex-end;margin-top:auto}
+.ib-overview-tool-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto}
+.ib-overview-version{font-size:12px;color:var(--ib-muted,#64748b);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ib-overview-version[data-update=true]{color:var(--ib-accent-ink,#0f766e);font-weight:600}
 .ib-overview-add{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--ib-accent-line);background:#fff;color:var(--ib-accent-ink);border-radius:8px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer}
 .ib-overview-add:hover:not(:disabled){background:var(--ib-accent-soft)}
 .ib-overview-add:disabled{color:#94a3b8;border-color:#e2e8f0;background:#f8fafc;cursor:default}
@@ -4762,7 +4767,8 @@ var ICONS2 = {
   plus: "M12 5v14M5 12h14",
   check: "m5 12 4 4 10-10",
   pulse: "M3 12h4l2-5 4 10 2-5h6",
-  compass: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm4.2-14.2-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z"
+  compass: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm4.2-14.2-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z",
+  refresh: "M21 12a9 9 0 1 1-2.64-6.36L21 8m0-5v5h-5"
 };
 function Svg2({ name, size = 18 }) {
   return h("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: ICONS2[name] }));
@@ -4788,10 +4794,12 @@ function TreeRow({ level = 0, icon, children, badge, strong }) {
     badge ? h("span", { className: "ib-overview-entry-badge" }, badge) : null
   );
 }
-function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, onStartGuide, call }) {
+function ProjectOverview({ project, rows = [], onAdd, onRefreshPlugins, installingId, onCreate, onChoose, onOpenFolder, onStartGuide, call }) {
   const [duOpen, setDuOpen] = (0, import_react13.useState)(false);
   const [rcBlink, setRcBlink] = (0, import_react13.useState)(false);
   const [hasRcUpdate, setHasRcUpdate] = (0, import_react13.useState)(false);
+  const [checkingTools, setCheckingTools] = (0, import_react13.useState)(false);
+  const [toolsCheckNote, setToolsCheckNote] = (0, import_react13.useState)("");
   (0, import_react13.useEffect)(() => {
     if (!call) return void 0;
     let alive = true;
@@ -4817,6 +4825,30 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
   }, [call]);
   const enabledCount = rows.filter((row2) => row2.enabled).length;
   const toolRow = (tool) => rows.find((row2) => row2.id === tool.plugin);
+  const checkToolUpdates = async () => {
+    if (!onRefreshPlugins || checkingTools) return;
+    setCheckingTools(true);
+    setToolsCheckNote("");
+    try {
+      const value = await onRefreshPlugins();
+      const list = Array.isArray(value?.plugins) ? value.plugins : [];
+      const updates = list.filter((row2) => row2.updateAvailable);
+      if (value?.catalogError) setToolsCheckNote("目录检查失败：" + value.catalogError);
+      else if (updates.length) setToolsCheckNote(`发现 ${updates.length} 个子插件可更新`);
+      else setToolsCheckNote("子插件均已是最新版本");
+    } catch (error) {
+      setToolsCheckNote("检查失败：" + (error?.message ?? String(error)));
+    } finally {
+      setCheckingTools(false);
+    }
+  };
+  const versionText = (row2) => {
+    if (!row2) return "";
+    if (row2.currentVersion && row2.updateAvailable && row2.availableVersion) return `v${row2.currentVersion} → v${row2.availableVersion}`;
+    if (row2.currentVersion) return `v${row2.currentVersion}`;
+    if (row2.availableVersion) return `v${row2.availableVersion}`;
+    return "";
+  };
   return h(
     "div",
     { className: "ib-overview" },
@@ -4873,14 +4905,27 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
               h("h2", null, "按需扩展你的科研工具"),
               h("p", null, "选择需要的功能，构建自己的科研工作台。")
             ),
-            h("span", { className: "ib-overview-installed" }, "已安装 ", h("b", null, String(enabledCount)))
+            h(
+              "div",
+              { className: "ib-overview-tools-meta" },
+              onRefreshPlugins ? h("button", {
+                type: "button",
+                className: "ib-btn ib-overview-refresh",
+                disabled: checkingTools,
+                title: "重新拉取线上子插件目录，检查可用更新",
+                onClick: () => void checkToolUpdates()
+              }, h(Svg2, { name: "refresh", size: 14 }), checkingTools ? "检查中…" : "检查更新") : null,
+              h("span", { className: "ib-overview-installed" }, "已安装 ", h("b", null, String(enabledCount)))
+            )
           ),
+          toolsCheckNote ? h("div", { className: "ib-overview-tools-note", role: "status" }, toolsCheckNote) : null,
           h("div", { className: "ib-overview-tools" }, OVERVIEW_TOOLS.map((tool) => {
             const row2 = toolRow(tool);
             const installed = row2?.installed === true;
             const enabled = row2?.enabled === true;
             const installing = installingId === tool.plugin;
-            const status = tool.dev ? "开发中" : installing ? "添加中" : enabled ? "已安装" : installed ? "未启用" : "未安装";
+            const status = tool.dev ? "开发中" : installing ? "添加中" : row2?.updateAvailable ? "可更新" : enabled ? "已安装" : installed ? "未启用" : "未安装";
+            const version = tool.dev ? "" : versionText(row2);
             return h(
               "article",
               { key: tool.id, className: "ib-overview-tool", "data-tool": tool.id, "data-state": status },
@@ -4898,6 +4943,7 @@ function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, on
               h(
                 "div",
                 { className: "ib-overview-tool-foot" },
+                version ? h("span", { className: "ib-overview-version", "data-update": row2?.updateAvailable ? "true" : void 0 }, version) : h("span", null),
                 tool.dev ? h("button", { type: "button", className: "ib-overview-add", disabled: true }, "敬请期待") : enabled && !row2?.updateAvailable ? h("button", { type: "button", className: "ib-overview-add", disabled: true }, "已添加") : h("button", { type: "button", className: "ib-overview-add", "data-add": tool.plugin, disabled: installing, onClick: () => onAdd(row2 ?? { id: tool.plugin, name: tool.title, installed: false }) }, h(Svg2, { name: "plus", size: 14 }), installing ? "处理中…" : row2?.updateAvailable ? "更新到 " + row2.availableVersion : "添加")
               )
             );
@@ -6237,7 +6283,10 @@ function OptionalFeatures({ call, onClose, onChange, onAdd, installingId }) {
             onDragEnd: () => setDragId(null),
             onClick: () => void mutate("plugins_set_enabled", { id: row2.id, enabled: false }),
             style: { ...rowStyle, opacity: dragId === row2.id ? 0.5 : 1, cursor: "grab" }
-          }, h("span", null, h("b", null, row2.name), h("small", { style: { display: "block", color: "var(--ib-soft)" } }, row2.detail)), h("span", { style: { color: "var(--ib-soft)", fontSize: "13px" } }, "移除"))))
+          }, h("span", null, h("b", null, row2.name, row2.currentVersion ? h("small", { style: { marginLeft: "6px", fontWeight: 400, color: "var(--ib-soft)" } }, `v${row2.currentVersion}`) : null), h("small", { style: { display: "block", color: "var(--ib-soft)" } }, row2.detail)), h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", flexShrink: 0 } }, row2.updateAvailable ? h("button", { type: "button", className: "ib-btn", "data-primary": true, disabled: busy || installingId === row2.id, onClick: (event) => {
+            event.stopPropagation();
+            void add(row2);
+          } }, installingId === row2.id ? "更新中…" : `更新到 ${row2.availableVersion}`) : null, h("span", { style: { color: "var(--ib-soft)", fontSize: "13px" } }, "移除")))))
         ),
         h(
           "div",
@@ -6820,7 +6869,7 @@ ${selection}` }).catch((reason) => setError(reason.message));
       ) : null,
       notice ? h("div", { className: "ib-wb-alert", role: "status" }, notice) : null,
       openingProject ? h("div", { className: "ib-wb-alert", role: "status" }, "正在打开课题工作区与对话…") : null,
-      overviewActive ? h("div", { className: "ib-wb-content ib-overlay ib-wb-overview" }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, onStartGuide: () => setActiveGuide("overview"), call })) : null,
+      overviewActive ? h("div", { className: "ib-wb-content ib-overlay ib-wb-overview" }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, onRefreshPlugins: refreshPlugins, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, onStartGuide: () => setActiveGuide("overview"), call })) : null,
       h(
         "div",
         { className: "ib-wb-content ib-overlay ib-wb-business", hidden: !businessVisible },
