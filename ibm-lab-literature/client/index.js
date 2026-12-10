@@ -54027,8 +54027,8 @@ var followUpsOf = (item) => {
   }
   return result;
 };
-function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = "", setDraftQuestion, onRegionDone, onCreated }) {
-  const source = request?.kind === "si" ? "si" : "pdf";
+function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = "", setDraftQuestion, onRegionDone, onCreated }) {
+  const source = sourceProp ?? (request?.kind === "si" ? "si" : "pdf");
   const [items, setItems] = (0, import_react28.useState)([]);
   const [openId, setOpenId] = (0, import_react28.useState)(null);
   const [selectedFollow, setSelectedFollow] = (0, import_react28.useState)(null);
@@ -54327,7 +54327,7 @@ function ReaderAnnotations({ call, request, doc, flowRef, zoom, active, enabled,
     } catch (reason) {
       if (aliveRef.current && version3 === refreshVersionRef.current) setError(reason.message || String(reason));
     }
-  }, [call, request.projectId, request.bundleId, request.kind]);
+  }, [call, request.projectId, request.bundleId, request.kind, source]);
   (0, import_react28.useEffect)(() => {
     void refresh();
   }, [refresh]);
@@ -62197,6 +62197,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   const [marginHost, setMarginHost] = (0, import_react29.useState)(null);
   const [leaderHost, setLeaderHost] = (0, import_react29.useState)(null);
   const [railHost, setRailHost] = (0, import_react29.useState)(null);
+  const [railHostZh, setRailHostZh] = (0, import_react29.useState)(null);
   const [readerGuideOpen, setReaderGuideOpen] = (0, import_react29.useState)(false);
   const finishReaderGuide = (0, import_react29.useCallback)(() => {
     markLitOnboardingStageDone("reader");
@@ -62424,6 +62425,8 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       if (zhError) setTranslationAttempt((value) => value + 1);
     }
     if (next === preferences.current.mode) return;
+    setAnnotationDraft(null);
+    setAnnotationQuestion("");
     const previous = preferences.current.mode, side = previous === "dual" ? scroll.current.lastSide : previous === "zh" ? "zh" : "original";
     if (next === "si") paperAnchor.current = scroll.current.capture("original");
     const leavingSi = previous === "si" && next !== "si", anchor = leavingSi ? { ...paperAnchor.current } : scroll.current.capture(side);
@@ -62538,7 +62541,10 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   };
   const panePdf = (side) => builtin(side) ? side === "zh" ? zhDoc : doc : materialDocs[side];
   panePdfRef.current = panePdf;
-  const regionAvailable = state5.format === "pdf" && Boolean(doc) && (mode === "original" || mode === "dual" && builtin("original"));
+  const activeAnnoSide = mode === "zh" ? "zh" : "original";
+  const activeAnnoDoc = mode === "zh" ? zhDoc : mode === "si" ? materialDocs.original : builtin("original") && state5.format === "pdf" ? doc : null;
+  const activeAnnoSource = mode === "si" ? "si" : mode === "zh" ? request.kind === "si" ? "si-zh" : "zh" : request.kind === "si" ? "si" : "pdf";
+  const regionAvailable = Boolean(activeAnnoDoc) && (mode === "original" || mode === "zh" || mode === "si" || mode === "dual" && builtin("original"));
   (0, import_react29.useEffect)(() => {
     if (regionMode && !regionAvailable) selectTool("hand");
   }, [regionMode, regionAvailable]);
@@ -62569,6 +62575,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   };
   const pane = (side) => {
     const active = mode === "dual" || mode === side || side === "original" && (mode === "si" || ["report", "ppt"].includes(mode)), material = selected(side), props = { side, zoom: zoom[side], active, scrollRef: side === "zh" ? right : left, onScroll, onError, hand, textLayer, onLayout, onLoading, onWheelZoom: (steps) => wheelZoom(side, steps), label: side === "zh" ? "中文" : mode === "si" ? "SI" : "原文" };
+    const showAnno = side === activeAnnoSide && regionAvailable;
     const body = h(
       "div",
       { key: "body", className: "ib-pdf-body", "aria-busy": active && viewLoading[side] },
@@ -62576,10 +62583,10 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
         "div",
         { className: "ib-pdf-viewport" },
         builtin(side) ? h(PdfFlow, { ...props, doc: side === "zh" ? zhDoc : doc, failed: side === "zh" && !!zhError }) : material?.format === "zip" ? h(ZipMaterial, { key: material.id, material, request, onDocument, ...props }) : h(PdfMaterial, { key: material.id, material, request, onDocument, ...props }),
-        side === "original" && builtin("original") && state5.format === "pdf" ? h(ReaderAnnotations, { call, request, doc, flowRef: left, zoom: zoom.original, active: mode === "original" || mode === "dual", enabled: annotationsOn || regionMode || Boolean(annotationDraft) || textLayer, panelVisible: annotationsOn, textLayer, draft: annotationDraft, setDraft: setAnnotationDraft, draftQuestion: annotationQuestion, setDraftQuestion: setAnnotationQuestion, onCreated: () => setAnnotationsOn(true), hand, regionMode, openTocSignal: tocSignal, page: pages.original, railHost, onRegionDone: () => selectTool("hand") }) : null,
+        showAnno ? h(ReaderAnnotations, { key: side + ":" + activeAnnoSource, call, request, source: activeAnnoSource, doc: activeAnnoDoc, flowRef: side === "zh" ? right : left, zoom: zoom[side], active, enabled: annotationsOn || regionMode || Boolean(annotationDraft) || textLayer, panelVisible: annotationsOn, textLayer, draft: annotationDraft, setDraft: setAnnotationDraft, draftQuestion: annotationQuestion, setDraftQuestion: setAnnotationQuestion, onCreated: () => setAnnotationsOn(true), hand, regionMode, openTocSignal: tocSignal, page: pages[side], railHost: side === "zh" ? railHostZh : railHost, onRegionDone: () => selectTool("hand") }) : null,
         h("span", { className: "ib-pdf-page-indicator" }, pages[side] + " / " + (panePdf(side)?.numPages ?? "…"))
       ),
-      side === "original" && builtin("original") && state5.format === "pdf" ? h("div", { className: "ib-anno-rail-host", ref: setRailHost }) : null
+      showAnno ? h("div", { className: "ib-anno-rail-host", ref: side === "zh" ? setRailHostZh : setRailHost }) : null
     );
     return h("section", { className: "ib-pdf-pane", key: side, "data-side": side, hidden: !active }, mode === "dual" ? paneTabs(side) : null, body);
   };
@@ -62611,14 +62618,14 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       if (e.key === "Enter") void search().catch(onError);
     } })),
     button(icon2("search"), () => void search().catch(onError), !controlPdf, "查找"),
-    h("button", { type: "button", className: "ib-anno-toggle", "data-lit-guide": "reader-anno", "aria-pressed": annotationsOn ? "true" : "false", disabled: !doc || state5.format !== "pdf", onClick: () => setAnnotationsOn((value) => !value), title: "显示/隐藏原文批注" }, "批注", h("i", { "data-on": annotationsOn ? "true" : "false" })),
+    h("button", { type: "button", className: "ib-anno-toggle", "data-lit-guide": "reader-anno", "aria-pressed": annotationsOn ? "true" : "false", disabled: !regionAvailable, onClick: () => setAnnotationsOn((value) => !value), title: "显示/隐藏批注" }, "批注", h("i", { "data-on": annotationsOn ? "true" : "false" })),
     h("div", { className: "ib-toolbar-group ib-toolbar-pages", "data-lit-guide": "reader-pages" }, button(icon2("previous"), () => navigate(controlSide, pages[controlSide] - 1), !controlPdf || pages[controlSide] <= 1, false, "上一页"), h("input", { "aria-label": "PDF 页码", type: "number", min: 1, max: controlPdf?.numPages ?? 1, value: pages[controlSide], onChange: (event) => navigate(controlSide, Number(event.target.value)) }), h("small", null, "/ " + (controlPdf?.numPages ?? "…")), button(icon2("next"), () => navigate(controlSide, pages[controlSide] + 1), !controlPdf || pages[controlSide] >= controlPdf.numPages, false, "下一页")),
     mode === "dual" ? null : button(icon2("download"), () => void save(controlSide).catch(onError), !controlPdf && !controlMaterial, false, "下载" + downloadName(controlMaterial))
   ];
   const controls2 = mode === "dual" ? h("nav", { className: "ib-reader-controls ib-reader-controls-dual", "data-lit-guide": "reader-controls", "aria-label": "共享阅读工具" }, ...sharedControls) : h("nav", { className: "ib-reader-controls", "data-lit-guide": "reader-controls", "aria-label": "阅读工具栏" }, h("div", { className: "ib-reader-tabs", "data-lit-guide": "reader-tabs" }, modeButton("原文", "original"), modeButton("中文", "zh", !readingId), request.kind === "si" ? null : modeButton("SI", "si", !siMaterial), modeButton("精读", "report", !materials.some((row) => row.officeKind === "docx")), modeButton("PPT", "ppt", !materials.some((row) => row.officeKind === "pptx"))), modeButton("双栏对照", "dual", !materials.length), ...sharedControls);
   const content = h(
     "div",
-    { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn && builtin("original") && (mode === "original" || mode === "dual") ? "true" : "false" },
+    { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn && regionAvailable ? "true" : "false" },
     state5.loading ? loading("正在读取已归档文献…") : state5.error && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-error", role: "alert" }, "无法打开文献：" + state5.error) : h(
       import_react29.default.Fragment,
       null,
@@ -62664,7 +62671,7 @@ var readerStyles = pdf_viewer_default + annotationStyles + `
 .ib-pdf-toolbar{gap:8px;padding:8px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0;min-height:48px}.ib-pdf-toolbar .ib-act{width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;color:#526277;flex:none}.ib-pdf-toolbar .ib-act:hover{background:#e7edf3;color:#1f5164}.ib-pdf-toolbar .ib-act[data-active=true]{background:var(--ib-accent-soft,#e0f1ef);color:var(--ib-accent-ink,#137c72);box-shadow:inset 0 0 0 1px var(--ib-accent-line,#c2e2df)}.ib-toolbar-group{display:flex;align-items:center;gap:3px;padding-right:8px;border-right:1px solid #dfe6ed;flex:none}.ib-toolbar-pages{border-right:0;padding-right:0;margin-left:auto;gap:5px}.ib-pdf-toolbar select{height:30px;border-radius:7px;background:#fff;padding:3px 7px;border-color:#dce4ec;cursor:pointer}.ib-pdf-toolbar .ib-material-select{width:128px}.ib-pdf-toolbar input[type=number]{height:28px;box-sizing:border-box;text-align:center;border-radius:7px;width:42px;appearance:textfield;-moz-appearance:textfield}.ib-pdf-toolbar input[type=number]::-webkit-inner-spin-button{appearance:none}.ib-pdf-toolbar small{color:#7a8796;min-width:24px}.ib-pdf-language{color:#33465b;font-weight:600;padding-right:4px;max-width:140px;overflow:hidden;text-overflow:ellipsis}.ib-pdf-toolbar .ib-act:focus-visible,.ib-pdf-toolbar select:focus-visible,.ib-pdf-toolbar input:focus-visible{outline:2px solid var(--ib-accent,#278c85);outline-offset:2px}@media(max-width:650px){.ib-pdf-toolbar{gap:5px;padding:6px}.ib-toolbar-group{padding-right:4px}.ib-pdf-toolbar .ib-act{width:27px}.ib-pdf-toolbar .ib-material-select{width:112px}.ib-toolbar-pages{margin-left:0}}
 .ib-pdf-viewport{position:relative;flex:1;min-height:0;min-width:0}.ib-reader .ib-pdf-flow{position:absolute;inset:0;padding:0}.ib-reader .pdfViewer{padding:12px;box-sizing:border-box}.ib-reader .pdfViewer .page{margin:0 auto 14px;border:0;background:#fff;box-shadow:0 0 0 1px #e0e3e7,0 2px 5px #0000000b}.ib-reader{--loading-icon-delay:0s;color-scheme:light}
 .ib-pdf-body{position:relative;display:flex;flex:1;min-height:0;min-width:0}.ib-pdf-viewport{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}.ib-anno-margin{position:relative;width:340px;flex:none;border-left:1px solid #dce1e8;background:#f7f9fa;overflow:hidden;min-height:0;z-index:4}.ib-anno-leader-host{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}.ib-anno-leader{width:100%;height:100%;overflow:visible;pointer-events:none}
-.ib-reader[data-anno=true] .ib-pdf-pane[data-side=original] .pdfViewer{width:calc(100% - 510px)!important;margin-right:510px}
+.ib-reader[data-anno=true]:not([data-reader-mode=zh]) .ib-pdf-pane[data-side=original] .pdfViewer,.ib-reader[data-anno=true][data-reader-mode=zh] .ib-pdf-pane[data-side=zh] .pdfViewer{width:calc(100% - 510px)!important;margin-right:510px}
 .ib-anno-rail-host{position:absolute;right:0;top:0;bottom:0;width:58px;z-index:9;pointer-events:auto}
 .ib-anno-inflow{position:absolute;left:0;top:0;width:100%;pointer-events:none;z-index:6}
 .ib-reader .ib-pdf-flow{will-change:transform}
