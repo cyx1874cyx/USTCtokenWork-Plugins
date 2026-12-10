@@ -304,9 +304,12 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-main{display:grid;gap:18px;min-width:0}
 .ib-overview-banner{display:block;width:100%;height:auto;border-radius:14px}
 .ib-overview-card{border:1px solid var(--ib-border,#e2e8f0);border-radius:14px;background:var(--ib-card,#fff);padding:18px 20px;box-sizing:border-box}
-.ib-overview-tools-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.ib-overview-tools-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .ib-overview-tools-head h2,.ib-overview-org h2{margin:0;font-size:20px;color:var(--ib-text,#0f172a)}
 .ib-overview-tools-head p{margin:6px 0 0;color:var(--ib-muted,#64748b);font-size:13.5px}
+.ib-overview-tools-meta{display:inline-flex;align-items:center;gap:10px;flex-shrink:0}
+.ib-overview-refresh{height:30px;padding:0 10px;font-size:12px;display:inline-flex;align-items:center;gap:5px}
+.ib-overview-tools-note{margin-top:10px;font-size:12.5px;color:var(--ib-muted,#64748b)}
 .ib-overview-installed{color:var(--ib-muted,#64748b);font-size:13px;white-space:nowrap}
 .ib-overview-installed b{color:var(--ib-accent-ink,#0f766e);font-size:15px}
 .ib-overview-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
@@ -319,7 +322,9 @@ html[data-windows-titlebar] .ib-wb-chat{--ib-wb-caption:var(--dsh-windows-titleb
 .ib-overview-status{flex:none;font-size:12px;color:#94a3b8;border:1px solid #e2e8f0;border-radius:999px;padding:1px 8px}
 .ib-overview-tool[data-state="已安装"] .ib-overview-status{color:var(--ib-accent-ink);border-color:var(--ib-accent-line);background:var(--ib-accent-soft)}
 .ib-overview-tool p{margin:5px 0 0;color:var(--ib-muted,#64748b);font-size:13px;line-height:1.5}
-.ib-overview-tool-foot{display:flex;justify-content:flex-end;margin-top:auto}
+.ib-overview-tool-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto}
+.ib-overview-version{font-size:12px;color:var(--ib-muted,#64748b);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ib-overview-version[data-update=true]{color:var(--ib-accent-ink,#0f766e);font-weight:600}
 .ib-overview-add{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--ib-accent-line);background:#fff;color:var(--ib-accent-ink);border-radius:8px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer}
 .ib-overview-add:hover:not(:disabled){background:var(--ib-accent-soft)}
 .ib-overview-add:disabled{color:#94a3b8;border-color:#e2e8f0;background:#f8fafc;cursor:default}

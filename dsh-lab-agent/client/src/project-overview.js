@@ -17,7 +17,8 @@ const ICONS = {
 	plus: 'M12 5v14M5 12h14',
 	check: 'm5 12 4 4 10-10',
 	pulse: 'M3 12h4l2-5 4 10 2-5h6',
-	compass: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm4.2-14.2-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z'
+	compass: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm4.2-14.2-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z',
+	refresh: 'M21 12a9 9 0 1 1-2.64-6.36L21 8m0-5v5h-5'
 };
 
 function Svg({ name, size = 18 }) {
@@ -45,10 +46,12 @@ function TreeRow({ level = 0, icon, children, badge, strong }) {
 		badge ? h('span', { className: 'ib-overview-entry-badge' }, badge) : null);
 }
 
-export function ProjectOverview({ project, rows = [], onAdd, installingId, onCreate, onChoose, onOpenFolder, onStartGuide, call }) {
+export function ProjectOverview({ project, rows = [], onAdd, onRefreshPlugins, installingId, onCreate, onChoose, onOpenFolder, onStartGuide, call }) {
 	const [duOpen, setDuOpen] = useState(false);
 	const [rcBlink, setRcBlink] = useState(false);
 	const [hasRcUpdate, setHasRcUpdate] = useState(false);
+	const [checkingTools, setCheckingTools] = useState(false);
+	const [toolsCheckNote, setToolsCheckNote] = useState('');
 	useEffect(() => {
 		if (!call) return undefined;
 		let alive = true;
@@ -73,6 +76,30 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 	}, [call]);
 	const enabledCount = rows.filter(row => row.enabled).length;
 	const toolRow = tool => rows.find(row => row.id === tool.plugin);
+	const checkToolUpdates = async () => {
+		if (!onRefreshPlugins || checkingTools) return;
+		setCheckingTools(true);
+		setToolsCheckNote('');
+		try {
+			const value = await onRefreshPlugins();
+			const list = Array.isArray(value?.plugins) ? value.plugins : [];
+			const updates = list.filter(row => row.updateAvailable);
+			if (value?.catalogError) setToolsCheckNote('目录检查失败：' + value.catalogError);
+			else if (updates.length) setToolsCheckNote(`发现 ${updates.length} 个子插件可更新`);
+			else setToolsCheckNote('子插件均已是最新版本');
+		} catch (error) {
+			setToolsCheckNote('检查失败：' + (error?.message ?? String(error)));
+		} finally {
+			setCheckingTools(false);
+		}
+	};
+	const versionText = row => {
+		if (!row) return '';
+		if (row.currentVersion && row.updateAvailable && row.availableVersion) return `v${row.currentVersion} → v${row.availableVersion}`;
+		if (row.currentVersion) return `v${row.currentVersion}`;
+		if (row.availableVersion) return `v${row.availableVersion}`;
+		return '';
+	};
 	return h('div', { className: 'ib-overview' },
 		h('div', { className: 'ib-overview-head' },
 			h('div', null,
@@ -101,13 +128,23 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 						h('div', null,
 							h('h2', null, '按需扩展你的科研工具'),
 							h('p', null, '选择需要的功能，构建自己的科研工作台。')),
-						h('span', { className: 'ib-overview-installed' }, '已安装 ', h('b', null, String(enabledCount)))),
+						h('div', { className: 'ib-overview-tools-meta' },
+							onRefreshPlugins ? h('button', {
+								type: 'button',
+								className: 'ib-btn ib-overview-refresh',
+								disabled: checkingTools,
+								title: '重新拉取线上子插件目录，检查可用更新',
+								onClick: () => void checkToolUpdates()
+							}, h(Svg, { name: 'refresh', size: 14 }), checkingTools ? '检查中…' : '检查更新') : null,
+							h('span', { className: 'ib-overview-installed' }, '已安装 ', h('b', null, String(enabledCount))))),
+					toolsCheckNote ? h('div', { className: 'ib-overview-tools-note', role: 'status' }, toolsCheckNote) : null,
 					h('div', { className: 'ib-overview-tools' }, OVERVIEW_TOOLS.map(tool => {
 						const row = toolRow(tool);
 						const installed = row?.installed === true;
 						const enabled = row?.enabled === true;
 						const installing = installingId === tool.plugin;
-						const status = tool.dev ? '开发中' : installing ? '添加中' : enabled ? '已安装' : installed ? '未启用' : '未安装';
+						const status = tool.dev ? '开发中' : installing ? '添加中' : row?.updateAvailable ? '可更新' : enabled ? '已安装' : installed ? '未启用' : '未安装';
+						const version = tool.dev ? '' : versionText(row);
 						return h('article', { key: tool.id, className: 'ib-overview-tool', 'data-tool': tool.id, 'data-state': status },
 							h('div', { className: 'ib-overview-tool-top' },
 								h('span', { className: 'ib-overview-tool-icon' }, h(Svg, { name: tool.icon, size: 21 })),
@@ -115,6 +152,7 @@ export function ProjectOverview({ project, rows = [], onAdd, installingId, onCre
 									h('div', { className: 'ib-overview-tool-title' }, h('h3', null, tool.title), h('span', { className: 'ib-overview-status' }, status)),
 									h('p', null, tool.desc))),
 							h('div', { className: 'ib-overview-tool-foot' },
+								version ? h('span', { className: 'ib-overview-version', 'data-update': row?.updateAvailable ? 'true' : undefined }, version) : h('span', null),
 								tool.dev
 									? h('button', { type: 'button', className: 'ib-overview-add', disabled: true }, '敬请期待')
 									: enabled && !row?.updateAvailable
