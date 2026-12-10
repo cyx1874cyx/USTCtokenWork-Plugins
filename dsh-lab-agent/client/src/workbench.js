@@ -245,6 +245,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
  const pageTitle = project ? module.label : '科研项目';
  const [chatHidden, setChatHidden] = useProjectViewValue('_layout', 'chat-hidden', false);
  const [overview, setOverview] = useState(true);
+ const [workspaceEntered, setWorkspaceEntered] = useState(false);
  const [pluginRows, setPluginRows] = useState([]);
  const [createOpen, setCreateOpen] = useState(false);
  const [notice, setNotice] = useState('');
@@ -252,6 +253,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
  const [installRestart, setInstallRestart] = useState(false);
  const [installRestarting, setInstallRestarting] = useState(false);
  const overviewActive = overview || !project;
+ useEffect(() => { if (!overviewActive) setWorkspaceEntered(true); }, [overviewActive]);
  const installedPlugins = new Set(pluginRows.filter(row => row.installed).map(row => row.id));
  const navModules = pluginRows.length ? allModules.filter(item => { const key = MODULE_PLUGINS[item.id]; return !key || installedPlugins.has(key); }) : allModules;
  const [chatWidth, setChatWidth] = useProjectViewValue('_layout', 'chat-width', 380);
@@ -353,7 +355,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
   if (sidebarRight.isExpanded()) sidebarRight.toggleExpanded();
  }, [sidebarRight]);
  const navigate = id => {
-  layout.selectPanel(null); closeResources(); setTemplates(false); setModuleId(id); setError(''); setNotice(''); setOverview(false);
+  layout.selectPanel(null); closeResources(); setTemplates(false); setModuleId(id); if (['literature', 'characterization', 'plotting'].includes(id)) setProjectTab(id); setError(''); setNotice(''); setOverview(false); setWorkspaceEntered(true);
  };
  const onTask = async (target, options = {}) => {
   setOverview(false);
@@ -408,11 +410,13 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
   try {
    const started = await call('plugins_install', { id: row.id });
    if (started?.status === 'already-installed') {
+    setPluginEnabled(row.id, true);
     await refreshPlugins();
     setNotice(`${row.name} 已安装并启用。`);
     return;
    }
    if (started?.status === 'enabled') {
+    setPluginEnabled(row.id, true);
     await refreshPlugins();
     setNotice(`${row.name} 已启用，重启应用后生效。`);
     setInstallRestart(true);
@@ -427,6 +431,7 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
     if (value?.status === 'failed') throw new Error(value.error || '安装失败');
    }
    if (!settled) throw new Error('安装超时，请稍后重新打开工作台查看状态');
+   setPluginEnabled(row.id, true);
    await refreshPlugins();
    setNotice(`${row.name} 已安装并启用，重启应用后生效。`);
    setInstallRestart(true);
@@ -527,8 +532,10 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
  // 插件面板的宿主插槽：项目页需要的会话、页头操作区与问答入口都由母包提供，
  // 插件只负责自己的业务视图（不 import 母包内部组件）。
  const schoolHost = globalThis[Symbol.for('ibm.lab.host-skin')] === 'tokenworks' || hostFallback;
+ const effectiveProjectTab = ['literature', 'characterization', 'plotting'].includes(module.id) ? module.id : projectTab;
+ const businessVisible = !overviewActive && !activePanel;
  const pluginProps = {
-  call, project, ctx, activeSessionId,
+  call, project, ctx, activeSessionId, active: businessVisible,
   headerTarget: module.id === 'knowledge' ? knowledgeHeaderTarget : module.id === 'plotting' ? plottingHeaderTarget : null,
   conversation: knowledgeActive ? renderSlot('main', {}, { entryKey: 'conversation' }) : null,
   openChat: module.id === 'knowledge' ? openKnowledgeChat : undefined
@@ -578,9 +585,9 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
    notice ? h('div', { className: 'ib-wb-alert', role: 'status' }, notice) : null,
    openingProject ? h('div', { className: 'ib-wb-alert', role: 'status' }, '正在打开课题工作区与对话…') : null,
    overviewActive ? h('div', { className: 'ib-wb-content ib-overlay ib-wb-overview' }, h(ProjectOverview, { project, rows: pluginRows, onAdd: addPluginTool, installingId, onCreate: () => setCreateOpen(true), onChoose: () => void chooseProjectFile(call, openProject), onOpenFolder: openProjectFolder, onStartGuide: () => setActiveGuide('overview'), call })) : null,
-   h('div', { className: 'ib-wb-content ib-overlay ib-wb-business', hidden: overviewActive || Boolean(activePanel) },
-    project ? h('div', { className: 'ib-wb-project-holder' },
-     h('div', { className: 'ib-wb-project-seat', hidden: !['literature', 'characterization', 'plotting'].includes(module.id) }, h(Project, { key: project.id, project, call, activeTab: projectTab, workbench: true, plottingHeaderTarget, characterizationHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
+   h('div', { className: 'ib-wb-content ib-overlay ib-wb-business', hidden: !businessVisible },
+    project && workspaceEntered ? h('div', { className: 'ib-wb-project-holder' },
+     h('div', { className: 'ib-wb-project-seat', hidden: !['literature', 'characterization', 'plotting'].includes(module.id) }, h(Project, { key: project.id, project, call, activeTab: effectiveProjectTab, visible: businessVisible && ['literature', 'characterization', 'plotting'].includes(module.id), workbench: true, plottingHeaderTarget, characterizationHeaderTarget, literatureHeaderTarget, onHideChat: () => setChatHidden(true), onShowChat: () => setChatHidden(false), onBack: () => controller.open(null), onDelete: deleteProject, onStartChat: onTask })),
      pluginPanel ? h(pluginPanel.render, { key: pluginPanel.id, ...pluginProps }) : module.id === 'polishing' ? h(PolishingPlaceholder) : module.id==='reagents'?h('div', { className: 'ib-empty', role: 'status' }, '试剂管理插件尚未就绪，请安装或启用 @ibm-lab/reagents。'):null,
      module.id==='knowledge' ? h(KnowledgePanel,{key:project.id,project,call,openChat:openKnowledgeChat,activeSessionId,headerTarget:knowledgeHeaderTarget,conversation:knowledgeActive?renderSlot('main',{}, {entryKey:'conversation'}):null}) : null) : null),
    project && templates ? h(SettingsModal, { title: '模板管理', onClose: () => setTemplates(false) }, h(Templates, { call, onBack: () => setTemplates(false) })) : null,

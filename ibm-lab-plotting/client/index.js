@@ -23486,7 +23486,7 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
     ) : null
   );
 }
-function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null, progressAdapter = null }) {
+function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null, progressAdapter = null, active = true }) {
   const [rows, setRows] = (0, import_react18.useState)([]), [legacy, setLegacy] = (0, import_react18.useState)([]), [loading, setLoading] = (0, import_react18.useState)(true), [error62, setError] = (0, import_react18.useState)(""), [notice, setNotice] = (0, import_react18.useState)("");
   const [layoutPicker, setLayoutPicker] = (0, import_react18.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react18.useState)(false), [openId, setOpenId] = (0, import_react18.useState)(null), [previewId, setPreviewId] = (0, import_react18.useState)(null), [newPlot, setNewPlot] = (0, import_react18.useState)(false), [uploading, setUploading] = (0, import_react18.useState)(false), [drag, setDrag] = (0, import_react18.useState)(false);
   const [entryMenu, setEntryMenu] = (0, import_react18.useState)(null), deleteLock = (0, import_react18.useRef)(false);
@@ -23683,7 +23683,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   const current = rows.find((row) => row.id === openId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
   const guideContext = current ? current.layout ? "layout" : current.image ? "image" : "wizard" : !loading && !newPlot && !layoutPicker && !previewId ? "panel" : null;
   (0, import_react18.useEffect)(() => {
-    if (!guideContext || activeGuide) return;
+    if (!active || !guideContext || activeGuide) return;
     if (guideSeen.current.has(guideContext)) return;
     if (!shouldAutoStartPlotGuide(guideContext)) {
       guideSeen.current.add(guideContext);
@@ -23696,7 +23696,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       }
     }, 260);
     return () => clearTimeout(timer);
-  }, [guideContext, activeGuide, loading]);
+  }, [active, guideContext, activeGuide, loading]);
   (0, import_react18.useEffect)(() => {
     if (activeGuide === "panel" && (current || newPlot || layoutPicker || previewId)) setActiveGuide(null);
   }, [activeGuide, current, newPlot, layoutPicker, previewId]);
@@ -23806,7 +23806,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       setOpenId(null);
       setLayoutOnly(false);
     }, onRefresh: refresh, onRender: (spec) => queue(current.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(current.id, spec, true, localPreviewBase64, confirmRefinement) }), document.body) : null,
-    h(PlotGuide, { context: activeGuide, active: !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
+    h(PlotGuide, { context: activeGuide, active: active && !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
   );
 }
 function PlotImagePreview({ row, projectId, onClose, onEdit }) {
