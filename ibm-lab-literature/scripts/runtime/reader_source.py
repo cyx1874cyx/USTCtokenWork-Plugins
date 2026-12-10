@@ -1,6 +1,18 @@
 """Fixed, local PDF extraction. No network or model credentials."""
-import hashlib, time
+import hashlib, os, time
 import json, pathlib, sys, zipfile, re, math, io, unicodedata
+
+def win_long_path(path):
+    """Enable Windows extended-length paths (\\\\?\\) when LongPathsEnabled=0."""
+    text = str(path)
+    if os.name != 'nt':
+        return text
+    abs_path = os.path.abspath(text)
+    if abs_path.startswith('\\\\?\\'):
+        return abs_path
+    if abs_path.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + abs_path[2:]
+    return '\\\\?\\' + abs_path
 
 def legend_text(text):
     """Bound mixed CJK/Latin runs even on Story builds without CJK wrapping."""
@@ -73,12 +85,14 @@ def figure_ocr(image_path, clip, identity, page_no, engine):
     from PIL import Image
     import numpy as np
     image = Image.open(image_path).convert('RGB')
-    result, _ = engine(str(image_path))
+    bgr = np.ascontiguousarray(np.asarray(image)[:, :, ::-1])
+    result, _ = engine(bgr)
     result = list(result or [])
-    # A second orientation recovers vertical axes that the line detector misses.
-    rotated, _ = engine(np.ascontiguousarray(np.rot90(np.asarray(image)[:, :, ::-1])))
+    # Rotate 90 degrees clockwise (k=-1) so standard bottom-to-top Y-axis titles
+    # become horizontal and right-side-up instead of upside-down.
+    rotated, _ = engine(np.ascontiguousarray(np.rot90(bgr, k=-1)))
     for quad, text, confidence in rotated or []:
-        mapped = [[image.width-1-p[1],p[0]] for p in quad]
+        mapped = [[p[1], image.height - 1 - p[0]] for p in quad]
         box = [min(p[0] for p in mapped),min(p[1] for p in mapped),max(p[0] for p in mapped),max(p[1] for p in mapped)]
         if box[3]-box[1] < (box[2]-box[0])*1.8:
             continue
@@ -114,8 +128,9 @@ def figure_ocr(image_path, clip, identity, page_no, engine):
 
 def compose_pdf(source, directory):
     """Replace translated text in its original page regions; keep source artwork."""
-    import pymupdf, html, os
-    out = pathlib.Path(directory)
+    import pymupdf, html
+    source = win_long_path(source)
+    out = pathlib.Path(win_long_path(directory))
     data = json.loads((out / 'reader.json').read_text(encoding='utf-8'))
     warnings, translated, overflow = [], 0, []
     with pymupdf.open(source) as doc:
@@ -240,12 +255,13 @@ def compose_pdf(source, directory):
         doc.set_metadata({**doc.metadata, 'subject': 'iBM Lab Chinese translation; source layout preserved'})
         temp = out / 'translated.pdf.tmp'
         doc.subset_fonts()
-        doc.save(temp, garbage=4, deflate=True)
-        with pymupdf.open(temp) as check:
+        doc.save(str(temp), garbage=4, deflate=True)
+        with pymupdf.open(str(temp)) as check:
             if len(check) != len(doc) or not any(p.get_text().strip() for p in check):
                 raise ValueError('译文 PDF 完整性校验失败')
         os.replace(temp, out / 'translated.pdf')
-        result = {'pageCount': len(doc), 'sourcePageCount': source_page_count, 'legendPages': len(doc)-source_page_count, 'overflowLabels': overflow, 'blocks': translated, 'warnings': warnings, 'layoutVersion': 4}
+        deduped_warnings = list(dict.fromkeys(warnings))
+        result = {'pageCount': len(doc), 'sourcePageCount': source_page_count, 'legendPages': len(doc)-source_page_count, 'overflowLabels': overflow, 'blocks': translated, 'warnings': deduped_warnings, 'layoutVersion': 4}
         (out / 'pdf-layout.json').write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
         emit_result(result)
 
@@ -268,6 +284,7 @@ def page_checkpoint(path, digest, out):
 
 def main():
     mode, source = sys.argv[1:3]
+    source = win_long_path(source)
     if mode == 'compose':
         compose_pdf(source, sys.argv[3])
         return
@@ -298,7 +315,7 @@ def main():
         except (ImportError, OSError) as error:
             ocr_import_error = error
     import pymupdf
-    out = pathlib.Path(sys.argv[3])
+    out = pathlib.Path(win_long_path(sys.argv[3]))
     out.mkdir(parents=True, exist_ok=True)
     cache = out / '.extract-v1'
     cache.mkdir(exist_ok=True)
@@ -342,7 +359,7 @@ def main():
                     if clip.is_empty:
                         continue
                     scale = min(1.5, 1600 / max(clip.width, clip.height, 1))
-                    page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False).save(out / image_name)
+                    page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False).save(str(out / image_name))
                     blocks.append({'id': block_id, 'page': page_no, 'kind': 'image', 'image': image_name})
                     if engine is None:
                         if ocr_import_error is not None:
@@ -358,7 +375,7 @@ def main():
                 scanned.append(page_no)
                 image_name = f'p{page_no}-scan.png'
                 page.get_pixmap(matrix=pymupdf.Matrix(min(1.5, 1600/max(page.rect.width, page.rect.height)),
-                                                     min(1.5, 1600/max(page.rect.width, page.rect.height))), alpha=False).save(out/image_name)
+                                                     min(1.5, 1600/max(page.rect.width, page.rect.height))), alpha=False).save(str(out/image_name))
                 blocks.append({'id': f'p{page_no}-scan', 'page': page_no, 'kind': 'scan', 'image': image_name,
                                'original': '[此页无可靠文本层，请读取页面图像并逐段转写、翻译，勿概括] '})
             else:
@@ -392,7 +409,7 @@ def main():
                         continue
                     image_name = f'p{page_no}-v{index}.png'
                     scale = min(1.5, 1600 / max(rect.width, rect.height, 1))
-                    page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=rect, alpha=False).save(out/image_name)
+                    page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=rect, alpha=False).save(str(out/image_name))
                     blocks.append({'id': f'p{page_no}-v{index}', 'page': page_no, 'kind': 'image', 'image': image_name})
                     if time.monotonic() >= deadline:
                         save_json(path, {'source': digest, 'next': len(page_blocks), 'textCount': text_count,

@@ -121,7 +121,7 @@ export const readerMethods={
   const sourceSha256=hash(file.buffer),prior=(bundle.translations??[]).filter(row=>row.kind===kind&&row.sourceSha256===sourceSha256).at(-1);
   if(prior&&['queued','running','completed'].includes(prior.status)&&!(request.improve&&prior.status==='completed'))return {translation:publicTranslation(prior),reused:true};
   const improved=Boolean(request.improve&&prior?.status==='completed');
-  bundle=await this.ensureBundleEntryLayout(bundle);const id=improved?'translation-'+randomUUID():prior?.id??'translation-'+randomUUID(),directory=improved?join(bundle.entryDir,'translations',id):prior?.directory??join(bundle.entryDir,'translations',id);
+  bundle=await this.ensureBundleEntryLayout(bundle);const id=improved?'translation-'+randomUUID():prior?.id??'translation-'+randomUUID(),shortDir=join(bundle.entryDir,'t',id.slice(-12)),directory=improved?shortDir:prior?.directory??shortDir;
   await mkdir(directory,{recursive:true});await writeFile(join(directory,'original.pdf'),file.buffer);
   if(improved){await this.translationRead({...request,translationId:prior.id,limit:1});const bytes=await readFile(join(prior.directory,'reader.json'));await atomicJson(join(directory,'draft.json'),{translations:JSON.parse(bytes).translations});}
   const row={...(improved?{}:prior),id,kind,sourceSha256,directory,status:'queued',stage:'等待 Agent 开始翻译',createdAt:improved?now():prior?.createdAt??now(),updatedAt:now(),error:undefined,finishedAt:undefined};
@@ -151,13 +151,14 @@ export const readerMethods={
    try{const original=await readFile(join(row.directory,'original.pdf'));if(hash(original)!==fresh.sourceSha256)throw Error('翻译源文件完整性校验失败');
     let data;try{const saved=JSON.parse(await readFile(join(row.directory,'draft.json'),'utf8'));if(saved.sourceSha256&&saved.sourceSha256!==fresh.sourceSha256)throw Error('已保存译文对应的源文件不一致，请新建翻译任务');if(saved.sourceSha256===fresh.sourceSha256&&Array.isArray(saved.blocks))data=saved;}catch(error){if(error.code!=='ENOENT'&&!(error instanceof SyntaxError))throw error;}
     if(!data){
-     const progress=await runPython(this,['extract',join(row.directory,'original.pdf'),row.directory,'25'],row.id);
+     const progress=await runPython(this,['extract',join(row.directory,'original.pdf'),row.directory,'45'],row.id);
      if(progress.ready===false){
       const step=progress.block ? `图像块 ${progress.block}` : progress.drawing ? `绘图对象 ${progress.drawing}` : `矢量图 ${progress.vector}`;
       const stage=progress.pageComplete ? `已准备第 ${progress.page}/${progress.pageCount} 页` : `正在准备第 ${progress.page}/${progress.pageCount} 页，已处理到${step}`;
+      const nextCursor=`p${progress.page}/${progress.pageCount}:${progress.pageComplete ? 'done' : progress.block ? 'b'+progress.block : progress.drawing ? 'd'+progress.drawing : 'v'+progress.vector}`;
       const updated={...fresh,sessionId:request.sessionId??fresh.sessionId,status:'running',phase:'extracting',pageCount:progress.pageCount,stage,updatedAt:now()};
       await this.translationStore(bundle,updated);
-      return {ready:false,translation:publicTranslation(updated),progress,instructions:'本批准备进度已保存。继续调用 lab_reader_translation_prepare，直到 ready=true，再读取待译块。'};
+      return {ready:false,nextCursor,translation:publicTranslation(updated),progress,instructions:`本批准备进度已保存。请携带 cursor="${nextCursor}" 继续调用 lab_reader_translation_prepare，直到 ready=true，再读取待译块。`};
      }
      data=JSON.parse(await readFile(join(row.directory,'source.json'),'utf8'));
     }
@@ -176,7 +177,7 @@ export const readerMethods={
   }
   const bytes=await readFile(path);if(row.status==='completed'&&hash(bytes)!==row.resultSha256)throw Error('归档译文已变更，无法通过完整性校验');
   const data=JSON.parse(bytes);const pending=request.pendingOnly?data.blocks.filter(block=>translatable(block)&&(!data.translations[block.id]||needsReview(data,block))):data.blocks;
-  const offset=request.offset??0,limit=request.limit??8;if(!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>40)throw Error('翻译读取范围无效');
+  const offset=request.offset??0,limit=request.limit??16;if(!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>40)throw Error('翻译读取范围无效');
   let selected=pending.slice(offset,offset+limit);if(request.pendingOnly){let characters=0;selected=selected.filter(block=>{if(characters>=5000)return false;characters+=(block.original??'').length;return true;});}
   const texts=data.blocks.filter(b=>b.kind==='text');
   return {ready:true,translation:publicTranslation(row),pageCount:data.pageCount,total:pending.length,blocks:selected.map(block=>{const index=texts.findIndex(b=>b.id===block.id),group=(data.continuityGroups??[]).find(g=>g.id===block.continuationGroup);return {...block,...data.translations[block.id],imagePath:block.image?join(row.directory,block.image):undefined,context:block.kind==='text'?{before:texts[index-1]?.original?.slice(-1200),after:texts[index+1]?.original?.slice(0,1200)}:undefined,continuation:group?{...group,original:group.original.slice(0,12000),fragments:group.ids.map(id=>{const source=data.blocks.find(b=>b.id===id);return {id,page:source.page,original:source.original,...data.translations[id]};}),needsReview:needsReview(data,block)}:undefined};})};
