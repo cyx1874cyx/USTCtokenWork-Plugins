@@ -1,6 +1,6 @@
 {
   "name": "@ibm-lab/nmr",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "iBM Lab 核磁解析子插件：Mnova 处理、积分审核、标峰、模拟谱与核磁任务归档。",
   "private": true,
   "type": "module",

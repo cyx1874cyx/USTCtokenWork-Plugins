@@ -1,6 +1,6 @@
 {
   "name": "@ibm-lab/plotting",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "iBM Lab 科研绘图子插件：Origin 图稿生成、编辑与多面板排版。",
   "private": true,
   "type": "module",

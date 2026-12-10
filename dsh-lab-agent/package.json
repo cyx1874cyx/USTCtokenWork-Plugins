@@ -1,6 +1,6 @@
 {
   "name": "dsh-lab-agent",
-  "version": "0.10.0-preview.6",
+  "version": "0.10.0-rc.1",
   "description": "iBM Lab 通用科研助手：知识库问答、文献检索与精读、科研写作、实验设计和成果管理。",
   "private": true,
   "type": "module",

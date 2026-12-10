@@ -21,10 +21,10 @@ test("入口可在没有 DSH 宿主/母包运行时的环境中导入", () => {
 	assert.equal(typeof entry.default, "function");
 	assert.equal(entry.default, entry.apply);
 	assert.equal(typeof entry.apply, "function");
-	assert.equal(entry.PLUGIN_VERSION, "0.1.0");
+	assert.equal(entry.PLUGIN_VERSION, "0.1.1");
 	assert.equal(entry.SERVICE_NAME, "labNmrTasks");
 	const plugin = new entry.LabNmrPlugin(undefined, {});
-	assert.deepEqual(plugin.info(), { id: "nmr", name: "@ibm-lab/nmr", version: "0.1.0" });
+	assert.deepEqual(plugin.info(), { id: "nmr", name: "@ibm-lab/nmr", version: "0.1.1" });
 });
 
 /** DSH Loader.prototype.unwrapExports 的选择规则。 */

@@ -142,7 +142,7 @@ export function inspectPackage(root = PACKAGE_ROOT) {
 
 	// 1. manifest 基线
 	if (manifest.name !== "@ibm-lab/nmr") fail(`包名必须是 @ibm-lab/nmr（当前 ${manifest.name}）`);
-	if (manifest.version !== "0.1.0") fail(`版本必须是 0.1.0（当前 ${manifest.version}）`);
+	if (manifest.version !== "0.1.1") fail(`版本必须是 0.1.1（当前 ${manifest.version}）`);
 	if (manifest.private !== true) fail("package.json 必须 private:true");
 	if (manifest.type !== "module") fail('package.json 必须 type:"module"');
 	if (manifest.license !== "MIT") fail('license 必须是 "MIT"');
