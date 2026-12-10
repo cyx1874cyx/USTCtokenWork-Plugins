@@ -366,6 +366,13 @@ jobs:
             Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
           }
 
+      - name: Materialize vendored mnova-mcp payload
+        if: matrix.package == 'ibm-lab-nmr'
+        run: |
+          npm.cmd run vendor:mnova
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd run vendor:mnova -- --check
+
       - name: Check client bundle
         run: npm.cmd run check:client
 
@@ -398,6 +405,25 @@ jobs:
             'package/client/assets/pdf-viewer-standalone/index.html'
           )) {
             if (-not ($entries | Where-Object { $_.StartsWith($marker) })) { throw "产物缺少 $marker" }
+          }
+
+      - name: Verify packaged NMR payload
+        if: matrix.package == 'ibm-lab-nmr'
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          $tgz = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE 'staging') -Filter 'ibm-lab-nmr-*.tgz' | Select-Object -First 1
+          if (-not $tgz) { throw '未找到核磁子插件产物' }
+          $entries = tar -tzf $tgz.FullName
+          $LASTEXITCODE = 0
+          foreach ($marker in @(
+            'package/vendor/mnova-mcp/src/mnova_mcp/__init__.py',
+            'package/vendor/mnova-mcp/src/mnova_mcp/runner.py',
+            'package/vendor/mnova-mcp/src/mnova_mcp/assets/bridge.qs',
+            'package/vendor/mnova-mcp/skill/nmr-analyze-simulate/SKILL.md',
+            'package/vendor/mnova-mcp.lock.json'
+          )) {
+            if (-not ($entries | Where-Object { $_ -eq $marker })) { throw "核磁子插件产物缺少 $marker" }
           }
 
       - uses: actions/upload-artifact@v4
