@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { h } from "./h.js";
 import { CHECKS, diagnosticStatus, runDiagnostics } from "./components-diagnostics.js";
 import { describeChannelSlot } from "./update-channel-state.js";
@@ -485,7 +486,7 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 				h(Svg, { name: "chevron", size: 14 })),
 			showReport ? h("pre", { className: "ib-du-report" }, report ? JSON.stringify(report, null, 2) : "尚未生成诊断报告。") : null));
 
-	return h("div", {
+	const modal = h("div", {
 		className: "ib-du-modal", role: "presentation",
 		onClick: event => { if (event.target === event.currentTarget && !busy) onClose(); }
 	},
@@ -594,4 +595,5 @@ export function DiagnosticsUpdatesModal({ call, onClose }) {
 					h("div", { className: "ib-du-confirm-actions" },
 						h("button", { type: "button", className: "ib-du-ghost", onClick: () => setConfirm(null) }, "取消"),
 						h("button", { type: "button", className: "ib-du-primary", onClick: () => void startApply() }, confirmActions?.includes("mother") ? "保存好了，开始更新" : "开始更新")))) : null));
+	return typeof document !== "undefined" && document.body ? createPortal(modal, document.body) : modal;
 }

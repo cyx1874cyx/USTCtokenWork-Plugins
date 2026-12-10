@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { h } from './h.js';
 import { OVERVIEW_BANNER } from './overview-banner.js';
 import { DiagnosticsUpdatesModal } from './components-diagnostics-updates.js';
@@ -160,7 +161,7 @@ export function CreateProjectModal({ onClose, onCreate }) {
 		} catch (reason) { setError(reason.message); }
 		finally { setBusy(false); }
 	};
-	return h('div', { className: 'ib-overview-modal', role: 'presentation', onClick: event => { if (event.target === event.currentTarget && !busy) onClose(); } },
+	const modal = h('div', { className: 'ib-overview-modal', role: 'presentation', onClick: event => { if (event.target === event.currentTarget && !busy) onClose(); } },
 		h('form', { className: 'ib-overview-modal-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': '新建课题', onSubmit: submit },
 			h('h2', null, '新建课题'),
 			h('p', null, '输入课题名称，选择保存位置后创建；每个课题使用独立文件夹。'),
@@ -169,4 +170,5 @@ export function CreateProjectModal({ onClose, onCreate }) {
 			h('div', { className: 'ib-overview-modal-actions' },
 				h('button', { type: 'button', className: 'ib-btn', disabled: busy, onClick: onClose }, '取消'),
 				h('button', { type: 'submit', className: 'ib-btn', 'data-primary': true, disabled: busy || !name.trim() }, busy ? '正在创建…' : '选择保存位置并创建…'))));
+	return typeof document !== 'undefined' && document.body ? createPortal(modal, document.body) : modal;
 }
