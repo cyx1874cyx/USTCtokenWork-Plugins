@@ -18,7 +18,7 @@ function hasMotherExport(specifier) {
 
 test("接管契约固定为 labNmrTasks + characterization override", () => {
 	assert.equal(contracts.PACKAGE_NAME, "@ibm-lab/nmr");
-	assert.equal(contracts.PLUGIN_VERSION, "0.1.1");
+	assert.equal(contracts.PLUGIN_VERSION, "0.1.2");
 	assert.equal(contracts.PLUGIN_ID, "nmr");
 	assert.equal(contracts.TASK_KIND, "nmr");
 	assert.equal(contracts.SERVICE_NAME, "labNmrTasks");
