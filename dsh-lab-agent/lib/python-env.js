@@ -27,11 +27,16 @@ const checkScript = fileURLToPath(new URL("../python/check_environment.py", impo
 const READY_MARKER = ".ibm-ready";
 
 /**
- * VC++ 运行库：onnxruntime 1.30（rapidocr-onnxruntime 的 OCR 后端）由 VS2022
- * 构建，依赖 14.4x 的 MSVCP140。系统只装 14.29 时 `import onnxruntime` 会崩溃，
- * 因此随包携带并在 venv 就绪后复制到解释器目录与 onnxruntime 的 capi 目录。
+ * VC++ 运行库：onnxruntime 1.30 与 pymupdf（_mupdf.pyd / mupdfcpp64.dll）均由 VS2022
+ * 构建，依赖 14.4x 的 MSVCP140/VCRUNTIME140。系统缺少或只装旧版（如 14.29）时
+ * `import pymupdf` / `import onnxruntime` 会因 DLL load failed 崩溃，因此随包携带并：
+ *   1. 复制到解释器目录（Scripts）、onnxruntime/capi 与 pymupdf 目录；
+ *   2. 在 site-packages 写入 `_ibm_vcrt.pth`，通过 `os.add_dll_directory` 让所有原生扩展
+ *      在隔离模式（python -I）下也能优先加载打包的 VC++ 运行库。
  */
 const PACKAGED_VCRT = fileURLToPath(new URL("../python/vcrt/x64", import.meta.url));
+export const VCRT_PTH_NAME = "_ibm_vcrt.pth";
+export const VCRT_PTH_CONTENT = 'import os, sys; _d = os.path.join(sys.prefix, "Scripts"); sys._ibm_vcrt_dll_dir = os.add_dll_directory(_d) if hasattr(os, "add_dll_directory") and os.path.isdir(_d) else None\n';
 const VC_RUNTIME_DLLS = [
 	"msvcp140.dll",
 	"msvcp140_1.dll",
@@ -44,22 +49,36 @@ const VC_RUNTIME_DLLS = [
 	"vcruntime140_threads.dll"
 ];
 
-async function installVCRuntime(venvDir) {
-	if (process.platform !== "win32") return;
+export async function installVCRuntime(venvDir, { vcrtDir = PACKAGED_VCRT, force = false, platform = process.platform } = {}) {
+	if (platform !== "win32") return;
+	const sitePackages = join(venvDir, "Lib", "site-packages");
 	const targets = [
 		join(venvDir, "Scripts"),
-		join(venvDir, "Lib", "site-packages", "onnxruntime", "capi")
+		join(sitePackages, "onnxruntime", "capi"),
+		join(sitePackages, "pymupdf")
 	];
 	for (const target of targets) {
 		if (!existsSync(target)) continue;
 		for (const name of VC_RUNTIME_DLLS) {
-			const source = join(PACKAGED_VCRT, name);
-			if (!existsSync(source)) continue;
+			const source = join(vcrtDir, name);
+			const dest = join(target, name);
+			if (!existsSync(source) || (!force && existsSync(dest))) continue;
 			try {
-				await copyFile(source, join(target, name));
+				await copyFile(source, dest);
 			} catch (error) {
 				console.warn(`[iBM Lab] VC runtime install failed (${name} -> ${target}): ${error?.message ?? error}`);
 			}
+		}
+	}
+	if (existsSync(sitePackages)) {
+		const pthPath = join(sitePackages, VCRT_PTH_NAME);
+		try {
+			const existing = existsSync(pthPath) ? await readFile(pthPath, "utf8") : "";
+			if (force || existing !== VCRT_PTH_CONTENT) {
+				await writeFile(pthPath, VCRT_PTH_CONTENT, "utf8");
+			}
+		} catch (error) {
+			console.warn(`[iBM Lab] VC runtime pth install failed (${pthPath}): ${error?.message ?? error}`);
 		}
 	}
 }
@@ -150,6 +169,7 @@ export class LabPythonService extends Service {
 		const previouslyReady = state.venvExists && recorded === fingerprint;
 		if (previouslyReady) {
 			try {
+				await installVCRuntime(paths.venvDir);
 				const inventory = await verify();
 				return { ...state, inventory, bootstrapped: false };
 			} catch {
@@ -157,7 +177,7 @@ export class LabPythonService extends Service {
 			}
 		}
 		const next = await this.bootstrap(previouslyReady);
-		await installVCRuntime(paths.venvDir);
+		await installVCRuntime(paths.venvDir, { force: true });
 		await this.installMarkitdown(paths, previouslyReady);
 		const inventory = await verify();
 		await writeFile(marker, fingerprint + "\n");
