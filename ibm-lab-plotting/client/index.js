@@ -23408,20 +23408,22 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
     setInstalling(true);
     setInstallFeedback(null);
     try {
+      const started = Date.now();
       const res = await call("plot_origin_install_bridge", { request: { projectId: target, force: true, launch: true } });
       if (projectRef.current !== target) return;
       if (res?.connected) {
-        const ver = res?.bridgeVersion ? `（桥接 ${res.bridgeVersion}）` : "";
-        setInstallFeedback({ ok: true, text: `Origin 已启动并连接成功${ver}。` });
+        setStatus({ connected: true, bridgeVersion: String(res.bridgeVersion || ""), originPid: res.originPid, busy: false, checkedAt: (/* @__PURE__ */ new Date()).toISOString(), latencyMs: Date.now() - started });
+        setInstallFeedback(null);
+        setDetails(false);
       } else if (res?.originInstalled === false) {
-        setInstallFeedback({ ok: false, text: "未检测到本机 Origin 安装，请先点击「前往安装指引」完成软件安装。" });
+        setInstallFeedback({ ok: false, text: "未检测到 Origin，请先前往安装指引。" });
       } else {
-        setInstallFeedback({ ok: true, text: "已自动修复桥接并拉起 Origin，如仍在启动中请稍候数秒后点击「立即检查」。" });
+        setInstallFeedback({ ok: true, text: "已拉起 Origin，如仍在启动请稍候点击「立即检查」。" });
       }
       void probe.current?.(true);
     } catch (error62) {
       if (projectRef.current !== target) return;
-      setInstallFeedback({ ok: false, text: "自动修复启动失败：" + (error62?.message || String(error62)) });
+      setInstallFeedback({ ok: false, text: "启动失败：" + (error62?.message || String(error62)) });
     } finally {
       if (projectRef.current === target) setInstalling(false);
     }
@@ -23455,6 +23457,7 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
     };
   }, [details]);
   const connLabel = !status ? "检查中" : status.connected ? "已连接" : status.busy ? "忙碌，等待响应" : "未连接";
+  const latencyText = typeof status?.latencyMs === "number" ? `${status.latencyMs} ms` : "—";
   return h(
     "div",
     { ref: wrapRef, className: "ib-plot-origin-connection", "data-connected": status?.connected, "data-tone": summary.tone, "data-plot-guide": guideTarget || void 0, "aria-label": "Origin 连接状态" },
@@ -23463,16 +23466,10 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
       "div",
       { className: "ib-plot-origin-details", role: "dialog", "aria-label": "Origin 连接诊断" },
       h("div", { className: "ib-plot-origin-head" }, h("b", null, "Origin 连接诊断"), h("button", { type: "button", className: "ib-plot-origin-close", "aria-label": "关闭", onClick: () => setDetails(false) }, "×")),
-      h("p", null, "连接：" + connLabel + (status?.bridgeVersion ? " · 桥接 " + status.bridgeVersion : "")),
-      summary.productLine ? h("p", null, "环境：" + summary.productLine) : null,
-      status?.checkedAt ? h("p", null, "检查时间：" + new Date(status.checkedAt).toLocaleTimeString() + " · 响应 " + status.latencyMs + " ms") : null,
-      status?.busy ? h("p", null, "绘图任务正在执行，响应可能延后。") : null,
-      status?.error && !summary.hideRawError ? h("p", { className: "ib-error" }, status.error) : null,
+      h("p", null, "状态：" + connLabel + (status?.connected && status?.bridgeVersion ? " · 桥接 " + status.bridgeVersion : "")),
+      h("p", null, "延时：" + latencyText),
       installFeedback ? h("p", { className: installFeedback.ok ? "ib-plot-notice" : "ib-error", role: "status" }, installFeedback.text) : null,
-      summary.hasProblem && summary.summary ? h("p", null, summary.summary) : null,
-      summary.issues.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.issues.slice(0, 4).map((item, i) => h("li", { key: item?.code || i }, item?.message || String(item)))) : null,
-      summary.suggestions.length ? h("ul", { className: "ib-plot-origin-suggestions" }, summary.suggestions.slice(0, 4).map((text, i) => h("li", { key: `s-${i}` }, text))) : null,
-      !summary.suggestions.length && !summary.summary && status?.connected === false ? h("p", null, "请打开 Origin，点击右侧 Apps 面板中的「Origin MCP Bridge Start」启动桥接。") : null,
+      !installFeedback && summary.originInstalled === false ? h("p", null, "未检测到 Origin，请先前往安装指引。") : null,
       h(
         "div",
         { className: "ib-plot-origin-actions" },
@@ -23481,7 +23478,7 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
           else window.open(guide.url, "_blank", "noopener,noreferrer");
         }, false, true) : null : !status?.connected ? button4(installing2 ? "正在启动 Origin…" : "一键修复并启动 Origin", () => void installBridge(), installing2 || checking, true) : null,
         button4(checking ? "检查中…" : "立即检查", () => void probe.current?.(true), checking || installing2),
-        summary.originInstalled !== false && guide.visible ? button4(guide.label, () => {
+        summary.originInstalled !== false && !status?.connected && guide.visible ? button4("安装指引 ↗", () => {
           if (typeof openExternalUrl === "function") void openExternalUrl(guide.url);
           else window.open(guide.url, "_blank", "noopener,noreferrer");
         }, false, false) : null
