@@ -460,17 +460,6 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 	const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = useState([]);
 	const [databaseAccessCode, setDatabaseAccessCode] = useState('');
 	const [databaseSyncing, setDatabaseSyncing] = useState(false);
-	useEffect(() => {
-		if (!databaseOpen && !linkOpen && !templatesOpen) return undefined;
-		const onKey = (event) => {
-			if (event.key !== 'Escape') return;
-			if (databaseOpen) setDatabaseOpen(false);
-			if (linkOpen) setLinkOpen(false);
-			if (templatesOpen) setTemplatesOpen(false);
-		};
-		document.addEventListener('keydown', onKey);
-		return () => document.removeEventListener('keydown', onKey);
-	}, [databaseOpen, linkOpen, templatesOpen]);
 	const [databaseStatus, setDatabaseStatus] = useState({});
 	const [databaseTesting, setDatabaseTesting] = useState(false);
 			const [databaseBusy, setDatabaseBusy] = useState('');
@@ -505,7 +494,17 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 			const [noteTemplates,setNoteTemplates]=useState([]);
 			const [noteTemplateId,setNoteTemplateId]=useProjectViewValue(projectId,'reading-template','');
 			useEffect(()=>{let alive=true;void call('note_templates_list',{request:{kind:'note'}}).then(result=>{if(alive)setNoteTemplates(result.templates??[]);}).catch(()=>{});return()=>{alive=false;};},[call]);
-			useEffect(()=>{if(!templatesOpen)return undefined;const onKey=event=>{if(event.key==='Escape')setTemplatesOpen(false);};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[templatesOpen]);
+			useEffect(() => {
+				if (!databaseOpen && !linkOpen && !templatesOpen) return undefined;
+				const onKey = (event) => {
+					if (event.key !== 'Escape') return;
+					if (databaseOpen) setDatabaseOpen(false);
+					if (linkOpen) setLinkOpen(false);
+					if (templatesOpen) setTemplatesOpen(false);
+				};
+				document.addEventListener('keydown', onKey);
+				return () => document.removeEventListener('keydown', onKey);
+			}, [databaseOpen, linkOpen, templatesOpen]);
 			const [reviewVisible, setReviewVisible] = useState(false);
 			const [approval, setApproval] = useState(null); // { stage: "confirm" | "approved", detail }
 			// 文献捕获：{ bundleId, kind, taskId } —— Nature 自动点击，其他出版社等待人工点击。

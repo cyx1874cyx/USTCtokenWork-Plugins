@@ -51949,17 +51949,6 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = (0, import_react24.useState)([]);
   const [databaseAccessCode, setDatabaseAccessCode] = (0, import_react24.useState)("");
   const [databaseSyncing, setDatabaseSyncing] = (0, import_react24.useState)(false);
-  (0, import_react24.useEffect)(() => {
-    if (!databaseOpen && !linkOpen && !templatesOpen) return void 0;
-    const onKey = (event) => {
-      if (event.key !== "Escape") return;
-      if (databaseOpen) setDatabaseOpen(false);
-      if (linkOpen) setLinkOpen(false);
-      if (templatesOpen) setTemplatesOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [databaseOpen, linkOpen, templatesOpen]);
   const [databaseStatus, setDatabaseStatus] = (0, import_react24.useState)({});
   const [databaseTesting, setDatabaseTesting] = (0, import_react24.useState)(false);
   const [databaseBusy, setDatabaseBusy] = (0, import_react24.useState)("");
@@ -52018,13 +52007,16 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     };
   }, [call]);
   (0, import_react24.useEffect)(() => {
-    if (!templatesOpen) return void 0;
+    if (!databaseOpen && !linkOpen && !templatesOpen) return void 0;
     const onKey = (event) => {
-      if (event.key === "Escape") setTemplatesOpen(false);
+      if (event.key !== "Escape") return;
+      if (databaseOpen) setDatabaseOpen(false);
+      if (linkOpen) setLinkOpen(false);
+      if (templatesOpen) setTemplatesOpen(false);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [templatesOpen]);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [databaseOpen, linkOpen, templatesOpen]);
   const [reviewVisible, setReviewVisible] = (0, import_react24.useState)(false);
   const [approval, setApproval] = (0, import_react24.useState)(null);
   const [captureHint, setCaptureHint] = (0, import_react24.useState)(null);
