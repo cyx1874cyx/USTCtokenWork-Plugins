@@ -12,7 +12,7 @@ test("包结构、exports 与装配配置自检通过", () => {
 	assert.deepEqual(result.failures, [], "结构检查不应有失败项");
 	assert.equal(result.ok, true);
 	assert.equal(result.manifest.name, "@ibm-lab/nmr");
-	assert.equal(result.manifest.version, "0.1.0");
+	assert.equal(result.manifest.version, "0.1.1");
 });
 
 test("所有公开导出键都有对应文件", () => {
