@@ -51,3 +51,16 @@ test("annotationsCreate and annotationsList isolate pdf, zh, si, and si-zh sourc
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("reader UI exposes independent annotation scroll toggle and detached scroll styles", async () => {
+	const { readFile } = await import("node:fs/promises");
+	const { fileURLToPath } = await import("node:url");
+	const ui = await readFile(fileURLToPath(new URL("../client/src/reader/reader-pdf-ui.js", import.meta.url)), "utf8");
+	const anno = await readFile(fileURLToPath(new URL("../client/src/reader/reader-annotations.js", import.meta.url)), "utf8");
+	assert.match(ui, /批注独立滚动/);
+	assert.match(ui, /data-anno-linked/);
+	assert.match(ui, /ib-anno-detached-host/);
+	assert.match(anno, /ib-anno-panel-detached/);
+	assert.match(anno, /annotationsLinked = true/);
+	assert.match(anno, /if \(!host \|\| !flow \|\| !annotationsLinked\) return undefined;/);
+});
