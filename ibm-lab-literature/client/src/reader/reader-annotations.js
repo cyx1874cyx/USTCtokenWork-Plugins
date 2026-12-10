@@ -63,7 +63,7 @@ const followUpsOf = (item) => {
 	return result;
 };
 
-export function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zoom, active, enabled, panelVisible = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = '', setDraftQuestion, onRegionDone, onCreated }) {
+export function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zoom, active, enabled, panelVisible = true, annotationsLinked = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = '', setDraftQuestion, onRegionDone, onCreated }) {
 	const source = sourceProp ?? (request?.kind === 'si' ? 'si' : 'pdf');
 	const [items, setItems] = useState([]);
 	const [openId, setOpenId] = useState(null);
@@ -202,7 +202,7 @@ export function ReaderAnnotations({ call, request, source: sourceProp, doc, flow
 		const flow = flowRef.current;
 		const svg = inflowHost?.querySelector('.ib-anno-leader-inflow');
 		if (!flow || !svg) return;
-		if (!panelVisible) { svg.replaceChildren(); return; }
+		if (!panelVisible || !annotationsLinked) { svg.replaceChildren(); return; }
 		const flowRect = flow.getBoundingClientRect();
 		const width = Math.max(1, flow.clientWidth);
 		const height = Math.max(1, flow.scrollHeight);
@@ -231,9 +231,15 @@ export function ReaderAnnotations({ call, request, source: sourceProp, doc, flow
 			path.setAttribute('stroke-width', line.active ? '1.6' : '1.1');
 			svg.append(path);
 		}
-	}, [flowRef, inflowHost, items, openId, panelVisible]);
+	}, [flowRef, inflowHost, items, openId, panelVisible, annotationsLinked]);
 
 	const alignCards = useCallback(() => {
+		if (!annotationsLinked) {
+			for (const entry of entryRefs.current.values()) {
+				if (entry.style.top) entry.style.top = '';
+			}
+			return;
+		}
 		const flow = flowRef.current;
 		if (!flow) return;
 		let prevBottom = -Infinity;
@@ -246,7 +252,7 @@ export function ReaderAnnotations({ call, request, source: sourceProp, doc, flow
 			entry.style.top = `${top}px`;
 			prevBottom = top + entry.offsetHeight;
 		}
-	}, [flowRef, items]);
+	}, [flowRef, items, annotationsLinked]);
 
 	const moveCards = useCallback(() => {}, []);
 
@@ -666,20 +672,28 @@ export function ReaderAnnotations({ call, request, source: sourceProp, doc, flow
 	useEffect(() => { if (!openId) openItemRef.current = null; }, [openId]);
 
 	const openAtPin = useCallback((item) => {
+		if (!annotationsLinked) {
+			openItemRef.current = item;
+			setOpenId(item.id);
+			entryRefs.current.get(item.id)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+			return true;
+		}
 		const pageEl = pageElement(item.page);
 		if (!pageEl || !item.pin) return false;
 		openItemRef.current = item;
 		setOpenId(item.id);
 		return true;
-	}, [pageElement]);
+	}, [pageElement, annotationsLinked]);
 
 	const focusItem = (item) => {
-		const flow = flowRef.current;
-		const pageEl = pageElement(item.page);
-		if (flow && pageEl && item.pin) {
-			const anchorY = pageEl.offsetTop + item.pin.y * pageEl.offsetHeight;
-			flow.scrollTop = Math.max(0, Math.min(flow.scrollHeight - flow.clientHeight, anchorY - flow.clientHeight / 2));
-			bump();
+		if (annotationsLinked) {
+			const flow = flowRef.current;
+			const pageEl = pageElement(item.page);
+			if (flow && pageEl && item.pin) {
+				const anchorY = pageEl.offsetTop + item.pin.y * pageEl.offsetHeight;
+				flow.scrollTop = Math.max(0, Math.min(flow.scrollHeight - flow.clientHeight, anchorY - flow.clientHeight / 2));
+				bump();
+			}
 		}
 		openAtPin(item);
 		setCollapsedFollows((old) => ({ ...old, [item.id]: false }));
@@ -864,14 +878,14 @@ export function ReaderAnnotations({ call, request, source: sourceProp, doc, flow
 				h('button', { type: 'button', className: 'ib-anno-btn', 'data-primary': true, disabled: submitting, onClick: () => void submit() }, submitting ? '提交中…' : '提交'))
 		) : null,
 		highlightBar ? h('div', { className: 'ib-anno-highlight-bar', style: { left: Math.max(8, highlightBar.left - flowRect.left), top: Math.max(8, highlightBar.top - flowRect.top) }, onMouseDown: (event) => event.stopPropagation() }, overlappingHighlightsHere.length ? h('button', { type: 'button', 'data-danger': true, onClick: () => void removeHighlights(overlappingHighlightsHere) }, '取消高亮') : h(React.Fragment, null, h('button', { type: 'button', onClick: () => void addHighlight('yellow') }, h('i', { 'data-color': 'yellow' }), '黄底'), h('button', { type: 'button', onClick: () => void addHighlight('red') }, h('i', { 'data-color': 'red' }), '红底'))) : null,
-		inflowHost && panelVisible ? ReactDOM.createPortal(
-			h('div', { className: 'ib-anno-panel ib-anno-panel-inflow' },
+		panelVisible && (annotationsLinked ? inflowHost : marginHost) ? ReactDOM.createPortal(
+			h('div', { className: `ib-anno-panel ${annotationsLinked ? 'ib-anno-panel-inflow' : 'ib-anno-panel-detached'}` },
 				h('div', { className: 'ib-anno-panel-main' },
 				h('div', { ref: listRef, className: 'ib-anno-panel-list' },
 				h('div', { ref: layerRef, className: 'ib-anno-card-layer' },
 				sortedItems.length ? sortedItems.map((item, index) => compactCard(item, index, followUpsOf(item))) : h('div', { className: 'ib-anno-panel-empty' }, '在正文或图表上点「框选提问」，批注会出现在这里。'))),
 				error ? h('div', { className: 'ib-anno-error' }, error) : null)
-			), inflowHost) : null,
+			), annotationsLinked ? inflowHost : marginHost) : null,
 		railHost && panelVisible ? ReactDOM.createPortal(
 			h('div', { className: 'ib-anno-panel-rail ib-anno-rail-fixed' },
 				h('div', { className: 'ib-anno-panel-label' }, '批注'),
@@ -905,6 +919,11 @@ export const annotationStyles = `
 .ib-anno-panel .ib-anno-mini-q,.ib-anno-panel .ib-anno-mini-a,.ib-anno-panel .ib-anno-mini-meta,.ib-anno-panel .ib-anno-mini-head,.ib-anno-panel .ib-anno-followup-q,.ib-anno-panel .ib-anno-followup-a,.ib-anno-panel .ib-anno-sources{user-select:text;-webkit-user-select:text;cursor:text}
 .ib-anno-panel-inflow{position:absolute;right:0;top:0;width:510px;height:100%;background:#f7f9fa;border-left:1px solid #dce1e8;pointer-events:auto;z-index:7}
 .ib-anno-panel-inflow .ib-anno-panel-main{padding:14px 72px 14px 14px}
+.ib-anno-panel-detached{position:relative;width:100%;height:100%;background:#f7f9fa;border-left:1px solid #dce1e8;pointer-events:auto}
+.ib-anno-panel-detached .ib-anno-panel-main{padding:0;overflow:hidden}
+.ib-anno-panel-detached .ib-anno-panel-list{position:relative;inset:auto;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 72px 24px 14px;box-sizing:border-box}
+.ib-anno-panel-detached .ib-anno-card-layer{position:relative;inset:auto;display:flex;flex-direction:column;gap:12px}
+.ib-anno-panel-detached .ib-anno-entry{position:relative;left:auto;right:auto;top:auto!important}
 .ib-anno-rail-fixed{position:relative;height:100%;box-sizing:border-box;border-left:1px solid #e7ecf1;background:#fff;padding:12px 6px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
 .ib-anno-rail-host .ib-anno-panel-label{font-size:14pt}
 .ib-anno-panel-rail{width:58px;flex:none;border-left:1px solid #e7ecf1;background:#fff;padding:12px 6px;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
