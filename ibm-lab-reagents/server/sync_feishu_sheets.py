@@ -36,10 +36,17 @@ DEFAULT_SCOPES = "sheets:spreadsheet:readonly wiki:wiki:readonly offline_access"
 DEFAULT_TIMEOUT_SEC = 20
 REFRESH_BUFFER_SEC = 600
 MAX_HEADER_SCAN_ROWS = 6
-HEADER_HINT_RE = re.compile(
-    r"(?:名称|品名|试剂|编号|货号|cas|规格|包装|数量|库存|余量|位置|存放|品牌|厂商|购买|类别|备注|name|title|spec|qty|quantity|location|brand|id)",
-    re.IGNORECASE,
-)
+KNOWN_HEADERS = frozenset({
+    "名称", "品名", "试剂名称", "试剂", "试剂名", "药品名称", "物品名称", "化合物", "name", "title", "标题", "item",
+    "id", "编号", "试剂编号", "货号", "目录号", "catalog", "sku",
+    "cas", "cas号", "cas no.", "cas no", "casno",
+    "规格", "包装", "规格型号", "规格/包装", "spec", "package", "size",
+    "数量", "库存", "库存数量", "余量", "剩余", "存量", "状态", "用完", "是否用完", "qty", "quantity", "stock", "remain", "count", "status", "used",
+    "位置", "存放位置", "库位", "存储位置", "储位", "location",
+    "品牌", "厂商", "厂家", "供应商", "brand", "vendor", "supplier",
+    "类别", "分类", "类型", "category", "type",
+    "单位", "单价", "单价/元", "金额", "购买人", "领用人", "负责人", "日期", "购买日期", "入库日期", "备注", "用途", "种属", "纯度", "notes", "remark",
+})
 
 
 class FeishuSyncError(RuntimeError):
@@ -50,8 +57,8 @@ def _clean(value):
     return " ".join(str(value if value is not None else "").split())
 
 
-def flatten_cell(value):
-    """Flatten Feishu Sheets v2 cell values (plain scalars, rich-text lists, link dicts)."""
+def _extract_raw_cell(value):
+    """Extract raw cell text without collapsing internal whitespace or inserting separators between rich-text runs."""
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -63,21 +70,25 @@ def flatten_cell(value):
             return str(int(value))
         return f"{value:.10g}"
     if isinstance(value, str):
-        return _clean(value)
+        return value
     if isinstance(value, list):
-        parts = [flatten_cell(item) for item in value]
-        return _clean(" ".join(p for p in parts if p))
+        return "".join(_extract_raw_cell(item) for item in value)
     if isinstance(value, dict):
         if "text" in value and value["text"] not in (None, ""):
-            return flatten_cell(value["text"])
+            return _extract_raw_cell(value["text"])
         if "value" in value and value["value"] not in (None, ""):
-            return flatten_cell(value["value"])
+            return _extract_raw_cell(value["value"])
         if "link" in value and value["link"] not in (None, ""):
-            return _clean(value["link"])
+            return str(value["link"])
         if "name" in value and value["name"] not in (None, ""):
-            return _clean(value["name"])
+            return str(value["name"])
         return ""
-    return _clean(value)
+    return str(value)
+
+
+def flatten_cell(value):
+    """Flatten Feishu Sheets v2 cell values (plain scalars, rich-text lists, link dicts)."""
+    return _clean(_extract_raw_cell(value))
 
 
 def parse_feishu_reference(entry):
@@ -348,8 +359,8 @@ def detect_header_row(matrix, explicit_header_row=None):
         scanned += 1
         distinct = len(set(non_empty))
         if distinct >= 2:
-            hint_hits = sum(1 for c in non_empty if HEADER_HINT_RE.search(c))
-            score = (hint_hits, distinct, -idx)
+            exact_hits = sum(1 for c in non_empty if c.lower() in KNOWN_HEADERS)
+            score = (exact_hits, distinct, -idx)
             if score > best_score:
                 best_score = score
                 best_idx = idx

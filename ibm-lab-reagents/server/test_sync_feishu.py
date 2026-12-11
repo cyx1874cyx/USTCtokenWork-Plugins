@@ -80,6 +80,27 @@ class FeishuSyncTests(unittest.TestCase):
         self.assertEqual(records[0]["_category"], "有机溶剂")
         self.assertEqual(records[1]["名称"], "DMF")
 
+    def test_rich_text_runs_preserve_contiguous_text_and_exact_header_matching(self):
+        # Contiguous rich-text runs must not inject artificial spaces.
+        self.assertEqual(
+            sync_mod.flatten_cell([{"type": "text", "text": "64-"}, {"type": "text", "text": "17-5"}]),
+            "64-17-5",
+        )
+        self.assertEqual(
+            sync_mod.flatten_cell([{"type": "text", "text": "1"}, {"type": "text", "text": "0 瓶"}]),
+            "10 瓶",
+        )
+        # Data rows containing substrings like "试剂柜-A" must not outrank real header rows.
+        matrix = [
+            ["item", "size", "status", "库位"],
+            ["Tris", "100 g", "2", "试剂柜-A"],
+            ["NaCl", "500 g", "1", "试剂柜-B"],
+        ]
+        records = sync_mod.sheet_matrix_to_records(matrix, "常用表", "常规", "Sheet1")
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0]["item"], "Tris")
+        self.assertEqual(records[0]["库位"], "试剂柜-A")
+
     def test_ensure_user_access_token_auto_refreshes_and_rotates(self):
         with tempfile.TemporaryDirectory() as tmp:
             token_file = Path(tmp) / "state" / "feishu-token.json"
