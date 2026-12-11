@@ -3,7 +3,7 @@ import asyncio,contextlib,json,sys,hashlib,re,shutil,time
 from pathlib import Path
 sys.stdin.reconfigure(encoding='utf-8')
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from plot_job import render_origin,lt_quote,pixel_fingerprint,page_fit_command,stabilize_geometry
+from plot_job import render_origin,lt_quote,pixel_fingerprint,page_fit_command,stabilize_geometry,validate_imported_sheet
 from plot_editor import apply_editor,editor_readback,svg_scene,coordinate,series_commands,native_spec
 
 sessions={}
@@ -21,14 +21,24 @@ def structural(s):
  # bin width rather than merely restyling stale cached counts.
  if s.get('kind')=='histogram':result['binWidths']=[(s0['column'],s0.get('binWidth')) for s0 in s.get('series',[]) if s0.get('binWidth') is not None]
  return result
+def series_geometry_preserved(old_spec,new_spec,changed):
+ if 'symbolSize' in changed:return False
+ if 'series' not in changed:return True
+ visual_only={'color','fillColor','borderColor','lineWidth','lineStyle','opacity','symbolFill','symbolEdgeWidth'}
+ old_by_col={item.get('column'):item for item in old_spec.get('series',[])}
+ new_by_col={item.get('column'):item for item in new_spec.get('series',[])}
+ if set(old_by_col)!=set(new_by_col):return False
+ for col,new_item in new_by_col.items():
+  old_item=old_by_col[col]
+  diff_keys={k for k in set(old_item)|set(new_item) if old_item.get(k)!=new_item.get(k)}
+  if not diff_keys<=visual_only:return False
+ return True
 async def process(args):
  source=Path(args['path']).resolve();key=str(source)+':'+hashlib.sha256(source.read_bytes()).hexdigest();old=sessions.get(key);spec=args['spec'];out=Path(args['output']);out.mkdir(parents=True,exist_ok=True)
  if not old or structural(old['spec'])!=structural(spec):
-  initial=await render_origin({**args,'tier':'full','_retain':True});session=initial.pop('_session');sessions[key]=session
+  tier='preview' if args.get('tier')=='preview' else 'full'
+  initial=await render_origin({**args,'tier':tier,'_retain':True});session=initial.pop('_session');sessions[key]=session
   if old:await call('origin_delete_project_folder',path=old['folder'],recursive=True,confirm=True)
-  if args.get('tier')=='preview':
-   shutil.copyfile(out/'figure.png',out/'quick.png');data=(out/'quick.png').read_bytes()
-   return {'preview':{'path':str(out/'quick.png'),'fileName':'quick.png','byteLength':len(data),'sha256':hashlib.sha256(data).hexdigest()},'pixels':pixel_fingerprint(out/'quick.png'),'svg':initial['svg'],'scene':initial['scene'],'canvas':initial.get('canvas'),'tier':'preview'}
   return initial
  graph=old['graph'];folder=(await call('origin_list_project_folder'))['folder']['path']
  active=await call('origin_run_labtalk',script='type "IBM_ACTIVE=%H";',capture_log=True)
@@ -50,9 +60,54 @@ async def process(args):
    old_style=old['spec'].get(key,{})
    if {k for k in set(old_style)|set(spec[key]) if old_style.get(k)!=spec[key].get(k)}-{'x','y'}:fast=False
   multi=spec['layout']['mode']=='panels'
+  pure_series_visual=fast and changed<=series_visual and series_geometry_preserved(old['spec'],spec,changed)
   if not fast:
    for layer in range(len(spec['yCols']) if multi else 1):
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {layer+1}; '+''.join(f'label -r {n};' for n in names))
+  if not fast:
+   for layer in range(len(spec['yCols']) if multi else 1):
+    for axis in ('x','y'):
+     await call('origin_set_axis',graph_name=graph,layer_index=layer,axis=axis,scale=native_spec(spec)[axis+'Axis']['scale'])
+    await apply_editor(call,graph,spec,[spec['yCols'][layer]] if multi else spec['yCols'],layer=layer,panel_number=layer if multi else None,column_names=old['columns'],settle=False)
+  async def export(stem,kind,width=1800):
+   await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw '+(f'tr1.width:={width} tr1.unit:=2 ' if kind=='png' else '')+f'type:={kind} path:={lt_quote(out)} filename:="{stem}" overwrite:=replace;}};')
+  def artifact(name):
+   p=out/name;b=p.read_bytes();return {'path':str(p),'fileName':name,'byteLength':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+  if args.get('tier')=='preview':
+   # Fast preview path: combine LabTalk mutations + single PNG (and SVG only when geometry may change)
+   # into one bridge round trip, skipping multi-pass geometry-check.png verification.
+   parts=[f'win -a {graph};']
+   if fast and changed.intersection(series_visual):
+    parts.append('layer -s 1; '+series_commands(spec,spec['yCols']))
+   if fast:
+    for a in ('x','y'):
+     if 'legend'+a.upper() in changed:parts.append(f'legend.{a}={coordinate(a,spec["legend"+a.upper()],spec)};')
+    for key in changed.intersection(text_positions):
+     for axis in ('x','y'):
+      if axis in spec[key]:parts.append(f'{text_positions[key]}.{axis}={coordinate(axis,spec[key][axis],spec)};')
+   parts.append(f'legend.show={int(spec["showLegend"])}; draw -uwi;')
+   if 'pageFit' in changed or not fast:
+    parts.append(page_fit_command(spec))
+   cached_svg_path=Path(old['svg']['path']) if old.get('svg') and old['svg'].get('path') else None
+   reuse_svg=pure_series_visual and cached_svg_path is not None and cached_svg_path.is_file() and old.get('scene') is not None
+   export_cmds=f'expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(out)} filename:="quick" overwrite:=replace;'
+   if not reuse_svg:
+    export_cmds+=f' expGraph -sw type:=svg path:={lt_quote(out)} filename:="figure" overwrite:=replace;'
+   parts.append(f'win -o {graph} {{{export_cmds}}};')
+   await call('origin_run_labtalk',script=' '.join(parts))
+   old['spec']=spec
+   if reuse_svg:
+    target_svg=out/'figure.svg'
+    if cached_svg_path.resolve()!=target_svg.resolve():
+     shutil.copyfile(cached_svg_path,target_svg)
+    svg_art=artifact('figure.svg');scene=old['scene']
+   else:
+    svg_art=artifact('figure.svg');scene=svg_scene(out/'figure.svg')
+   old['svg']=svg_art;old['scene']=scene
+   return {'preview':artifact('quick.png'),'pixels':pixel_fingerprint(out/'quick.png'),'svg':svg_art,'scene':scene,'canvas':old.get('canvas'),'tier':'preview'}
+  if not old.get('importValidated'):
+   await validate_imported_sheet(call,source,old['sheet'],old['chosen'],native_columns=old.get('nativeColumns'),packed=bool(old.get('packed')),read_sample=args.get('layoutMode')!='fast-legacy-test')
+   old['importValidated']=True
   if fast and changed.intersection(series_visual):
    await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; '+series_commands(spec,spec['yCols']))
   if fast:
@@ -60,26 +115,14 @@ async def process(args):
    for key in changed.intersection(text_positions):
     positions+=' '.join(f'{text_positions[key]}.{axis}={coordinate(axis,spec[key][axis],spec)};' for axis in ('x','y') if axis in spec[key])
    if positions:await call('origin_run_labtalk',script=f'win -a {graph}; '+positions)
-  else:
-   for layer in range(len(spec['yCols']) if multi else 1):
-    for axis in ('x','y'):
-     await call('origin_set_axis',graph_name=graph,layer_index=layer,axis=axis,scale=native_spec(spec)[axis+'Axis']['scale'])
-    await apply_editor(call,graph,spec,[spec['yCols'][layer]] if multi else spec['yCols'],layer=layer,panel_number=layer if multi else None,column_names=old['columns'],settle=False)
   await call('origin_run_labtalk',script=f'win -a {graph}; legend.show={int(spec["showLegend"])}; draw -uwi;')
   if 'pageFit' in changed and spec.get('pageFit')!='tight':
    await call('origin_run_labtalk',script=f'win -a {graph}; '+page_fit_command(spec))
-  async def export(stem,kind,width=1800):
-   await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw '+(f'tr1.width:={width} tr1.unit:=2 ' if kind=='png' else '')+f'type:={kind} path:={lt_quote(out)} filename:="{stem}" overwrite:=replace;}};')
-  def artifact(name):
-   p=out/name;b=p.read_bytes();return {'path':str(p),'fileName':name,'byteLength':len(b),'sha256':hashlib.sha256(b).hexdigest()}
   # A validated session retains font metrics for position/stroke-only edits.
   # Tight validation itself renders both snapshots; warming again is redundant.
   if not (fast and spec.get('pageFit')=='tight'):
-   await export('quick' if args.get('tier')=='preview' else 'figure','png',900 if args.get('tier')=='preview' else 1800)
+   await export('figure','png',1800)
   old['spec']=spec
-  if args.get('tier')=='preview':
-   await stabilize_geometry(call,graph,out,out/'quick.png',900,tight=spec.get('pageFit')=='tight')
-   return {'preview':artifact('quick.png'),'pixels':pixel_fingerprint(out/'quick.png'),'svg':artifact('figure.svg'),'scene':svg_scene(out/'figure.svg'),'tier':'preview'}
   page_bounds=await stabilize_geometry(call,graph,out,out/'figure.png',1800,tight=spec.get('pageFit')=='tight')
   await export('figure','pdf')
   await call('origin_run_labtalk',script=f'pe_save fname:={lt_quote(out/"figure.opju")} path:={lt_quote(old["folder"])} sub:=1 proj:=0;')
@@ -87,7 +130,8 @@ async def process(args):
   await export('final-check','png')
   first=pixel_fingerprint(out/'figure.png');final=pixel_fingerprint(out/'final-check.png')
   if first!=final:raise RuntimeError('Origin 增量导出发生布局变化，请重试')
-  return {'preview':artifact('figure.png'),'pdf':artifact('figure.pdf'),'origin':artifact('figure.opju'),'svg':artifact('figure.svg'),'scene':svg_scene(out/'figure.svg'),'readback':readback,'pixelVerification':{'probe':first,'final':final,'equal':first==final}}
+  svg_art=artifact('figure.svg');scene=svg_scene(out/'figure.svg');old['svg']=svg_art;old['scene']=scene
+  return {'preview':artifact('figure.png'),'pdf':artifact('figure.pdf'),'origin':artifact('figure.opju'),'svg':svg_art,'scene':scene,'canvas':old.get('canvas'),'readback':readback,'pixelVerification':{'probe':first,'final':final,'equal':first==final}}
  except Exception:
   sessions.pop(key,None)
   await call('origin_delete_project_folder',path=old['folder'],recursive=True,confirm=True)

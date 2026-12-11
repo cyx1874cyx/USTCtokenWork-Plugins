@@ -258,6 +258,21 @@ def make_native_input(source,output,columns=None):
     return column_names
 
 
+async def validate_imported_sheet(call, source, sheet, chosen, native_columns=None, packed=False, read_sample=True):
+    """Confirm imported worksheet row counts and missing values match source CSV."""
+    import pandas as pd
+    expected = pd.read_csv(source, keep_default_na=False, na_values=[''])
+    cols = [native_columns[c] for c in chosen] if packed and native_columns else chosen
+    diagnosis = await call('origin_diagnose_worksheet', **sheet, columns=cols)
+    if not diagnosis['passed'] or diagnosis['rows'] != len(expected):
+        raise RuntimeError('Origin 导入后行数或有效数据异常，请检查缺失值及列映射')
+    for col, report in zip(chosen, diagnosis['column_reports']):
+        if report['missing'] != int(expected.iloc[:, col].isna().sum()):
+            raise RuntimeError('Origin 导入改变了缺失值数量，请核对类别代码（如 NA）或数据格式')
+    if read_sample:
+        await call('origin_read_worksheet', **sheet, columns=cols, max_rows=8)
+
+
 async def render_origin(args):
     import origin_mcp.server  # registers only the installed tool implementations
     from origin_mcp.tools._shared import mcp
@@ -361,17 +376,10 @@ async def render_origin(args):
         # to the native importer's missing-value defaults.
         chosen = spec['yCols'] if kind in ('box', 'histogram') else [spec['xCol']] + spec['yCols']
         sheet = {key: plotted['worksheet'][key] for key in ('book_name', 'sheet_name')}
+        import_validated = False
         if args.get('tier')!='preview':
-            import pandas as pd
-            expected = pd.read_csv(source, keep_default_na=False, na_values=[''])
-            diagnosis = await call('origin_diagnose_worksheet', **sheet, columns=[native_columns[c] for c in chosen] if packed else chosen)
-            if not diagnosis['passed'] or diagnosis['rows'] != len(expected):
-                raise RuntimeError('Origin 导入后行数或有效数据异常，请检查缺失值及列映射')
-            for col, report in zip(chosen, diagnosis['column_reports']):
-                if report['missing'] != int(expected.iloc[:, col].isna().sum()):
-                    raise RuntimeError('Origin 导入改变了缺失值数量，请核对类别代码（如 NA）或数据格式')
-            if args.get('layoutMode')!='fast-legacy-test':
-                await call('origin_read_worksheet', **sheet, columns=[native_columns[c] for c in chosen] if packed else chosen, max_rows=8)
+            await validate_imported_sheet(call, source, sheet, chosen, native_columns=native_columns, packed=packed, read_sample=args.get('layoutMode')!='fast-legacy-test')
+            import_validated = True
         native=native_spec(spec)
         await call('origin_format_graph', graph_name=graph, x_label=native['xLabel'], y_label=native['yLabel'], show_legend=spec['showLegend'], rescale=True)
         for axis in ('x', 'y'):
@@ -410,20 +418,25 @@ async def render_origin(args):
         await call('origin_set_column_labels',**sheet,labels=native_names,label_type='L')
         if args.get('tier')=='preview':
             # A quick raster is an editable-design aid, not a final export.
-            # Keep layout settling and SVG hit scene aligned with the full tier.
+            # Keep layout settling and SVG hit scene in a single Origin export call
+            # without running multi-pass geometry-check or PDF/OPJU exports.
             await call('origin_run_labtalk',script=f'win -a {graph}; doc -uw; {page_fit_command(spec)} draw -uwi;')
             for index in range(len(spec['yCols']) if panel_mode else 1):
                 await position_editor(call,graph,spec,layer=index,panel_number=index if panel_mode else None)
             raster=output/'quick.png'
-            await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="quick" overwrite:=replace;}};')
-            await stabilize_geometry(call,graph,output,raster,900,tight=spec.get('pageFit')=='tight')
+            await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="quick" overwrite:=replace; expGraph -sw type:=svg path:={lt_quote(output)} filename:="figure" overwrite:=replace;}};')
             data=raster.read_bytes()
             if len(data)<100 or not data.startswith(b'\x89PNG\r\n\x1a\n'):
                 raise RuntimeError('Origin 快速预览无效')
             svg_path=output/'figure.svg'
             svg_data=svg_path.read_bytes() if svg_path.is_file() else b''
             extra={'svg':{'path':str(svg_path),'fileName':svg_path.name,'byteLength':len(svg_data),'sha256':hashlib.sha256(svg_data).hexdigest()},'scene':svg_scene(svg_path)} if len(svg_data)>=100 else {}
-            return {'preview':{'path':str(raster),'fileName':raster.name,'byteLength':len(data),'sha256':hashlib.sha256(data).hexdigest()},'pixels':pixel_fingerprint(raster),'tier':'preview','seriesCount':count,**extra}
+            if extra.get('scene') is not None:
+                extra['scene']['panelGeometry']=panel_geometry
+            result={'preview':{'path':str(raster),'fileName':raster.name,'byteLength':len(data),'sha256':hashlib.sha256(data).hexdigest()},'pixels':pixel_fingerprint(raster),'tier':'preview','seriesCount':count,**extra}
+            if args.get('_retain'):
+                result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'svg':extra.get('svg'),'scene':extra.get('scene'),'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
+            return result
         if fixed_layout:
             # Experimental fixed-page route. The caller must validate its
             # geometry and typography before using it as a production default.
@@ -537,7 +550,7 @@ async def render_origin(args):
                 raise RuntimeError('Origin 未输出有效的 PDF')
             result[slot] = {'path': str(path), 'fileName': path.name, 'byteLength': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
         if args.get('_retain'):
-            result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec}
+            result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'svg':result.get('svg'),'scene':result.get('scene'),'canvas':result.get('canvas'),'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
         return result
     finally:
         # Only the folder created by this invocation is owned by the workbench.
