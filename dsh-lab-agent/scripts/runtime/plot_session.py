@@ -21,6 +21,18 @@ def structural(s):
  # bin width rather than merely restyling stale cached counts.
  if s.get('kind')=='histogram':result['binWidths']=[(s0['column'],s0.get('binWidth')) for s0 in s.get('series',[]) if s0.get('binWidth') is not None]
  return result
+def series_geometry_preserved(old_spec,new_spec,changed):
+ if 'symbolSize' in changed:return False
+ if 'series' not in changed:return True
+ visual_only={'color','fillColor','borderColor','lineWidth','lineStyle','opacity','symbolFill','symbolEdgeWidth'}
+ old_by_col={item.get('column'):item for item in old_spec.get('series',[])}
+ new_by_col={item.get('column'):item for item in new_spec.get('series',[])}
+ if set(old_by_col)!=set(new_by_col):return False
+ for col,new_item in new_by_col.items():
+  old_item=old_by_col[col]
+  diff_keys={k for k in set(old_item)|set(new_item) if old_item.get(k)!=new_item.get(k)}
+  if not diff_keys<=visual_only:return False
+ return True
 async def process(args):
  source=Path(args['path']).resolve();key=str(source)+':'+hashlib.sha256(source.read_bytes()).hexdigest();old=sessions.get(key);spec=args['spec'];out=Path(args['output']);out.mkdir(parents=True,exist_ok=True)
  if not old or structural(old['spec'])!=structural(spec):
@@ -48,7 +60,7 @@ async def process(args):
    old_style=old['spec'].get(key,{})
    if {k for k in set(old_style)|set(spec[key]) if old_style.get(k)!=spec[key].get(k)}-{'x','y'}:fast=False
   multi=spec['layout']['mode']=='panels'
-  pure_series_visual=fast and changed<=series_visual
+  pure_series_visual=fast and changed<=series_visual and series_geometry_preserved(old['spec'],spec,changed)
   if not fast:
    for layer in range(len(spec['yCols']) if multi else 1):
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {layer+1}; '+''.join(f'label -r {n};' for n in names))

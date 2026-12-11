@@ -11,8 +11,10 @@ test("plot_session and plot_job use single-pass preview exports without geometry
 	assert.match(sessionSrc, /tier='preview' if args\.get\('tier'\)=='preview' else 'full'/);
 	assert.match(sessionSrc, /initial=await render_origin\(\{\*\*args,'tier':tier,'_retain':True\}\)/);
 
-	// Incremental preview path combines mutations + single PNG (and reuses cached SVG on pure visual series edits).
-	assert.match(sessionSrc, /pure_series_visual=fast and changed<=series_visual/);
+	// Incremental preview path combines mutations + single PNG and only reuses cached SVG
+	// when series edits preserve plotted geometry (not barGap/boxWidth/symbolSize/symbolKind).
+	assert.match(sessionSrc, /def series_geometry_preserved\(old_spec,new_spec,changed\):/);
+	assert.match(sessionSrc, /pure_series_visual=fast and changed<=series_visual and series_geometry_preserved\(old\['spec'\],spec,changed\)/);
 	assert.match(sessionSrc, /reuse_svg=pure_series_visual and cached_svg_path is not None/);
 
 	// render_origin preview branch retains session and avoids stabilize_geometry double-PNG loop.
