@@ -40,6 +40,7 @@ async def process(args):
   text_positions={'titleStyle':'ibmTitle','xTitleStyle':'xb','yTitleStyle':'yl'}
   series_visual={'lineWidth','series','palette','lineStyle','symbolSize'}
   fast=changed <= {*series_visual,'showLegend','legendX','legendY','pageFit',*text_positions} and spec['layout']['mode']!='panels' and spec['kind']!='bar'
+  if fast and 'showLegend' in changed and spec.get('showLegend'):fast=False
   if fast and 'series' in changed:
    def series_legend_state(s):
     by_col={item.get('column'):item for item in s.get('series',[])}
