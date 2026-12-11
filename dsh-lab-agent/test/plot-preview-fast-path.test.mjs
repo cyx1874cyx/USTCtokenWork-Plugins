@@ -20,4 +20,9 @@ test("plot_session and plot_job use single-pass preview exports without geometry
 	assert.ok(previewSlice.length > 0);
 	assert.doesNotMatch(previewSlice, /stabilize_geometry\(/);
 	assert.match(previewSlice, /if args\.get\('_retain'\):/);
+	assert.match(previewSlice, /'importValidated':import_validated/);
+
+	// Incremental full export must validate preview-created sessions before saving PDF/OPJU.
+	assert.match(sessionSrc, /if not old\.get\('importValidated'\):\s+await validate_imported_sheet\(/);
+	assert.match(sessionSrc, /old\['importValidated'\]=True/);
 });

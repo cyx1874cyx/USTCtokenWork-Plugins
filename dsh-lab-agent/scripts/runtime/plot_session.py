@@ -3,7 +3,7 @@ import asyncio,contextlib,json,sys,hashlib,re,shutil,time
 from pathlib import Path
 sys.stdin.reconfigure(encoding='utf-8')
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from plot_job import render_origin,lt_quote,pixel_fingerprint,page_fit_command,stabilize_geometry
+from plot_job import render_origin,lt_quote,pixel_fingerprint,page_fit_command,stabilize_geometry,validate_imported_sheet
 from plot_editor import apply_editor,editor_readback,svg_scene,coordinate,series_commands,native_spec
 
 sessions={}
@@ -93,6 +93,9 @@ async def process(args):
     svg_art=artifact('figure.svg');scene=svg_scene(out/'figure.svg')
    old['svg']=svg_art;old['scene']=scene
    return {'preview':artifact('quick.png'),'pixels':pixel_fingerprint(out/'quick.png'),'svg':svg_art,'scene':scene,'canvas':old.get('canvas'),'tier':'preview'}
+  if not old.get('importValidated'):
+   await validate_imported_sheet(call,source,old['sheet'],old['chosen'],native_columns=old.get('nativeColumns'),packed=bool(old.get('packed')),read_sample=args.get('layoutMode')!='fast-legacy-test')
+   old['importValidated']=True
   if fast and changed.intersection(series_visual):
    await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; '+series_commands(spec,spec['yCols']))
   if fast:
