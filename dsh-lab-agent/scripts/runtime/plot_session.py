@@ -38,7 +38,12 @@ async def process(args):
   names=['ibmTitle']+[f'ibmNote{i}{suffix}' for i in range(len(old['spec'].get('annotations',[]))) for suffix in ('','A','B')]
   changed={k for k in spec if spec[k]!=old['spec'].get(k)}
   text_positions={'titleStyle':'ibmTitle','xTitleStyle':'xb','yTitleStyle':'yl'}
-  fast=changed <= {'lineWidth','legendX','legendY','pageFit',*text_positions} and spec['layout']['mode']!='panels' and spec['kind']!='bar'
+  series_visual={'lineWidth','series','palette','lineStyle','symbolSize'}
+  fast=changed <= {*series_visual,'showLegend','legendX','legendY','pageFit',*text_positions} and spec['layout']['mode']!='panels' and spec['kind']!='bar'
+  if fast and 'series' in changed:
+   old_labels={s.get('column'):s.get('label') for s in old['spec'].get('series',[])}
+   new_labels={s.get('column'):s.get('label') for s in spec.get('series',[])}
+   if old_labels!=new_labels:fast=False
   for key in changed.intersection(text_positions):
    old_style=old['spec'].get(key,{})
    if {k for k in set(old_style)|set(spec[key]) if old_style.get(k)!=spec[key].get(k)}-{'x','y'}:fast=False
@@ -46,7 +51,7 @@ async def process(args):
   if not fast:
    for layer in range(len(spec['yCols']) if multi else 1):
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {layer+1}; '+''.join(f'label -r {n};' for n in names))
-  if fast and 'lineWidth' in changed:
+  if fast and changed.intersection(series_visual):
    await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; '+series_commands(spec,spec['yCols']))
   if fast:
    positions=' '.join(f'legend.{a}={coordinate(a,spec["legend"+a.upper()],spec)};' for a in ('x','y') if 'legend'+a.upper() in changed)

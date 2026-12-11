@@ -410,16 +410,20 @@ async def render_origin(args):
         await call('origin_set_column_labels',**sheet,labels=native_names,label_type='L')
         if args.get('tier')=='preview':
             # A quick raster is an editable-design aid, not a final export.
-            # The full tier runs its own layout, readback and project export.
+            # Keep layout settling and SVG hit scene aligned with the full tier.
             await call('origin_run_labtalk',script=f'win -a {graph}; doc -uw; {page_fit_command(spec)} draw -uwi;')
             for index in range(len(spec['yCols']) if panel_mode else 1):
                 await position_editor(call,graph,spec,layer=index,panel_number=index if panel_mode else None)
             raster=output/'quick.png'
             await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="quick" overwrite:=replace;}};')
+            await stabilize_geometry(call,graph,output,raster,900,tight=spec.get('pageFit')=='tight')
             data=raster.read_bytes()
             if len(data)<100 or not data.startswith(b'\x89PNG\r\n\x1a\n'):
                 raise RuntimeError('Origin 快速预览无效')
-            return {'preview':{'path':str(raster),'fileName':raster.name,'byteLength':len(data),'sha256':hashlib.sha256(data).hexdigest()},'pixels':pixel_fingerprint(raster),'tier':'preview','seriesCount':count}
+            svg_path=output/'figure.svg'
+            svg_data=svg_path.read_bytes() if svg_path.is_file() else b''
+            extra={'svg':{'path':str(svg_path),'fileName':svg_path.name,'byteLength':len(svg_data),'sha256':hashlib.sha256(svg_data).hexdigest()},'scene':svg_scene(svg_path)} if len(svg_data)>=100 else {}
+            return {'preview':{'path':str(raster),'fileName':raster.name,'byteLength':len(data),'sha256':hashlib.sha256(data).hexdigest()},'pixels':pixel_fingerprint(raster),'tier':'preview','seriesCount':count,**extra}
         if fixed_layout:
             # Experimental fixed-page route. The caller must validate its
             # geometry and typography before using it as a production default.
