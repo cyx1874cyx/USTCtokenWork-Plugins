@@ -120,10 +120,13 @@ test("运行时桥接按 action 映射阶段并消费 preview 进度", async () 
 
 test("本地预览与 Origin 渲染边界选择", async () => {
 	const { choosePreviewSurface, LOCAL_PREVIEW_BOUNDARY } = await import("../src/plot/preview.js");
-	assert.equal(choosePreviewSurface({ pending: true, hasProfile: true, hasImage: true }), "local");
+	// 只要已有任意 Origin 渲染图，编辑等待期间仍保持在 Origin 真图上，不切回失真的本地草图。
+	assert.equal(choosePreviewSurface({ pending: true, hasProfile: true, hasImage: true }), "origin");
 	assert.equal(choosePreviewSurface({ pending: true, hasProfile: true, hasImage: true, hasCurrent: true }), "origin");
 	assert.equal(choosePreviewSurface({ pending: true, hasImage: true, hasError: true }), "origin");
 	assert.equal(choosePreviewSurface({ pending: false, hasImage: true, hasFinal: true }), "origin");
+	// 仅在尚未获取 Origin 图时才展示离线本地草图。
+	assert.equal(choosePreviewSurface({ pending: true, hasProfile: true }), "local");
 	assert.equal(choosePreviewSurface({ pending: false, hasProfile: true }), "local");
 	assert.equal(choosePreviewSurface({ pending: true }), "pending");
 	assert.match(LOCAL_PREVIEW_BOUNDARY, /不替代 Origin/);
