@@ -325,10 +325,14 @@ class Inventory:
         lot = _pick(values, ("批号", "lot", "Lot", "batch", "Batch"))
         disc_stem = "\u0001".join((source_id, sheet_name, title, location, cas, spec, brand, lot))
         if explicit_id:
+            legacy_stable_key = "cloud:" + explicit_id
             disc = hashlib.sha256(disc_stem.encode("utf-8")).hexdigest()[:8]
             record_id = f"{explicit_id}-{disc}"
             stable_key = "cloud:" + record_id
         else:
+            legacy_stem = "\u0001".join((title, cas, spec))
+            legacy_digest = hashlib.sha256(legacy_stem.encode("utf-8")).hexdigest()[:16]
+            legacy_stable_key = "cloud:" + legacy_digest
             digest = hashlib.sha256(disc_stem.encode("utf-8")).hexdigest()[:16]
             record_id = digest
             stable_key = "cloud:" + digest
@@ -339,6 +343,7 @@ class Inventory:
         return {
             "id": record_id,
             "stableKey": stable_key,
+            "legacyStableKey": legacy_stable_key,
             "sourceId": source_id,
             "sourceLabel": category,
             "fileName": file_name,
@@ -792,8 +797,15 @@ class Service:
         stock_filter = _clean(request.get("stockLevel")).lower()
 
         def matches_filters(record):
-            if id_set is not None and record["id"] not in id_set and record["stableKey"] not in id_set:
-                return False
+            if id_set is not None:
+                legacy_key = record.get("legacyStableKey") or ""
+                legacy_id = legacy_key[6:] if legacy_key.startswith("cloud:") else legacy_key
+                if (
+                    record["id"] not in id_set
+                    and record["stableKey"] not in id_set
+                    and (not legacy_key or (legacy_key not in id_set and legacy_id not in id_set))
+                ):
+                    return False
             if stock_filter and record.get("stockLevel") != stock_filter:
                 return False
             if query:
