@@ -774,12 +774,12 @@ export function ReagentPanel({ call, project, ctx, active = true }) {
 				h("b", null, currentLoading ? "正在检索…" : `找到 ${visibleTotal} 条${onlyFavorites ? "（已筛选收藏）" : ""}`),
 				h("span", null, currentData?.checkedAt ? `最近同步 ${formatSourceTime(currentData.checkedAt)}` : "")),
 
-			h("div", { className: "ib-reagent-results", "aria-busy": currentLoading },
-				visibleRecords.map(row => {
+			h("div", { className: "ib-reagent-results", key: `${sourceId}:${offset}`, "aria-busy": currentLoading },
+				visibleRecords.map((row, idx) => {
 					const favKey = reagentFavoriteKey(row);
 					const starred = favorites.has(favKey) || Boolean(row.legacyStableKey && favorites.has(row.legacyStableKey));
 					const copied = copiedId === row.id;
-					return h("article", { className: "ib-reagent-row", key: row.id, "data-reagent-id": row.id },
+					return h("article", { className: "ib-reagent-row", key: `${row.sourceId || sourceId}:${row.id}:${row.row ?? idx}`, "data-reagent-id": row.id },
 						h("div", { className: "ib-reagent-main" },
 							h("div", { className: "ib-reagent-title-line" },
 								h("button", {

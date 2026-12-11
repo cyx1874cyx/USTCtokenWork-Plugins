@@ -31,19 +31,23 @@ MAX_INVENTORY_ROWS = 50000
 MAX_VALUES_PER_RECORD = 60
 MAX_VALUE_CHARS = 2000
 MAX_FILTER_OPTIONS = 150
-MAX_FILTERS = 8
+MAX_FILTERS = 6
 FILTER_EXCLUDE = frozenset({
-    "名称", "编号", "id", "ID", "货号", "CAS", "规格", "日期", "备注",
+    "名称", "药品", "药品名称", "试剂名称", "试剂名", "溶剂名称", "抗体名称", "细胞名称", "产品名称",
+    "编号", "id", "ID", "货号", "CAS", "规格", "日期", "备注",
     "购买链接", "单价/元", "金额", "共计", "总", "总计", "结构式", "细胞图片",
+    "数量", "库存", "库存数量", "余量", "用完", "状态", "靶点",
+    "推荐稀释比例/10^6 cells/100uL", "推荐用量/10^6 cells/100uL", "推荐传代比例", "胰酶消化时间",
 })
+FILTER_EXCLUDE_RE = re.compile(r"(?:用完|名称$|日期|链接|单价|金额|比例|用量|消化时间|_\d+$)", re.IGNORECASE)
 FILTER_PREFERRED = (
-    "类别", "存放位置", "品牌", "单位", "购买人", "用途", "种属",
-    "抗体类型（流式/WB/ELISA/IF）", "标记染料", "细胞形态", "生长特性", "数量",
+    "类别", "存放位置", "位置", "品牌", "单位", "购买人", "用途", "种属",
+    "抗体类型（流式/WB/ELISA/IF）", "标记染料", "细胞形态", "生长特性", "生长培养基",
 )
 META_KEYS = frozenset({"_file", "_category", "_sheet", "fileName", "sheet", "sourceId", "sourceLabel"})
 TOKEN_VERSION = "v1"
 DATABASE_KEY_IDS = ("scopus", "wos", "openalex", "semanticscholar", "core", "pubmed", "crossref", "arxiv")
-TITLE_KEYS = ("名称", "品名", "试剂名称", "试剂", "name", "title", "标题", "item")
+TITLE_KEYS = ("名称", "药品名称", "药品", "溶剂名称", "抗体名称", "细胞名称", "品名", "试剂名称", "试剂名", "试剂", "产品名称", "name", "title", "标题", "item")
 ID_KEYS = ("id", "ID", "编号", "试剂编号", "货号")
 LOCATION_KEYS = ("位置", "存放位置", "库位", "location", "存储位置")
 STATUS_KEYS = ("数量", "库存", "库存数量", "status", "quantity", "余量")
@@ -316,15 +320,22 @@ class Inventory:
         explicit_id = _pick(values, ID_KEYS)
         cas = _pick(values, CAS_KEYS)
         spec = _pick(values, SPEC_KEYS)
+        location = _pick(values, LOCATION_KEYS)
+        brand = _pick(values, ("品牌", "厂家", "brand", "Brand", "供应商"))
+        lot = _pick(values, ("批号", "lot", "Lot", "batch", "Batch"))
+        disc_stem = "\u0001".join((source_id, sheet_name, title, location, cas, spec, brand, lot))
         if explicit_id:
-            record_id = explicit_id
-            stable_key = "cloud:" + explicit_id
+            legacy_stable_key = "cloud:" + explicit_id
+            disc = hashlib.sha256(disc_stem.encode("utf-8")).hexdigest()[:8]
+            record_id = f"{explicit_id}-{disc}"
+            stable_key = "cloud:" + record_id
         else:
-            stem = "\u0001".join((title, cas, spec))
-            digest = hashlib.sha256(stem.encode("utf-8")).hexdigest()[:16]
+            legacy_stem = "\u0001".join((title, cas, spec))
+            legacy_digest = hashlib.sha256(legacy_stem.encode("utf-8")).hexdigest()[:16]
+            legacy_stable_key = "cloud:" + legacy_digest
+            digest = hashlib.sha256(disc_stem.encode("utf-8")).hexdigest()[:16]
             record_id = digest
             stable_key = "cloud:" + digest
-        location = _pick(values, LOCATION_KEYS)
         status = _pick(values, STATUS_KEYS)
         stock_level, stock_value, stock_unit = self._stock_level(values)
         badges = [{"label": "CAS", "value": cas}] if cas else []
@@ -332,6 +343,7 @@ class Inventory:
         return {
             "id": record_id,
             "stableKey": stable_key,
+            "legacyStableKey": legacy_stable_key,
             "sourceId": source_id,
             "sourceLabel": category,
             "fileName": file_name,
@@ -392,19 +404,22 @@ class Inventory:
         seen = set()
         for record in records:
             for label in record["values"]:
-                if label in seen or label in FILTER_EXCLUDE:
+                if label in seen or label in FILTER_EXCLUDE or FILTER_EXCLUDE_RE.search(label):
                     continue
                 seen.add(label)
                 labels.append(label)
+        min_coverage = max(2, int(len(records) * 0.03))
         candidates = []
         for label in labels:
             options = []
             lower = set()
+            covered = 0
             overflow = False
             for record in records:
                 value = record["values"].get(label)
                 if not value:
                     continue
+                covered += 1
                 key = value.lower()
                 if key in lower:
                     continue
@@ -413,7 +428,7 @@ class Inventory:
                     overflow = True
                     break
                 options.append(value)
-            if overflow or len(options) < 2:
+            if overflow or len(options) < 2 or covered < min_coverage:
                 continue
             candidates.append({"column": label, "options": options})
 
@@ -458,9 +473,16 @@ class Inventory:
                 return self._records, self._filters, self._sources
             rows = self._rows()[:MAX_INVENTORY_ROWS]
             records = []
+            seen_ids = {}
             for index, row in enumerate(rows):
                 record = self._normalize(row, index)
                 if record is not None:
+                    base_id = record["id"]
+                    count = seen_ids.get(base_id, 0) + 1
+                    seen_ids[base_id] = count
+                    if count > 1:
+                        record["id"] = f"{base_id}#{count}"
+                        record["stableKey"] = f"{record['stableKey']}#{count}"
                     records.append(record)
             self._records = records
             self._filters = self._build_filters(records)
@@ -775,8 +797,15 @@ class Service:
         stock_filter = _clean(request.get("stockLevel")).lower()
 
         def matches_filters(record):
-            if id_set is not None and record["id"] not in id_set and record["stableKey"] not in id_set:
-                return False
+            if id_set is not None:
+                legacy_key = record.get("legacyStableKey") or ""
+                legacy_id = legacy_key[6:] if legacy_key.startswith("cloud:") else legacy_key
+                if (
+                    record["id"] not in id_set
+                    and record["stableKey"] not in id_set
+                    and (not legacy_key or (legacy_key not in id_set and legacy_id not in id_set))
+                ):
+                    return False
             if stock_filter and record.get("stockLevel") != stock_filter:
                 return False
             if query:

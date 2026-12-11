@@ -1522,14 +1522,14 @@ function ReagentPanel({ call, project, ctx, active = true }) {
       ),
       h(
         "div",
-        { className: "ib-reagent-results", "aria-busy": currentLoading },
-        visibleRecords.map((row) => {
+        { className: "ib-reagent-results", key: `${sourceId}:${offset}`, "aria-busy": currentLoading },
+        visibleRecords.map((row, idx) => {
           const favKey = reagentFavoriteKey(row);
           const starred = favorites.has(favKey) || Boolean(row.legacyStableKey && favorites.has(row.legacyStableKey));
           const copied = copiedId === row.id;
           return h(
             "article",
-            { className: "ib-reagent-row", key: row.id, "data-reagent-id": row.id },
+            { className: "ib-reagent-row", key: `${row.sourceId || sourceId}:${row.id}:${row.row ?? idx}`, "data-reagent-id": row.id },
             h(
               "div",
               { className: "ib-reagent-main" },
@@ -1549,7 +1549,7 @@ function ReagentPanel({ call, project, ctx, active = true }) {
               (row.badges || []).length ? h(
                 "div",
                 { className: "ib-reagent-identifiers" },
-                row.badges.map((badge, idx) => h("span", { key: idx }, badge.label ? `${badge.label}：${badge.value}` : badge.value))
+                row.badges.map((badge, idx2) => h("span", { key: idx2 }, badge.label ? `${badge.label}：${badge.value}` : badge.value))
               ) : null,
               row.casAsDate ? h("div", { className: "ib-reagent-inline-warning" }, "CAS 列在 Excel 中被存为日期，原始文本可能已丢失") : null,
               h("small", null, `${row.sourceLabel}${row.fileName && row.fileName !== row.sourceLabel ? ` · ${row.fileName}` : ""} · ${row.sheet} · 第 ${row.row} 行`)
