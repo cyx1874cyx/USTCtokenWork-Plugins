@@ -412,6 +412,11 @@ def sheet_matrix_to_records(matrix, file_label, category, sheet_title, explicit_
         # Skip repeated header rows inside the sheet.
         if tuple(row_values) == header_signature:
             continue
+        # When a workbook splits storage locations into separate sheets (e.g. 溶剂 / 大冰箱 / 药品柜)
+        # and has no explicit location column, preserve the sheet title as 存放位置.
+        if not any(k in record for k in ("存放位置", "位置", "库位", "存储位置", "location")):
+            if sheet_title and not re.search(r"(?:^sheet\d*$|清单|列表|总表|云端库存)", sheet_title, re.IGNORECASE):
+                record["存放位置"] = sheet_title
         records.append(record)
     return records
 
