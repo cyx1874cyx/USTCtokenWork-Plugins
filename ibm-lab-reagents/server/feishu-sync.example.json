@@ -1,0 +1,18 @@
+{
+  "authMode": "user_oauth",
+  "appId": "cli_REPLACE_WITH_YOUR_APP_ID",
+  "appSecret": "REPLACE_WITH_YOUR_APP_SECRET",
+  "redirectUri": "http://127.0.0.1:18765/callback",
+  "scopes": "sheets:spreadsheet:readonly wiki:wiki:readonly offline_access",
+  "tokenFile": "state/feishu-token.json",
+  "outputFile": "data/inventory.json",
+  "minRows": 1,
+  "includeHiddenSheets": false,
+  "spreadsheets": [
+    {
+      "label": "实验室试剂总表",
+      "url": "https://xxx.feishu.cn/sheets/REPLACE_WITH_SPREADSHEET_TOKEN",
+      "excludeSheets": ["说明", "模板"]
+    }
+  ]
+}
