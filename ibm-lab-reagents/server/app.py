@@ -41,7 +41,7 @@ FILTER_EXCLUDE = frozenset({
 })
 FILTER_EXCLUDE_RE = re.compile(r"(?:用完|名称$|日期|链接|单价|金额|比例|用量|消化时间|_\d+$)", re.IGNORECASE)
 FILTER_PREFERRED = (
-    "存放位置", "位置", "类别", "品牌", "单位", "购买人", "用途", "种属",
+    "类别", "存放位置", "位置", "品牌", "单位", "购买人", "用途", "种属",
     "抗体类型（流式/WB/ELISA/IF）", "标记染料", "细胞形态", "生长特性", "生长培养基",
 )
 META_KEYS = frozenset({"_file", "_category", "_sheet", "fileName", "sheet", "sourceId", "sourceLabel"})
@@ -320,15 +320,18 @@ class Inventory:
         explicit_id = _pick(values, ID_KEYS)
         cas = _pick(values, CAS_KEYS)
         spec = _pick(values, SPEC_KEYS)
+        location = _pick(values, LOCATION_KEYS)
+        brand = _pick(values, ("品牌", "厂家", "brand", "Brand", "供应商"))
+        lot = _pick(values, ("批号", "lot", "Lot", "batch", "Batch"))
+        disc_stem = "\u0001".join((source_id, sheet_name, title, location, cas, spec, brand, lot))
         if explicit_id:
-            record_id = explicit_id
-            stable_key = "cloud:" + explicit_id
+            disc = hashlib.sha256(disc_stem.encode("utf-8")).hexdigest()[:8]
+            record_id = f"{explicit_id}-{disc}"
+            stable_key = "cloud:" + record_id
         else:
-            stem = "\u0001".join((title, cas, spec))
-            digest = hashlib.sha256(stem.encode("utf-8")).hexdigest()[:16]
+            digest = hashlib.sha256(disc_stem.encode("utf-8")).hexdigest()[:16]
             record_id = digest
             stable_key = "cloud:" + digest
-        location = _pick(values, LOCATION_KEYS)
         status = _pick(values, STATUS_KEYS)
         stock_level, stock_value, stock_unit = self._stock_level(values)
         badges = [{"label": "CAS", "value": cas}] if cas else []

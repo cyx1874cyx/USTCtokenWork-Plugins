@@ -231,6 +231,32 @@ class FeishuSyncTests(unittest.TestCase):
             for noisy in ("用完✔", "用完✔_2", "数量", "duijiai"):
                 self.assertNotIn(noisy, chem_filter_cols)
 
+    def test_duplicate_catalog_keys_survive_reorder_and_deletion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inv_path = Path(tmp) / "inventory.json"
+            row_a = {"_file": "bio.xlsx", "_sheet": "总清单", "货号": "BL601A", "药品名称": "PBS缓冲液", "品牌": "白鲨", "位置": "电泳仪上柜", "数量": "20"}
+            row_b = {"_file": "bio.xlsx", "_sheet": "总清单", "货号": "BL601A", "药品名称": "TBST缓冲液", "品牌": "白鲨", "位置": "大冰箱-20", "数量": "10"}
+
+            inv_path.write_text(json.dumps([row_a, row_b], ensure_ascii=False), encoding="utf-8")
+            store = reagents_app.Inventory(inv_path, low_stock_threshold=1)
+            records_initial, _, _ = store.load()
+            keys_initial = {r["title"]: (r["id"], r["stableKey"]) for r in records_initial}
+            self.assertEqual(len({v[0] for v in keys_initial.values()}), 2)
+            self.assertNotIn("#", keys_initial["TBST缓冲液"][1])
+
+            # Reordering rows must preserve each record's id and stableKey
+            inv_path.write_text(json.dumps([row_b, row_a], ensure_ascii=False), encoding="utf-8")
+            store_reordered = reagents_app.Inventory(inv_path, low_stock_threshold=1)
+            records_reordered, _, _ = store_reordered.load()
+            keys_reordered = {r["title"]: (r["id"], r["stableKey"]) for r in records_reordered}
+            self.assertEqual(keys_reordered, keys_initial)
+
+            # Deleting the first occurrence must preserve the second occurrence's stableKey
+            inv_path.write_text(json.dumps([row_b], ensure_ascii=False), encoding="utf-8")
+            store_deleted = reagents_app.Inventory(inv_path, low_stock_threshold=1)
+            records_deleted, _, _ = store_deleted.load()
+            self.assertEqual((records_deleted[0]["id"], records_deleted[0]["stableKey"]), keys_initial["TBST缓冲液"])
+
 
 if __name__ == "__main__":
     unittest.main()
