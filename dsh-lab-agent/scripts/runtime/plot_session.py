@@ -41,9 +41,10 @@ async def process(args):
   series_visual={'lineWidth','series','palette','lineStyle','symbolSize'}
   fast=changed <= {*series_visual,'showLegend','legendX','legendY','pageFit',*text_positions} and spec['layout']['mode']!='panels' and spec['kind']!='bar'
   if fast and 'series' in changed:
-   old_labels={s.get('column'):s.get('label') for s in old['spec'].get('series',[])}
-   new_labels={s.get('column'):s.get('label') for s in spec.get('series',[])}
-   if old_labels!=new_labels:fast=False
+   def series_legend_state(s):
+    by_col={item.get('column'):item for item in s.get('series',[])}
+    return [(col,by_col.get(col,{}).get('label'),bool(by_col.get(col,{}).get('visible',True))) for col in s.get('yCols',[])]
+   if series_legend_state(old['spec'])!=series_legend_state(spec):fast=False
   for key in changed.intersection(text_positions):
    old_style=old['spec'].get(key,{})
    if {k for k in set(old_style)|set(spec[key]) if old_style.get(k)!=spec[key].get(k)}-{'x','y'}:fast=False
