@@ -111,4 +111,4 @@ jobs:
 
       - name: Run server tests
         working-directory: ibm-lab-reagents/server
-        run: python3 -m unittest -v test_app
+        run: python3 -m unittest discover -v

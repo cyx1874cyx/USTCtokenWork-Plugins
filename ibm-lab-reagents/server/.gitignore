@@ -1,6 +1,10 @@
 config.json
 allowlist.json
 database-keys.json
+feishu-sync.json
+feishu-token.json
+feishu-token.json.lock
+state/
 data/inventory.csv
 data/inventory.json
 __pycache__/

@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically sync Feishu Sheets into iBM Lab Reagents Cloud inventory
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+RandomizedDelaySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
