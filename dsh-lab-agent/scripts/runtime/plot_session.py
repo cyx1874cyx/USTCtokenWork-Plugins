@@ -99,7 +99,7 @@ async def render_session(args):
     # A closed graph can silently ignore win -o. Retry once via cold bootstrap.
     raise MissingPreview()
    old['spec']=spec
-   scene=await native_scene(call,graph,spec,old.get('panelGeometry'))
+   scene=await native_scene(call,graph,spec,old.get('panelGeometry'),out/'quick.png')
    return {'preview':artifact('quick.png'),'pixels':pixel_fingerprint(out/'quick.png'),'scene':scene,'tier':'preview'}
   if not old.get('importValidated'):
    await validate_imported_sheet(call,source,old['sheet'],old['chosen'],native_columns=old.get('nativeColumns'),packed=bool(old.get('packed')),read_sample=args.get('layoutMode')!='fast-legacy-test')
@@ -126,7 +126,7 @@ async def render_session(args):
   await export('final-check','png')
   first=pixel_fingerprint(out/'figure.png');final=pixel_fingerprint(out/'final-check.png')
   if first!=final:raise RuntimeError('Origin 增量导出发生布局变化，请重试')
-  scene=await native_scene(call,graph,spec,old.get('panelGeometry'))
+  scene=await native_scene(call,graph,spec,old.get('panelGeometry'),out/'figure.png')
   return {'preview':artifact('figure.png'),'pdf':artifact('figure.pdf'),'origin':artifact('figure.opju'),'scene':scene,'canvas':old.get('canvas'),'readback':readback,'pixelVerification':{'probe':first,'final':final,'equal':first==final}}
  except Exception:
   sessions.pop(key,None)

@@ -21223,8 +21223,8 @@ function originGuideLink(summary, startupReport = null, overrides = {}) {
 var import_react13 = require("react");
 var palettes = {
   classic: ["#000000", "#0000FF", "#800020", "#008B8B", "#FFA500", "#800080"],
-  blue: ["#000000", "#4169E1", "#0000FF", "#008B8B", "#808000", "#000080"],
-  warm: ["#000000", "#8B0000", "#DC143C", "#FF4500", "#FFA500", "#800080"]
+  blue: ["#000000", "#4169E1", "#0000FF", "#008B8B", "#808000", "#800080"],
+  warm: ["#000000", "#800020", "#FF0000", "#FFA500", "#800080", "#0000FF"]
 };
 function originHitGeometry(scene, spec) {
   const targets = [];
@@ -21319,10 +21319,10 @@ function NativeSceneOverlay({ scene, spec, shown = spec, selected, onSelect, cha
     e.stopPropagation();
     drag.current = { kind, id, layer, clientX: e.clientX, clientY: e.clientY };
     drag.current.start = move(e);
-    const style = kind === "legend" ? { x: shown.legendX, y: shown.legendY } : kind === "title" ? { x: 0.5, y: 0.06, ...spec.titleStyle } : ["x", "y"].includes(kind) ? { x: kind === "x" ? 0.5 : -0.14, y: kind === "x" ? 1.12 : 0.5, ...spec[kind + "TitleStyle"] } : spec.annotations.find((n) => n.id === id);
+    const style = kind === "legend" ? { x: shown.legendX, y: shown.legendY } : kind === "title" ? { x: 0.5, y: 0.06, ...spec.titleStyle } : ["x", "y"].includes(kind) ? { x: kind === "x" ? 0.5 : -0.14, y: kind === "x" ? 1.12 : 0.5, ...targetLayer(layer).boxes?.["axis-title:" + kind], ...spec[kind + "TitleStyle"] } : spec.annotations.find((n) => n.id === id);
     const key2 = kind === "title" ? "title" : kind === "legend" ? "legend" : kind === "note" ? "note:" + id : "axis-title:" + kind;
     const measured = targetLayer(layer).boxes?.[key2];
-    drag.current.base = kind === "note-end" && style ? { x: style.x2 ?? style.x + 0.15, y: style.y2 ?? style.y + 0.15 } : measured || style;
+    drag.current.base = kind === "note-end" && style ? { x: style.x2 ?? style.x + 0.15, y: style.y2 ?? style.y + 0.15 } : measured ? { ...measured, ...style } : style;
     e.currentTarget.setPointerCapture(e.pointerId);
     onSelect(kind.startsWith("note") ? "note:" + id : ["x", "y"].includes(kind) ? "axis-title:" + kind : kind);
   };

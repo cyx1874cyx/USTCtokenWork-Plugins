@@ -39,3 +39,11 @@ test("series picking uses visible pixels and panel identity",()=>{
  assert.equal(seriesAtPixel([0,0,255,255],{...spec,layout:{mode:"panels"}},0),undefined);
  assert.equal(seriesAtPixel([0,0,0,255],{...spec,series:[{column:1,visible:false}]},0),undefined);
 });
+
+test("every warm and blue Origin color resolves to its own column",()=>{
+ const colors={warm:[0,0x800020,0xff0000,0xffa500,0x800080,0x0000ff],blue:[0,0x4169e1,0x0000ff,0x008b8b,0x808000,0x800080]};
+ for(const [palette,values] of Object.entries(colors))values.forEach((rgb,index)=>{
+  const rgba=[rgb>>16,(rgb>>8)&255,rgb&255,255];
+  assert.equal(seriesAtPixel(rgba,{...spec,palette,yCols:[1,2,3,4,5,6]},0),index+1);
+ });
+});

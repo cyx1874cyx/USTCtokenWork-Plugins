@@ -352,7 +352,42 @@ async def add_panels(call,graph,sheet,spec,column_names=None):
     await call('origin_run_labtalk',script=f'win -a {graph}; doc -uw; pfit2l margin:=tight go:=1; doc -uw;')
     return geometry
 
-async def native_scene(call,graph,spec,panel_geometry=None):
+def align_axis_titles(frame, ink):
+    # Origin reports the axis label anchor before its automatic offset.
+    # Only snap to isolated bands of ink matching the reported text size.
+    for axis in ('x','y'):
+        box=frame['boxes'].get('axis-title:'+axis)
+        if not box:continue
+        horizontal=axis=='x'
+        mask=ink if horizontal else ink.T[::-1]
+        h,w=mask.shape
+        if horizontal:
+            start=frame['top']+frame['height']
+            cx=frame['left']+frame['width']*box['x']
+            cy=frame['top']+frame['height']*box['y']
+            bw,bh=box['width']*frame['width'],box['height']*frame['height']
+        else:
+            start=1-frame['left']
+            cx=frame['top']+frame['height']*box['y']
+            cy=1-frame['left']-frame['width']*box['x']
+            bw,bh=box['height']*frame['height'],box['width']*frame['width']
+        if cy<=start or start>=1:continue
+        rows=mask.any(axis=1)
+        end=h
+        while end>0 and not rows[end-1]:end-=1
+        begin=end
+        while begin>0 and rows[begin-1]:begin-=1
+        if begin<=start*h or not .3*bh*h<=end-begin<=1.5*bh*h:continue
+        cols=mask[begin:end].any(axis=0).nonzero()[0]
+        if len(cols)==0 or not .45*bw*w<=cols[-1]-cols[0]+1<=1.35*bw*w:continue
+        u=float(cols[0]+cols[-1]+1)/(2*w)
+        v=(begin+end)/(2*h)
+        if abs(u-cx)>.2 or abs(v-cy)>.25:continue
+        x,y=(u,v) if horizontal else (1-v,u)
+        box.update(x=(x-frame['left'])/frame['width'],y=(y-frame['top'])/frame['height'])
+
+
+async def native_scene(call,graph,spec,panel_geometry=None,raster=None):
     # Measure layers after export. Object coordinates use axis units, while the
     # layer itself is measured as percentages of the current Origin page.
     layers=[]
@@ -404,4 +439,11 @@ async def native_scene(call,graph,spec,panel_geometry=None):
             (x,w),(y,h)=coords
             frame['boxes'][key]={'x':x,'y':1-y,'width':w,'height':h}
         layers.append(frame)
+    if raster and len(layers)==1 and not multi and any(k.startswith('axis-title:') for k in layers[0]['boxes']):
+        from PIL import Image
+        import numpy as np
+        with Image.open(raster) as image:
+            pixels=np.asarray(image.convert('RGB'),dtype=np.int16)
+        background=np.median(pixels[[0,-1],:,:],axis=(0,1)).astype(np.int16)
+        align_axis_titles(layers[0],np.any(np.abs(pixels-background)>60,axis=2))
     return {'layers':layers,'panelGeometry':panel_geometry or [],'native':True}

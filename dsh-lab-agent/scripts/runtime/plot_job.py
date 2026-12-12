@@ -432,7 +432,7 @@ async def render_origin(args):
             data=raster.read_bytes()
             if len(data)<100 or not data.startswith(b'\x89PNG\r\n\x1a\n'):
                 raise RuntimeError('Origin 快速预览无效')
-            extra={'scene':await native_scene(call,graph,spec,panel_geometry)}
+            extra={'scene':await native_scene(call,graph,spec,panel_geometry,output/'quick.png')}
             result={'preview':{'path':str(raster),'fileName':raster.name,'byteLength':len(data),'sha256':hashlib.sha256(data).hexdigest()},'pixels':pixel_fingerprint(raster),'tier':'preview','seriesCount':count,**extra}
             if args.get('_retain'):
                 result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'panelGeometry':panel_geometry,'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
@@ -520,7 +520,7 @@ async def render_origin(args):
         await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=1800 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="saved-check" overwrite:=replace;}};')
         if pixel_fingerprint(output/'figure.png')!=pixel_fingerprint(output/'saved-check.png'):
             raise RuntimeError('Origin 保存工程后布局变化，已保留原工程，请重试')
-        result = {'readback': readback,'scene':await native_scene(call,graph,spec,panel_geometry)}
+        result = {'readback': readback,'scene':await native_scene(call,graph,spec,panel_geometry,output/'figure.png')}
         probe_fingerprint=pixel_fingerprint(output/'layout-probe-2.png')
         final_fingerprint=pixel_fingerprint(output/'figure.png')
         result['pixelVerification']={'probe':probe_fingerprint,'final':final_fingerprint,'equal':probe_fingerprint==final_fingerprint}

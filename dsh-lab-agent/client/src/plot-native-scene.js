@@ -3,8 +3,8 @@ import {h} from './h.js';
 
 const palettes={
  classic:['#000000','#0000FF','#800020','#008B8B','#FFA500','#800080'],
- blue:['#000000','#4169E1','#0000FF','#008B8B','#808000','#000080'],
- warm:['#000000','#8B0000','#DC143C','#FF4500','#FFA500','#800080']
+ blue:['#000000','#4169E1','#0000FF','#008B8B','#808000','#800080'],
+ warm:['#000000','#800020','#FF0000','#FFA500','#800080','#0000FF']
 };
 
 // All positions are normalized to the exported PNG. Older projects can use
@@ -92,10 +92,10 @@ export function NativeSceneOverlay({scene,spec,shown=spec,selected,onSelect,chan
   return {x:((e.clientX-box.left)/box.width-frame.left)/frame.width,y:((e.clientY-box.top)/box.height-frame.top)/frame.height};
  };
  const begin=(e,kind,id,layer=0)=>{if(disabled)return;if(floating.current)floating.current.hidden=true;e.preventDefault();e.stopPropagation();drag.current={kind,id,layer,clientX:e.clientX,clientY:e.clientY};drag.current.start=move(e);
- const style=kind==='legend'?{x:shown.legendX,y:shown.legendY}:kind==='title'?{x:.5,y:.06,...spec.titleStyle}:['x','y'].includes(kind)?{x:kind==='x'?.5:-.14,y:kind==='x'?1.12:.5,...spec[kind+'TitleStyle']}:spec.annotations.find(n=>n.id===id);
+ const style=kind==='legend'?{x:shown.legendX,y:shown.legendY}:kind==='title'?{x:.5,y:.06,...spec.titleStyle}:['x','y'].includes(kind)?{x:kind==='x'?.5:-.14,y:kind==='x'?1.12:.5,...targetLayer(layer).boxes?.['axis-title:'+kind],...spec[kind+'TitleStyle']}:spec.annotations.find(n=>n.id===id);
  const key=kind==='title'?'title':kind==='legend'?'legend':kind==='note'?'note:'+id:'axis-title:'+kind;
  const measured=targetLayer(layer).boxes?.[key];
- drag.current.base=kind==='note-end'&&style?{x:style.x2??style.x+.15,y:style.y2??style.y+.15}:measured||style;e.currentTarget.setPointerCapture(e.pointerId);onSelect(kind.startsWith('note')?'note:'+id:['x','y'].includes(kind)?'axis-title:'+kind:kind);};
+ drag.current.base=kind==='note-end'&&style?{x:style.x2??style.x+.15,y:style.y2??style.y+.15}:measured?{...measured,...style}:style;e.currentTarget.setPointerCapture(e.pointerId);onSelect(kind.startsWith('note')?'note:'+id:['x','y'].includes(kind)?'axis-title:'+kind:kind);};
  const finish=e=>{
   const work=drag.current;if(!work)return;const raw=move(e),point={x:work.base?.x===undefined?raw.x:work.base.x+raw.x-work.start.x,y:work.base?.y===undefined?raw.y:work.base.y+raw.y-work.start.y};drag.current=null;if(Math.hypot(e.clientX-work.clientX,e.clientY-work.clientY)<3){if(floating.current)floating.current.hidden=true;setGhost(null);return;}
   if(work.kind!=='legend'){floating.current.hidden=true;setGhost(null);}
