@@ -5,6 +5,12 @@ export function legendPreview(base, spec) {
  if (!base?.spec || !base.svg?.path || !spec.showLegend || spec.layout.mode==='panels' || spec.kind==='bar') return null;
  const {legendX:x,legendY:y,...before}=base.spec;
  const {legendX,legendY,...after}=spec;
+ // Reopened local drafts may have a different page fit. The runtime measures
+ // the fitted axes again; page margins alone do not change the data geometry.
+ if (legendX!==x || legendY!==y) {
+  delete before.pageFit;
+  delete after.pageFit;
+ }
  const layer=base.scene?.layers?.find(item=>item.index===0);
  if (!layer || !(layer.width>0&&layer.height>0) || ![x,y,legendX,legendY,layer.width,layer.height].every(Number.isFinite) ||
      !isDeepStrictEqual(before,after)) return null;

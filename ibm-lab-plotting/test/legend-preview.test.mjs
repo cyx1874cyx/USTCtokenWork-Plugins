@@ -21,3 +21,11 @@ test("never borrow geometry after other edits or from incompatible layouts",()=>
  assert.equal(legendPreview({...base,svg:null},spec),null);
  assert.equal(legendPreview({...base,scene:{}},spec),null);
 });
+
+test("restored draft with different margins reuses geometry only on legend moves",()=>{
+ const draft={...base,spec:{...spec,pageFit:"border"}};
+ const restored={...spec,pageFit:"tight"};
+ assert.equal(legendPreview(draft,restored),null);
+ assert.ok(legendPreview(draft,{...restored,legendX:.45}));
+ assert.equal(legendPreview(draft,{...restored,legendX:.45,xCol:3}),null);
+});
