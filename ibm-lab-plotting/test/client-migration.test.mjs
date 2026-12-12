@@ -176,6 +176,19 @@ test("绘图向导只保留数据与图型两步，人工微调作为条目独�
 	assert.match(text, /row\.workflow\.draft&&!row\.workflow\.saved\?button\('保存 Origin 工程'/);
 });
 
+test("微调画布只在标题栏保留缩放，并支持滚轮调整", () => {
+	const text = source("client/src/components-plotting.js");
+	assert.match(text, /const ZOOM_LEVELS=\[0,50,75,100,125,150,200,300\]/);
+	assert.match(text, /className:'ib-plot-head-actions'/);
+	assert.match(text, /className:'ib-plot-zoom'/);
+	assert.match(text, /'aria-label':'画布缩放'/);
+	assert.match(text, /addEventListener\('wheel',wheel,\{passive:false\}\)/);
+	assert.doesNotMatch(text, /className:'ib-plot-canvas-toolbar'/);
+	assert.doesNotMatch(text, /刷新图片/);
+	assert.doesNotMatch(text, /模板与产物/);
+	assert.doesNotMatch(text, /原始像素/);
+});
+
 test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，忽略已连通时的捆绑 Python 提示", async () => {
 	const { summarizeOriginDiagnostics } = await import("../client/src/plot-startup-diagnostics.js");
 	const healthy = summarizeOriginDiagnostics({ connected: true }, { status: "ready", origin: { product: "2025b" }, bridge: { state: "ready" }, issues: [], suggestions: [] });

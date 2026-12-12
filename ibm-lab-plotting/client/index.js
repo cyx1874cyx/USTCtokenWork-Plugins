@@ -23140,16 +23140,6 @@ var PLOT_GUIDE_STAGES = Object.freeze({
       step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可用图稿", "AI 会按所选模板生成 Origin 初稿，并自动读图完善标题、刻度、图例与布局；完成后回到条目，可直接保存。需要时再从条目的「微调」进入画布调整。AI 不会做平滑、拟合或统计检验。", "top")
     ])
   }),
-  canvas: Object.freeze({
-    id: "canvas",
-    badge: "新手指引 · 画布与预览",
-    steps: Object.freeze([
-      step("canvas-preview", '[data-plot-guide="canvas-preview"]', "草图与 Origin 图的边界", "编辑时先用浏览器内草图即时反馈；Origin 快速图返回后会自动替换。草图只用于排版和样式微调，不替代最终渲染与像素验收。", "bottom"),
-      step("canvas-origin", '[data-plot-guide="canvas-origin"]', "Origin 连接与重试", "这里显示 Origin 桥接状态。若预览失败，可先重试预览；仍失败时确认 Origin 已打开、桥接服务已启动，再刷新图片。", "bottom"),
-      step("canvas-output", '[data-plot-guide="canvas-output"]', "模板、导出与产物", "「模板与产物」提供期刊尺寸/字体预设、DPI 与格式校验，以及当前和历史版本的定位。导出设置只记录生成偏好，不会重写已有文件。", "bottom"),
-      step("canvas-save", '[data-plot-guide="canvas-save"]', "保存 Origin 工程", "保存会把当前设计写入 .opju 工程并留档 JSON 与图像产物。文字重叠或裁切检测未通过时不会替换正式工程。", "top")
-    ])
-  }),
   output: Object.freeze({
     id: "output",
     badge: "新手指引 · 模板与产物",
@@ -23453,6 +23443,7 @@ var LOCAL_PREVIEW_BOUNDARY = "当前为离线草图（尚未获取 Origin 渲染
 // client/src/components-plotting.js
 var busyStatus = /* @__PURE__ */ new Set(["analyzing", "recommending", "generating", "saving"]);
 var workflowBusy = (w) => busyStatus.has(w?.status) || w?.autoStyle?.status === "running";
+var ZOOM_LEVELS = [0, 50, 75, 100, 125, 150, 200, 300];
 var artifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(slot === "quick-preview" ? row.workflow?.quickPreview?.sha256 || "" : slot === "working-preview" ? row.workflow?.workingPreview?.sha256 || "" : slot.startsWith("draft-") ? row.workflow?.draft?.preview.sha256 || "" : row.workflow?.saved?.preview.sha256 || "")}${slot === "quick-preview" ? "&r=" + encodeURIComponent(row.workflow?.quickPreview?.renderId || "") : ""}`;
 var chartName = (kind) => chartCatalog.find((row) => row.id === kind)?.name || "科研绘图";
 var dateText = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未保存";
@@ -23828,14 +23819,6 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setLayoutOnly(false);
     setOpenId(row.id);
   };
-  const autoLayout = async (row, spec) => {
-    if (!onRefineConversation) throw Error("科研助手对话不可用");
-    const result = await call("plot_workspace_auto_layout", { request: { projectId, id: row.id, spec, revision: row.workflow.revision } });
-    setRows((old) => old.map((item) => item.id === row.id ? result.record : item));
-    await onRefineConversation(result.record, { autoLayout: true, prompt: result.prompt });
-    setOpenId(null);
-    setEditId(null);
-  };
   const list = [...rows, ...legacy].sort((a, b) => (b.layout?.savedAt || b.image?.savedAt || b.workflow?.savedAt || b.createdAt || "").localeCompare(a.layout?.savedAt || a.image?.savedAt || a.workflow?.savedAt || a.createdAt || ""));
   const progressFor = (row) => typeof progressAdapter === "function" ? progressAdapter({ row, projectId, call }) : row.workflow?.plotProgress ?? row.plotProgress ?? null;
   const current = rows.find((row) => row.id === openId), manualRow = rows.find((row) => row.id === editId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
@@ -23961,14 +23944,11 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
       setOpenId(null);
       setNotice("图片已保存。");
-    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onCompose: (plan) => compose(current.id, plan), onClose: () => {
+    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onCompose: (plan) => compose(current.id, plan), onClose: () => {
       setOpenId(null);
       setLayoutOnly(false);
     }, onRefresh: refresh }), document.body) : null,
-    manualRow ? (0, import_react_dom4.createPortal)(h(PlotManualEditor, { key: projectId + manualRow.id, row: manualRow, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onAutoLayout: (spec) => autoLayout(manualRow, spec), onClose: () => setEditId(null), onRender: (spec) => queue(manualRow.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(manualRow.id, spec, true, localPreviewBase64, confirmRefinement), onRestore: async (index2, mode) => {
-      await call("plot_workspace_restore", { request: { projectId, id: manualRow.id, index: index2, mode, revision: manualRow.workflow.revision } });
-      await refresh();
-    }, onDiscard: async () => {
+    manualRow ? (0, import_react_dom4.createPortal)(h(PlotManualEditor, { key: projectId + manualRow.id, row: manualRow, projectId, call, onClose: () => setEditId(null), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(manualRow.id, spec, true, localPreviewBase64, confirmRefinement), onDiscard: async () => {
       await call("plot_workspace_discard", { request: { projectId, id: manualRow.id, revision: manualRow.workflow.revision } });
       await refresh();
       setEditId(null);
@@ -23994,7 +23974,7 @@ function PlotImagePreview({ row, projectId, onClose, onEdit, onSave }) {
   }, change: () => {
   }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit), row.workflow.draft && !row.workflow.saved ? button4("保存 Origin 工程", onSave, false, true) : null)));
 }
-function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onCompose, onClose, onRefresh }) {
+function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClose, onRefresh }) {
   const w = row.workflow, profile = w.profile, busy = workflowBusy(w);
   const initial = w.selection ?? (profile ? defaultSelection(profile) : { xCol: void 0, yCols: [] });
   const [step2, setStep] = (0, import_react18.useState)(profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [templateId, setTemplateId] = (0, import_react18.useState)(w.plan?.templateId ?? DEFAULT_TEMPLATE_ID);
@@ -24130,8 +24110,8 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
     ) : null
   ));
 }
-function PlotManualEditor({ row, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout, onClose, onRender, onSave, onRestore, onDiscard }) {
-  const w = row.workflow, processing = workflowBusy(w), [error62, setError] = (0, import_react18.useState)("");
+function PlotManualEditor({ row, projectId, call, onClose, onSave, onDiscard }) {
+  const w = row.workflow, processing = workflowBusy(w), [error62, setError] = (0, import_react18.useState)(""), [zoom, setZoom] = (0, import_react18.useState)(0);
   const run = async (work) => {
     setError("");
     try {
@@ -24143,9 +24123,9 @@ function PlotManualEditor({ row, projectId, call, onRequestGuide, onOpenGuide, o
   return h("div", { className: "ib-plot-backdrop" }, h(
     "section",
     { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "微调图稿" },
-    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, "微调 · " + (row.topic || "图稿")), h("small", null, "可选步骤：AI 图稿已生成，可直接保存；仅需要时调整细节")), button4("关闭", onClose)),
+    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, "微调 · " + (row.topic || "图稿")), h("small", null, "可选步骤：AI 图稿已生成，可直接保存；仅需要时调整细节")), h("div", { className: "ib-plot-head-actions" }, h("label", { className: "ib-plot-zoom" }, "缩放", h("select", { "aria-label": "画布缩放", value: zoom, onChange: (event) => setZoom(Number(event.target.value)) }, ...ZOOM_LEVELS.map((value) => h("option", { key: value, value }, value ? value + "%" : "适合画布")))), button4("关闭", onClose))),
     error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
-    h(PlotCanvas, { key: "canvas", row, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: processing, renderDisabled: processing, onRestore: (index2, mode) => run(() => onRestore(index2, mode)), onDiscard: () => run(() => onDiscard()) })
+    h(PlotCanvas, { key: "canvas", row, projectId, call, zoom, onZoom: setZoom, onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: processing, renderDisabled: processing, onDiscard: () => run(() => onDiscard()) })
   ));
 }
 function DataProfile({ profile, autoOpenWarnings = false }) {
@@ -24170,7 +24150,7 @@ function SelectionMapping({ profile, selection, onChange, disabled }) {
     h("p", { className: "ib-muted" }, "X 不能同时作为 Y；直方图只使用一个 Y，箱线图不使用 X。")
   );
 }
-function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onRender, onSave, onDiscard, onRestore, disabled, renderDisabled }) {
+function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscard, disabled, renderDisabled, zoom = 0, onZoom }) {
   const w = row.workflow;
   const draftKey = "ibm-plot-local:" + projectId + ":" + row.id;
   const [spec, setSpec] = (0, import_react18.useState)(() => {
@@ -24180,29 +24160,20 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
     } catch {
     }
     return plotSpecSchema.parse(w.spec || w.savedSpec || { kind: "line", xCol: 0, yCols: [1] });
-  }), [selected, setSelected] = (0, import_react18.useState)(layoutOnly ? "layout" : "canvas"), [zoom, setZoom] = (0, import_react18.useState)(0), [history, setHistory] = (0, import_react18.useState)([]), [future, setFuture] = (0, import_react18.useState)([]), [error62, setError] = (0, import_react18.useState)("");
+  }), [selected, setSelected] = (0, import_react18.useState)(layoutOnly ? "layout" : "canvas"), [history, setHistory] = (0, import_react18.useState)([]), [future, setFuture] = (0, import_react18.useState)([]), [error62, setError] = (0, import_react18.useState)("");
   const viewport = (0, import_react18.useRef)(null), [imageRatio] = (0, import_react18.useState)(1), [fitWidth, setFitWidth] = (0, import_react18.useState)(450);
   const [autoBusy, setAutoBusy] = (0, import_react18.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react18.useState)(false), editLock = (0, import_react18.useRef)(false), expectedPreview = (0, import_react18.useRef)(null);
-  const [outputOpen, setOutputOpen] = (0, import_react18.useState)(false), [outputNotice, setOutputNotice] = (0, import_react18.useState)("");
-  const exportKey = "ibm-plot-export:" + projectId + ":" + row.id;
-  const [exportSettings, setExportSettings] = (0, import_react18.useState)(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(exportKey) || "null");
-      if (stored) return normalizeExportSettings(stored, { kind: "figure" });
-    } catch {
-    }
-    if (w.exportSettings) return normalizeExportSettings(w.exportSettings, { kind: "figure" });
-    return defaultExportSettings("figure");
-  });
   (0, import_react18.useEffect)(() => {
-    try {
-      localStorage.setItem(exportKey, JSON.stringify(exportSettings));
-    } catch {
-    }
-  }, [exportKey, exportSettings]);
-  (0, import_react18.useEffect)(() => {
-    onRequestGuide?.("canvas");
-  }, [onRequestGuide]);
+    const node2 = viewport.current;
+    if (!node2 || typeof onZoom !== "function") return;
+    const wheel = (event) => {
+      event.preventDefault();
+      const current = zoom || 100, index2 = Math.max(0, ZOOM_LEVELS.indexOf(current)), next = ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, Math.max(0, index2 + (event.deltaY < 0 ? 1 : -1)))];
+      if (next !== zoom) onZoom(next);
+    };
+    node2.addEventListener("wheel", wheel, { passive: false });
+    return () => node2.removeEventListener("wheel", wheel);
+  }, [zoom, onZoom]);
   disabled = disabled || autoBusy;
   renderDisabled = renderDisabled || autoBusy;
   const lockPreview = () => {
@@ -24219,7 +24190,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
     expectedPreview.current = null;
     setPreviewBusy(false);
   };
-  const [version2, setVersion] = (0, import_react18.useState)(""), [specHash, setSpecHash] = (0, import_react18.useState)(null), [nativePixels, setNativePixels] = (0, import_react18.useState)(false), [imageWidth, setImageWidth] = (0, import_react18.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react18.useState)(0);
+  const [specHash, setSpecHash] = (0, import_react18.useState)(null), [nativePixels, setNativePixels] = (0, import_react18.useState)(false), [imageWidth, setImageWidth] = (0, import_react18.useState)(1800), [retryPreview, setRetryPreview] = (0, import_react18.useState)(0);
   const previewRequest = (0, import_react18.useRef)({ clientId: crypto.randomUUID(), seq: 0, edited: false, lastHash: "" }), [quickError, setQuickError] = (0, import_react18.useState)(""), [cachedPreview, setCachedPreview] = (0, import_react18.useState)(null), currentHash = (0, import_react18.useRef)(null);
   currentHash.current = specHash;
   let specText;
@@ -24323,15 +24294,10 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
       const parsed = plotSpecSchema.parse(spec);
       if (!parsed.yCols.length) throw Error("至少选择一个 Y 数据列");
       setError("");
-      await (save ? onSave(parsed, void 0, confirmRefinement) : onRender(parsed));
+      await onSave(parsed, void 0, confirmRefinement);
     } catch (reason) {
       setError(reason.issues?.[0]?.message || reason.message);
     }
-  };
-  const applyOutputPreset = (result) => {
-    change(result.specPatch);
-    setExportSettings(normalizeExportSettings(result.exportSettings, { kind: "figure" }));
-    setOutputNotice(`已应用 ${result.preset.name}：${result.preset.widthCm} × ${result.preset.heightCm} cm，${result.preset.exportDpi} dpi。`);
   };
   const image = w.draft || w.saved, meta3 = image?.previewMeta, fresh = !!w.draft && (meta3 ? !!specHash && meta3.specHash === specHash : same2(spec, plotSpecSchema.parse(w.renderedSpec || w.savedSpec || w.spec))), progress = w.workingPreview && specHash === w.workingPreview.specHash ? w.workingPreview : null, currentQuick = !w.pendingRefinement ? cachedPreview?.specHash === specHash ? cachedPreview : w.quickPreview?.specHash === specHash ? w.quickPreview : null : null;
   const quick = currentQuick || (!fresh && !w.pendingRefinement ? cachedPreview || w.quickPreview : null), quickRow = quick ? { ...row, workflow: { ...w, quickPreview: quick } } : row;
@@ -24340,50 +24306,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
   return h(
     "div",
     { className: "ib-plot-editor", "data-native-pixels": nativePixels || void 0, "aria-busy": previewBusy },
-    h(
-      "div",
-      { className: "ib-plot-canvas-toolbar" },
-      h(OriginConnection, { projectId, call, guideTarget: "canvas-origin" }),
-      button4("撤销", () => {
-        lockPreview();
-        previewRequest.current.edited = true;
-        const previous = history.at(-1);
-        previewRequest.current.legendMove = onlyLegendMoved(spec, previous);
-        setFuture((old) => [spec, ...old]);
-        setSpec(previous);
-        setHistory((old) => old.slice(0, -1));
-      }, disabled || !history.length),
-      button4("重做", () => {
-        lockPreview();
-        previewRequest.current.edited = true;
-        previewRequest.current.legendMove = onlyLegendMoved(spec, future[0]);
-        setHistory((old) => [...old, spec]);
-        setSpec(future[0]);
-        setFuture((old) => old.slice(1));
-      }, disabled || !future.length),
-      w.history?.length ? h("label", null, "历史版本 ", h("select", { "aria-label": "已保存的绘图版本", value: version2, onChange: (e) => setVersion(e.target.value) }, h("option", { value: "" }, "选择版本"), ...w.history.map((row2, index2) => h("option", { key: index2, value: String(index2) }, dateText(row2.savedAt))))) : null,
-      w.history?.length ? button4("恢复原图", () => onRestore(Number(version2), "original"), renderDisabled || version2 === "") : null,
-      w.history?.length ? button4("按旧配置重绘", () => onRestore(Number(version2), "redraw"), renderDisabled || version2 === "") : null,
-      h("label", null, "缩放 ", h("select", { "aria-label": "画布缩放", value: zoom, onChange: (e) => setZoom(Number(e.target.value)) }, h("option", { value: 0 }, "适合画布"), ...[75, 100, 125, 150, 200].map((value) => h("option", { key: value, value }, value + "%")))),
-      h("span", { className: "ib-plot-render-state", "data-plot-guide": "canvas-preview" }, previewBusy ? "Origin 同步更新中…" : progress ? "Origin 正在生成图片" : fresh || currentQuick ? "Origin 真图已同步" : "Origin 真图待更新"),
-      button4("原始像素", () => setNativePixels((value) => !value), !image && !quick),
-      button4("刷新图片", () => execute(false), renderDisabled, true),
-      button4(autoBusy ? "Auto…" : "Auto", async () => {
-        setAutoBusy(true);
-        try {
-          await onAutoLayout(plotSpecSchema.parse(spec));
-        } catch (reason) {
-          setError(reason.message);
-        } finally {
-          setAutoBusy(false);
-        }
-      }, renderDisabled || !!w.pendingRefinement || !image, false, { title: "按课题组作图规范自动排版现有元素" }),
-      button4("模板与产物", () => setOutputOpen(true), disabled, false, { "data-plot-guide": "canvas-output" }),
-      button4("指引", () => onOpenGuide?.("canvas"))
-    ),
     nativePixels ? h("p", { className: "ib-muted" }, "按图片像素宽度显示；浏览器缩放和设备像素比可能影响屏幕截图，逐像素验证应比较导出文件。") : null,
     error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null,
-    outputNotice ? h("p", { className: "ib-plot-notice", role: "status" }, outputNotice) : null,
     quickError || w.quickStatus?.error ? h("p", { className: "ib-plot-native-warning", role: "status" }, "快速预览不可用：" + (quickError || w.quickStatus.error) + "；保留上次图片。", button4("重试预览", () => {
       lockPreview();
       setRetryPreview((value) => value + 1);
@@ -24417,8 +24341,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
         h(BufferedEditorProperties, { selected, spec, change, profile: w.profile, disabled, scene: quick?.scene || image?.scene, onSelect: setSelected })
       )
     ),
-    h("footer", { className: "ib-plot-editor-foot" }, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true, { "data-plot-guide": "canvas-save" }) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true, { "data-plot-guide": "canvas-save" })),
-    outputOpen ? h(PlotOutputPanel, { row, projectId, kind: "figure", spec, exportSettings, onExportSettingsChange: setExportSettings, onApplyPreset: applyOutputPreset, onRequestGuide, onOpenGuide, onClose: () => setOutputOpen(false), onNotice: setOutputNotice, urlFor: (file5) => file5.current && file5.downloadSlot ? artifact(projectId, row, file5.downloadSlot) : null }) : null
+    h("footer", { className: "ib-plot-editor-foot" }, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true, { "data-plot-guide": "canvas-save" }) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true, { "data-plot-guide": "canvas-save" }))
   );
 }
 
@@ -24436,7 +24359,7 @@ var plottingCss = `
 .ib-plot-wizard:has(.ib-plot-editor[data-native-pixels]){width:min(2200px,100%);height:min(2200px,100%)}
 .ib-plot-canvas-toolbar{flex-wrap:wrap}
 .ib-plotting{position:relative;min-height:100%;padding:6px;box-sizing:border-box}.ib-plot-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.ib-plot-toolbar h2{font-size:20px;margin:0 0 6px}.ib-plot-toolbar p{margin:0;color:var(--ib-muted);font-size:13px}.ib-plotting .ib-btn,.ib-plot-backdrop .ib-btn,.ib-plot-main-actions .ib-btn{font:inherit;font-size:13px;padding:8px 13px;white-space:nowrap}.ib-plotting .ib-btn[data-primary],.ib-plot-backdrop .ib-btn[data-primary],.ib-plot-main-actions .ib-btn[data-primary]{background:var(--ib-fill,var(--ib-accent,#248464));color:var(--ib-fill-ink,#fff);border-color:transparent}.ib-plot-empty{width:100%;min-height:290px;border:1px dashed var(--ib-line);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--ib-panel);color:var(--ib-muted);font:inherit;cursor:pointer}.ib-plot-empty b{color:var(--ib-text);font-size:17px}.ib-plot-list{display:grid;gap:12px}.ib-plot-entry{display:flex;align-items:center;gap:16px;border:1px solid var(--ib-line);border-radius:13px;padding:14px;background:var(--ib-panel)}.ib-plot-thumb{flex:none;width:112px;height:86px;border:1px solid var(--ib-line);border-radius:8px;display:grid;place-items:center;color:var(--ib-accent,#248464);background:var(--ib-panel2);padding:4px;cursor:pointer;overflow:hidden}.ib-plot-thumb img{width:100%;height:100%;object-fit:contain;background:white}.ib-plot-entry-info{min-width:100px;flex:1;display:grid;gap:6px}.ib-plot-entry-name{display:block;min-width:0;text-align:left;padding:0;background:none;border:0;color:var(--ib-text);font:inherit;font-weight:650;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ib-plot-entry-info time,.ib-plot-entry-info small{font-size:12px;color:var(--ib-muted);overflow-wrap:anywhere}.ib-plot-entry-info small[data-failed]{color:var(--ib-red)}.ib-plot-entry-files,.ib-plot-entry-more{display:flex;gap:7px;flex-wrap:wrap}.ib-plot-entry-more{flex-direction:column}.ib-plot-entry-more .ib-btn{font-size:11px;padding:4px 8px}.ib-plot-notice{color:var(--ib-accent,#248464);font-size:13px}.ib-plot-drop-hint{position:absolute;inset:0;display:grid;place-items:center;background:var(--ib-accent-soft,#daf0e8);color:var(--ib-text);border:2px dashed var(--ib-accent,#248464);border-radius:14px;pointer-events:none;font-size:20px;z-index:10}.ib-plot-progress{font-size:11px;color:var(--ib-accent,#248464)}
-.ib-plot-backdrop{position:fixed;inset:var(--ib-native-top,0px) 0 0;z-index:10020;background:#0007;display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;font:14px/1.55 Arial,'Microsoft YaHei',sans-serif;color:var(--ib-text)}.ib-plot-backdrop *{box-sizing:border-box}.ib-plot-import{width:min(630px,100%);border:1px solid var(--ib-line);border-radius:18px;background:var(--ib-panel);padding:24px;box-shadow:0 25px 100px #0003}.ib-plot-import header,.ib-plot-wizard-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.ib-plot-import h3{font-size:22px;margin:0}.ib-plot-import-steps{list-style:none;margin:20px 0;padding:0;display:grid;gap:8px;color:var(--ib-muted)}.ib-plot-upload-zone{width:100%;min-height:220px;border:1px dashed var(--ib-accent,#248464);border-radius:12px;background:var(--ib-panel2);color:var(--ib-text);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;font:inherit;cursor:pointer}.ib-plot-upload-zone svg{color:var(--ib-accent,#248464)}.ib-plot-upload-zone span{font-size:12px;color:var(--ib-muted)}.ib-plot-wizard{width:min(1320px,100%);height:min(850px,100%);min-height:0;display:flex;flex-direction:column;border-radius:16px;border:1px solid var(--ib-line);background:var(--ib-panel);overflow:hidden;box-shadow:0 25px 100px #0004}.ib-plot-wizard-head{flex:none;padding:16px 22px;border-bottom:1px solid var(--ib-line)}.ib-plot-wizard-head b{display:block;font-size:17px}.ib-plot-wizard-head small{color:var(--ib-muted)}.ib-plot-steps{display:flex;gap:8px;padding:14px 22px;border-bottom:1px solid var(--ib-line);flex:none}.ib-plot-steps button{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;padding:8px;border:0;border-radius:7px;background:transparent;color:var(--ib-muted);font:inherit;cursor:pointer}.ib-plot-steps span{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--ib-line);border-radius:50%;font-size:12px}.ib-plot-steps button[data-active=true]{background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}.ib-plot-steps button[data-active=true] span{background:var(--ib-fill,var(--ib-accent,#248464));color:var(--ib-fill-ink,#fff);border-color:transparent}.ib-plot-steps button:disabled{opacity:.4;cursor:default}.ib-plot-job{flex:none;display:flex;align-items:center;gap:10px;padding:10px 22px;background:var(--ib-panel2);color:var(--ib-accent,#248464)}.ib-plot-spinner{width:16px;height:16px;border:2px solid var(--ib-line);border-top-color:currentColor;border-radius:50%;animation:ib-plot-spin 1s linear infinite}@keyframes ib-plot-spin{to{transform:rotate(360deg)}}.ib-plot-wizard>.ib-error{flex:none;margin:8px 20px;max-height:100px;overflow:auto}.ib-plot-data,.ib-plot-choose{flex:1;min-height:0;overflow:auto;padding:18px 22px}.ib-plot-data h3,.ib-plot-choose h3{margin:0 0 8px}.ib-plot-data-file{display:flex;gap:15px;align-items:center;padding:14px;background:var(--ib-panel2);border-radius:9px}.ib-plot-data-file span{flex:1;color:var(--ib-muted)}.ib-plot-form-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin:18px 0}.ib-plot-backdrop label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ib-muted)}.ib-plot-backdrop input:not([type=checkbox]):not([type=radio]),.ib-plot-backdrop select,.ib-plot-backdrop textarea{min-width:0;width:100%;padding:8px 9px;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);font:inherit;outline:none}.ib-plot-backdrop input:focus,.ib-plot-backdrop select:focus,.ib-plot-backdrop textarea:focus{border-color:var(--ib-accent,#248464)}.ib-plot-backdrop input[type=checkbox],.ib-plot-backdrop input[type=radio]{accent-color:var(--ib-accent,#248464)}.ib-plot-backdrop textarea{min-height:60px;resize:vertical}.ib-plot-backdrop .ib-muted{font-size:12px;line-height:1.7}.ib-plot-data footer,.ib-plot-choose footer{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}.ib-plot-table-scroll{overflow:auto;max-height:230px;border:1px solid var(--ib-line);border-radius:8px}.ib-plot-profile table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}.ib-plot-profile th,.ib-plot-profile td{padding:7px 12px;text-align:left;border-bottom:1px solid var(--ib-line)}.ib-plot-profile th{background:var(--ib-panel2)}.ib-plot-profile th small{display:block;color:var(--ib-muted);font-weight:400}.ib-plot-profile details{margin-top:10px;color:var(--ib-muted);font-size:12px}.ib-plot-choose-head p{margin:0 0 16px;color:var(--ib-muted);font-size:12px}.ib-plot-recommendations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ib-plot-choice{display:flex;align-items:center;gap:12px;position:relative;text-align:left;padding:17px 15px 24px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel);color:var(--ib-text);font:inherit;cursor:pointer}.ib-plot-choice[data-selected=true]{border:2px solid var(--ib-accent,#248464);padding:16px 14px 23px;background:var(--ib-accent-soft,#daf0e8)}.ib-plot-choice svg{flex:none;color:var(--ib-accent,#248464)}.ib-plot-rank{align-self:flex-start;font-size:11px;color:var(--ib-muted)}.ib-plot-choice b{font-size:15px}.ib-plot-choice em{display:inline-block;margin-left:10px;color:var(--ib-accent,#248464);font-size:10px;font-style:normal}.ib-plot-choice p{margin:7px 0 0;font-size:12px;color:var(--ib-muted);line-height:1.65}.ib-plot-choice>small{position:absolute;left:53px;bottom:5px;font-size:9px;color:var(--ib-muted)}.ib-plot-mapping{margin-top:18px;padding:15px;border:1px solid var(--ib-line);border-radius:9px}.ib-plot-mapping h4{margin:0 0 9px}.ib-plot-column-map{display:flex;gap:18px;align-items:flex-start}.ib-plot-column-map>label{min-width:170px}.ib-plot-column-map fieldset{display:flex;flex-wrap:wrap;gap:10px 16px;flex:1;border:1px solid var(--ib-line);border-radius:6px;padding:8px 12px}.ib-plot-column-map fieldset label,.ib-plot-check{flex-direction:row!important;align-items:center;gap:6px!important}
+.ib-plot-backdrop{position:fixed;inset:var(--ib-native-top,0px) 0 0;z-index:10020;background:#0007;display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;font:14px/1.55 Arial,'Microsoft YaHei',sans-serif;color:var(--ib-text)}.ib-plot-backdrop *{box-sizing:border-box}.ib-plot-import{width:min(630px,100%);border:1px solid var(--ib-line);border-radius:18px;background:var(--ib-panel);padding:24px;box-shadow:0 25px 100px #0003}.ib-plot-import header,.ib-plot-wizard-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.ib-plot-import h3{font-size:22px;margin:0}.ib-plot-import-steps{list-style:none;margin:20px 0;padding:0;display:grid;gap:8px;color:var(--ib-muted)}.ib-plot-upload-zone{width:100%;min-height:220px;border:1px dashed var(--ib-accent,#248464);border-radius:12px;background:var(--ib-panel2);color:var(--ib-text);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;font:inherit;cursor:pointer}.ib-plot-upload-zone svg{color:var(--ib-accent,#248464)}.ib-plot-upload-zone span{font-size:12px;color:var(--ib-muted)}.ib-plot-wizard{width:min(1320px,100%);height:min(850px,100%);min-height:0;display:flex;flex-direction:column;border-radius:16px;border:1px solid var(--ib-line);background:var(--ib-panel);overflow:hidden;box-shadow:0 25px 100px #0004}.ib-plot-wizard-head{flex:none;padding:16px 22px;border-bottom:1px solid var(--ib-line)}.ib-plot-wizard-head b{display:block;font-size:17px}.ib-plot-wizard-head small{color:var(--ib-muted)}.ib-plot-head-actions{display:flex;align-items:center;gap:12px}.ib-plot-head-actions .ib-plot-zoom{flex-direction:row!important;align-items:center;gap:6px;font-size:12px;color:var(--ib-muted);white-space:nowrap}.ib-plot-head-actions .ib-plot-zoom select{width:96px}.ib-plot-steps{display:flex;gap:8px;padding:14px 22px;border-bottom:1px solid var(--ib-line);flex:none}.ib-plot-steps button{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;padding:8px;border:0;border-radius:7px;background:transparent;color:var(--ib-muted);font:inherit;cursor:pointer}.ib-plot-steps span{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--ib-line);border-radius:50%;font-size:12px}.ib-plot-steps button[data-active=true]{background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}.ib-plot-steps button[data-active=true] span{background:var(--ib-fill,var(--ib-accent,#248464));color:var(--ib-fill-ink,#fff);border-color:transparent}.ib-plot-steps button:disabled{opacity:.4;cursor:default}.ib-plot-job{flex:none;display:flex;align-items:center;gap:10px;padding:10px 22px;background:var(--ib-panel2);color:var(--ib-accent,#248464)}.ib-plot-spinner{width:16px;height:16px;border:2px solid var(--ib-line);border-top-color:currentColor;border-radius:50%;animation:ib-plot-spin 1s linear infinite}@keyframes ib-plot-spin{to{transform:rotate(360deg)}}.ib-plot-wizard>.ib-error{flex:none;margin:8px 20px;max-height:100px;overflow:auto}.ib-plot-data,.ib-plot-choose{flex:1;min-height:0;overflow:auto;padding:18px 22px}.ib-plot-data h3,.ib-plot-choose h3{margin:0 0 8px}.ib-plot-data-file{display:flex;gap:15px;align-items:center;padding:14px;background:var(--ib-panel2);border-radius:9px}.ib-plot-data-file span{flex:1;color:var(--ib-muted)}.ib-plot-form-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin:18px 0}.ib-plot-backdrop label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ib-muted)}.ib-plot-backdrop input:not([type=checkbox]):not([type=radio]),.ib-plot-backdrop select,.ib-plot-backdrop textarea{min-width:0;width:100%;padding:8px 9px;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);font:inherit;outline:none}.ib-plot-backdrop input:focus,.ib-plot-backdrop select:focus,.ib-plot-backdrop textarea:focus{border-color:var(--ib-accent,#248464)}.ib-plot-backdrop input[type=checkbox],.ib-plot-backdrop input[type=radio]{accent-color:var(--ib-accent,#248464)}.ib-plot-backdrop textarea{min-height:60px;resize:vertical}.ib-plot-backdrop .ib-muted{font-size:12px;line-height:1.7}.ib-plot-data footer,.ib-plot-choose footer{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}.ib-plot-table-scroll{overflow:auto;max-height:230px;border:1px solid var(--ib-line);border-radius:8px}.ib-plot-profile table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}.ib-plot-profile th,.ib-plot-profile td{padding:7px 12px;text-align:left;border-bottom:1px solid var(--ib-line)}.ib-plot-profile th{background:var(--ib-panel2)}.ib-plot-profile th small{display:block;color:var(--ib-muted);font-weight:400}.ib-plot-profile details{margin-top:10px;color:var(--ib-muted);font-size:12px}.ib-plot-choose-head p{margin:0 0 16px;color:var(--ib-muted);font-size:12px}.ib-plot-recommendations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ib-plot-choice{display:flex;align-items:center;gap:12px;position:relative;text-align:left;padding:17px 15px 24px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel);color:var(--ib-text);font:inherit;cursor:pointer}.ib-plot-choice[data-selected=true]{border:2px solid var(--ib-accent,#248464);padding:16px 14px 23px;background:var(--ib-accent-soft,#daf0e8)}.ib-plot-choice svg{flex:none;color:var(--ib-accent,#248464)}.ib-plot-rank{align-self:flex-start;font-size:11px;color:var(--ib-muted)}.ib-plot-choice b{font-size:15px}.ib-plot-choice em{display:inline-block;margin-left:10px;color:var(--ib-accent,#248464);font-size:10px;font-style:normal}.ib-plot-choice p{margin:7px 0 0;font-size:12px;color:var(--ib-muted);line-height:1.65}.ib-plot-choice>small{position:absolute;left:53px;bottom:5px;font-size:9px;color:var(--ib-muted)}.ib-plot-mapping{margin-top:18px;padding:15px;border:1px solid var(--ib-line);border-radius:9px}.ib-plot-mapping h4{margin:0 0 9px}.ib-plot-column-map{display:flex;gap:18px;align-items:flex-start}.ib-plot-column-map>label{min-width:170px}.ib-plot-column-map fieldset{display:flex;flex-wrap:wrap;gap:10px 16px;flex:1;border:1px solid var(--ib-line);border-radius:6px;padding:8px 12px}.ib-plot-column-map fieldset label,.ib-plot-check{flex-direction:row!important;align-items:center;gap:6px!important}
 .ib-plot-editor{min-height:0;flex:1;display:flex;flex-direction:column}.ib-plot-canvas-toolbar{display:flex;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--ib-line);flex:none}.ib-plot-canvas-toolbar>label{flex-direction:row;align-items:center;margin-left:8px}.ib-plot-canvas-toolbar select{width:85px}.ib-plot-render-state{margin-left:auto;color:var(--ib-muted);font-size:12px}.ib-plot-editor-body{flex:1;min-height:0;display:grid;grid-template-columns:135px minmax(0,1fr) 228px}.ib-plot-object-tree{padding:16px 10px;border-right:1px solid var(--ib-line);overflow:auto}.ib-plot-object-tree>b{display:block;color:var(--ib-muted);font-size:11px;margin:0 6px 12px}.ib-plot-object-tree button{display:block;width:100%;border:0;text-align:left;border-radius:6px;background:transparent;color:var(--ib-text);font:inherit;font-size:12px;padding:10px 9px;cursor:pointer}.ib-plot-object-tree button[data-selected=true]{background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}.ib-plot-canvas-scroll{overflow:auto;min-height:0;background:repeating-conic-gradient(var(--ib-panel2) 0% 25%,var(--ib-panel) 0% 50%) 50%/18px 18px;padding:28px 20px;display:block}.ib-plot-paper{max-width:none;min-width:200px;box-shadow:0 3px 17px #0002;background:white;margin:0 auto}.ib-plot-paper>img{display:block;width:100%;height:auto;user-select:none}.ib-plot-canvas-pending{min-height:330px;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:25px;color:#697c75;text-align:center;font-size:13px}.ib-plot-properties{padding:15px 16px;border-left:1px solid var(--ib-line);overflow:auto}.ib-plot-properties h4{font-size:14px;margin:0 0 16px}.ib-plot-properties label{margin-bottom:12px}.ib-plot-legend-locator{position:relative;width:100%;height:140px;border:1px solid var(--ib-line);background:var(--ib-panel2);touch-action:none;margin:16px 0 24px;cursor:crosshair;outline-offset:3px}.ib-plot-legend-locator>span{position:absolute;transform:translate(-50%,-50%);padding:2px 7px;border:1px solid var(--ib-accent,#248464);border-radius:4px;background:var(--ib-panel);color:var(--ib-accent,#248464);font-size:11px;pointer-events:none}.ib-plot-editor-foot{display:flex;align-items:center;gap:9px;padding:13px 18px;border-top:1px solid var(--ib-line);flex:none}.ib-plot-editor-foot>span{flex:1;color:var(--ib-muted);font-size:12px}.ib-plot-backdrop button:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:1050px){.ib-plot-entry{flex-wrap:wrap}.ib-plot-entry-files{margin-left:128px}.ib-plot-entry-more{flex-direction:row;margin-left:auto}.ib-plot-editor-body{grid-template-columns:110px minmax(0,1fr) 205px}.ib-plot-recommendations{grid-template-columns:1fr}.ib-plot-form-grid{grid-template-columns:1fr 1fr}.ib-plot-form-grid>label:first-child{grid-column:1/-1}}
 @media(max-width:700px){.ib-plot-backdrop{padding:0}.ib-plot-wizard{width:100%;height:100%;border-radius:0}.ib-plot-steps{padding:8px;gap:2px}.ib-plot-steps button{font-size:11px;gap:5px}.ib-plot-steps span{width:21px;height:21px;flex:none}.ib-plot-editor-body{grid-template-columns:minmax(0,1fr) 180px;grid-template-rows:auto minmax(0,1fr)}.ib-plot-object-tree{grid-column:1/-1;display:flex;gap:4px;padding:6px;border-bottom:1px solid var(--ib-line)}.ib-plot-object-tree>b{display:none}.ib-plot-object-tree button{width:auto;white-space:nowrap;font-size:11px;padding:6px}.ib-plot-properties{padding:12px 10px}.ib-plot-canvas-scroll{padding:15px 8px}.ib-plot-canvas-toolbar{padding:8px;flex-wrap:wrap}.ib-plot-render-state{display:none}.ib-plot-editor-foot{flex-wrap:wrap;padding:10px}.ib-plot-editor-foot>span{flex-basis:100%}.ib-plot-column-map{flex-direction:column}.ib-plot-column-map fieldset{width:100%}.ib-plot-entry{gap:10px;padding:10px}.ib-plot-thumb{width:88px;height:70px}.ib-plot-entry-files{margin-left:0;width:100%}.ib-plot-toolbar{align-items:flex-start}.ib-plot-toolbar p{font-size:11px}.ib-plot-data,.ib-plot-choose{padding:14px}.ib-plot-form-grid{grid-template-columns:1fr}.ib-plot-choice{gap:7px}.ib-plot-choice svg{width:60px}.ib-plot-data-file{flex-wrap:wrap}.ib-plot-data-file b{width:100%;overflow-wrap:anywhere}}

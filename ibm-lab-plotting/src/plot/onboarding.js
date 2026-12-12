@@ -25,16 +25,6 @@ export const PLOT_GUIDE_STAGES = Object.freeze({
 			step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可用图稿", "AI 会按所选模板生成 Origin 初稿，并自动读图完善标题、刻度、图例与布局；完成后回到条目，可直接保存。需要时再从条目的「微调」进入画布调整。AI 不会做平滑、拟合或统计检验。", "top"),
 		]),
 	}),
-	canvas: Object.freeze({
-		id: "canvas",
-		badge: "新手指引 · 画布与预览",
-		steps: Object.freeze([
-			step("canvas-preview", '[data-plot-guide="canvas-preview"]', "草图与 Origin 图的边界", "编辑时先用浏览器内草图即时反馈；Origin 快速图返回后会自动替换。草图只用于排版和样式微调，不替代最终渲染与像素验收。", "bottom"),
-			step("canvas-origin", '[data-plot-guide="canvas-origin"]', "Origin 连接与重试", "这里显示 Origin 桥接状态。若预览失败，可先重试预览；仍失败时确认 Origin 已打开、桥接服务已启动，再刷新图片。", "bottom"),
-			step("canvas-output", '[data-plot-guide="canvas-output"]', "模板、导出与产物", "「模板与产物」提供期刊尺寸/字体预设、DPI 与格式校验，以及当前和历史版本的定位。导出设置只记录生成偏好，不会重写已有文件。", "bottom"),
-			step("canvas-save", '[data-plot-guide="canvas-save"]', "保存 Origin 工程", "保存会把当前设计写入 .opju 工程并留档 JSON 与图像产物。文字重叠或裁切检测未通过时不会替换正式工程。", "top"),
-		]),
-	}),
 	output: Object.freeze({
 		id: "output",
 		badge: "新手指引 · 模板与产物",
