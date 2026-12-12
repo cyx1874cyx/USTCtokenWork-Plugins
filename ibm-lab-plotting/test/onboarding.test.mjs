@@ -19,10 +19,10 @@ function fakeStorage() {
 	};
 }
 
-test("引导阶段覆盖列表、向导、画布、模板、版面和图片，锚点唯一", async () => {
+test("引导阶段覆盖列表、向导、模板、版面和图片，锚点唯一", async () => {
 	const { PLOT_GUIDE_STAGES, PLOT_GUIDE_VERSION } = await import("../src/plot/onboarding.js");
 	assert.equal(PLOT_GUIDE_VERSION, 1);
-	assert.deepEqual(Object.keys(PLOT_GUIDE_STAGES), ["panel", "wizard", "canvas", "output", "layout", "image"]);
+	assert.deepEqual(Object.keys(PLOT_GUIDE_STAGES), ["panel", "wizard", "output", "layout", "image"]);
 	const ids = new Set();
 	for (const [context, stage] of Object.entries(PLOT_GUIDE_STAGES)) {
 		assert.equal(stage.id, context);
@@ -64,10 +64,10 @@ test("引导状态按阶段持久化，版本变化会重置完成记录", async
 	assert.equal(shouldAutoStartPlotGuide("panel", storage), true);
 	assert.deepEqual(readPlotGuideState(storage), { version: 1, completed: {} });
 	markPlotGuideDone("panel", storage);
-	markPlotGuideDone("canvas", storage);
+	markPlotGuideDone("output", storage);
 	assert.equal(shouldAutoStartPlotGuide("panel", storage), false);
 	assert.equal(shouldAutoStartPlotGuide("wizard", storage), true);
-	assert.deepEqual(readPlotGuideState(storage).completed, { panel: true, canvas: true });
+	assert.deepEqual(readPlotGuideState(storage).completed, { panel: true, output: true });
 
 	storage.setItem(PLOT_GUIDE_STORAGE_KEY, JSON.stringify({ version: 99, completed: { panel: true } }));
 	assert.equal(shouldAutoStartPlotGuide("panel", storage), true);
