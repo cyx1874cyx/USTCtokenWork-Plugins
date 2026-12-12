@@ -24,6 +24,16 @@ const arrangeRunning=workflow=>workflow?.autoStyle?.status==='running';
 const digest=data=>createHash('sha256').update(data).digest('hex');
 const recommendationsSchema=z.object({recommendations:z.array(z.object({kind:z.enum(chartIds),reason:z.string().trim().min(2).max(600),xCol:z.number().int().nonnegative().nullish().transform(value=>value??undefined),yCols:z.array(z.number().int().nonnegative()).min(1).max(16),templateId:z.string().min(1).max(80).optional(),style:z.unknown().optional()})).min(1).max(7)});
 
+function autoArrangeScienceKey(spec){
+ return JSON.stringify({
+  kind:spec.kind,xCol:spec.xCol,yCols:spec.yCols,title:spec.title,xLabel:spec.xLabel,yLabel:spec.yLabel,
+  xAxis:{scale:spec.xAxis.scale,min:spec.xAxis.min,max:spec.xAxis.max,step:spec.xAxis.step},
+  yAxis:{scale:spec.yAxis.scale,min:spec.yAxis.min,max:spec.yAxis.max,step:spec.yAxis.step},
+  annotations:(spec.annotations??[]).map(({id,kind,text})=>({id,kind,text})),
+  layoutMode:spec.layout?.mode
+ });
+}
+
 function autoArrangePrompt({id,topic,plan,profile,skill,reference}){
  const template=plotTemplateById(plan?.templateId);
  const size=template?`${template.specPatch.widthCm}×${template.specPatch.heightCm} cm、${template.specPatch.fontFamily}、字号 ${template.specPatch.fontSize}（轴标题 ${template.specPatch.titleSize}）`:'当前模板尺寸';
@@ -441,6 +451,7 @@ export const plotWorkspaceMethods={
   if(revision!==workflow.revision)throw Error('条目已更新，请重新打开画布后操作');
   if(!workflow.profile)throw Error('请先预览并确认数据');
   spec=materializeNumericAxes(validatePlotSelection(plotSpecSchema.parse(spec),workflow.profile),workflow.profile);
+  if(arrangeRunning(workflow)&&workflow.spec&&autoArrangeScienceKey(plotSpecSchema.parse(workflow.spec))!==autoArrangeScienceKey(spec))throw Error('AI 自动排版只能调整版式，不能修改数据映射、文字或坐标设置');
   const specHash=digest(Buffer.from(JSON.stringify(spec)));
   this.plotInvalidatePreview(id,specHash);
   const previewState=this.plotPreviews.get(id),previewToken=previewState?.token;

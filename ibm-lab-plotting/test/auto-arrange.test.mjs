@@ -115,6 +115,7 @@ test("自动排版期间拒绝用户保存与手动修改", async () => {
 	const { host } = arrangeHost();
 	host.row().workflow = plotWorkflowSchema.parse({ ...host.row().workflow, autoStyle: { status: "running", at: new Date().toISOString() } });
 	await assert.rejects(() => host.plotRender({ projectId: "proj-1", id: "plot-arrange-1", spec, revision: 3, save: true }), /自动排版/);
+	await assert.rejects(() => host.plotRender({ projectId: "proj-1", id: "plot-arrange-1", spec: { ...spec, title: "改写标题" }, revision: 3 }), /只能调整版式/);
 	await assert.rejects(() => host.plotEdit({ projectId: "proj-1", id: "plot-arrange-1", spec, revision: 3 }), /自动排版/);
 	await assert.rejects(() => host.plotDiscard({ projectId: "proj-1", id: "plot-arrange-1", revision: 3 }), /自动排版/);
 });
