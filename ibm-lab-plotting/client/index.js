@@ -35,14 +35,14 @@ __export(entry_exports, {
 });
 module.exports = __toCommonJS(entry_exports);
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/h.js
+// node_modules/dsh-lab-agent/client/src/h.js
 var import_react = __toESM(require("react"), 1);
 var h = import_react.default.createElement;
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/project-view-state.js
+// node_modules/dsh-lab-agent/client/src/project-view-state.js
 var import_react2 = require("react");
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/plugin-switches.js
+// node_modules/dsh-lab-agent/client/src/plugin-switches.js
 var STORAGE_KEY = "ibm-lab:plugin-soft";
 function load() {
   try {
@@ -54,7 +54,7 @@ function load() {
 }
 var state = load();
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/module-registry.js
+// node_modules/dsh-lab-agent/client/src/module-registry.js
 var REGISTRY_KEY = Symbol.for("ibm.lab.workbench");
 function store() {
   const existing = globalThis[REGISTRY_KEY];
@@ -88,7 +88,7 @@ function registerWorkbenchModule(module2) {
   };
 }
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/panel-registry.js
+// node_modules/dsh-lab-agent/client/src/panel-registry.js
 var REGISTRY_KEY2 = Symbol.for("ibm.lab.project-panels");
 function store2() {
   const existing = globalThis[REGISTRY_KEY2];
@@ -113,13 +113,13 @@ function registerProjectPanel(panel) {
   };
 }
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/mode.js
+// node_modules/dsh-lab-agent/client/src/mode.js
 var STATE_KEY = Symbol.for("ibm.lab:mode-state");
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/components-core.js
+// node_modules/dsh-lab-agent/client/src/components-core.js
 var import_react3 = __toESM(require("react"), 1);
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/desktop-client.js
+// node_modules/dsh-lab-agent/client/src/desktop-client.js
 var key = Symbol.for("ibm.lab.desktop-client");
 function host() {
   return globalThis[key];
@@ -133,7 +133,7 @@ async function nativeArtifact(action2, input3) {
   return await host().call("desktop_artifact", { request: { action: action2, ...input3 } });
 }
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/lib.js
+// node_modules/dsh-lab-agent/client/src/lib.js
 function downloadBlob(fileName, mime, blob) {
   const url2 = URL.createObjectURL(blob);
   const anchor2 = document.createElement("a");
@@ -333,13 +333,13 @@ var openExternalUrl = async (url2) => {
   window.open(url2, "_blank", "noopener,noreferrer");
 };
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/components-templates.js
+// node_modules/dsh-lab-agent/client/src/components-templates.js
 var import_react4 = require("react");
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/entry-conversation.js
+// node_modules/dsh-lab-agent/client/src/entry-conversation.js
 var import_react5 = require("react");
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/reading-context-menu.js
+// node_modules/dsh-lab-agent/client/src/reading-context-menu.js
 var import_react6 = require("react");
 var import_react_dom = require("react-dom");
 function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, extraItems, label: label2 = "精读条目操作" }) {
@@ -396,19 +396,19 @@ function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, e
   ), document.body);
 }
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/reading-interactions.js
+// node_modules/dsh-lab-agent/client/src/reading-interactions.js
 var import_react7 = require("react");
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/reading-link-upload.js
+// node_modules/dsh-lab-agent/client/src/reading-link-upload.js
 var import_react8 = require("react");
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/reader-host.js
+// node_modules/dsh-lab-agent/client/src/reader-host.js
 var HOST_KEY = Symbol.for("ibm.lab.reader-host");
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/subagent-host.js
+// node_modules/dsh-lab-agent/client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/file-encoding.js
+// node_modules/dsh-lab-agent/client/src/file-encoding.js
 function fileToBase64(file5) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -423,7 +423,7 @@ function fileToBase64(file5) {
   });
 }
 
-// ../../tokenUSTC-plot-cleanup/dsh-lab-agent/client/src/sdk.js
+// node_modules/dsh-lab-agent/client/src/sdk.js
 function injectStyle(id, css) {
   if (typeof document === "undefined" || document.head === void 0) return () => {
   };
