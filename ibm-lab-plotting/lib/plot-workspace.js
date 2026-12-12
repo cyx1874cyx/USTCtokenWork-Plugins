@@ -11,7 +11,7 @@ import {checkOriginConsistency} from '../src/plot/consistency.js';
 import {decodeUploadBase64} from 'dsh-lab-agent/convert';
 import {plotSpecSchema,chartIds,eligibleCharts,validateSelection,validatePlotSelection,initialPlot,materializeNumericAxes,manualChartChoices,selectionChartChoices} from '../src/plot/workspace.js';
 import {buildPlanSpec,defaultSelection,normalizePlan,planRecommendationPrompt} from '../src/plot/plan.js';
-import {DEFAULT_TEMPLATE_ID,plotTemplateById} from '../src/plot/templates.js';
+import {DEFAULT_TEMPLATE_ID} from '../src/plot/templates.js';
 import {imageExtensions} from '../src/plot/image.js';
 import {normalizePlotProgress,progressFromWorkflow} from '../src/plot/progress.js';
 import {buildArtifactIndex} from '../src/plot/artifacts.js';
