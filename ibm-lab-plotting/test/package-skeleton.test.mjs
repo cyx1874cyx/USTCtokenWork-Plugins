@@ -39,7 +39,7 @@ const SELF_SPECIFIERS = [
 
 test("包身份与版本", () => {
 	assert.equal(pkg.name, PACKAGE_NAME);
-	assert.equal(pkg.version, "0.1.3");
+	assert.equal(pkg.version, "0.1.4");
 	assert.equal(pkg.private, true);
 	assert.equal(pkg.type, "module");
 	assert.equal(pkg.main, "./lib/index.js");
@@ -117,16 +117,18 @@ test("客户端产物符合单文件注册契约", () => {
 	assert.ok(bundle.includes("exports.inject = inject"));
 });
 
-test("包入口已切换到 E7 新手指引阶段", async () => {
+test("包入口已切换到 E8 三步流程阶段", async () => {
 	const entry = await import("../lib/index.js");
 	assert.equal(entry.name, "lab-plotting");
 	assert.deepEqual(entry.inject, []);
 	assert.equal(typeof entry.apply, "function");
-	assert.equal(entry.PLOTTING_PACKAGE.stage, "E7-onboarding-guide");
+	assert.equal(entry.PLOTTING_PACKAGE.stage, "E8-three-step-flow");
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/origin-diagnostics"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/progress"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot-runtime-progress"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/presets"));
+	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/templates"));
+	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/plan"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/export"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/artifacts"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/onboarding"));

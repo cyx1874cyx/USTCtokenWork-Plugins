@@ -35,14 +35,14 @@ __export(entry_exports, {
 });
 module.exports = __toCommonJS(entry_exports);
 
-// ../dsh-lab-agent/client/src/h.js
+// node_modules/dsh-lab-agent/client/src/h.js
 var import_react = __toESM(require("react"), 1);
 var h = import_react.default.createElement;
 
-// ../dsh-lab-agent/client/src/project-view-state.js
+// node_modules/dsh-lab-agent/client/src/project-view-state.js
 var import_react2 = require("react");
 
-// ../dsh-lab-agent/client/src/plugin-switches.js
+// node_modules/dsh-lab-agent/client/src/plugin-switches.js
 var STORAGE_KEY = "ibm-lab:plugin-soft";
 function load() {
   try {
@@ -54,7 +54,7 @@ function load() {
 }
 var state = load();
 
-// ../dsh-lab-agent/client/src/module-registry.js
+// node_modules/dsh-lab-agent/client/src/module-registry.js
 var REGISTRY_KEY = Symbol.for("ibm.lab.workbench");
 function store() {
   const existing = globalThis[REGISTRY_KEY];
@@ -88,7 +88,7 @@ function registerWorkbenchModule(module2) {
   };
 }
 
-// ../dsh-lab-agent/client/src/panel-registry.js
+// node_modules/dsh-lab-agent/client/src/panel-registry.js
 var REGISTRY_KEY2 = Symbol.for("ibm.lab.project-panels");
 function store2() {
   const existing = globalThis[REGISTRY_KEY2];
@@ -113,13 +113,13 @@ function registerProjectPanel(panel) {
   };
 }
 
-// ../dsh-lab-agent/client/src/mode.js
+// node_modules/dsh-lab-agent/client/src/mode.js
 var STATE_KEY = Symbol.for("ibm.lab:mode-state");
 
-// ../dsh-lab-agent/client/src/components-core.js
+// node_modules/dsh-lab-agent/client/src/components-core.js
 var import_react3 = __toESM(require("react"), 1);
 
-// ../dsh-lab-agent/client/src/desktop-client.js
+// node_modules/dsh-lab-agent/client/src/desktop-client.js
 var key = Symbol.for("ibm.lab.desktop-client");
 function host() {
   return globalThis[key];
@@ -133,7 +133,7 @@ async function nativeArtifact(action2, input3) {
   return await host().call("desktop_artifact", { request: { action: action2, ...input3 } });
 }
 
-// ../dsh-lab-agent/client/src/lib.js
+// node_modules/dsh-lab-agent/client/src/lib.js
 function downloadBlob(fileName, mime, blob) {
   const url2 = URL.createObjectURL(blob);
   const anchor2 = document.createElement("a");
@@ -333,13 +333,13 @@ var openExternalUrl = async (url2) => {
   window.open(url2, "_blank", "noopener,noreferrer");
 };
 
-// ../dsh-lab-agent/client/src/components-templates.js
+// node_modules/dsh-lab-agent/client/src/components-templates.js
 var import_react4 = require("react");
 
-// ../dsh-lab-agent/client/src/entry-conversation.js
+// node_modules/dsh-lab-agent/client/src/entry-conversation.js
 var import_react5 = require("react");
 
-// ../dsh-lab-agent/client/src/reading-context-menu.js
+// node_modules/dsh-lab-agent/client/src/reading-context-menu.js
 var import_react6 = require("react");
 var import_react_dom = require("react-dom");
 function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, extraItems, label: label2 = "精读条目操作" }) {
@@ -396,19 +396,19 @@ function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, e
   ), document.body);
 }
 
-// ../dsh-lab-agent/client/src/reading-interactions.js
+// node_modules/dsh-lab-agent/client/src/reading-interactions.js
 var import_react7 = require("react");
 
-// ../dsh-lab-agent/client/src/reading-link-upload.js
+// node_modules/dsh-lab-agent/client/src/reading-link-upload.js
 var import_react8 = require("react");
 
-// ../dsh-lab-agent/client/src/reader-host.js
+// node_modules/dsh-lab-agent/client/src/reader-host.js
 var HOST_KEY = Symbol.for("ibm.lab.reader-host");
 
-// ../dsh-lab-agent/client/src/subagent-host.js
+// node_modules/dsh-lab-agent/client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
 
-// ../dsh-lab-agent/client/src/file-encoding.js
+// node_modules/dsh-lab-agent/client/src/file-encoding.js
 function fileToBase64(file5) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -423,7 +423,7 @@ function fileToBase64(file5) {
   });
 }
 
-// ../dsh-lab-agent/client/src/sdk.js
+// node_modules/dsh-lab-agent/client/src/sdk.js
 function injectStyle(id, css) {
   if (typeof document === "undefined" || document.head === void 0) return () => {
   };
@@ -20223,6 +20223,65 @@ var plotSpecSchema = external_exports.object({
   xAxis: limits.default({ scale: "linear" }),
   yAxis: limits.default({ scale: "linear" })
 }).strict();
+var { step: _axisStep, ...axisVisualFields } = axisEditorFields;
+var axisVisualSchema = external_exports.object(axisVisualFields).strict();
+var seriesVisualPatch = external_exports.object({
+  column: index,
+  color: colorSchema.optional(),
+  fillColor: colorSchema.optional(),
+  borderColor: colorSchema.optional(),
+  lineWidth: external_exports.number().min(0.5).max(8).optional(),
+  lineStyle: external_exports.number().int().min(0).max(4).optional(),
+  symbolKind: external_exports.number().int().min(1).max(10).optional(),
+  symbolSize: external_exports.number().min(1).max(30).optional(),
+  symbolFill: external_exports.enum(["solid", "open"]).optional(),
+  symbolEdgeWidth: external_exports.number().min(0).max(100).optional(),
+  barGap: external_exports.number().min(0).max(100).optional(),
+  boxWidth: external_exports.number().min(1).max(100).optional(),
+  binWidth: external_exports.number().positive().finite().optional(),
+  opacity: external_exports.number().min(0).max(1).optional(),
+  visible: external_exports.boolean().optional()
+}).strict();
+var plotStylePatchSchema = external_exports.object({
+  fontFamily: external_exports.enum(fonts).optional(),
+  fontSize: external_exports.number().int().min(8).max(72).optional(),
+  titleSize: external_exports.number().int().min(8).max(80).optional(),
+  palette: external_exports.enum(["classic", "blue", "warm"]).optional(),
+  lineStyle: external_exports.enum(["solid", "distinct"]).optional(),
+  lineWidth: external_exports.number().min(0.5).max(8).optional(),
+  symbolSize: external_exports.number().min(1).max(30).optional(),
+  pageFit: external_exports.enum(["border", "tight"]).optional(),
+  widthCm: external_exports.number().min(4).max(30).optional(),
+  heightCm: external_exports.number().min(4).max(30).optional(),
+  background: colorSchema.optional(),
+  showLegend: external_exports.boolean().optional(),
+  legendX: external_exports.number().min(0).max(1).optional(),
+  legendY: external_exports.number().min(0).max(1).optional(),
+  legendFrame: external_exports.boolean().optional(),
+  legendOrder: external_exports.array(index).max(16).optional(),
+  titleStyle: textStyleSchema.optional(),
+  xTitleStyle: textStyleSchema.optional(),
+  yTitleStyle: textStyleSchema.optional(),
+  legendStyle: textStyleSchema.optional(),
+  series: external_exports.array(seriesVisualPatch).max(16).optional(),
+  xAxis: axisVisualSchema.optional(),
+  yAxis: axisVisualSchema.optional()
+}).strict();
+var plotSelectionSchema = external_exports.object({
+  sheet: external_exports.string().optional(),
+  headerRow: external_exports.number().int().min(-1).max(100).optional(),
+  xCol: index.optional(),
+  yCols: external_exports.array(index).min(1).max(16),
+  intent: external_exports.string().max(2e3).optional()
+}).strict();
+var plotPlanSchema = external_exports.object({
+  kind: external_exports.enum(chartIds),
+  xCol: index.optional(),
+  yCols: external_exports.array(index).min(1).max(16),
+  reason: external_exports.string().max(600).default(""),
+  templateId: external_exports.string().min(1).max(80).optional(),
+  style: plotStylePatchSchema.optional()
+}).strict();
 var file2 = external_exports.object({ path: external_exports.string(), fileName: external_exports.string(), sha256: external_exports.string(), byteLength: external_exports.number() });
 var pixels = external_exports.object({ width: external_exports.number().int().positive(), height: external_exports.number().int().positive(), pixels: external_exports.string().regex(/^[a-f0-9]{64}$/) });
 var imageMeta = external_exports.object({ specHash: external_exports.string().regex(/^[a-f0-9]{64}$/), renderSpecHash: external_exports.string().regex(/^[a-f0-9]{64}$/).optional(), renderId: external_exports.string().min(1), tier: external_exports.enum(["progress", "quick", "final"]), width: external_exports.number().int().positive(), height: external_exports.number().int().positive(), pixels: external_exports.string().regex(/^[a-f0-9]{64}$/) });
@@ -20239,7 +20298,11 @@ var plotWorkflowSchema = external_exports.object({
   sheet: external_exports.string().optional(),
   headerRow: external_exports.number().int().min(-1).max(100).default(0),
   profile: external_exports.object({ sheets: external_exports.array(external_exports.string()), sheet: external_exports.string(), headerRow: external_exports.number().int().min(-1).max(100).optional(), rows: external_exports.number(), columns: external_exports.array(external_exports.object({ index, name: external_exports.string(), type: external_exports.enum(["number", "category", "date", "empty"]), count: external_exports.number(), missing: external_exports.number(), unique: external_exports.number(), min: external_exports.number().nullable(), max: external_exports.number().nullable(), monotonic: external_exports.boolean() })), sample: external_exports.array(external_exports.array(external_exports.union([external_exports.string(), external_exports.number(), external_exports.null()]))), warnings: external_exports.array(external_exports.string()), normalizedPath: external_exports.string(), normalizedSha256: external_exports.string().optional() }).optional(),
-  recommendations: external_exports.array(external_exports.object({ kind: external_exports.enum(chartIds), reason: external_exports.string().max(600), xCol: index.optional(), yCols: external_exports.array(index).min(1).max(16) })).default([]),
+  recommendations: external_exports.array(plotPlanSchema).default([]),
+  selection: plotSelectionSchema.optional(),
+  plan: plotPlanSchema.optional(),
+  exportSettings: external_exports.object({ dpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]), formats: external_exports.array(external_exports.enum(["png", "svg", "pdf", "tiff", "opju"])).min(1).max(5) }).optional(),
+  autoStyle: external_exports.object({ status: external_exports.enum(["applied", "failed", "skipped"]), reason: external_exports.string().max(600).optional(), adjustments: external_exports.record(external_exports.string(), external_exports.unknown()).optional(), at: external_exports.string() }).optional(),
   spec: plotSpecSchema.optional(),
   renderedSpec: plotSpecSchema.optional(),
   savedSpec: plotSpecSchema.optional(),
@@ -20255,6 +20318,12 @@ var plotWorkflowSchema = external_exports.object({
   savedAt: external_exports.string().optional(),
   history: external_exports.array(external_exports.object({ savedAt: external_exports.string(), spec: plotSpecSchema, artifacts })).max(30).default([])
 });
+function validateSelection(input3, profile) {
+  const selection = plotSelectionSchema.parse(input3), cols = profile.columns, numeric = (i) => cols[i]?.type === "number" && cols[i].count > 0;
+  if (new Set(selection.yCols).size !== selection.yCols.length || !selection.yCols.every(numeric)) throw Error("请选择不重复的数值列作为 Y");
+  if (selection.xCol !== void 0 && (!cols[selection.xCol] || selection.yCols.includes(selection.xCol))) throw Error("X 列必须与 Y 列不同");
+  return selection;
+}
 function validatePlotSelection(spec, profile) {
   spec = plotSpecSchema.parse(spec);
   const cols = profile.columns, numeric = (col) => col?.type === "number" && col.count > 0;
@@ -20324,6 +20393,248 @@ function manualChartChoices(profile, recommendations = []) {
   });
   const ranks = new Map(recommendations.map((c, i) => [c.kind, i]));
   return choices.sort((a, b) => (ranks.get(a.kind) ?? 100) - (ranks.get(b.kind) ?? 100));
+}
+function selectionChartChoices(profile, recommendations, selection) {
+  const parsed = validateSelection(selection, profile), allowed = new Set(parsed.yCols);
+  return manualChartChoices(profile, recommendations).map((choice) => {
+    const needsX = !["box", "histogram"].includes(choice.kind), xCol = needsX ? parsed.xCol : void 0;
+    if (needsX && xCol === void 0) return null;
+    const picked = choice.yCols.filter((i) => allowed.has(i) && i !== xCol);
+    const fallback = parsed.yCols.filter((i) => i !== xCol).slice(0, choice.kind === "histogram" ? 1 : 16);
+    const yCols = choice.kind === "histogram" ? picked.length ? picked.slice(0, 1) : fallback : picked.length ? picked : fallback;
+    const next = { ...choice, xCol, yCols };
+    try {
+      validatePlotSelection({ kind: next.kind, xCol: next.xCol, yCols: next.yCols }, profile);
+      return next;
+    } catch {
+      return null;
+    }
+  }).filter(Boolean);
+}
+
+// src/plot/presets.js
+var journalPresetSchema = external_exports.object({
+  id: external_exports.string().regex(/^[a-z0-9][a-z0-9-]{1,60}$/),
+  name: external_exports.string().min(1).max(80),
+  journal: external_exports.string().min(1).max(80),
+  category: external_exports.enum(["single", "double"]),
+  description: external_exports.string().min(1).max(240),
+  widthCm: external_exports.number().min(4).max(30),
+  heightCm: external_exports.number().min(4).max(30),
+  marginMm: external_exports.number().min(0).max(30),
+  fontFamily: external_exports.enum(fonts),
+  fontSize: external_exports.number().int().min(6).max(72),
+  titleSize: external_exports.number().int().min(8).max(80),
+  exportDpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]),
+  exportFormats: external_exports.array(external_exports.enum(["png", "svg", "pdf", "tiff", "opju"])).min(1).max(5)
+}).strict();
+var rawPresets = [
+  {
+    id: "nature-single",
+    name: "Nature 单栏",
+    journal: "Nature",
+    category: "single",
+    description: "单栏正文图，窄幅画布，适合一个主图或少量系列。",
+    widthCm: 8.9,
+    heightCm: 6.5,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 600,
+    exportFormats: ["png", "pdf", "opju"]
+  },
+  {
+    id: "nature-double",
+    name: "Nature 双栏",
+    journal: "Nature",
+    category: "double",
+    description: "跨双栏图，适合多系列或多面板组合。",
+    widthCm: 18.3,
+    heightCm: 12,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 600,
+    exportFormats: ["png", "pdf", "opju"]
+  },
+  {
+    id: "science-single",
+    name: "Science 单栏",
+    journal: "Science",
+    category: "single",
+    description: "紧凑单栏，字号较小，适合信息密度较高的主图。",
+    widthCm: 5.5,
+    heightCm: 4.5,
+    marginMm: 1,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 600,
+    exportFormats: ["png", "pdf", "opju"]
+  },
+  {
+    id: "science-double",
+    name: "Science 双栏",
+    journal: "Science",
+    category: "double",
+    description: "双栏宽度，兼顾多系列与可读性。",
+    widthCm: 12,
+    heightCm: 9,
+    marginMm: 1,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 600,
+    exportFormats: ["png", "pdf", "opju"]
+  },
+  {
+    id: "acs-single",
+    name: "ACS 单栏",
+    journal: "ACS",
+    category: "single",
+    description: "ACS 常见单栏宽度，适合化学类主图。",
+    widthCm: 8.25,
+    heightCm: 6.35,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 300,
+    exportFormats: ["png", "pdf", "opju"]
+  },
+  {
+    id: "acs-double",
+    name: "ACS 双栏",
+    journal: "ACS",
+    category: "double",
+    description: "ACS 双栏宽度，适合组合系列或并排面板。",
+    widthCm: 17.78,
+    heightCm: 12.7,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 300,
+    exportFormats: ["png", "pdf", "opju"]
+  },
+  {
+    id: "cell-single",
+    name: "Cell 单栏",
+    journal: "Cell",
+    category: "single",
+    description: "Cell 常见单栏尺寸，偏方形画布。",
+    widthCm: 8.5,
+    heightCm: 6.5,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 300,
+    exportFormats: ["png", "pdf", "opju"]
+  },
+  {
+    id: "cell-double",
+    name: "Cell 双栏",
+    journal: "Cell",
+    category: "double",
+    description: "Cell 双栏宽度，适合多面板纵向或横向组合。",
+    widthCm: 17.5,
+    heightCm: 12,
+    marginMm: 2,
+    fontFamily: "Arial",
+    fontSize: 8,
+    titleSize: 9,
+    exportDpi: 300,
+    exportFormats: ["png", "pdf", "opju"]
+  }
+];
+var JOURNAL_PRESETS = Object.freeze(rawPresets.map((preset) => Object.freeze(journalPresetSchema.parse(preset))));
+function applyJournalPreset(preset, spec) {
+  const parsed = journalPresetSchema.parse(preset);
+  const current = plotSpecSchema.parse(spec);
+  const specPatch = {
+    widthCm: parsed.widthCm,
+    heightCm: parsed.heightCm,
+    fontFamily: parsed.fontFamily,
+    fontSize: parsed.fontSize,
+    titleSize: parsed.titleSize,
+    pageFit: parsed.marginMm > 0 ? "border" : "tight"
+  };
+  return {
+    preset: parsed,
+    specPatch,
+    exportSettings: { dpi: parsed.exportDpi, formats: [...parsed.exportFormats] },
+    notes: [
+      `画布 ${parsed.widthCm} × ${parsed.heightCm} cm，边距 ${parsed.marginMm} mm。`,
+      "当前 FigureSpec 用 pageFit 近似保留边距；最终页面边界以 Origin 导出为准。"
+    ]
+  };
+}
+
+// src/plot/templates.js
+var exportSettingsSchema = external_exports.object({
+  dpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]),
+  formats: external_exports.array(external_exports.enum(["png", "svg", "pdf", "tiff", "opju"])).min(1).max(5)
+}).strict();
+var plotTemplateSchema = external_exports.object({
+  id: external_exports.string().regex(/^[a-z0-9][a-z0-9-]{1,60}$/),
+  name: external_exports.string().min(1).max(80),
+  source: external_exports.enum(["group", "journal"]),
+  description: external_exports.string().min(1).max(240),
+  specPatch: plotStylePatchSchema,
+  exportSettings: exportSettingsSchema
+}).strict();
+var GROUP_TEMPLATE = plotTemplateSchema.parse({
+  id: "ibm-standard",
+  name: "课题组标准（9×8）",
+  source: "group",
+  description: "课题组规范：9×8 cm、Arial、轴标题 36 / 数字 32、轴线 3 pt、刻度向内、Tight 页面，多系列用深色区分线型。",
+  specPatch: {
+    widthCm: 9,
+    heightCm: 8,
+    fontFamily: "Arial",
+    fontSize: 32,
+    titleSize: 36,
+    pageFit: "tight",
+    palette: "classic",
+    lineStyle: "distinct",
+    lineWidth: 3,
+    xAxis: { ticks: "in", lineWidth: 3, grid: "none" },
+    yAxis: { ticks: "in", lineWidth: 3, grid: "none" }
+  },
+  exportSettings: { dpi: 600, formats: ["png", "pdf", "opju"] }
+});
+var journalTemplate = (preset) => plotTemplateSchema.parse({
+  id: preset.id,
+  name: preset.name,
+  source: "journal",
+  description: preset.description,
+  specPatch: {
+    widthCm: preset.widthCm,
+    heightCm: preset.heightCm,
+    fontFamily: preset.fontFamily,
+    fontSize: preset.fontSize,
+    titleSize: preset.titleSize,
+    pageFit: preset.marginMm > 0 ? "border" : "tight"
+  },
+  exportSettings: { dpi: preset.exportDpi, formats: [...preset.exportFormats] }
+});
+var PLOT_TEMPLATES = Object.freeze([GROUP_TEMPLATE, ...JOURNAL_PRESETS.map(journalTemplate)].map((row) => Object.freeze(row)));
+var DEFAULT_TEMPLATE_ID = GROUP_TEMPLATE.id;
+function plotTemplateById(id) {
+  return PLOT_TEMPLATES.find((row) => row.id === id) ?? null;
+}
+
+// src/plot/plan.js
+function defaultSelection(profile) {
+  const numeric = profile.columns.filter((c) => c.type === "number" && c.count > 0);
+  const category = profile.columns.find((c) => ["category", "date"].includes(c.type) && c.count > 0);
+  if (category) return { xCol: category.index, yCols: numeric.slice(0, 16).map((c) => c.index) };
+  if (numeric.length === 1) return { yCols: [numeric[0].index] };
+  if (numeric.length > 1) return { xCol: numeric[0].index, yCols: numeric.slice(1, 17).map((c) => c.index) };
+  return { xCol: void 0, yCols: [] };
 }
 
 // client/src/plot-editor-controls.js
@@ -21862,167 +22173,6 @@ function snapMove(doc, object2, x, y, excluded = []) {
 // client/src/plot-output-panel.js
 var import_react15 = require("react");
 
-// src/plot/presets.js
-var journalPresetSchema = external_exports.object({
-  id: external_exports.string().regex(/^[a-z0-9][a-z0-9-]{1,60}$/),
-  name: external_exports.string().min(1).max(80),
-  journal: external_exports.string().min(1).max(80),
-  category: external_exports.enum(["single", "double"]),
-  description: external_exports.string().min(1).max(240),
-  widthCm: external_exports.number().min(4).max(30),
-  heightCm: external_exports.number().min(4).max(30),
-  marginMm: external_exports.number().min(0).max(30),
-  fontFamily: external_exports.enum(fonts),
-  fontSize: external_exports.number().int().min(6).max(72),
-  titleSize: external_exports.number().int().min(8).max(80),
-  exportDpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]),
-  exportFormats: external_exports.array(external_exports.enum(["png", "svg", "pdf", "tiff", "opju"])).min(1).max(5)
-}).strict();
-var rawPresets = [
-  {
-    id: "nature-single",
-    name: "Nature 单栏",
-    journal: "Nature",
-    category: "single",
-    description: "单栏正文图，窄幅画布，适合一个主图或少量系列。",
-    widthCm: 8.9,
-    heightCm: 6.5,
-    marginMm: 2,
-    fontFamily: "Arial",
-    fontSize: 8,
-    titleSize: 9,
-    exportDpi: 600,
-    exportFormats: ["png", "pdf", "opju"]
-  },
-  {
-    id: "nature-double",
-    name: "Nature 双栏",
-    journal: "Nature",
-    category: "double",
-    description: "跨双栏图，适合多系列或多面板组合。",
-    widthCm: 18.3,
-    heightCm: 12,
-    marginMm: 2,
-    fontFamily: "Arial",
-    fontSize: 8,
-    titleSize: 9,
-    exportDpi: 600,
-    exportFormats: ["png", "pdf", "opju"]
-  },
-  {
-    id: "science-single",
-    name: "Science 单栏",
-    journal: "Science",
-    category: "single",
-    description: "紧凑单栏，字号较小，适合信息密度较高的主图。",
-    widthCm: 5.5,
-    heightCm: 4.5,
-    marginMm: 1,
-    fontFamily: "Arial",
-    fontSize: 8,
-    titleSize: 9,
-    exportDpi: 600,
-    exportFormats: ["png", "pdf", "opju"]
-  },
-  {
-    id: "science-double",
-    name: "Science 双栏",
-    journal: "Science",
-    category: "double",
-    description: "双栏宽度，兼顾多系列与可读性。",
-    widthCm: 12,
-    heightCm: 9,
-    marginMm: 1,
-    fontFamily: "Arial",
-    fontSize: 8,
-    titleSize: 9,
-    exportDpi: 600,
-    exportFormats: ["png", "pdf", "opju"]
-  },
-  {
-    id: "acs-single",
-    name: "ACS 单栏",
-    journal: "ACS",
-    category: "single",
-    description: "ACS 常见单栏宽度，适合化学类主图。",
-    widthCm: 8.25,
-    heightCm: 6.35,
-    marginMm: 2,
-    fontFamily: "Arial",
-    fontSize: 8,
-    titleSize: 9,
-    exportDpi: 300,
-    exportFormats: ["png", "pdf", "opju"]
-  },
-  {
-    id: "acs-double",
-    name: "ACS 双栏",
-    journal: "ACS",
-    category: "double",
-    description: "ACS 双栏宽度，适合组合系列或并排面板。",
-    widthCm: 17.78,
-    heightCm: 12.7,
-    marginMm: 2,
-    fontFamily: "Arial",
-    fontSize: 8,
-    titleSize: 9,
-    exportDpi: 300,
-    exportFormats: ["png", "pdf", "opju"]
-  },
-  {
-    id: "cell-single",
-    name: "Cell 单栏",
-    journal: "Cell",
-    category: "single",
-    description: "Cell 常见单栏尺寸，偏方形画布。",
-    widthCm: 8.5,
-    heightCm: 6.5,
-    marginMm: 2,
-    fontFamily: "Arial",
-    fontSize: 8,
-    titleSize: 9,
-    exportDpi: 300,
-    exportFormats: ["png", "pdf", "opju"]
-  },
-  {
-    id: "cell-double",
-    name: "Cell 双栏",
-    journal: "Cell",
-    category: "double",
-    description: "Cell 双栏宽度，适合多面板纵向或横向组合。",
-    widthCm: 17.5,
-    heightCm: 12,
-    marginMm: 2,
-    fontFamily: "Arial",
-    fontSize: 8,
-    titleSize: 9,
-    exportDpi: 300,
-    exportFormats: ["png", "pdf", "opju"]
-  }
-];
-var JOURNAL_PRESETS = Object.freeze(rawPresets.map((preset) => Object.freeze(journalPresetSchema.parse(preset))));
-function applyJournalPreset(preset, spec) {
-  const parsed = journalPresetSchema.parse(preset);
-  const current = plotSpecSchema.parse(spec);
-  const specPatch = {
-    widthCm: parsed.widthCm,
-    heightCm: parsed.heightCm,
-    fontFamily: parsed.fontFamily,
-    fontSize: parsed.fontSize,
-    titleSize: parsed.titleSize,
-    pageFit: parsed.marginMm > 0 ? "border" : "tight"
-  };
-  return {
-    preset: parsed,
-    specPatch,
-    exportSettings: { dpi: parsed.exportDpi, formats: [...parsed.exportFormats] },
-    notes: [
-      `画布 ${parsed.widthCm} × ${parsed.heightCm} cm，边距 ${parsed.marginMm} mm。`,
-      "当前 FigureSpec 用 pageFit 近似保留边距；最终页面边界以 Origin 导出为准。"
-    ]
-  };
-}
-
 // src/plot/export.js
 var EXPORT_DPI_OPTIONS = Object.freeze([150, 300, 600]);
 var EXPORT_FORMATS = Object.freeze({
@@ -22079,7 +22229,7 @@ var EXPORT_FORMATS = Object.freeze({
 });
 var EXPORT_FORMAT_IDS = Object.freeze(Object.keys(EXPORT_FORMATS).filter((id) => id !== "svg"));
 var FORMAT_SET = new Set(EXPORT_FORMAT_IDS);
-var exportSettingsSchema = external_exports.object({
+var exportSettingsSchema2 = external_exports.object({
   dpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]).default(300),
   formats: external_exports.array(external_exports.enum(EXPORT_FORMAT_IDS)).min(1).max(EXPORT_FORMAT_IDS.length)
 }).strict();
@@ -22986,9 +23136,9 @@ var PLOT_GUIDE_STAGES = Object.freeze({
     id: "wizard",
     badge: "新手指引 · 绘图向导",
     steps: Object.freeze([
-      step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步完成一张图", "向导按「导入数据与推荐 → 选择图样式 → 编辑画布与保存」组织流程，已完成的步骤可以随时点回查看。", "bottom"),
-      step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "工作表、表头行和绘图目的会影响列类型识别。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
-      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可编辑的 Origin 初稿", "确认图型与数据列映射后生成初稿。AI 推荐只影响排序，不会限制可选图型，也不会自动做平滑、拟合或统计检验。", "top")
+      step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步完成一张图", "向导按「数据预处理 → 图型与模板 → 微调与保存」组织流程，已完成的步骤可以随时点回查看。", "bottom"),
+      step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "确认工作表与表头后，在这里选择需要绘制的 X 和 Y 数据列。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
+      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成带样式的 Origin 初稿", "AI 会按所选模板生成带样式的 Origin 初稿，再由你微调。AI 只影响图型排序、模板与视觉样式，不会自动做平滑、拟合或统计检验。", "top")
     ])
   }),
   canvas: Object.freeze({
@@ -23639,6 +23789,11 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     if (save) finalizing.current = { id, operation: result.record.workflow.operation };
     return result;
   };
+  const compose = async (id, plan) => {
+    const row = rows.find((row2) => row2.id === id), result = await call("plot_workspace_compose", { request: { projectId, id, plan, revision: row.workflow.revision } });
+    setRows((old) => old.map((item) => item.id === id ? result.record : item));
+    return result;
+  };
   const modify = (row) => {
     setLayoutOnly(false);
     setOpenId(row.id);
@@ -23774,7 +23929,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
       setOpenId(null);
       setNotice("图片已保存。");
-    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onAutoLayout: (spec) => autoLayout(current, spec), onClose: () => {
+    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onAutoLayout: (spec) => autoLayout(current, spec), onCompose: (plan) => compose(current.id, plan), onClose: () => {
       setOpenId(null);
       setLayoutOnly(false);
     }, onRefresh: refresh, onRender: (spec) => queue(current.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(current.id, spec, true, localPreviewBase64, confirmRefinement) }), document.body) : null,
@@ -23798,25 +23953,42 @@ function PlotImagePreview({ row, projectId, onClose, onEdit }) {
   }, change: () => {
   }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit, false, true))));
 }
-function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onClose, onRefresh, onRender, onSave }) {
+function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onCompose, onClose, onRefresh, onRender, onSave }) {
   const w = row.workflow, profile = w.profile, busy = busyStatus.has(w.status);
-  const [step2, setStep] = (0, import_react18.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [sheet, setSheet] = (0, import_react18.useState)(w.sheet || ""), [header, setHeader] = (0, import_react18.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react18.useState)(""), [error62, setError] = (0, import_react18.useState)(""), [submitting, setSubmitting] = (0, import_react18.useState)(false);
+  const initial = w.selection ?? (profile ? defaultSelection(profile) : { xCol: void 0, yCols: [] });
+  const [step2, setStep] = (0, import_react18.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [templateId, setTemplateId] = (0, import_react18.useState)(w.plan?.templateId ?? DEFAULT_TEMPLATE_ID);
+  const [selection, setSelection] = (0, import_react18.useState)({ xCol: initial.xCol, yCols: [...initial.yCols] });
+  const [sheet, setSheet] = (0, import_react18.useState)(w.sheet || ""), [header, setHeader] = (0, import_react18.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react18.useState)(initial.intent ?? ""), [error62, setError] = (0, import_react18.useState)(""), [submitting, setSubmitting] = (0, import_react18.useState)(false);
   const [topic, setTopic] = (0, import_react18.useState)(row.topic);
   (0, import_react18.useEffect)(() => {
     if (w.spec) setStep(3);
     else if (profile) setStep(w.status === "inspected" ? 1 : 2);
-  }, [w.spec?.kind, profile?.normalizedPath, w.status === "inspected"]);
+  }, [w.spec?.kind, profile?.normalizedPath, w.status]);
   (0, import_react18.useEffect)(() => {
     if (profile) setSheet(profile.sheet);
   }, [profile?.sheet]);
   (0, import_react18.useEffect)(() => {
     setHeader(w.headerRow + 1);
   }, [w.headerRow]);
-  const choices = profile ? manualChartChoices(profile, w.recommendations) : [], recommendationsKey = JSON.stringify(choices);
+  (0, import_react18.useEffect)(() => {
+    if (!profile) return;
+    const next = w.selection ?? defaultSelection(profile);
+    setSelection({ xCol: next.xCol, yCols: [...next.yCols] });
+  }, [profile?.normalizedPath]);
+  let choices = [];
+  try {
+    choices = profile && selection.yCols.length ? selectionChartChoices(profile, w.recommendations, selection) : [];
+  } catch {
+    choices = [];
+  }
+  const recommendationsKey = JSON.stringify(choices.map((choice) => [choice.kind, choice.xCol, choice.yCols, choice.templateId]));
   const dataSelectionDirty = Boolean(profile && (sheet !== profile.sheet || Number(header) - 1 !== w.headerRow));
   (0, import_react18.useEffect)(() => {
     setSelected(choices[0] ? { ...choices[0] } : null);
   }, [recommendationsKey]);
+  (0, import_react18.useEffect)(() => {
+    if (selected?.templateId) setTemplateId(selected.templateId);
+  }, [selected?.kind, selected?.templateId]);
   const lock = (0, import_react18.useRef)(false);
   const run = async (work) => {
     if (lock.current) return;
@@ -23835,7 +24007,14 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
   const disabled = busy || submitting;
   const recommend = (inspectOnly = false) => void run(async () => {
     setSelected(null);
-    await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: sheet || void 0, headerRow: Number(header) - 1, intent, inspectOnly } });
+    await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: sheet || void 0, headerRow: Number(header) - 1, intent, inspectOnly, ...!inspectOnly ? { xCol: selection.xCol, yCols: selection.yCols } : {} } });
+    await onRefresh();
+  });
+  const choose = () => void run(async () => {
+    await call("plot_workspace_select", { request: { projectId, id: row.id, xCol: selection.xCol, yCols: selection.yCols, intent } });
+    await onRefresh();
+    setStep(2);
+    await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: profile?.sheet, headerRow: w.headerRow, xCol: selection.xCol, yCols: selection.yCols, intent } });
     await onRefresh();
   });
   const defaultSpec = (choice) => {
@@ -23847,7 +24026,10 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
     if (w.draft) {
       await call("plot_workspace_edit", { request: { projectId, id: row.id, spec: defaultSpec(selected), revision: w.revision } });
       await onRefresh();
-    } else await onRender(defaultSpec(selected));
+    } else {
+      await onCompose({ kind: selected.kind, xCol: selected.xCol, yCols: selected.yCols, templateId, style: selected.style, reason: selected.reason });
+      await onRefresh();
+    }
     setStep(3);
   });
   const closeRef = (0, import_react18.useRef)(onClose);
@@ -23866,11 +24048,11 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
     "section",
     { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "科研绘图向导" },
     h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button4(busy ? "稍后查看" : "关闭", onClose)),
-    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["导入数据与推荐", "选择图样式", "编辑画布与保存"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: i === 2 && !w.spec, onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
+    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["数据预处理", "图型与模板", "微调与保存"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: i === 1 && (!profile || !selection.yCols.length) || i === 2 && !w.spec, onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
     w.recommendationWarning ? h("div", { className: "ib-plot-native-warning", role: "status" }, w.recommendationWarning) : null,
     error62 || w.error ? h("div", { className: "ib-error", role: "alert" }, error62 || w.error) : null,
     busy ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), w.stage, w.status === "recommending" ? button4("跳过 AI，手动选图", () => void run(async () => {
-      await call("plot_workspace_recommend", { request: { projectId, id: row.id, manualOnly: true } });
+      await call("plot_workspace_recommend", { request: { projectId, id: row.id, manualOnly: true, xCol: selection.xCol, yCols: selection.yCols, intent } });
       await onRefresh();
       setStep(2);
     }), submitting) : null) : null,
@@ -23878,7 +24060,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
     step2 === 1 ? h(
       "div",
       { className: "ib-plot-data", "data-plot-guide": "wizard-data" },
-      h("h3", null, "原始数据"),
+      h("h3", null, "1. 数据预处理"),
       h("div", { className: "ib-plot-data-file" }, h("b", null, w.raw.fileName), h("span", null, (w.raw.byteLength / 1024).toFixed(1) + " KB"), button4("下载原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })))),
       h(
         "div",
@@ -23888,20 +24070,33 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
         h("label", null, "表头所在行（0 表示无表头）", h("input", { type: "number", min: 0, max: 101, value: header, disabled: disabled || !!w.draft, onChange: (e) => setHeader(e.target.value) }))
       ),
       h("label", { className: "ib-plot-intent" }, "绘图目的（可选）", h("textarea", { value: intent, onChange: (e) => setIntent(e.target.value), disabled: disabled || !!w.draft, placeholder: "例如：比较各样本的分布，或观察随时间的变化趋势" })),
-      profile ? h(DataProfile, { profile, autoOpenWarnings: !choices.length }) : null,
+      profile ? h(DataProfile, { profile }) : null,
+      profile ? h(SelectionMapping, { profile, selection, disabled: disabled || !!w.draft, onChange: (patch) => setSelection((old) => ({ ...old, ...patch })) }) : null,
       !busy && dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "工作表或「表头所在行」已修改，请先点击下方「预览所选数据」重新识别数据列。") : null,
-      !busy && profile && !choices.length && !dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "当前表头设置下未识别到数值列，暂时无法进入图样式选择。若前几行为仪器参数、标题或单位说明，请调整上方「表头所在行」（例如改为 2）后点击「预览所选数据」。") : null,
-      h("footer", null, button4("预览所选数据", () => recommend(true), disabled || !!w.draft, dataSelectionDirty), button4("AI 推荐（可选）", () => recommend(false), disabled || !!w.draft || !choices.length || dataSelectionDirty), button4("查看图样式", () => setStep(2), disabled || !choices.length || dataSelectionDirty, !dataSelectionDirty))
+      !busy && profile && !profile.columns.some((col) => col.type === "number" && col.count > 0) && !dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "当前表头设置下未识别到数值列。若前几行为仪器参数、标题或单位说明，请调整上方「表头所在行」（例如改为 2）后点击「预览所选数据」。") : null,
+      !busy && profile && selection.yCols.length === 0 ? h("div", { className: "ib-plot-native-warning", role: "status" }, "请至少选择一个数值列作为 Y。") : null,
+      h("footer", null, button4("预览所选数据", () => recommend(true), disabled || !!w.draft, dataSelectionDirty), button4("下一步：选择图型与模板", choose, disabled || !!w.draft || !selection.yCols.length || dataSelectionDirty, true))
     ) : null,
     step2 === 2 ? h(
       "div",
       { className: "ib-plot-choose", "data-plot-guide": "wizard-choose" },
-      h("div", { className: "ib-plot-choose-head" }, h("h3", null, "全部适用图型（AI 仅作排序参考）"), h("p", null, profile ? `${profile.rows} 行 · ${profile.columns.length} 列 · ${profile.sheet}，${w.recommendationSource === "ai" ? "AI 排序供参考，全部适用图型均可选择" : "可直接手动选择，无需 AI"}` : "正在读取数据结构…")),
-      choices.length ? h("div", { className: "ib-plot-recommendations" }, ...choices.map((choice, i) => h("button", { key: choice.kind, className: "ib-plot-choice", "data-selected": selected?.kind === choice.kind, disabled, onClick: () => setSelected({ ...choice }), "aria-pressed": selected?.kind === choice.kind }, h("span", { className: "ib-plot-rank" }, String(i + 1).padStart(2, "0")), h(ChartGlyph, { kind: choice.kind }), h("div", null, h("b", null, chartName(choice.kind)), w.recommendations.some((c) => c.kind === choice.kind) && w.recommendationSource === "ai" ? h("em", null, "AI 推荐") : null, h("p", null, choice.reason)), h("small", null, "样式示意")))) : !busy ? h("div", { className: "ib-plot-empty" }, h("p", null, "未找到适用图型，请返回检查工作表、表头和数值列。")) : null,
-      selected && profile ? h("div", { className: "ib-plot-mapping" }, h("h4", null, "确认数据列"), h(ColumnMapping, { profile, spec: selected, disabled, onChange: (patch) => setSelected((old) => ({ ...old, ...patch })) }), h("p", { className: "ib-muted" }, "保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。")) : null,
-      h("footer", null, button4("返回数据", () => setStep(1)), button4(w.draft ? "使用此样式设计" : "生成 Origin 初稿", begin, disabled || !selected, true, { "data-plot-guide": "wizard-begin" }))
+      h("div", { className: "ib-plot-choose-head" }, h("div", null, h("h3", null, "2. 选择图型与绘图模板"), h("p", null, profile ? `${profile.rows} 行 · ${profile.columns.length} 列 · ${profile.sheet}，${w.recommendationSource === "ai" ? "AI 已给出图型排序与模板建议" : "可直接手动选择图型与模板"}` : "正在读取数据结构…")), button4("AI 重新推荐", () => recommend(false), disabled)),
+      choices.length ? h("div", { className: "ib-plot-recommendations" }, ...choices.map((choice, i) => h("button", { key: choice.kind, className: "ib-plot-choice", "data-selected": selected?.kind === choice.kind, disabled, onClick: () => {
+        setSelected({ ...choice });
+        if (choice.templateId) setTemplateId(choice.templateId);
+      }, "aria-pressed": selected?.kind === choice.kind }, h("span", { className: "ib-plot-rank" }, String(i + 1).padStart(2, "0")), h(ChartGlyph, { kind: choice.kind }), h("div", null, h("b", null, chartName(choice.kind)), w.recommendations.some((c) => c.kind === choice.kind) && w.recommendationSource === "ai" ? h("em", null, "AI 推荐") : null, h("p", null, choice.reason)), h("small", null, "样式示意")))) : !busy ? h("div", { className: "ib-plot-empty" }, h("p", null, "当前已选列没有可用图型，请返回第一步调整 X/Y。")) : null,
+      h(
+        "div",
+        { className: "ib-plot-mapping" },
+        h("h4", null, "已确认的数据列"),
+        h("p", null, `X：${selection.xCol !== void 0 ? profile?.columns[selection.xCol]?.name ?? "—" : "未指定"}；Y：${selection.yCols.map((col) => profile?.columns[col]?.name).filter(Boolean).join("、")}`),
+        selected?.kind === "histogram" ? h("label", null, "直方图数据列", h("select", { value: selected.yCols[0], disabled, onChange: (e) => setSelected((old) => ({ ...old, yCols: [Number(e.target.value)] })) }, ...selection.yCols.map((col) => h("option", { key: col, value: col }, profile?.columns[col]?.name ?? String(col))))) : null,
+        h("p", { className: "ib-muted" }, "保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。")
+      ),
+      h("div", { className: "ib-plot-templates" }, h("h4", null, "绘图模板"), ...PLOT_TEMPLATES.map((template) => h("button", { key: template.id, type: "button", className: "ib-plot-template", "data-selected": templateId === template.id, disabled, onClick: () => setTemplateId(template.id) }, h("b", null, template.name), selected?.templateId === template.id ? h("em", null, "AI 推荐") : null, h("p", null, template.description), h("small", null, `${template.exportSettings.dpi} dpi · ${template.exportSettings.formats.join(" / ")}`)))),
+      h("footer", null, button4("返回第一步", () => setStep(1)), button4("生成 Origin 初稿", begin, disabled || !selected, true, { "data-plot-guide": "wizard-begin" }))
     ) : null,
-    step2 === 3 ? h(PlotCanvas, { row, layoutOnly, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
+    step2 === 3 ? [w.plan ? h("div", { key: "plan", className: "ib-plot-plan-note", role: "status" }, `AI 已按「${plotTemplateById(w.plan.templateId)?.name ?? "绘图模板"}」生成初稿；可继续微调，保存仍由你确认。`) : null, h(PlotCanvas, { key: "canvas", row, layoutOnly, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
       await call("plot_workspace_restore", { request: { projectId, id: row.id, index: index2, mode, revision: w.revision } });
       await onRefresh();
     }), onDiscard: () => run(async () => {
@@ -23909,28 +24104,29 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
       await onRefresh();
       setSelected(null);
       setStep(w.saved ? 3 : 2);
-    }) }) : null
+    }) })] : null
   ));
 }
 function DataProfile({ profile, autoOpenWarnings = false }) {
   return h("div", { className: "ib-plot-profile" }, h("p", null, `${profile.rows} 行 · ${profile.columns.length} 列`), h("div", { className: "ib-plot-table-scroll" }, h("table", null, h("thead", null, h("tr", null, ...profile.columns.map((col) => h("th", { key: col.index }, col.name, h("small", null, typeName[col.type]))))), h("tbody", null, ...profile.sample.map((row, i) => h("tr", { key: i }, ...row.map((value, j) => h("td", { key: j }, value === null ? "—" : String(value)))))))), profile.warnings.length ? h("details", { open: autoOpenWarnings || void 0 }, h("summary", null, `数据提示（${profile.warnings.length}）`), ...profile.warnings.map((text, i) => h("p", { key: i }, text))) : null);
 }
-function ColumnMapping({ profile, spec, onChange, disabled }) {
-  const numeric = profile.columns.filter((col) => col.type === "number" && col.count > 0), distribution = ["box", "histogram"].includes(spec.kind), allowedX = ["line", "line_symbol", "scatter"].includes(spec.kind) ? numeric : profile.columns.filter((col) => col.count > 0);
+function SelectionMapping({ profile, selection, onChange, disabled }) {
+  const numeric = profile.columns.filter((col) => col.type === "number" && col.count > 0), all = profile.columns.filter((col) => col.count > 0);
+  const toggle = (index2) => onChange({ yCols: selection.yCols.includes(index2) ? selection.yCols.filter((i) => i !== index2) : [...selection.yCols, index2] });
   return h(
     "div",
-    { className: "ib-plot-column-map" },
-    !distribution ? h("label", null, "X 数据列", h("select", { "aria-label": "X 数据列", value: spec.xCol ?? "", disabled, onChange: (e) => onChange({ xCol: Number(e.target.value), yCols: spec.yCols.filter((i) => i !== Number(e.target.value)) }) }, h("option", { value: "", disabled: true }, "选择 X"), ...allowedX.map((col) => h("option", { key: col.index, value: col.index }, col.name)))) : null,
-    h("fieldset", { disabled }, h("legend", null, spec.kind === "histogram" ? "数据列（单选）" : "Y 数据列"), ...numeric.filter((col) => distribution || col.index !== spec.xCol).map((col) => h("label", { key: col.index }, h("input", { type: spec.kind === "histogram" ? "radio" : "checkbox", name: "plot-y", checked: spec.yCols.includes(col.index), onChange: (e) => onChange({ yCols: spec.kind === "histogram" ? [col.index] : e.target.checked ? [...spec.yCols, col.index] : spec.yCols.filter((i) => i !== col.index) }) }), col.name))),
-    spec.yCols.length > 1 ? h("div", { "aria-label": "绘图系列顺序" }, h("b", null, "绘图顺序"), ...spec.yCols.map((col, index2) => h("div", { key: col }, h("span", null, profile.columns[col]?.name), button4("↑", () => {
-      const next = [...spec.yCols];
-      [next[index2 - 1], next[index2]] = [next[index2], next[index2 - 1]];
-      onChange({ yCols: next });
-    }, disabled || index2 === 0), button4("↓", () => {
-      const next = [...spec.yCols];
-      [next[index2 + 1], next[index2]] = [next[index2], next[index2 + 1]];
-      onChange({ yCols: next });
-    }, disabled || index2 === spec.yCols.length - 1)))) : null
+    { className: "ib-plot-mapping ib-plot-selection" },
+    h("h4", null, "选择需要绘制的数据列"),
+    h(
+      "div",
+      { className: "ib-plot-selection-grid" },
+      h("label", null, "X 数据列（可选）", h("select", { "aria-label": "X 数据列", value: selection.xCol ?? "", disabled, onChange: (e) => {
+        const value = e.target.value === "" ? void 0 : Number(e.target.value);
+        onChange({ xCol: value, yCols: value === void 0 ? selection.yCols : selection.yCols.filter((i) => i !== value) });
+      } }, h("option", { value: "" }, "不指定 X"), ...all.map((col) => h("option", { key: col.index, value: col.index }, col.name)))),
+      h("fieldset", { disabled }, h("legend", null, "Y 数据列（数值列，可多选）"), ...numeric.map((col) => h("label", { key: col.index, className: "ib-plot-check" }, h("input", { type: "checkbox", checked: selection.yCols.includes(col.index), onChange: () => toggle(col.index) }), col.name)))
+    ),
+    h("p", { className: "ib-muted" }, "X 不能同时作为 Y；直方图只使用一个 Y，箱线图不使用 X。")
   );
 }
 function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onRender, onSave, onDiscard, onRestore, disabled, renderDisabled }) {
@@ -23954,6 +24150,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
       if (stored) return normalizeExportSettings(stored, { kind: "figure" });
     } catch {
     }
+    if (w.exportSettings) return normalizeExportSettings(w.exportSettings, { kind: "figure" });
     return defaultExportSettings("figure");
   });
   (0, import_react18.useEffect)(() => {
@@ -24215,6 +24412,17 @@ var plottingCss = `
 @media(max-width:900px){.ib-plot-editor-body{grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:auto minmax(0,1fr)}.ib-plot-object-tree{grid-column:1/-1;display:flex;overflow:auto;gap:4px}.ib-plot-object-tree>b{display:none}.ib-plot-object-tree button{width:auto;flex-shrink:0;white-space:nowrap}}
 @media(max-width:580px){.ib-plot-editor-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(200px,1fr) minmax(160px,.8fr)}.ib-plot-properties{border-left:0;border-top:1px solid var(--ib-line)}}
 .ib-plot-main-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
+.ib-plot-selection-grid{display:grid;grid-template-columns:minmax(160px,220px) minmax(0,1fr);gap:14px;align-items:start}
+.ib-plot-selection-grid fieldset{display:flex;flex-wrap:wrap;gap:8px 14px;border:1px solid var(--ib-line);border-radius:6px;padding:8px 12px;min-width:0}
+.ib-plot-templates{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:16px}
+.ib-plot-templates h4{grid-column:1/-1;margin:0}
+.ib-plot-template{display:flex;flex-direction:column;gap:6px;text-align:left;padding:12px;border:1px solid var(--ib-line);border-radius:8px;background:var(--ib-panel);color:var(--ib-text);font:inherit;cursor:pointer}
+.ib-plot-template[data-selected]{border:2px solid var(--ib-accent,#248464);padding:11px;background:var(--ib-accent-soft,#daf0e8)}
+.ib-plot-template em{font-size:10px;font-style:normal;color:var(--ib-accent,#248464)}
+.ib-plot-template p{margin:0;font-size:12px;color:var(--ib-muted);line-height:1.6}
+.ib-plot-template small{color:var(--ib-muted)}
+.ib-plot-plan-note{margin:10px 22px 0;padding:8px 12px;border-radius:7px;background:var(--ib-panel2);color:var(--ib-text);font-size:13px}
+@media(max-width:700px){.ib-plot-selection-grid{grid-template-columns:1fr}}
 `;
 
 // client/src/plot-progress.css.js

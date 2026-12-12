@@ -20,9 +20,9 @@ export const PLOT_GUIDE_STAGES = Object.freeze({
 		id: "wizard",
 		badge: "新手指引 · 绘图向导",
 		steps: Object.freeze([
-			step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步完成一张图", "向导按「导入数据与推荐 → 选择图样式 → 编辑画布与保存」组织流程，已完成的步骤可以随时点回查看。", "bottom"),
-			step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "工作表、表头行和绘图目的会影响列类型识别。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
-			step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可编辑的 Origin 初稿", "确认图型与数据列映射后生成初稿。AI 推荐只影响排序，不会限制可选图型，也不会自动做平滑、拟合或统计检验。", "top"),
+			step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步完成一张图", "向导按「数据预处理 → 图型与模板 → 微调与保存」组织流程，已完成的步骤可以随时点回查看。", "bottom"),
+			step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "确认工作表与表头后，在这里选择需要绘制的 X 和 Y 数据列。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
+			step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成带样式的 Origin 初稿", "AI 会按所选模板生成带样式的 Origin 初稿，再由你微调。AI 只影响图型排序、模板与视觉样式，不会自动做平滑、拟合或统计检验。", "top"),
 		]),
 	}),
 	canvas: Object.freeze({

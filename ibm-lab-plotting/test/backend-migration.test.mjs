@@ -161,11 +161,11 @@ test("未改动的迁移源码与母插件逐行一致，仅替换跨包 import"
 	const normalize = (value) => value.replaceAll("\r\n", "\n");
 	// E5 有意改动了 plot-records / plot-workspace / plot-layouts 以接入四阶段进度，
 	// 其余迁移文件继续保持 E2 的逐行一致契约。
-	// 母包已移除未挂载的绘图服务与客户端；仅仍被母包存储契约复用的模块保持逐行一致。
+	// 母包已移除未挂载的绘图服务与客户端；workspace 由子插件独立演进，
+	// 仅 editor/image/layout 等存储 schema 仍与母包保持一致。
 	const files = [
 		["lib/origin-mcp.js", [['"./capabilities.js"', '"dsh-lab-agent/capabilities"']]],
 		["src/plot/models.js", [['"../goal-profile.js"', '"dsh-lab-agent/goal-profile"']]],
-		["src/plot/workspace.js", []],
 		["src/plot/editor.js", []],
 		["src/plot/image.js", []],
 		["src/plot/layout.js", []]

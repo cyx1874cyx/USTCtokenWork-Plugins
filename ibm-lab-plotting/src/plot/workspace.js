@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {axisEditorFields,editorFields} from './editor.js';
+import {axisEditorFields,colorSchema,editorFields,fonts,textStyleSchema} from './editor.js';
 
 export const chartCatalog = [
  {id:'line',name:'折线图',description:'有序连续变量的变化趋势'},
@@ -26,6 +26,33 @@ export const plotSpecSchema=z.object({
  palette:z.enum(['classic','blue','warm']).default('classic'),lineStyle:z.enum(['solid','distinct']).default('distinct'),
  xAxis:limits.default({scale:'linear'}),yAxis:limits.default({scale:'linear'}),
 }).strict();
+const {step:_axisStep,...axisVisualFields}=axisEditorFields;
+const axisVisualSchema=z.object(axisVisualFields).strict();
+const seriesVisualPatch=z.object({
+ column:index,color:colorSchema.optional(),fillColor:colorSchema.optional(),borderColor:colorSchema.optional(),
+ lineWidth:z.number().min(.5).max(8).optional(),lineStyle:z.number().int().min(0).max(4).optional(),
+ symbolKind:z.number().int().min(1).max(10).optional(),symbolSize:z.number().min(1).max(30).optional(),
+ symbolFill:z.enum(['solid','open']).optional(),symbolEdgeWidth:z.number().min(0).max(100).optional(),
+ barGap:z.number().min(0).max(100).optional(),boxWidth:z.number().min(1).max(100).optional(),
+ binWidth:z.number().positive().finite().optional(),opacity:z.number().min(0).max(1).optional(),visible:z.boolean().optional()
+}).strict();
+/** AI 只能提交视觉字段；数据映射、文字内容、坐标范围与科学含义不在白名单内。 */
+export const plotStylePatchSchema=z.object({
+ fontFamily:z.enum(fonts).optional(),fontSize:z.number().int().min(8).max(72).optional(),titleSize:z.number().int().min(8).max(80).optional(),
+ palette:z.enum(['classic','blue','warm']).optional(),lineStyle:z.enum(['solid','distinct']).optional(),lineWidth:z.number().min(.5).max(8).optional(),symbolSize:z.number().min(1).max(30).optional(),
+ pageFit:z.enum(['border','tight']).optional(),widthCm:z.number().min(4).max(30).optional(),heightCm:z.number().min(4).max(30).optional(),background:colorSchema.optional(),
+ showLegend:z.boolean().optional(),legendX:z.number().min(0).max(1).optional(),legendY:z.number().min(0).max(1).optional(),legendFrame:z.boolean().optional(),legendOrder:z.array(index).max(16).optional(),
+ titleStyle:textStyleSchema.optional(),xTitleStyle:textStyleSchema.optional(),yTitleStyle:textStyleSchema.optional(),legendStyle:textStyleSchema.optional(),
+ series:z.array(seriesVisualPatch).max(16).optional(),xAxis:axisVisualSchema.optional(),yAxis:axisVisualSchema.optional()
+}).strict();
+export const plotSelectionSchema=z.object({
+ sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).optional(),
+ xCol:index.optional(),yCols:z.array(index).min(1).max(16),intent:z.string().max(2000).optional()
+}).strict();
+export const plotPlanSchema=z.object({
+ kind:z.enum(chartIds),xCol:index.optional(),yCols:z.array(index).min(1).max(16),
+ reason:z.string().max(600).default(''),templateId:z.string().min(1).max(80).optional(),style:plotStylePatchSchema.optional()
+}).strict();
 const file=z.object({path:z.string(),fileName:z.string(),sha256:z.string(),byteLength:z.number()});
 const pixels=z.object({width:z.number().int().positive(),height:z.number().int().positive(),pixels:z.string().regex(/^[a-f0-9]{64}$/)});
 const imageMeta=z.object({specHash:z.string().regex(/^[a-f0-9]{64}$/),renderSpecHash:z.string().regex(/^[a-f0-9]{64}$/).optional(),renderId:z.string().min(1),tier:z.enum(['progress','quick','final']),width:z.number().int().positive(),height:z.number().int().positive(),pixels:z.string().regex(/^[a-f0-9]{64}$/)});
@@ -35,12 +62,22 @@ export const plotWorkflowSchema=z.object({
  stage:z.string(),error:z.string().optional(),operation:z.string().optional(),revision:z.number().int().default(0),
  raw:file,originData:file.optional(),sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).default(0),
  profile:z.object({sheets:z.array(z.string()),sheet:z.string(),headerRow:z.number().int().min(-1).max(100).optional(),rows:z.number(),columns:z.array(z.object({index,name:z.string(),type:z.enum(['number','category','date','empty']),count:z.number(),missing:z.number(),unique:z.number(),min:z.number().nullable(),max:z.number().nullable(),monotonic:z.boolean()})),sample:z.array(z.array(z.union([z.string(),z.number(),z.null()]))),warnings:z.array(z.string()),normalizedPath:z.string(),normalizedSha256:z.string().optional()} ).optional(),
- recommendations:z.array(z.object({kind:z.enum(chartIds),reason:z.string().max(600),xCol:index.optional(),yCols:z.array(index).min(1).max(16)})).default([]),
+ recommendations:z.array(plotPlanSchema).default([]),
+ selection:plotSelectionSchema.optional(),plan:plotPlanSchema.optional(),
+ exportSettings:z.object({dpi:z.union([z.literal(150),z.literal(300),z.literal(600)]),formats:z.array(z.enum(['png','svg','pdf','tiff','opju'])).min(1).max(5)}).optional(),
+ autoStyle:z.object({status:z.enum(['applied','failed','skipped']),reason:z.string().max(600).optional(),adjustments:z.record(z.string(),z.unknown()).optional(),at:z.string()}).optional(),
  spec:plotSpecSchema.optional(),renderedSpec:plotSpecSchema.optional(),savedSpec:plotSpecSchema.optional(),
  draft:artifacts.optional(),saved:artifacts.optional(),workingPreview:file.extend(imageMeta.shape).optional(),quickPreview:file.extend(imageMeta.shape).optional(),
  recommendationSource:z.enum(['ai','rules']).optional(),recommendationWarning:z.string().optional(),originSpec:plotSpecSchema.optional(),refinement:z.object({reason:z.string(),before:z.number(),after:z.number(),scope:z.string()}).optional(),pendingRefinement:z.object({originSpec:plotSpecSchema,baseOriginSha256:z.string(),refinement:z.object({reason:z.string(),before:z.number(),after:z.number(),scope:z.string()})}).optional(),savedAt:z.string().optional(),
  history:z.array(z.object({savedAt:z.string(),spec:plotSpecSchema,artifacts})).max(30).default([]),
 });
+
+export function validateSelection(input,profile){
+ const selection=plotSelectionSchema.parse(input),cols=profile.columns,numeric=i=>cols[i]?.type==='number'&&cols[i].count>0;
+ if(new Set(selection.yCols).size!==selection.yCols.length||!selection.yCols.every(numeric))throw Error('请选择不重复的数值列作为 Y');
+ if(selection.xCol!==undefined&&(!cols[selection.xCol]||selection.yCols.includes(selection.xCol)))throw Error('X 列必须与 Y 列不同');
+ return selection;
+}
 
 export function validatePlotSelection(spec,profile){
  spec=plotSpecSchema.parse(spec);
@@ -109,6 +146,20 @@ export function manualChartChoices(profile,recommendations=[]){
   return {kind:chart.id,xCol:x?.index,yCols,reason:chart.description+'；可手动调整数据列'};
  });
  const ranks=new Map(recommendations.map((c,i)=>[c.kind,i]));return choices.sort((a,b)=>(ranks.get(a.kind)??100)-(ranks.get(b.kind)??100));
+}
+
+/** 只允许在第一步已选的列内派生图型；不可用的图型直接不展示。 */
+export function selectionChartChoices(profile,recommendations,selection){
+ const parsed=validateSelection(selection,profile),allowed=new Set(parsed.yCols);
+ return manualChartChoices(profile,recommendations).map(choice=>{
+  const needsX=!['box','histogram'].includes(choice.kind),xCol=needsX?parsed.xCol:undefined;
+  if(needsX&&xCol===undefined)return null;
+  const picked=choice.yCols.filter(i=>allowed.has(i)&&i!==xCol);
+  const fallback=parsed.yCols.filter(i=>i!==xCol).slice(0,choice.kind==='histogram'?1:16);
+  const yCols=choice.kind==='histogram'?(picked.length?picked.slice(0,1):fallback):(picked.length?picked:fallback);
+  const next={...choice,xCol,yCols};
+  try{validatePlotSelection({kind:next.kind,xCol:next.xCol,yCols:next.yCols},profile);return next;}catch{return null;}
+ }).filter(Boolean);
 }
 
 export function recommendationPrompt(profile,intent=''){
