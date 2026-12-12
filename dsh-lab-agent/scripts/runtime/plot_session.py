@@ -3,7 +3,7 @@ import asyncio,contextlib,json,sys,hashlib,re,shutil,time
 from pathlib import Path
 sys.stdin.reconfigure(encoding='utf-8')
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from plot_job import render_origin,lt_quote,pixel_fingerprint,page_fit_command,stabilize_geometry,validate_imported_sheet
+from plot_job import preview_layer,render_origin,lt_quote,pixel_fingerprint,page_fit_command,stabilize_geometry,validate_imported_sheet
 from plot_editor import apply_editor,editor_readback,svg_scene,coordinate,series_commands,native_spec
 
 sessions={}
@@ -33,7 +33,17 @@ def series_geometry_preserved(old_spec,new_spec,changed):
   diff_keys={k for k in set(old_item)|set(new_item) if old_item.get(k)!=new_item.get(k)}
   if not diff_keys<=visual_only:return False
  return True
+class MissingPreview(Exception):
+ pass
+
 async def process(args):
+ try:
+  return await render_session(args)
+ except MissingPreview:
+  (Path(args['output'])/'figure.svg').unlink(missing_ok=True)
+  return await render_session(args)
+
+async def render_session(args):
  source=Path(args['path']).resolve();key=str(source)+':'+hashlib.sha256(source.read_bytes()).hexdigest();old=sessions.get(key);spec=args['spec'];out=Path(args['output']);out.mkdir(parents=True,exist_ok=True)
  if not old or structural(old['spec'])!=structural(spec):
   tier='preview' if args.get('tier')=='preview' else 'full'
@@ -51,9 +61,9 @@ async def process(args):
    by_col={item.get('column'):item for item in s.get('series',[])}
    return [(col,by_col.get(col,{}).get('label'),bool(by_col.get(col,{}).get('visible',True))) for col in s.get('yCols',[])]
   if series_legend_state(old['spec'])!=series_legend_state(spec):fast=False
- for key in changed.intersection(text_positions):
-  old_style=old['spec'].get(key,{})
-  if {k for k in set(old_style)|set(spec[key]) if old_style.get(k)!=spec[key].get(k)}-{'x','y'}:fast=False
+ for style_key in changed.intersection(text_positions):
+  old_style=old['spec'].get(style_key,{})
+  if {k for k in set(old_style)|set(spec[style_key]) if old_style.get(k)!=spec[style_key].get(k)}-{'x','y'}:fast=False
  multi=spec['layout']['mode']=='panels'
  pure_series_visual=fast and changed<=series_visual and series_geometry_preserved(old['spec'],spec,changed)
  in_place_preview=args.get('tier')=='preview' and fast and 'pageFit' not in changed
@@ -86,14 +96,14 @@ async def process(args):
    if fast:
     for a in ('x','y'):
      if 'legend'+a.upper() in changed:inner.append(f'legend.{a}={coordinate(a,spec["legend"+a.upper()],spec)};')
-    for key in changed.intersection(text_positions):
+    for style_key in changed.intersection(text_positions):
      for axis in ('x','y'):
-      if axis in spec[key]:inner.append(f'{text_positions[key]}.{axis}={coordinate(axis,spec[key][axis],spec)};')
+      if axis in spec[style_key]:inner.append(f'{text_positions[style_key]}.{axis}={coordinate(axis,spec[style_key][axis],spec)};')
    inner.append(f'legend.show={int(spec["showLegend"])}; draw -uwi;')
    cached_svg_path=Path(old['svg']['path']) if old.get('svg') and old['svg'].get('path') else None
    reuse_svg=pure_series_visual and cached_svg_path is not None and cached_svg_path.is_file() and old.get('scene') is not None
    export_cmds=f'expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(out)} filename:="quick" overwrite:=replace;'
-   if not reuse_svg:
+   if not reuse_svg and not args.get('pngOnly'):
     export_cmds+=f' expGraph -sw type:=svg path:={lt_quote(out)} filename:="figure" overwrite:=replace;'
    if in_place_preview:
     # Single bridge round trip: run mutations + export inside win -o without changing active window/folder.
@@ -104,7 +114,14 @@ async def process(args):
      parts.append(page_fit_command(spec))
     parts.append(f'win -o {graph} {{{export_cmds}}};')
     await call('origin_run_labtalk',script=' '.join(parts))
+   if not (out/'quick.png').is_file():
+    # A closed graph can silently ignore win -o. Retry once via cold bootstrap.
+    raise MissingPreview()
    old['spec']=spec
+   if args.get('pngOnly') or (not reuse_svg and not (out/'figure.svg').is_file()):
+    old['svg']=old['scene']=None
+    frame=await preview_layer(call,graph) if args.get('pngOnly') else None
+    return {'preview':artifact('quick.png'),'pixels':pixel_fingerprint(out/'quick.png'),'tier':'preview','previewLayer':frame}
    if reuse_svg:
     target_svg=out/'figure.svg'
     if cached_svg_path.resolve()!=target_svg.resolve():
@@ -121,8 +138,8 @@ async def process(args):
    await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; '+series_commands(spec,spec['yCols']))
   if fast:
    positions=' '.join(f'legend.{a}={coordinate(a,spec["legend"+a.upper()],spec)};' for a in ('x','y') if 'legend'+a.upper() in changed)
-   for key in changed.intersection(text_positions):
-    positions+=' '.join(f'{text_positions[key]}.{axis}={coordinate(axis,spec[key][axis],spec)};' for axis in ('x','y') if axis in spec[key])
+   for style_key in changed.intersection(text_positions):
+    positions+=' '.join(f'{text_positions[style_key]}.{axis}={coordinate(axis,spec[style_key][axis],spec)};' for axis in ('x','y') if axis in spec[style_key])
    if positions:await call('origin_run_labtalk',script=f'win -a {graph}; '+positions)
   await call('origin_run_labtalk',script=f'win -a {graph}; legend.show={int(spec["showLegend"])}; draw -uwi;')
   if 'pageFit' in changed and spec.get('pageFit')!='tight':
@@ -143,7 +160,8 @@ async def process(args):
   return {'preview':artifact('figure.png'),'pdf':artifact('figure.pdf'),'origin':artifact('figure.opju'),'svg':svg_art,'scene':scene,'canvas':old.get('canvas'),'readback':readback,'pixelVerification':{'probe':first,'final':final,'equal':first==final}}
  except Exception:
   sessions.pop(key,None)
-  await call('origin_delete_project_folder',path=old['folder'],recursive=True,confirm=True)
+  with contextlib.suppress(Exception):
+   await call('origin_delete_project_folder',path=old['folder'],recursive=True,confirm=True)
   raise
  finally:
   if folder is not None:

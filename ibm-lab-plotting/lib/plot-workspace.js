@@ -1,3 +1,4 @@
+import {alignPreview,legendDragOnly,legendPreview,legendScene} from './legend-preview.js';
 import {spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
@@ -124,7 +125,7 @@ export const plotWorkspaceMethods={
   this.plotConnectionCache=null;
   return {...result,launched:true,connected:false,originInstalled:true};
  },
- plotInvalidatePreview(id){const state=this.plotPreviews.get(id);if(state){state.token=randomUUID();state.pending=null;state.current=null;state.error=undefined;}},
+ plotInvalidatePreview(id){const state=this.plotPreviews.get(id);if(state){state.token=randomUUID();state.geometry=null;state.pending=null;state.current=null;state.error=undefined;}},
  async plotAutoLayout({projectId,id,spec,revision}){
   const row=await this.plotEntry(projectId,id);
   if(!row.workflow.draft&&!row.workflow.saved)throw Error('请先生成 Origin 初稿');
@@ -269,7 +270,7 @@ export const plotWorkspaceMethods={
    try{return JSON.parse(text);}catch{throw Error('AI 推荐格式无效，请重新推荐');}
   }finally{clearTimeout(timeout);signal.removeEventListener('abort',abort);await handle.dispose();}
  },
- async plotPreview({projectId,id,spec,clientId,requestSeq,wait=false}){
+ async plotPreview({projectId,id,spec,clientId,requestSeq,legendMove=false,wait=false}){
   const row=await this.plotEntry(projectId,id),w=row.workflow;
   if(!w.profile||!w.spec)throw Error('请先选择图样式并生成初版');
   if(w.pendingRefinement)throw Error('请先核对或放弃精修候选');
@@ -285,7 +286,7 @@ export const plotWorkspaceMethods={
   if(state.token!==token)return {queued:false,stale:true};
   const key=[projectId,id,sourceHash,specHash,spec.fontFamily,'900','quick-v2'].join(':'),cached=this.plotPreviewCache.get(key);
   if(cached){try{const data=await readFile(await this.plotSafePath(projectId,cached.path));if(data.length===cached.byteLength&&digest(data)===cached.sha256){if(state.token!==token)return {queued:false,stale:true};state.current={...cached,renderId:token};return {queued:false,cached:true,specHash,preview:state.current};}}catch{/* A missing cache is rebuilt. */}this.plotPreviewCache.delete(key);}
-  if(state.token!==token)return {queued:false,stale:true};state.pending={projectId,id,spec,specHash,token,profile:w.profile};
+  if(state.token!==token)return {queued:false,stale:true};state.pending={projectId,id,spec,specHash,legendMove,token,profile:w.profile};
   const start=()=>{if(!state.job){
    state.job=Promise.resolve().then(async()=>{
     while(state.pending&&!this.plotClosed&&!state.controller.signal.aborted){
@@ -310,12 +311,22 @@ export const plotWorkspaceMethods={
        if(current&&current.jobId!==event.jobId)return;
        this.plotProgressState?.set(work.id,event);
       });
-      const result=await this.ctx.get('ibmRuntime').plot(work.projectId,'render',{path:source,output,spec:work.spec,tier:'preview',...(dataOrigin?{dataOrigin:dataOrigin.path}:{})},{signal:state.controller.signal,onProgress:preview=>progress.preview(preview)});
+      const {draft,saved,renderedSpec,savedSpec}=current.workflow;
+      const baseline={...(draft||saved),spec:draft?renderedSpec:savedSpec};
+      let geometry=legendPreview(state.geometry,work.spec)||legendPreview(baseline,work.spec);
+      if(geometry){
+       try{
+        const svg=await readFile(await this.plotSafePath(work.projectId,geometry.svg.path));
+        if(digest(svg)!==geometry.svg.sha256)geometry=null;
+       }catch{geometry=null;}
+      }
+      const result=await this.ctx.get('ibmRuntime').plot(work.projectId,'render',{path:source,output,spec:work.spec,tier:'preview',pngOnly:!!geometry||legendDragOnly(work.legendMove,work.spec),...(dataOrigin?{dataOrigin:dataOrigin.path}:{})},{signal:state.controller.signal,onProgress:preview=>progress.preview(preview)});
       if(state.token!==work.token||state.controller.signal.aborted)continue;
       const path=await this.plotSafePath(work.projectId,join(output,'quick.png')),image=await readFile(path);
       if(image.length!==result.preview.byteLength||digest(image)!==result.preview.sha256||!image.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')))throw Error('Origin 快速预览校验失败');
-      const preview={...result.preview,path,...result.pixels,specHash:work.specHash,renderId,tier:'quick',...(result.svg?{svg:result.svg,scene:result.scene,canvas:result.canvas}:{})};
-      if((await this.get(work.id))?.workflow&&state.token===work.token){state.current=preview;progress.finish('快速预览已更新');this.plotProgressState.set(work.id,progress.snapshot());this.plotPreviewCache.set(cacheKey,preview);if(this.plotPreviewCache.size>20)this.plotPreviewCache.delete(this.plotPreviewCache.keys().next().value);}
+      const preview={...result.preview,path,...result.pixels,specHash:work.specHash,renderId,tier:'quick',...(result.svg?{svg:result.svg,scene:result.scene,canvas:result.canvas}:alignPreview(geometry,result.previewLayer)||legendScene(result.previewLayer,work.spec)||{})};
+      if(result.svg&&result.scene)state.geometry={svg:result.svg,scene:result.scene,canvas:result.canvas,spec:work.spec};
+      if((await this.get(work.id))?.workflow&&state.token===work.token){state.current=preview;progress.finish('快速预览已更新');this.plotProgressState.set(work.id,progress.snapshot());if(!preview.scene?.legendOnly)this.plotPreviewCache.set(cacheKey,preview);if(this.plotPreviewCache.size>20)this.plotPreviewCache.delete(this.plotPreviewCache.keys().next().value);}
      }catch(error){if(state.token===work.token&&!state.controller.signal.aborted){state.error=String(error.message||error).slice(0,300);state.progress?.fail(error);if(state.progress&&this.plotProgressState)this.plotProgressState.set(work.id,state.progress.snapshot());}}
      finally{release?.();}
     }
