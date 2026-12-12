@@ -40,27 +40,31 @@ async def process(args):
   initial=await render_origin({**args,'tier':tier,'_retain':True});session=initial.pop('_session');sessions[key]=session
   if old:await call('origin_delete_project_folder',path=old['folder'],recursive=True,confirm=True)
   return initial
- graph=old['graph'];folder=(await call('origin_list_project_folder'))['folder']['path']
- active=await call('origin_run_labtalk',script='type "IBM_ACTIVE=%H";',capture_log=True)
- window=next((x.split('=',1)[1] for x in active.get('message_log',{}).get('lines',[]) if x.startswith('IBM_ACTIVE=')),'')
+ graph=old['graph']
+ changed={k for k in spec if spec[k]!=old['spec'].get(k)}
+ text_positions={'titleStyle':'ibmTitle','xTitleStyle':'xb','yTitleStyle':'yl'}
+ series_visual={'lineWidth','series','palette','lineStyle','symbolSize'}
+ fast=changed <= {*series_visual,'showLegend','legendX','legendY','pageFit',*text_positions} and spec['layout']['mode']!='panels' and spec['kind']!='bar'
+ if fast and 'showLegend' in changed and spec.get('showLegend'):fast=False
+ if fast and 'series' in changed:
+  def series_legend_state(s):
+   by_col={item.get('column'):item for item in s.get('series',[])}
+   return [(col,by_col.get(col,{}).get('label'),bool(by_col.get(col,{}).get('visible',True))) for col in s.get('yCols',[])]
+  if series_legend_state(old['spec'])!=series_legend_state(spec):fast=False
+ for key in changed.intersection(text_positions):
+  old_style=old['spec'].get(key,{})
+  if {k for k in set(old_style)|set(spec[key]) if old_style.get(k)!=spec[key].get(k)}-{'x','y'}:fast=False
+ multi=spec['layout']['mode']=='panels'
+ pure_series_visual=fast and changed<=series_visual and series_geometry_preserved(old['spec'],spec,changed)
+ in_place_preview=args.get('tier')=='preview' and fast and 'pageFit' not in changed
+ folder=None;window=''
+ if not in_place_preview:
+  folder=(await call('origin_list_project_folder'))['folder']['path']
+  active=await call('origin_run_labtalk',script='type "IBM_ACTIVE=%H";',capture_log=True)
+  window=next((x.split('=',1)[1] for x in active.get('message_log',{}).get('lines',[]) if x.startswith('IBM_ACTIVE=')),'')
  try:
   # Remove app-owned labels before replay so deleted notes never survive.
   names=['ibmTitle']+[f'ibmNote{i}{suffix}' for i in range(len(old['spec'].get('annotations',[]))) for suffix in ('','A','B')]
-  changed={k for k in spec if spec[k]!=old['spec'].get(k)}
-  text_positions={'titleStyle':'ibmTitle','xTitleStyle':'xb','yTitleStyle':'yl'}
-  series_visual={'lineWidth','series','palette','lineStyle','symbolSize'}
-  fast=changed <= {*series_visual,'showLegend','legendX','legendY','pageFit',*text_positions} and spec['layout']['mode']!='panels' and spec['kind']!='bar'
-  if fast and 'showLegend' in changed and spec.get('showLegend'):fast=False
-  if fast and 'series' in changed:
-   def series_legend_state(s):
-    by_col={item.get('column'):item for item in s.get('series',[])}
-    return [(col,by_col.get(col,{}).get('label'),bool(by_col.get(col,{}).get('visible',True))) for col in s.get('yCols',[])]
-   if series_legend_state(old['spec'])!=series_legend_state(spec):fast=False
-  for key in changed.intersection(text_positions):
-   old_style=old['spec'].get(key,{})
-   if {k for k in set(old_style)|set(spec[key]) if old_style.get(k)!=spec[key].get(k)}-{'x','y'}:fast=False
-  multi=spec['layout']['mode']=='panels'
-  pure_series_visual=fast and changed<=series_visual and series_geometry_preserved(old['spec'],spec,changed)
   if not fast:
    for layer in range(len(spec['yCols']) if multi else 1):
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {layer+1}; '+''.join(f'label -r {n};' for n in names))
@@ -76,25 +80,30 @@ async def process(args):
   if args.get('tier')=='preview':
    # Fast preview path: combine LabTalk mutations + single PNG (and SVG only when geometry may change)
    # into one bridge round trip, skipping multi-pass geometry-check.png verification.
-   parts=[f'win -a {graph};']
+   inner=[]
    if fast and changed.intersection(series_visual):
-    parts.append('layer -s 1; '+series_commands(spec,spec['yCols']))
+    inner.append('layer -s 1; '+series_commands(spec,spec['yCols']))
    if fast:
     for a in ('x','y'):
-     if 'legend'+a.upper() in changed:parts.append(f'legend.{a}={coordinate(a,spec["legend"+a.upper()],spec)};')
+     if 'legend'+a.upper() in changed:inner.append(f'legend.{a}={coordinate(a,spec["legend"+a.upper()],spec)};')
     for key in changed.intersection(text_positions):
      for axis in ('x','y'):
-      if axis in spec[key]:parts.append(f'{text_positions[key]}.{axis}={coordinate(axis,spec[key][axis],spec)};')
-   parts.append(f'legend.show={int(spec["showLegend"])}; draw -uwi;')
-   if 'pageFit' in changed or not fast:
-    parts.append(page_fit_command(spec))
+      if axis in spec[key]:inner.append(f'{text_positions[key]}.{axis}={coordinate(axis,spec[key][axis],spec)};')
+   inner.append(f'legend.show={int(spec["showLegend"])}; draw -uwi;')
    cached_svg_path=Path(old['svg']['path']) if old.get('svg') and old['svg'].get('path') else None
    reuse_svg=pure_series_visual and cached_svg_path is not None and cached_svg_path.is_file() and old.get('scene') is not None
    export_cmds=f'expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(out)} filename:="quick" overwrite:=replace;'
    if not reuse_svg:
     export_cmds+=f' expGraph -sw type:=svg path:={lt_quote(out)} filename:="figure" overwrite:=replace;'
-   parts.append(f'win -o {graph} {{{export_cmds}}};')
-   await call('origin_run_labtalk',script=' '.join(parts))
+   if in_place_preview:
+    # Single bridge round trip: run mutations + export inside win -o without changing active window/folder.
+    await call('origin_run_labtalk',script=f'win -o {graph} {{'+' '.join(inner)+' '+export_cmds+'};')
+   else:
+    parts=[f'win -a {graph};',*inner]
+    if 'pageFit' in changed or not fast:
+     parts.append(page_fit_command(spec))
+    parts.append(f'win -o {graph} {{{export_cmds}}};')
+    await call('origin_run_labtalk',script=' '.join(parts))
    old['spec']=spec
    if reuse_svg:
     target_svg=out/'figure.svg'
@@ -137,7 +146,8 @@ async def process(args):
   await call('origin_delete_project_folder',path=old['folder'],recursive=True,confirm=True)
   raise
  finally:
-  await call('origin_set_project_folder',path=folder)
+  if folder is not None:
+   await call('origin_set_project_folder',path=folder)
   if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*',window):await call('origin_run_labtalk',script=f'win -a {window};')
 async def main():
  for line in sys.stdin:
