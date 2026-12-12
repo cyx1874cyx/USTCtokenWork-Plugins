@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { installHostStubs } from "./helpers/host-stubs.mjs";
@@ -149,11 +149,9 @@ test("迁移组件不再引用母包客户端内部文件", () => {
 	}
 });
 
-test("样式文件与母插件完全一致", () => {
-	assert.equal(
-		normalize(source("client/src/plotting.css.js")),
-		normalize(source("../dsh-lab-agent/client/src/plotting.css.js"))
-	);
+test("样式文件由子插件独立维护", () => {
+	assert.ok(source("client/src/plotting.css.js").length > 0);
+	assert.equal(existsSync(path("../dsh-lab-agent/client/src/plotting.css.js")), false);
 });
 
 test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，忽略已连通时的捆绑 Python 提示", async () => {
