@@ -30,8 +30,15 @@ test("模板目录包含课题组标准与期刊预设，默认使用课题组�
 	const group = plotTemplateById("ibm-standard");
 	assert.equal(group.specPatch.widthCm, 9);
 	assert.equal(group.specPatch.pageFit, "tight");
+	assert.equal(group.specPatch.fontSize, 32);
+	assert.equal(group.specPatch.titleSize, 36);
+	assert.equal(group.specPatch.xAxis.tickSize, 32);
+	assert.equal(group.specPatch.yAxis.tickSize, 32);
 	assert.equal(group.exportSettings.dpi, 600);
-	assert.equal(plotTemplateById("nature-single").specPatch.widthCm, 8.9);
+	const nature = plotTemplateById("nature-single");
+	assert.equal(nature.specPatch.widthCm, 8.9);
+	assert.equal(nature.specPatch.fontSize, 8);
+	assert.equal(nature.specPatch.xAxis.tickSize, 8);
 });
 
 test("样式补丁白名单拒绝坐标范围与数据字段", () => {
@@ -61,6 +68,25 @@ test("方案合成应用模板与 AI 样式，并从数据生成轴范围", () =
 	assert.equal(spec.xAxis.min, 0);
 	assert.equal(spec.xAxis.max, 10);
 	assert.equal(exportSettings.dpi, 600);
+});
+
+test("模板决定画布与字号，AI 样式不能覆盖", () => {
+	const { plan, template } = normalizePlan({
+		kind: "line_symbol",
+		xCol: 0,
+		yCols: [1],
+		templateId: "ibm-standard",
+		style: { fontSize: 8, titleSize: 9, widthCm: 20, heightCm: 15, pageFit: "border", xAxis: { tickSize: 10, color: "#333333" } }
+	}, profile, selection);
+	const { spec } = buildPlanSpec({ profile, plan, template, topic: "测试图" });
+	assert.equal(spec.widthCm, 9);
+	assert.equal(spec.heightCm, 8);
+	assert.equal(spec.fontSize, 32);
+	assert.equal(spec.titleSize, 36);
+	assert.equal(spec.pageFit, "tight");
+	assert.equal(spec.xAxis.tickSize, 32);
+	assert.equal(spec.xAxis.tickFont, "Arial");
+	assert.equal(spec.xAxis.color, "#333333");
 });
 
 test("方案归一化把列限制在第一步选择内，并跳过无效样式", () => {

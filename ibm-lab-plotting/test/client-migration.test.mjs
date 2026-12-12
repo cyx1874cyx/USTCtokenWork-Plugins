@@ -154,6 +154,15 @@ test("样式文件由子插件独立维护", () => {
 	assert.equal(existsSync(path("../dsh-lab-agent/client/src/plotting.css.js")), false);
 });
 
+test("模板选中态只作用于当前模板并显示已选徽标", async () => {
+	const { plottingCss } = await import("../client/src/plotting.css.js");
+	assert.ok(plottingCss.includes(".ib-plot-template[data-selected=true]"));
+	assert.doesNotMatch(plottingCss, /\.ib-plot-template\[data-selected\](?!=)/);
+	const text = source("client/src/components-plotting.js");
+	assert.match(text, /templateId===template\.id\?h\('em',null,selected\?\.templateId===template\.id\?'已选 · AI 推荐':'已选'\)/);
+	assert.match(text, /'aria-pressed':templateId===template\.id/);
+});
+
 test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，忽略已连通时的捆绑 Python 提示", async () => {
 	const { summarizeOriginDiagnostics } = await import("../client/src/plot-startup-diagnostics.js");
 	const healthy = summarizeOriginDiagnostics({ connected: true }, { status: "ready", origin: { product: "2025b" }, bridge: { state: "ready" }, issues: [], suggestions: [] });
