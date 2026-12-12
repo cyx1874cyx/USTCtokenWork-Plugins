@@ -24014,7 +24014,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
     await call("plot_workspace_select", { request: { projectId, id: row.id, xCol: selection.xCol, yCols: selection.yCols, intent } });
     await onRefresh();
     setStep(2);
-    await call("plot_workspace_recommend", { request: { projectId, id: row.id, xCol: selection.xCol, yCols: selection.yCols, intent } });
+    await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: profile?.sheet, headerRow: w.headerRow, xCol: selection.xCol, yCols: selection.yCols, intent } });
     await onRefresh();
   });
   const defaultSpec = (choice) => {

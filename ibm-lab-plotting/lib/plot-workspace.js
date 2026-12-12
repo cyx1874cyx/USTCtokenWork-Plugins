@@ -246,15 +246,20 @@ export const plotWorkspaceMethods={
    if(digest(await readFile(source))!==row.workflow.raw.sha256)throw Error('原始数据已在外部修改，请新建绘图导入修改后的数据');
    const requestedHeaderRow=headerRow??row.workflow.headerRow;
    const autoHeader=Boolean(initial&&headerRow===undefined&&requestedHeaderRow===0);
-   const profile=await runtime.plot(projectId,'inspect',{path:source,output:join(directory,'数据副本'),sheet,headerRow:requestedHeaderRow,autoHeader},{signal});
+   const resolvedSheet=sheet??row.workflow.profile?.sheet;
+   const profile=await runtime.plot(projectId,'inspect',{path:source,output:join(directory,'数据副本'),sheet:resolvedSheet,headerRow:requestedHeaderRow,autoHeader},{signal});
    const resolvedHeaderRow=Number.isInteger(profile.headerRow)?profile.headerRow:requestedHeaderRow;
    progress?.done('parse','数据表解析完成');
    let selection;
    if(xCol!==undefined||yCols!==undefined||row.workflow.selection){
     const candidate={sheet:profile.sheet,headerRow:resolvedHeaderRow,xCol:xCol??row.workflow.selection?.xCol,yCols:yCols??row.workflow.selection?.yCols??[],intent};
-    if(candidate.yCols.length)selection=validateSelection(candidate,profile);
+    try{
+     if(candidate.yCols.length)selection=validateSelection(candidate,profile);
+    }catch(error){
+     if(!inspectOnly||xCol!==undefined||yCols!==undefined)throw error;
+    }
    }
-   await this.plotStore(id,{profile,sheet:profile.sheet,headerRow:resolvedHeaderRow,originData:undefined,recommendations:[],recommendationWarning:undefined,...(selection?{selection}:{})});
+   await this.plotStore(id,{profile,sheet:profile.sheet,headerRow:resolvedHeaderRow,originData:undefined,recommendations:[],recommendationWarning:undefined,selection});
    if(inspectOnly||!eligibleCharts(profile).length){
     progress?.start('template','正在整理可选图型');progress?.done('template','数据预览已就绪');
     await this.plotStore(id,{status:'inspected',stage:eligibleCharts(profile).length?'数据预览已就绪，可手动选择图型或请求 AI 推荐':'请选择含数值数据的工作表和表头',recommendations:[]});return;
