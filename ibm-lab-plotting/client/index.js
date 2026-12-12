@@ -21309,8 +21309,30 @@ function originHitGeometry(source) {
   }
   return shapes;
 }
-function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change, disabled, panelEditing = true }) {
+function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change, disabled, panelEditing = true, previewBusy = false }) {
   const [shapes, setShapes] = (0, import_react13.useState)([]), drag = (0, import_react13.useRef)(null), [ghost, setGhost] = (0, import_react13.useState)(null), root = (0, import_react13.useRef)(null), [bounds2, setBounds] = (0, import_react13.useState)(null);
+  const floating = (0, import_react13.useRef)(null);
+  (0, import_react13.useLayoutEffect)(() => {
+    if (!previewBusy && floating.current) floating.current.hidden = true;
+  }, [previewBusy, url2]);
+  const moveLegend = (work, e) => {
+    const canvas = floating.current, node2 = root.current, image = node2.closest(".ib-plot-native-frame")?.querySelector("img");
+    if (!canvas || !image?.naturalWidth || !bounds2 || selected !== "legend") return false;
+    if (canvas.hidden) {
+      const box = image.getBoundingClientRect();
+      if (!box.width || !box.height) return false;
+      const x = Math.max(0, bounds2.x - bounds2.height * 0.65), y = Math.max(0, bounds2.y - 5e-3);
+      const w = Math.min(1 - x, bounds2.width + bounds2.x - x + 0.01), h2 = Math.min(1 - y, bounds2.height + 0.01);
+      if (!(w > 0 && h2 > 0)) return false;
+      canvas.width = Math.ceil(w * image.naturalWidth);
+      canvas.height = Math.ceil(h2 * image.naturalHeight);
+      canvas.getContext("2d").drawImage(image, -x * image.naturalWidth, -y * image.naturalHeight);
+      Object.assign(canvas.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h2 * 100 + "%" });
+      canvas.hidden = false;
+    }
+    canvas.style.transform = "translate(" + (e.clientX - work.clientX) + "px," + (e.clientY - work.clientY) + "px)";
+    return true;
+  };
   (0, import_react13.useLayoutEffect)(() => {
     const node2 = root.current;
     if (!node2) return;
@@ -21358,6 +21380,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
   };
   const begin = (e, kind, id, layer = 0) => {
     if (disabled) return;
+    if (floating.current) floating.current.hidden = true;
     e.preventDefault();
     e.stopPropagation();
     drag.current = { kind, id, layer, clientX: e.clientX, clientY: e.clientY };
@@ -21373,6 +21396,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
     const raw = move(e), point = { x: work.base?.x === void 0 ? raw.x : work.base.x + raw.x - work.start.x, y: work.base?.y === void 0 ? raw.y : work.base.y + raw.y - work.start.y };
     drag.current = null;
     if (Math.hypot(e.clientX - work.clientX, e.clientY - work.clientY) < 3) {
+      if (floating.current) floating.current.hidden = true;
       setGhost(null);
       return;
     }
@@ -21384,7 +21408,11 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
     } else if (work.kind === "x" || work.kind === "y" || work.kind === "title") {
       const key2 = work.kind === "title" ? "titleStyle" : work.kind + "TitleStyle";
       change({ [key2]: { ...spec[key2], x: rounded(point.x), y: rounded(point.y) } });
-    } else if (work.kind === "legend") change({ legendX: Math.max(0, Math.min(1, point.x)), legendY: Math.max(0, Math.min(1, point.y)) });
+    } else if (work.kind === "legend") {
+      const legendX = Math.max(0, Math.min(1, point.x)), legendY = Math.max(0, Math.min(1, point.y));
+      if (legendX === spec.legendX && legendY === spec.legendY) floating.current.hidden = true;
+      else change({ legendX, legendY });
+    }
   };
   const handle = (kind, id, x, y, label2, layer = 0) => {
     const frame = targetLayer(layer);
@@ -21408,6 +21436,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
       onPointerUp: finish,
       onPointerCancel: () => {
         drag.current = null;
+        if (floating.current) floating.current.hidden = true;
         setGhost(null);
       }
     }, label2);
@@ -21441,18 +21470,23 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
       }, ...dragKind ? { onPointerDown: (e) => begin(e, dragKind, key2.startsWith("note:") ? key2.slice(5) : key2, shape.layer), onPointerMove: (e) => {
         const work = drag.current;
         if (!work) return;
+        if (work.kind === "legend" && moveLegend(work, e)) return;
         const box = root.current.getBoundingClientRect();
         setGhost({ dx: (e.clientX - work.clientX) / box.width, dy: (e.clientY - work.clientY) / box.height });
       }, onPointerUp: finish, onPointerCancel: () => {
         drag.current = null;
+        if (floating.current) floating.current.hidden = true;
         setGhost(null);
       } } : {} };
-      const transform2 = `scale(${1 / view[2]} ${1 / view[3]}) translate(${-view[0]} ${-view[1]})`;
+      const offset = key2 === "legend" && scene.legendOffset;
+      const m = scene.mapping;
+      const transform2 = (m ? "translate(" + m.x + " " + m.y + ") scale(" + m.sx + " " + m.sy + ") " : "") + (offset ? "translate(" + offset.dx + " " + offset.dy + ") " : "") + `scale(${1 / view[2]} ${1 / view[3]}) translate(${-view[0]} ${-view[1]})`;
       const children = renderText(shape.children);
       return h("g", { key: index2, transform: transform2 }, h(shape.tag, { ...shape.attrs, fill: "transparent", stroke: "transparent", strokeWidth: 20, vectorEffect: "non-scaling-stroke", pointerEvents: disabled ? "none" : shape.tag === "text" ? "bounding-box" : "stroke", style: { cursor: disabled ? "not-allowed" : dragKind ? drag.current ? "grabbing" : "grab" : "pointer", userSelect: "none", touchAction: "none" }, ...events, "data-native-key": key2, "data-column": shape.plot !== void 0 ? column : void 0 }, ...children), selected === key2 && shape.tag !== "text" ? h(shape.tag, { ...shape.attrs, fill: "none", stroke: "#13A58B", strokeWidth: 4, opacity: 0.5, vectorEffect: "non-scaling-stroke", pointerEvents: "none" }) : null);
     })),
     bounds2 ? h("svg", { viewBox: "0 0 1 1", preserveAspectRatio: "none", className: "ib-plot-geometry-hits", style: { pointerEvents: "none" }, "aria-hidden": true }, h("rect", { ...bounds2, x: bounds2.x + (ghost?.dx || 0), y: bounds2.y + (ghost?.dy || 0), fill: "none", stroke: "#13A58B", strokeWidth: 2, vectorEffect: "non-scaling-stroke", "data-native-selection": selected })) : null,
     ...spec.annotations.flatMap((note) => [note.kind !== "text" ? handle("note", note.id, note.x, note.y, { arrow: "箭头起点", rectangle: "矩形起点", line: "直线起点" }[note.kind]) : null, note.kind !== "text" && selected === "note:" + note.id ? handle("note-end", note.id, note.x2 ?? note.x + 0.15, note.y2 ?? note.y + 0.15, "标注终点") : null]),
+    h("canvas", { ref: floating, hidden: true, "aria-hidden": true, style: { position: "absolute", pointerEvents: "none", opacity: 0.9, outline: "2px solid #13A58B" } }),
     multi && panelEditing ? h(PanelHandles, { spec, scene, change, onSelect, disabled }) : null
   );
 }
@@ -24059,7 +24093,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
           unlockPreview();
         }
       }).finally(() => clearTimeout(deadline));
-    }, 250);
+    }, request.legendMove ? 40 : 250);
     return () => clearTimeout(timer);
   }, [call, projectId, row.id, specText, specHash, w.pendingRefinement, w.status, retryPreview]);
   (0, import_react18.useEffect)(() => {
@@ -24099,6 +24133,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
   const change = (patch) => {
     if (disabled || same2({ ...specRef.current, ...patch }, specRef.current)) return;
     lockPreview();
+    previewRequest.current.legendMove = Object.keys(patch).every((k) => k === "legendX" || k === "legendY");
     setNativePixels(false);
     setHistory((old) => [...old, specRef.current].slice(-50));
     setFuture([]);
@@ -24192,7 +24227,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
           setQuickError("Origin 图片加载失败，请重试");
           unlockPreview();
         }
-      }, style: { width: "100%", height: "auto" } }), !nativePixels && !progress && !w.pendingRefinement && (quick?.scene || image?.scene)?.layers?.length ? h(NativeSceneOverlay, { url: artifact(projectId, quick ? quickRow : row, quick?.svg ? "quick-scene" : w.draft ? "draft-scene" : "scene"), scene: quick?.scene || image.scene, canvas: quick?.canvas || (!quick ? image.canvas : void 0), spec, selected, onSelect: layoutOnly ? () => {
+      }, style: { width: "100%", height: "auto" } }), !nativePixels && !progress && !w.pendingRefinement && (quick?.scene || image?.scene)?.layers?.length ? h(NativeSceneOverlay, { previewBusy, url: artifact(projectId, quick ? quickRow : row, quick?.svg ? "quick-scene" : w.draft ? "draft-scene" : "scene"), scene: quick?.scene || image.scene, canvas: quick?.canvas || (!quick ? image.canvas : void 0), spec, selected, onSelect: layoutOnly ? () => {
       } : setSelected, change, disabled, panelEditing: layoutOnly }) : null)) : h("p", { role: "status" }, "Origin 正在生成图片…"))),
       h(
         "aside",

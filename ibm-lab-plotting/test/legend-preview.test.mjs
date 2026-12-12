@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {legendPreview,alignPreview} from "../lib/legend-preview.js";
+
+const spec={kind:"column",showLegend:true,layout:{mode:"single"},legendX:.25,legendY:.5,series:[{column:1}]};
+const base={spec,svg:{path:"figure.svg"},scene:{layers:[{index:0,left:.125,top:.25,width:.5,height:.25}]}};
+
+test("legend drags track the original SVG and compensate for quick page fitting",()=>{
+ const first=legendPreview(base,{...spec,legendX:.5,legendY:.25});
+ assert.deepEqual(first.scene.legendOffset,{dx:.125,dy:-.0625});
+ const frame={index:0,left:.25,top:.125,width:.25,height:.5};
+ const aligned=alignPreview(first,frame);
+ assert.deepEqual(aligned.scene.mapping,{sx:.5,sy:2,x:.1875,y:-.375});
+ assert.deepEqual(aligned.scene.layers,[frame]);
+ assert.deepEqual(legendPreview(base,{...spec,legendX:.75}).scene.legendOffset,{dx:.25,dy:0});
+ assert.equal(base.scene.legendOffset,undefined);
+});
+test("never borrow geometry after other edits or from incompatible layouts",()=>{
+ for(const patch of [{showLegend:false},{series:[]},{widthCm:9},{layout:{mode:"panels"}},{kind:"bar"}])
+  assert.equal(legendPreview(base,{...spec,legendX:.75,...patch}),null);
+ assert.equal(legendPreview({...base,svg:null},spec),null);
+ assert.equal(legendPreview({...base,scene:{}},spec),null);
+});

@@ -273,6 +273,21 @@ async def validate_imported_sheet(call, source, sheet, chosen, native_columns=No
         await call('origin_read_worksheet', **sheet, columns=cols, max_rows=8)
 
 
+async def preview_layer(call,graph):
+    # Page fitting can move the axes between the saved SVG and the quick PNG.
+    # Read percentages in the graph's own context, restoring its unit immediately.
+    script=(f'win -o {graph} {{double ibmSavedUnit=layer.unit; layer.unit=1; '
+            'layer.left=; layer.top=; layer.width=; layer.height=; layer.unit=ibmSavedUnit;};')
+    log=await call('origin_run_labtalk',script=script,capture_log=True)
+    frame={}
+    for line in log.get('message_log',{}).get('lines',[]):
+        match=re.fullmatch(r'layer\.(left|top|width|height)=([-+.0-9eE]+)',line.strip(),re.I)
+        if match:
+            frame[match[1].lower()]=float(match[2])/100
+    if len(frame)==4 and frame['width']>0 and frame['height']>0:
+        return {'index':0,**frame}
+
+
 async def render_origin(args):
     import origin_mcp.server  # registers only the installed tool implementations
     from origin_mcp.tools._shared import mcp
@@ -424,13 +439,20 @@ async def render_origin(args):
             for index in range(len(spec['yCols']) if panel_mode else 1):
                 await position_editor(call,graph,spec,layer=index,panel_number=index if panel_mode else None)
             raster=output/'quick.png'
-            await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="quick" overwrite:=replace; expGraph -sw type:=svg path:={lt_quote(output)} filename:="figure" overwrite:=replace;}};')
+            commands=f'expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="quick" overwrite:=replace;'
+            if not args.get('pngOnly'):
+                commands+=f' expGraph -sw type:=svg path:={lt_quote(output)} filename:="figure" overwrite:=replace;'
+            await call('origin_run_labtalk',script=f'win -o {graph} {{'+commands+'};')
+            if not raster.is_file():
+                raise RuntimeError('Origin 未生成预览图片，请检查图窗后重试')
             data=raster.read_bytes()
             if len(data)<100 or not data.startswith(b'\x89PNG\r\n\x1a\n'):
                 raise RuntimeError('Origin 快速预览无效')
             svg_path=output/'figure.svg'
-            svg_data=svg_path.read_bytes() if svg_path.is_file() else b''
+            svg_data=svg_path.read_bytes() if not args.get('pngOnly') and svg_path.is_file() else b''
             extra={'svg':{'path':str(svg_path),'fileName':svg_path.name,'byteLength':len(svg_data),'sha256':hashlib.sha256(svg_data).hexdigest()},'scene':svg_scene(svg_path)} if len(svg_data)>=100 else {}
+            if args.get('pngOnly'):
+                extra['previewLayer']=await preview_layer(call,graph)
             if extra.get('scene') is not None:
                 extra['scene']['panelGeometry']=panel_geometry
             result={'preview':{'path':str(raster),'fileName':raster.name,'byteLength':len(data),'sha256':hashlib.sha256(data).hexdigest()},'pixels':pixel_fingerprint(raster),'tier':'preview','seriesCount':count,**extra}
