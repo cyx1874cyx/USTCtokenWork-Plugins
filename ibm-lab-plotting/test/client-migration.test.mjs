@@ -163,6 +163,19 @@ test("模板选中态只作用于当前模板并显示已选徽标", async () =>
 	assert.match(text, /'aria-pressed':templateId===template\.id/);
 });
 
+test("绘图向导只保留数据与图型两步，人工微调作为条目独立入口", () => {
+	const text = source("client/src/components-plotting.js");
+	assert.match(text, /\[\'数据预处理\',\'图型与模板\'\]/);
+	assert.doesNotMatch(text, /微调与保存/);
+	assert.doesNotMatch(text, /step===3/);
+	assert.match(text, /function PlotManualEditor/);
+	assert.match(text, /button\(w\?\.draft\|\|w\?\.saved\?'微调':'继续设置'/);
+	assert.match(text, /保存 Origin 工程/);
+	assert.match(text, /composing\.current/);
+	assert.match(text, /setPreviewId\(pending\.id\)/);
+	assert.match(text, /row\.workflow\.draft&&!row\.workflow\.saved\?button\('保存 Origin 工程'/);
+});
+
 test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，忽略已连通时的捆绑 Python 提示", async () => {
 	const { summarizeOriginDiagnostics } = await import("../client/src/plot-startup-diagnostics.js");
 	const healthy = summarizeOriginDiagnostics({ connected: true }, { status: "ready", origin: { product: "2025b" }, bridge: { state: "ready" }, issues: [], suggestions: [] });

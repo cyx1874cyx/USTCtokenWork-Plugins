@@ -20,9 +20,9 @@ export const PLOT_GUIDE_STAGES = Object.freeze({
 		id: "wizard",
 		badge: "新手指引 · 绘图向导",
 		steps: Object.freeze([
-			step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步完成一张图", "向导按「数据预处理 → 图型与模板 → 微调与保存」组织流程，已完成的步骤可以随时点回查看。", "bottom"),
+			step("wizard-steps", '[data-plot-guide="wizard-steps"]', "两步生成一张图", "向导按「数据预处理 → 图型与模板」组织流程；生成完成后自动回到条目，AI 会读图完善标题、坐标轴与图例，无需人工微调即可保存。", "bottom"),
 			step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "确认工作表与表头后，在这里选择需要绘制的 X 和 Y 数据列。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
-			step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成带样式的 Origin 初稿", "AI 会按所选模板生成带样式的 Origin 初稿，再由你微调。AI 只影响图型排序、模板与视觉样式，不会自动做平滑、拟合或统计检验。", "top"),
+			step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可用图稿", "AI 会按所选模板生成 Origin 初稿，并自动读图完善标题、刻度、图例与布局；完成后回到条目，可直接保存。需要时再从条目的「微调」进入画布调整。AI 不会做平滑、拟合或统计检验。", "top"),
 		]),
 	}),
 	canvas: Object.freeze({
