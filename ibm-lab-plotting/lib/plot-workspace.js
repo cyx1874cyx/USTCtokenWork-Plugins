@@ -291,24 +291,27 @@ export const plotWorkspaceMethods={
    for(let round=0;round<2;round++){
     const {blocks,visual}=await imageBlocks();
     const prompt=round===0?autoArrangePrompt({id,topic:row.topic,intent:w.selection?.intent,profile:w.profile,spec:current,visual,skill,reference}):autoArrangeFollowupPrompt({spec:current,visual});
-    let patch=null,failure;
+    let merged=null,failure;
     for(let attempt=0;attempt<2;attempt++){
      const start=handle.agent.session.snapshotEvents().length;
-     const content=attempt===0?[{type:'text',text:prompt},...blocks]:[{type:'text',text:`上一次回答格式无效（${failure}）。请只返回 JSON 对象 {"reason":"...","patch":{}}，patch 为完整嵌套对象；无需修改时 patch 为 {}。`}];
+     const content=attempt===0?[{type:'text',text:prompt},...blocks]:[{type:'text',text:`上一次补丁无效（${failure}）。请只返回 JSON 对象 {"reason":"...","patch":{}}；patch 为完整嵌套对象，禁止修改 kind/xCol/yCols、标注 id/kind/text，无需修改时 patch 为 {}。`}];
      handle.agent.followup(createUserMessage({content,source:{kind:'user'}}));
      const turnTimeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('AI 图稿完善超时，已保留当前图稿')),180000);});
      try{await Promise.race([handle.agent.whenIdle(),turnTimeout,stopped]);}finally{clearTimeout(timer);}
      const events=handle.agent.session.snapshotEvents().slice(start),end=events.filter(e=>e.type==='turn/end').at(-1);
      if(end?.data.reason.kind!=='completed')throw Error(end?.data.reason.error?.message||'AI 图稿完善失败');
      const text=events.filter(e=>e.type==='assistant/message').flatMap(e=>(e.data.message.content||[]).filter(c=>c.type==='text').map(c=>c.text)).join('\n').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
-     try{const result=JSON.parse(text);patch=result?.patch??result??{};if(typeof patch!=='object'||Array.isArray(patch))throw Error('patch 必须是对象');break;}
-     catch(error){failure=error.message;}
+     try{
+      const result=JSON.parse(text),patch=result?.patch??result??{};
+      if(typeof patch!=='object'||Array.isArray(patch))throw Error('patch 必须是对象');
+      if(!Object.keys(patch).length){merged={};break;}
+      const candidate=plotSpecSchema.parse({...current,...patch});
+      if(autoArrangeMappingKey(candidate)!==autoArrangeMappingKey(current))throw Error('不得修改数据映射、图型或标注文字');
+      merged=candidate;break;
+     }catch(error){failure=error.message;}
     }
-    if(patch===null)throw Error('AI 图稿完善未返回有效 JSON');
-    if(!Object.keys(patch).length)break;
-    const merged=plotSpecSchema.parse({...current,...patch});
-    if(autoArrangeMappingKey(merged)!==autoArrangeMappingKey(current))throw Error('AI 方案修改了数据映射、图型或标注文字，已拒绝');
-    if(JSON.stringify(merged)===JSON.stringify(current))break;
+    if(merged===null)throw Error('AI 图稿完善未返回有效补丁：'+(failure||'格式无效'));
+    if(!Object.keys(merged).length||JSON.stringify(merged)===JSON.stringify(current))break;
     const revision=(await this.get(id)).workflow.revision;
     await this.plotRender({projectId,id,spec:merged,revision});
     const job=this.plotJobs.get(id)?.job;if(job)await job;
