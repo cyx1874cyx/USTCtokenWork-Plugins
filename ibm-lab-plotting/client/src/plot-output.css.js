@@ -3,7 +3,7 @@ export const plotOutputCss=`
 .ib-plot-output-head-actions{display:flex;gap:8px;flex:none}
 .ib-plot-output-tabs{display:flex;gap:6px;padding:10px 22px;border-bottom:1px solid var(--ib-line);flex:none;flex-wrap:wrap}
 .ib-plot-output-tabs button{border:1px solid transparent;background:transparent;color:var(--ib-muted);padding:7px 12px;border-radius:7px;font:inherit;font-size:13px;cursor:pointer}
-.ib-plot-output-tabs button[data-active]{border-color:var(--ib-line);background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}
+.ib-plot-output-tabs button[data-active=true]{border-color:var(--ib-line);background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}
 .ib-plot-output>.ib-error{flex:none;margin:8px 20px;max-height:100px;overflow:auto}
 .ib-plot-output-body{flex:1;min-height:0;overflow:auto;padding:18px 22px;display:grid;gap:14px;align-content:start}
 .ib-plot-output-body h3{font-size:15px;margin:8px 0 0}

@@ -24,8 +24,8 @@ const GROUP_TEMPLATE=plotTemplateSchema.parse({
  specPatch:{
   widthCm:9,heightCm:8,fontFamily:'Arial',fontSize:32,titleSize:36,pageFit:'tight',
   palette:'classic',lineStyle:'distinct',lineWidth:3,
-  xAxis:{ticks:'in',lineWidth:3,grid:'none'},
-  yAxis:{ticks:'in',lineWidth:3,grid:'none'}
+  xAxis:{ticks:'in',lineWidth:3,grid:'none',tickSize:32,tickFont:'Arial'},
+  yAxis:{ticks:'in',lineWidth:3,grid:'none',tickSize:32,tickFont:'Arial'}
  },
  exportSettings:{dpi:600,formats:['png','pdf','opju']}
 });
@@ -38,7 +38,9 @@ const journalTemplate=preset=>plotTemplateSchema.parse({
  specPatch:{
   widthCm:preset.widthCm,heightCm:preset.heightCm,fontFamily:preset.fontFamily,
   fontSize:preset.fontSize,titleSize:preset.titleSize,
-  pageFit:preset.marginMm>0?'border':'tight'
+  pageFit:preset.marginMm>0?'border':'tight',
+  xAxis:{tickSize:preset.fontSize,tickFont:preset.fontFamily},
+  yAxis:{tickSize:preset.fontSize,tickFont:preset.fontFamily}
  },
  exportSettings:{dpi:preset.exportDpi,formats:[...preset.exportFormats]}
 });
