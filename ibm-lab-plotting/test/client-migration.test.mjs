@@ -159,7 +159,7 @@ test("模板选中态只作用于当前模板并显示已选徽标", async () =>
 	assert.ok(plottingCss.includes(".ib-plot-template[data-selected=true]"));
 	assert.doesNotMatch(plottingCss, /\.ib-plot-template\[data-selected\](?!=)/);
 	const text = source("client/src/components-plotting.js");
-	assert.match(text, /templateId===template\.id\?h\('em',null,'已选'\)/);
+	assert.match(text, /templateId===template\.id\?h\('em',null,selected\?\.templateId===template\.id\?'已选 · AI 推荐':'已选'\)/);
 	assert.match(text, /'aria-pressed':templateId===template\.id/);
 });
 
