@@ -23,6 +23,17 @@ test("客户端 descriptors 将绘图诊断与进度视为 request RPC", () => {
 	assert.match(descriptors, /"plot_workspace_progress"/);
 });
 
+test("母包转发三步流程的 select/compose RPC", () => {
+	const remote = source("lib/remote.js");
+	assert.match(remote, /async plot_workspace_select\(request\)\s*\{\s*return cleanJson\(await this\.require\('labPlotRecords'\)\.plotSelect\(request\)\);\s*\}/);
+	assert.match(remote, /async plot_workspace_compose\(request\)\s*\{\s*return cleanJson\(await this\.require\('labPlotRecords'\)\.plotCompose\(request\)\);\s*\}/);
+	assert.match(remote, /markRemote\(LabRemoteService\.prototype, "plot_workspace_select"\)/);
+	assert.match(remote, /markRemote\(LabRemoteService\.prototype, "plot_workspace_compose"\)/);
+	const descriptors = source("client/src/descriptors.js");
+	assert.match(descriptors, /"plot_workspace_select"/);
+	assert.match(descriptors, /"plot_workspace_compose"/);
+});
+
 test("绘图页不再回落 CharacterizationPanel，插件缺失时显示明确状态", () => {
 	const project = source("client/src/components-project.js");
 	assert.match(project, /const plottingPanel = useSyncExternalStore\(subscribeProjectPanels, \(\) => projectPanelFor\("plotting"\)\)/);

@@ -26,6 +26,9 @@ export const plotSpecSchema=z.object({
  palette:z.enum(['classic','blue','warm']).default('classic'),lineStyle:z.enum(['solid','distinct']).default('distinct'),
  xAxis:limits.default({scale:'linear'}),yAxis:limits.default({scale:'linear'}),
 }).strict();
+const selectionSchema=z.object({sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).optional(),xCol:index.optional(),yCols:z.array(index).min(1).max(16),intent:z.string().max(2000).optional()}).strict();
+const planSchema=z.object({kind:z.enum(chartIds),xCol:index.optional(),yCols:z.array(index).min(1).max(16),reason:z.string().max(600).optional(),templateId:z.string().min(1).max(80).optional(),style:z.record(z.string(),z.unknown()).optional()}).passthrough();
+const exportSettingsSchema=z.object({dpi:z.union([z.literal(150),z.literal(300),z.literal(600)]),formats:z.array(z.enum(['png','svg','pdf','tiff','opju'])).min(1).max(5)}).strict();
 const file=z.object({path:z.string(),fileName:z.string(),sha256:z.string(),byteLength:z.number()});
 const pixels=z.object({width:z.number().int().positive(),height:z.number().int().positive(),pixels:z.string().regex(/^[a-f0-9]{64}$/)});
 const imageMeta=z.object({specHash:z.string().regex(/^[a-f0-9]{64}$/),renderSpecHash:z.string().regex(/^[a-f0-9]{64}$/).optional(),renderId:z.string().min(1),tier:z.enum(['progress','quick','final']),width:z.number().int().positive(),height:z.number().int().positive(),pixels:z.string().regex(/^[a-f0-9]{64}$/)});
@@ -35,7 +38,8 @@ export const plotWorkflowSchema=z.object({
  stage:z.string(),error:z.string().optional(),operation:z.string().optional(),revision:z.number().int().default(0),
  raw:file,originData:file.optional(),sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).default(0),
  profile:z.object({sheets:z.array(z.string()),sheet:z.string(),headerRow:z.number().int().min(-1).max(100).optional(),rows:z.number(),columns:z.array(z.object({index,name:z.string(),type:z.enum(['number','category','date','empty']),count:z.number(),missing:z.number(),unique:z.number(),min:z.number().nullable(),max:z.number().nullable(),monotonic:z.boolean()})),sample:z.array(z.array(z.union([z.string(),z.number(),z.null()]))),warnings:z.array(z.string()),normalizedPath:z.string(),normalizedSha256:z.string().optional()} ).optional(),
- recommendations:z.array(z.object({kind:z.enum(chartIds),reason:z.string().max(600),xCol:index.optional(),yCols:z.array(index).min(1).max(16)})).default([]),
+ recommendations:z.array(planSchema).default([]),selection:selectionSchema.optional(),plan:planSchema.optional(),exportSettings:exportSettingsSchema.optional(),
+ autoStyle:z.object({status:z.enum(['applied','failed','skipped']),reason:z.string().max(600).optional(),adjustments:z.record(z.string(),z.unknown()).optional(),at:z.string()}).passthrough().optional(),
  spec:plotSpecSchema.optional(),renderedSpec:plotSpecSchema.optional(),savedSpec:plotSpecSchema.optional(),
  draft:artifacts.optional(),saved:artifacts.optional(),workingPreview:file.extend(imageMeta.shape).optional(),quickPreview:file.extend(imageMeta.shape).optional(),
  recommendationSource:z.enum(['ai','rules']).optional(),recommendationWarning:z.string().optional(),originSpec:plotSpecSchema.optional(),refinement:z.object({reason:z.string(),before:z.number(),after:z.number(),scope:z.string()}).optional(),pendingRefinement:z.object({originSpec:plotSpecSchema,baseOriginSha256:z.string(),refinement:z.object({reason:z.string(),before:z.number(),after:z.number(),scope:z.string()})}).optional(),savedAt:z.string().optional(),
