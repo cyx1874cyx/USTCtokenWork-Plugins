@@ -410,13 +410,16 @@ async def render_origin(args):
                 expression = (f'10^(log(layer.{axis}.from)+{fraction}*(log(layer.{axis}.to)-log(layer.{axis}.from)))'
                               if native[axis+'Axis']['scale'] == 'log10' else f'layer.{axis}.from+{fraction}*(layer.{axis}.to-layer.{axis}.from)')
                 script += f'legend.{axis}={expression}; '
-        if args.get('tier')!='preview' and not fixed_layout:
+        if not fixed_layout:
             script += 'pfit2l margin:=tight; layer.unit=; layer.width=; layer.height=; layer.fixed=; xb.fsize=; yl.fsize=; layer.x.label.pt=; layer.y.label.pt=;'
         readback = await call('origin_run_labtalk', script=script, capture_log=True)
         panel_geometry=await add_panels(call,graph,sheet,spec,column_names=column_names) if panel_mode else []
         if not panel_mode:
             await apply_editor(call,graph,spec,initial_columns,settle=not fixed_layout,column_names=column_names)
         await call('origin_set_column_labels',**sheet,labels=native_names,label_type='L')
+        # Settle the same layer scale before either export. A quick graph can later be saved in place.
+        if not panel_mode and not fixed_layout:
+            await call('origin_run_labtalk',script=f'win -a {graph}; doc -uw; pfit2l margin:=tight go:=1; doc -uw; pfit2l margin:=tight go:=1;')
         if args.get('tier')=='preview':
             # A quick raster is an editable-design aid, not a final export.
             # Measure native hit regions after the PNG export
@@ -460,8 +463,6 @@ async def render_origin(args):
             readback=await editor_readback(call,graph,spec)
         else:
             readback=None
-        if not panel_mode and not fixed_layout:
-            await call('origin_run_labtalk',script=f'win -a {graph}; doc -uw; pfit2l margin:=tight go:=1; doc -uw; pfit2l margin:=tight go:=1;')
         # Native export settles rich-text metrics (including the output DPI).
         # Reapply centres after that first layout, then fit and publish exports.
         if not fixed_layout:
@@ -549,7 +550,7 @@ async def render_origin(args):
                 raise RuntimeError('Origin 未输出有效的 PDF')
             result[slot] = {'path': str(path), 'fileName': path.name, 'byteLength': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
         if args.get('_retain'):
-            result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'panelGeometry':panel_geometry,'canvas':result.get('canvas'),'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
+            result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'panelGeometry':panel_geometry,'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
         return result
     finally:
         # Only the folder created by this invocation is owned by the workbench.

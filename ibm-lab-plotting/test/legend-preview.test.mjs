@@ -63,3 +63,15 @@ test("series picking accounts for compositing and ignores invisible lines",()=>{
  assert.equal(seriesAtPixel([255,255,255,255],chart,0),undefined);
  assert.equal(seriesAtPixel([0,0,0,255],{...chart,series:[{column:1,opacity:0}]},0),undefined);
 });
+
+test("refresh retains only the matching quick image while invalidating in-flight work",async()=>{
+ const {plotWorkspaceMethods}=await import("../lib/plot-workspace.js");
+ const state={token:"old",pending:{},current:{specHash:"edited"}};
+ const service={...plotWorkspaceMethods,plotPreviews:new Map([["plot",state]])};
+ service.plotInvalidatePreview("plot","edited");
+ assert.notEqual(state.token,"old");
+ assert.equal(state.pending,null);
+ assert.equal(state.current.specHash,"edited");
+ service.plotInvalidatePreview("plot","other");
+ assert.equal(state.current,null);
+});

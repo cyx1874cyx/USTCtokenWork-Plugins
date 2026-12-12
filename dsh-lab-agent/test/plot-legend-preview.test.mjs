@@ -52,6 +52,21 @@ async def run(root):
  write_png=False
  assert (await ps.process(args))['rebuilt']
  assert calls.count('cold')==1
+ # Saving a preview-only session has no prior canvas to inherit.
+ seed()
+ ps.sessions[key]['importValidated']=True
+ async def noop(*a,**kw):return {}
+ ps.stabilize_geometry=ps.editor_readback=noop
+ ps.text_boxes=lambda *a:{'status':'clear'}
+ async def full(tool,**kw):
+  if tool=='origin_list_project_folder':return {'folder':{'path':'Owned'}}
+  return await fake(tool,**kw)
+ ps.call=full
+ for name in ('figure.png','figure.pdf','figure.opju'):(root/name).write_bytes(b'file')
+ saved=await ps.process({**args,'tier':'full'})
+ assert saved['canvas']==dict(left=.1,top=.2,width=.5,height=.6)
+ ps.native_scene=noop
+ assert 'canvas' not in await ps.process({**args,'tier':'full'})
 with tempfile.TemporaryDirectory() as root:
  asyncio.run(run(Path(root)))
 `;

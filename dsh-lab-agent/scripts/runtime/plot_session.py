@@ -127,7 +127,11 @@ async def render_session(args):
   first=pixel_fingerprint(out/'figure.png');final=pixel_fingerprint(out/'final-check.png')
   if first!=final:raise RuntimeError('Origin 增量导出发生布局变化，请重试')
   scene=await native_scene(call,graph,spec,old.get('panelGeometry'),out/'figure.png')
-  return {'preview':artifact('figure.png'),'pdf':artifact('figure.pdf'),'origin':artifact('figure.opju'),'scene':scene,'canvas':old.get('canvas'),'readback':readback,'pixelVerification':{'probe':first,'final':final,'equal':first==final}}
+  result={'preview':artifact('figure.png'),'pdf':artifact('figure.pdf'),'origin':artifact('figure.opju'),'scene':scene,'readback':readback,'pixelVerification':{'probe':first,'final':final,'equal':first==final}}
+  # A preview session has no cached canvas. Only publish measured final geometry.
+  if not multi and scene.get('layers'):
+   result['canvas']={k:scene['layers'][0][k] for k in ('left','top','width','height')}
+  return result
  except Exception:
   sessions.pop(key,None)
   with contextlib.suppress(Exception):
