@@ -6,7 +6,6 @@ layer-axis-obj/, layer-axis-label-obj/, layer-obj/ and draw-cmd/.
 import math
 import re
 import copy
-import xml.etree.ElementTree as ET
 
 
 TITLE_X=.5
@@ -353,23 +352,56 @@ async def add_panels(call,graph,sheet,spec,column_names=None):
     await call('origin_run_labtalk',script=f'win -a {graph}; doc -uw; pfit2l margin:=tight go:=1; doc -uw;')
     return geometry
 
-
-def svg_scene(path):
-    root=ET.parse(path).getroot();namespace='{http://www.originlab.com/namespaces/olab}'
-    view=[float(n) for n in re.split(r'[, ]+',root.attrib['viewBox']) if n]
-    objects={};frames={}
-    for element in root.iter():
-        scope=element.get(namespace+'scope','');match=re.match(r'Layer(\d+)\.(Plot(\d+)|Axis(\d+))',scope)
-        if not match:
-            continue
-        layer=int(match[1]);key=f'series:{layer}:{match[3]}' if match[3] is not None else f'axis:{layer}:{match[4]}'
-        objects.setdefault(key,{'key':key,'layer':layer,'scope':scope})
-        if '.SubAxis0.Line' in scope and element.tag.endswith('polyline'):
-            values=[float(n) for n in re.split(r'[, ]+',element.get('points','')) if n]
-            if len(values)>=4:
-                points=list(zip(values[::2],values[1::2]));frames.setdefault(layer,[]).extend(points)
-    bounds=[]
-    for layer,points in sorted(frames.items()):
-        xs,ys=zip(*points)
-        bounds.append({'index':layer,'left':min(xs)/view[2],'top':min(ys)/view[3],'width':(max(xs)-min(xs))/view[2],'height':(max(ys)-min(ys))/view[3]})
-    return {'viewBox':view,'layers':bounds,'objects':list(objects.values())}
+async def native_scene(call,graph,spec,panel_geometry=None):
+    # Measure layers after export. Object coordinates use axis units, while the
+    # layer itself is measured as percentages of the current Origin page.
+    layers=[]
+    multi=spec['layout']['mode']=='panels'
+    native=native_spec(spec)
+    for index in range(len(spec['yCols']) if multi else 1):
+        names={}
+        if spec.get('showLegend'):names['legend']='legend'
+        if native.get('xLabel'):names['xb']='axis-title:y' if spec['kind']=='bar' else 'axis-title:x'
+        if native.get('yLabel'):names['yl']='axis-title:x' if spec['kind']=='bar' else 'axis-title:y'
+        if index==0:
+            if spec.get('titleText'):names['ibmTitle']='title'
+            for i,note in enumerate(spec.get('annotations',[])):
+                if note['kind']=='text' and note['text'].strip():names[f'ibmNote{i}']='note:'+note['id']
+        props=['layer.x.from','layer.x.to','layer.y.from','layer.y.to']
+        props.extend(f'{name}.{field}' for name in names for field in ('x','y','dx','dy'))
+        script=(f'win -o {graph} {{layer -s {index+1}; double ibmSavedUnit=layer.unit; layer.unit=1; '
+                'layer.left=; layer.top=; layer.width=; layer.height=; layer.unit=ibmSavedUnit; '
+                + ' '.join(prop+'=;' for prop in props)+'};')
+        log=await call('origin_run_labtalk',script=script,capture_log=True)
+        values={}
+        for line in log.get('message_log',{}).get('lines',[]):
+            key,_,value=line.partition('=')
+            try:number=float(value)
+            except ValueError:continue
+            if math.isfinite(number):values[key.strip().lower()]=number
+        frame={k:values['layer.'+k]/100 for k in ('left','top','width','height') if 'layer.'+k in values}
+        if len(frame)!=4 or min(frame['width'],frame['height'])<=0:continue
+        frame.update(index=index,boxes={})
+        for name,key in names.items():
+            coords=[]
+            for axis in ('x','y'):
+                try:
+                    lo,hi=(values[f'layer.{axis}.{suffix}'] for suffix in ('from','to'))
+                    pos=values[name.lower()+'.'+axis]
+                    size=abs(values[name.lower()+'.d'+axis])
+                    if native[axis+'Axis']['scale']=='log10':
+                        span=math.log(hi/lo)
+                        center=math.log(pos/lo)/span
+                        extent=abs(math.log((pos+size/2)/max(lo,pos-size/2))/span)
+                    else:
+                        center=(pos-lo)/(hi-lo)
+                        extent=abs(size/(hi-lo))
+                    if not (-3<center<4 and 0<extent<6):break
+                    coords.append((center,extent))
+                except (KeyError,ValueError,ZeroDivisionError):break
+            if len(coords)!=2:continue
+            if spec['kind']=='bar':coords.reverse()
+            (x,w),(y,h)=coords
+            frame['boxes'][key]={'x':x,'y':1-y,'width':w,'height':h}
+        layers.append(frame)
+    return {'layers':layers,'panelGeometry':panel_geometry or [],'native':True}

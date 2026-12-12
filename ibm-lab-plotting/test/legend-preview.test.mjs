@@ -1,41 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {legendPreview,alignPreview,legendDragOnly,legendScene} from "../lib/legend-preview.js";
+import {installHostStubs} from "./helpers/host-stubs.mjs";
+installHostStubs();
+const {originHitGeometry,seriesAtPixel}=await import("../client/src/plot-native-scene.js");
 
-const spec={kind:"column",showLegend:true,layout:{mode:"single"},legendX:.25,legendY:.5,series:[{column:1}]};
-const base={spec,svg:{path:"figure.svg"},scene:{layers:[{index:0,left:.125,top:.25,width:.5,height:.25}]}};
+const spec={kind:"column",showLegend:true,layout:{mode:"single"},legendX:.25,legendY:.5,series:[{column:1}],yCols:[1,2]};
+const frame={index:0,left:.125,top:.25,width:.5,height:.25};
+const targets=(patch={},layer=frame)=>originHitGeometry({layers:[layer]},{...spec,...patch});
+const legend=(...args)=>targets(...args).find(t=>t.key==="legend");
 
-test("legend drags track the original SVG and compensate for quick page fitting",()=>{
- const first=legendPreview(base,{...spec,legendX:.5,legendY:.25});
- assert.deepEqual(first.scene.legendOffset,{dx:.125,dy:-.0625});
- const frame={index:0,left:.25,top:.125,width:.25,height:.5};
- const aligned=alignPreview(first,frame);
- assert.deepEqual(aligned.scene.mapping,{sx:.5,sy:2,x:.1875,y:-.375});
- assert.deepEqual(aligned.scene.layers,[frame]);
- assert.deepEqual(legendPreview(base,{...spec,legendX:.75}).scene.legendOffset,{dx:.25,dy:0});
- assert.equal(base.scene.legendOffset,undefined);
+test("legend drags track current page fit without reading an SVG",()=>{
+ const first=legend({legendX:.5,legendY:.25});
+ assert.equal(first.x+first.width/2,.375);
+ const moved=legend({legendX:.75},{...frame,left:.25,width:.25});
+ assert.equal(moved.x+moved.width/2,.4375);
+ assert.equal(legend().x+legend().width/2,.25);
 });
-test("never borrow geometry after other edits or from incompatible layouts",()=>{
- for(const patch of [{showLegend:false},{series:[]},{widthCm:9},{layout:{mode:"panels"}},{kind:"bar"}])
-  assert.equal(legendPreview(base,{...spec,legendX:.75,...patch}),null);
- assert.equal(legendPreview({...base,svg:null},spec),null);
- assert.equal(legendPreview({...base,scene:{}},spec),null);
+test("hidden legends and invalid layers have no stale hit targets",()=>{
+ assert.equal(legend({showLegend:false}),undefined);
+ assert.equal(legend({}, {...frame,width:0}),undefined);
+ assert.deepEqual(originHitGeometry(null,spec),[]);
 });
-
-test("restored draft with different margins reuses geometry only on legend moves",()=>{
- const draft={...base,spec:{...spec,pageFit:"border"}};
- const restored={...spec,pageFit:"tight"};
- assert.equal(legendPreview(draft,restored),null);
- assert.ok(legendPreview(draft,{...restored,legendX:.45}));
- assert.equal(legendPreview(draft,{...restored,legendX:.45,xCol:3}),null);
+test("restored drafts can use archived layer frames and native measurements override estimates",()=>{
+ const measured={...frame,boxes:{legend:{x:.5,y:.5,width:.25,height:.125}}};
+ const hit=legend({pageFit:"tight"},measured);
+ assert.equal(hit.width,.125);
+ assert.equal(hit.x,.3125);
+ assert.equal(legend({pageFit:"border"}).width,.2);
 });
-
-test("unsynced local drags use the measured legend without stale SVG targets",()=>{
- assert.ok(legendDragOnly(true,spec));
- assert.equal(legendDragOnly(false,spec),false);
- assert.equal(legendDragOnly(true,{...spec,kind:"bar"}),false);
- assert.equal(legendDragOnly(true,{...spec,layout:{mode:"panels"}}),false);
- const result=legendScene({...base.scene.layers[0],legendWidth:.25,legendHeight:.125},spec);
- assert.deepEqual(result.scene.legendBox,{x:.125,y:.3125,width:.25,height:.125});
- assert.equal(result.svg,undefined);
+test("native labels and annotations remain draggable across layers",()=>{
+ const notes=[{id:"a",kind:"text",text:"A",x:.4,y:.5}];
+ const hits=targets({kind:"bar",xLabel:"x",yLabel:"y",titleText:"t",annotations:notes});
+ for(const key of ["title","note:a","legend","axis-title:x","axis-title:y"])assert.ok(hits.some(t=>t.key===key&&t.kind));
+ assert.equal(legend({layout:{mode:"panels"}},{...frame,index:1}).layer,1);
+});
+test("series picking uses visible pixels and panel identity",()=>{
+ assert.equal(seriesAtPixel([0,0,255,255],spec,0),2);
+ assert.equal(seriesAtPixel([0,0,255,255],{...spec,layout:{mode:"panels"}},0),undefined);
+ assert.equal(seriesAtPixel([0,0,0,255],{...spec,series:[{column:1,visible:false}]},0),undefined);
 });

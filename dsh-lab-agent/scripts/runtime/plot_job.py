@@ -14,7 +14,7 @@ import sys
 import uuid
 import zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from plot_editor import apply_editor,add_panels,svg_scene,position_editor,editor_readback,native_spec,physical_graph_info
+from plot_editor import apply_editor,add_panels,native_scene,position_editor,editor_readback,native_spec,physical_graph_info
 from plot_collision import text_boxes,page_text_bounds
 
 # Embedded Windows Python otherwise writes JSON in the local ANSI code page.
@@ -225,7 +225,7 @@ def page_fit_command(spec):
 
 
 async def stabilize_geometry(call,graph,output,raster,width,tight=False):
-    """Bracket SVG export with identical raster renders before publishing hits."""
+    """Verify repeatable raster output and check tight page bounds on the final PDF."""
     check=output/'geometry-check.png'
     for attempt in range(3):
         commands=[]
@@ -234,14 +234,15 @@ async def stabilize_geometry(call,graph,output,raster,width,tight=False):
             # those metrics, with a small safety rim on bounded retries.
             fit='pfit2l margin:=tight go:=1;' if attempt==0 else f'pfit2l margin:=border borderwid:={attempt} go:=1;'
             commands.extend([fit,f'expGraph -sw tr1.width:={width} tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="{raster.stem}" overwrite:=replace;'])
-        commands.extend([f'expGraph -sw type:=svg path:={lt_quote(output)} filename:="figure" overwrite:=replace;',f'expGraph -sw tr1.width:={width} tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="geometry-check" overwrite:=replace;'])
+            commands.append(f'expGraph -sw type:=pdf path:={lt_quote(output)} filename:="figure" overwrite:=replace;')
+        commands.extend([f'expGraph -sw tr1.width:={width} tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="geometry-check" overwrite:=replace;'])
         # Commands remain sequential inside Origin. Separate files preserve
         # both raster snapshots while avoiding a bridge round trip per export.
         await call('origin_run_labtalk',script=f'win -o {graph} {{'+''.join(commands)+'};')
         before=pixel_fingerprint(raster)
         after=pixel_fingerprint(check)
         shutil.copyfile(check,raster)
-        bounds=page_text_bounds(output/'figure.svg') if tight else None
+        bounds=page_text_bounds(output/'figure.pdf') if tight else None
         if before==after and (not tight or bounds['status']=='clear'):return bounds
     raise RuntimeError('Tight 页面仍有文字越界、无法验证的文字边界或不稳定布局；已保留上次有效图片，请调整文字后重试')
 
@@ -271,31 +272,6 @@ async def validate_imported_sheet(call, source, sheet, chosen, native_columns=No
             raise RuntimeError('Origin 导入改变了缺失值数量，请核对类别代码（如 NA）或数据格式')
     if read_sample:
         await call('origin_read_worksheet', **sheet, columns=cols, max_rows=8)
-
-
-async def preview_layer(call,graph):
-    # Page fitting can move the axes between the saved SVG and the quick PNG.
-    # Read percentages in the graph's own context, restoring its unit immediately.
-    script=(f'win -o {graph} {{double ibmSavedUnit=layer.unit; layer.unit=1; '
-            'layer.left=; layer.top=; layer.width=; layer.height=; layer.unit=ibmSavedUnit; '
-            'layer.x.from=; layer.x.to=; layer.y.from=; layer.y.to=; legend.dx=; legend.dy=;};')
-    log=await call('origin_run_labtalk',script=script,capture_log=True)
-    frame={};values={}
-    for line in log.get('message_log',{}).get('lines',[]):
-        if '=' in line:
-            key,value=line.split('=',1)
-            with contextlib.suppress(ValueError):
-                values[key.lower()]=float(value)
-        match=re.fullmatch(r'layer\.(left|top|width|height)=([-+.0-9eE]+)',line.strip(),re.I)
-        if match:
-            frame[match[1].lower()]=float(match[2])/100
-    if len(frame)==4 and frame['width']>0 and frame['height']>0:
-        for axis,size in [('x','width'),('y','height')]:
-            with contextlib.suppress(KeyError,ZeroDivisionError):
-                span=values['layer.'+axis+'.to']-values['layer.'+axis+'.from']
-                extent=frame[size]*abs(values['legend.d'+axis]/span)
-                if 0<extent<=1:frame['legend'+size.title()]=extent
-        return {'index':0,**frame}
 
 
 async def render_origin(args):
@@ -443,31 +419,23 @@ async def render_origin(args):
         await call('origin_set_column_labels',**sheet,labels=native_names,label_type='L')
         if args.get('tier')=='preview':
             # A quick raster is an editable-design aid, not a final export.
-            # Keep layout settling and SVG hit scene in a single Origin export call
+            # Measure native hit regions after the PNG export
             # without running multi-pass geometry-check or PDF/OPJU exports.
             await call('origin_run_labtalk',script=f'win -a {graph}; doc -uw; {page_fit_command(spec)} draw -uwi;')
             for index in range(len(spec['yCols']) if panel_mode else 1):
                 await position_editor(call,graph,spec,layer=index,panel_number=index if panel_mode else None)
             raster=output/'quick.png'
             commands=f'expGraph -sw tr1.width:=900 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="quick" overwrite:=replace;'
-            if not args.get('pngOnly'):
-                commands+=f' expGraph -sw type:=svg path:={lt_quote(output)} filename:="figure" overwrite:=replace;'
             await call('origin_run_labtalk',script=f'win -o {graph} {{'+commands+'};')
             if not raster.is_file():
                 raise RuntimeError('Origin 未生成预览图片，请检查图窗后重试')
             data=raster.read_bytes()
             if len(data)<100 or not data.startswith(b'\x89PNG\r\n\x1a\n'):
                 raise RuntimeError('Origin 快速预览无效')
-            svg_path=output/'figure.svg'
-            svg_data=svg_path.read_bytes() if not args.get('pngOnly') and svg_path.is_file() else b''
-            extra={'svg':{'path':str(svg_path),'fileName':svg_path.name,'byteLength':len(svg_data),'sha256':hashlib.sha256(svg_data).hexdigest()},'scene':svg_scene(svg_path)} if len(svg_data)>=100 else {}
-            if args.get('pngOnly'):
-                extra['previewLayer']=await preview_layer(call,graph)
-            if extra.get('scene') is not None:
-                extra['scene']['panelGeometry']=panel_geometry
+            extra={'scene':await native_scene(call,graph,spec,panel_geometry)}
             result={'preview':{'path':str(raster),'fileName':raster.name,'byteLength':len(data),'sha256':hashlib.sha256(data).hexdigest()},'pixels':pixel_fingerprint(raster),'tier':'preview','seriesCount':count,**extra}
             if args.get('_retain'):
-                result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'svg':extra.get('svg'),'scene':extra.get('scene'),'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
+                result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'panelGeometry':panel_geometry,'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
             return result
         if fixed_layout:
             # Experimental fixed-page route. The caller must validate its
@@ -480,8 +448,7 @@ async def render_origin(args):
             await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=1800 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="figure" overwrite:=replace;}};')
             shutil.copyfile(output/'figure.png',output/'layout-probe-2.png')
             progress_preview(output/'layout-probe-2.png',args)
-            for extension in ('pdf','svg'):
-                await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw type:={extension} path:={lt_quote(output)} filename:="figure" overwrite:=replace;}};')
+            await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw type:=pdf path:={lt_quote(output)} filename:="figure" overwrite:=replace;}};')
             await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=1800 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="final-check" overwrite:=replace;}};')
             if pixel_fingerprint(output/'figure.png')!=pixel_fingerprint(output/'final-check.png'):
                 if args.get('layoutMode')=='fixed':
@@ -509,10 +476,10 @@ async def render_origin(args):
                 if spec.get('pageFit')=='tight':
                     await call('origin_run_labtalk',script=f'win -a {graph}; '+page_fit_command(spec))
                 if args.get('layoutMode')=='fast-legacy-test':
-                    commands=' '.join(f'expGraph -sw {"tr1.width:=1800 tr1.unit:=2 " if extension=="png" else ""}type:={extension} path:={lt_quote(output)} filename:="figure" overwrite:=replace;' for extension in ('png','pdf','svg'))
+                    commands=' '.join(f'expGraph -sw {"tr1.width:=1800 tr1.unit:=2 " if extension=="png" else ""}type:={extension} path:={lt_quote(output)} filename:="figure" overwrite:=replace;' for extension in ('png','pdf'))
                     await call('origin_run_labtalk',script=f'win -o {graph} {{{commands}}};')
                 else:
-                    for extension in ('png', 'pdf','svg'):
+                    for extension in ('png', 'pdf'):
                         raster='tr1.width:=1800 tr1.unit:=2 ' if extension=='png' else ''
                         await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw {raster}type:={extension} path:={lt_quote(output)} filename:="figure" overwrite:=replace;}};')
                 readback=await editor_readback(call,graph,spec)
@@ -522,11 +489,6 @@ async def render_origin(args):
                     for check in row['positions']:
                         previous[check['property']]=previous.get(check['property'],0)+.5*check['signedError']
         page_bounds=await stabilize_geometry(call,graph,output,output/'figure.png',1800,tight=spec.get('pageFit')=='tight')
-        if spec.get('pageFit')=='tight':
-            await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw type:=pdf path:={lt_quote(output)} filename:="figure" overwrite:=replace;}};')
-            await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=1800 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="tight-final-check" overwrite:=replace;}};')
-            if pixel_fingerprint(output/'figure.png')!=pixel_fingerprint(output/'tight-final-check.png'):
-                raise RuntimeError('Tight 最终文档导出后布局变化，已保留原工程，请重试')
         # Refinement can intentionally compensate the requested Origin position.
         # Keep that diagnostic, but judge the saved result against the user's
         # local target, not against the intermediate compensated command.
@@ -540,9 +502,9 @@ async def render_origin(args):
         if not readback['passed']:
             readback['warning']='Origin 导出后的文字位置存在偏差，请以实际预览为准；需要精确定位时请在 Origin 工程中调整。'
         try:
-            readback['collision']=text_boxes(output/'figure.svg',[spec.get('xLabel'),spec.get('yLabel')])
+            readback['collision']=text_boxes(output/'figure.pdf',[spec.get('xLabel'),spec.get('yLabel')])
         except Exception as error:
-            readback['collision']={'status':'unverified','method':'estimated-svg-font-boxes','conflicts':[],'unverified':[str(error)[:200]],'boxes':[]}
+            readback['collision']={'status':'unverified','method':'pdf-text-trace','conflicts':[],'unverified':[str(error)[:200]],'boxes':[]}
         if fixed_layout and args.get('layoutMode')=='fixed' and (not readback['passed'] or readback['collision']['status']!='clear'):
             fallback=await render_origin({**args,'layoutMode':'legacy','output':str(output/('legacy-'+uuid.uuid4().hex))})
             fallback['readback']['layoutFallback']='固定页面未通过位置或文字验收，已回退原布局。'
@@ -553,7 +515,12 @@ async def render_origin(args):
         readback['graph']=physical_graph_info(await call('origin_get_graph_info',graph_name=graph),spec)
         project = output / 'figure.opju'
         await call('origin_run_labtalk', script=f'pe_save fname:={lt_quote(project)} path:={lt_quote(folder["path"])} sub:=1 proj:=0;', capture_log=True)
-        result = {'readback': readback,'scene':svg_scene(output/'figure.svg')}
+        # Compare the stabilized image with a fresh export after saving the
+        # project. Keep the independent early progress comparison for the UI.
+        await call('origin_run_labtalk',script=f'win -o {graph} {{expGraph -sw tr1.width:=1800 tr1.unit:=2 type:=png path:={lt_quote(output)} filename:="saved-check" overwrite:=replace;}};')
+        if pixel_fingerprint(output/'figure.png')!=pixel_fingerprint(output/'saved-check.png'):
+            raise RuntimeError('Origin 保存工程后布局变化，已保留原工程，请重试')
+        result = {'readback': readback,'scene':await native_scene(call,graph,spec,panel_geometry)}
         probe_fingerprint=pixel_fingerprint(output/'layout-probe-2.png')
         final_fingerprint=pixel_fingerprint(output/'figure.png')
         result['pixelVerification']={'probe':probe_fingerprint,'final':final_fingerprint,'equal':probe_fingerprint==final_fingerprint}
@@ -571,7 +538,7 @@ async def render_origin(args):
         if len(xs) > 1 and len(ys) > 1 and xs[-1]-xs[0] > width*.3 and ys[-1]-ys[0] > height*.3:
             result['canvas'] = {'left': float(xs[0]/width), 'top': float(ys[0]/height),
                                 'width': float((xs[-1]-xs[0])/width), 'height': float((ys[-1]-ys[0])/height)}
-        for slot, extension in [('preview', 'png'), ('pdf', 'pdf'), ('origin', 'opju'),('svg','svg')]:
+        for slot, extension in [('preview', 'png'), ('pdf', 'pdf'), ('origin', 'opju')]:
             path = output / ('figure.'+extension)
             data = path.read_bytes()
             if len(data) < 100:
@@ -582,7 +549,7 @@ async def render_origin(args):
                 raise RuntimeError('Origin 未输出有效的 PDF')
             result[slot] = {'path': str(path), 'fileName': path.name, 'byteLength': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
         if args.get('_retain'):
-            result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'svg':result.get('svg'),'scene':result.get('scene'),'canvas':result.get('canvas'),'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
+            result['_session']={'graph':graph,'folder':folder['path'],'sheet':sheet,'columns':column_names,'spec':spec,'panelGeometry':panel_geometry,'canvas':result.get('canvas'),'importValidated':import_validated,'chosen':chosen,'packed':packed,'nativeColumns':native_columns}
         return result
     finally:
         # Only the folder created by this invocation is owned by the workbench.

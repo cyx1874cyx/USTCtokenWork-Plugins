@@ -11,11 +11,13 @@ test("plot_session and plot_job use single-pass preview exports without geometry
 	assert.match(sessionSrc, /tier='preview' if args\.get\('tier'\)=='preview' else 'full'/);
 	assert.match(sessionSrc, /initial=await render_origin\(\{\*\*args,'tier':tier,'_retain':True\}\)/);
 
-	// Incremental preview path combines mutations + single PNG and only reuses cached SVG
-	// when series edits preserve plotted geometry (not barGap/boxWidth/symbolSize/symbolKind).
-	assert.match(sessionSrc, /def series_geometry_preserved\(old_spec,new_spec,changed\):/);
-	assert.match(sessionSrc, /pure_series_visual=fast and changed<=series_visual and series_geometry_preserved\(old\['spec'\],spec,changed\)/);
-	assert.match(sessionSrc, /reuse_svg=pure_series_visual and cached_svg_path is not None/);
+	// Every geometry change must remeasure the native layers without a vector export.
+	for(const source of [sessionSrc,jobSrc]){
+		assert.doesNotMatch(source,/svg|pngOnly/i);
+		assert.match(source,/await native_scene\(call,graph,spec/);
+	}
+	assert.match(sessionSrc,/series_commands\(spec,spec\['yCols'\]\)/);
+	assert.match(jobSrc,/page_text_bounds\(output\/'figure.pdf'\)/);
 
 	// render_origin preview branch retains session and avoids stabilize_geometry double-PNG loop.
 	const previewSlice = jobSrc.slice(jobSrc.indexOf("if args.get('tier')=='preview':"), jobSrc.indexOf("if fixed_layout:"));

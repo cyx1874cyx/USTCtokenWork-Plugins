@@ -33,11 +33,20 @@ async def run(root):
  seed()
  write_png=True
  result=await ps.process(args)
- assert result['previewLayer']['width']==.5 and 'svg' not in result
+ assert result['scene']['layers'][0]['width']==.5 and 'svg' not in result
  assert 'legend.x=' in calls[0] and 'type:=svg' not in calls[0]
  seed()
  result=await ps.process({**args,'pngOnly':False})
  assert 'svg' not in result and result['preview']['byteLength']==3
+ assert not any('svg' in command for command in calls)
+ from plot_collision import check_spans
+ def span(text,box):
+  return dict(chars=[(ord(c),) for c in text],bbox=box,dir=(1,0))
+ title=span('Time',[10,10,35,20])
+ assert check_spans([title],50,50,['Time'])['status']=='clear'
+ assert check_spans([title,span('12',[15,10,25,20])],50,50,['Time'])['conflicts']
+ assert check_spans([title],30,50)['clipped']
+ assert check_spans([],30,50)['status']=='unverified'
  (root/'quick.png').unlink()
  seed()
  write_png=False

@@ -20257,22 +20257,22 @@ var plotWorkflowSchema = external_exports.object({
 });
 function validatePlotSelection(spec, profile) {
   spec = plotSpecSchema.parse(spec);
-  const cols = profile.columns, numeric2 = (col) => col?.type === "number" && col.count > 0;
+  const cols = profile.columns, numeric = (col) => col?.type === "number" && col.count > 0;
   if (new Set(spec.series.map((row) => row.column)).size !== spec.series.length || spec.series.some((row) => !spec.yCols.includes(row.column))) throw Error("系列样式必须对应已选择的数据列，且不能重复");
   if (new Set(spec.legendOrder).size !== spec.legendOrder.length || spec.legendOrder.some((col) => !spec.yCols.includes(col))) throw Error("图例顺序含无效或重复的数据列");
   if (new Set(spec.annotations.map((row) => row.id)).size !== spec.annotations.length) throw Error("标注编号重复");
   if (spec.layout.mode === "panels" && (spec.yCols.length < 2 || !["line", "line_symbol", "scatter", "column"].includes(spec.kind))) throw Error("多面板请至少选择两个 Y 列的折线、散点或柱状图");
   if (spec.layout.panels.some((panel) => panel.index >= spec.yCols.length || panel.left + panel.width > 100 || panel.top + panel.height > 100)) throw Error("面板范围超出页面");
-  if (new Set(spec.yCols).size !== spec.yCols.length || !spec.yCols.every((i) => numeric2(cols[i]))) throw Error("请选择不重复的数值列作为 Y");
+  if (new Set(spec.yCols).size !== spec.yCols.length || !spec.yCols.every((i) => numeric(cols[i]))) throw Error("请选择不重复的数值列作为 Y");
   if (spec.kind === "histogram" && spec.yCols.length !== 1) throw Error("直方图请选择一个数值列");
   if (!["box", "histogram"].includes(spec.kind)) {
     if (spec.xCol === void 0 || !cols[spec.xCol] || spec.yCols.includes(spec.xCol)) throw Error("请选择独立的 X 列");
-    if (["line", "line_symbol", "scatter"].includes(spec.kind) && !numeric2(cols[spec.xCol])) throw Error("点线图和散点图的 X 必须是数值列");
+    if (["line", "line_symbol", "scatter"].includes(spec.kind) && !numeric(cols[spec.xCol])) throw Error("点线图和散点图的 X 必须是数值列");
   }
   const xIndices = ["histogram", "bar"].includes(spec.kind) ? spec.yCols : [spec.xCol];
   const yIndices = spec.kind === "bar" ? [spec.xCol] : spec.kind === "histogram" ? [] : spec.yCols;
   for (const [axis, indices] of [[spec.xAxis, xIndices], [spec.yAxis, yIndices]]) {
-    if (axis.scale === "log10" && (axis === spec.xAxis && spec.kind === "box" || axis === spec.yAxis && spec.kind === "bar" || indices.some((i) => !numeric2(cols[i])))) throw Error("类别坐标轴不能使用对数尺度");
+    if (axis.scale === "log10" && (axis === spec.xAxis && spec.kind === "box" || axis === spec.yAxis && spec.kind === "bar" || indices.some((i) => !numeric(cols[i])))) throw Error("类别坐标轴不能使用对数尺度");
     if (axis.scale === "log10" && indices.some((i) => cols[i]?.min !== null && cols[i]?.min <= 0)) throw Error("所选数据含零或负数，不能使用对数坐标");
   }
   return spec;
@@ -20308,7 +20308,7 @@ function eligibleCharts(profile) {
   return chartCatalog.filter((row) => ["box", "histogram"].includes(row.id) ? nums.length > 0 : ["column", "bar"].includes(row.id) ? nums.length > 0 && other.length >= 2 : nums.length >= 2);
 }
 function manualChartChoices(profile, recommendations = []) {
-  const numeric2 = profile.columns.filter((c) => c.type === "number" && c.count > 0), category = profile.columns.find((c) => ["category", "date"].includes(c.type) && c.count > 0), byKind = new Map(recommendations.map((c) => [c.kind, c]));
+  const numeric = profile.columns.filter((c) => c.type === "number" && c.count > 0), category = profile.columns.find((c) => ["category", "date"].includes(c.type) && c.count > 0), byKind = new Map(recommendations.map((c) => [c.kind, c]));
   const choices = eligibleCharts(profile).map((chart) => {
     const proposed = byKind.get(chart.id);
     if (proposed) {
@@ -20318,8 +20318,8 @@ function manualChartChoices(profile, recommendations = []) {
       } catch {
       }
     }
-    const distribution = ["box", "histogram"].includes(chart.id), x = distribution ? void 0 : ["column", "bar"].includes(chart.id) && category ? category : numeric2[0];
-    const yCols = (chart.id === "histogram" ? numeric2.slice(0, 1) : numeric2.filter((c) => c.index !== x?.index).slice(0, 16)).map((c) => c.index);
+    const distribution = ["box", "histogram"].includes(chart.id), x = distribution ? void 0 : ["column", "bar"].includes(chart.id) && category ? category : numeric[0];
+    const yCols = (chart.id === "histogram" ? numeric.slice(0, 1) : numeric.filter((c) => c.index !== x?.index).slice(0, 16)).map((c) => c.index);
     return { kind: chart.id, xCol: x?.index, yCols, reason: chart.description + "；可手动调整数据列" };
   });
   const ranks = new Map(recommendations.map((c, i) => [c.kind, i]));
@@ -21221,158 +21221,92 @@ function originGuideLink(summary, startupReport = null, overrides = {}) {
 
 // client/src/plot-native-scene.js
 var import_react13 = require("react");
-var numeric = (value) => value !== null && /^[\d\s.,eE+\-%]+$/.test(value);
-var safeTransform = (value) => value && /^(?:\s*(?:matrix|translate|scale|rotate|skewX|skewY)\s*\([\d\s.,eE+\-]+\)\s*)+$/.test(value);
-function typography(node2) {
-  const attrs = {}, style = {};
-  for (const key2 of ["x", "y", "dx", "dy", "font-size", "font-weight", "letter-spacing", "word-spacing", "baseline-shift", "rotate"]) {
-    const value = node2.getAttribute(key2);
-    if (numeric(value)) attrs[key2] = value;
-  }
-  for (const key2 of ["font-family", "font-style", "text-anchor", "dominant-baseline", "alignment-baseline"]) {
-    const value = node2.getAttribute(key2);
-    if (value && /^[\p{L}\p{N}\s,.'_-]+$/u.test(value)) attrs[key2] = value;
-  }
-  const rules = { "font-kerning": ["none", "normal", "auto"], "white-space": ["pre", "pre-wrap", "normal"], "font-style": ["normal", "italic", "oblique"], "font-weight": ["normal", "bold", "400", "700"], "font-variant": ["normal", "small-caps"] };
-  for (const [key2, allowed] of Object.entries(rules)) {
-    const value = node2.style?.getPropertyValue(key2);
-    if (allowed.includes(value)) style[key2.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
-  }
-  for (const key2 of ["font-size", "letter-spacing", "word-spacing", "baseline-shift"]) {
-    const value = node2.style?.getPropertyValue(key2);
-    if (value && /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:px|pt|em|rem|%)?$/.test(value)) style[key2.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
-  }
-  if (node2.getAttributeNS("http://www.w3.org/XML/1998/namespace", "space") === "preserve") style.whiteSpace = "pre";
-  if (Object.keys(style).length) attrs.style = style;
-  return attrs;
-}
-function textChildren(node2) {
-  return [...node2.childNodes].flatMap((child) => child.nodeType === 3 ? child.textContent.trim() || node2.getAttributeNS("http://www.w3.org/XML/1998/namespace", "space") === "preserve" ? [child.textContent] : [] : child.nodeType === 1 && child.localName === "tspan" ? [{ attrs: typography(child), children: textChildren(child) }] : []);
-}
-var renderText = (children) => children.map((child, i) => typeof child === "string" ? child : h("tspan", { key: i, ...child.attrs }, ...renderText(child.children)));
-function inkRect(node2) {
-  if (node2.localName !== "text") return node2.getBoundingClientRect();
-  const leaves = [node2, ...node2.querySelectorAll("tspan")].filter((n) => !n.querySelector("tspan"));
-  const points = [], context = document.createElement("canvas").getContext("2d");
-  for (const leaf of leaves) {
-    const style = getComputedStyle(leaf), raw = leaf.textContent, text = style.whiteSpace.startsWith("pre") ? raw : raw.replace(/\s+/g, " ").trim();
-    if (leaf.getNumberOfChars() !== text.length) return node2.getBoundingClientRect();
-    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    if ("fontKerning" in context) context.fontKerning = style.fontKerning;
-    const matrix = leaf.getScreenCTM();
-    if (!matrix) return node2.getBoundingClientRect();
-    for (let i = 0; i < text.length; i++) {
-      if (/\s/.test(text[i])) continue;
-      const m = context.measureText(text[i]), p = leaf.getStartPositionOfChar(i), angle = leaf.getRotationOfChar(i) * Math.PI / 180;
-      if (!Number.isFinite(m.actualBoundingBoxAscent)) return node2.getBoundingClientRect();
-      for (const x of [-m.actualBoundingBoxLeft, m.actualBoundingBoxRight]) for (const y of [-m.actualBoundingBoxAscent, m.actualBoundingBoxDescent]) points.push(new DOMPoint(p.x + x * Math.cos(angle) - y * Math.sin(angle), p.y + x * Math.sin(angle) + y * Math.cos(angle)).matrixTransform(matrix));
+var palettes = {
+  classic: ["#000000", "#0000FF", "#800020", "#008B8B", "#FFA500", "#800080"],
+  blue: ["#000000", "#4169E1", "#0000FF", "#008B8B", "#808000", "#000080"],
+  warm: ["#000000", "#8B0000", "#DC143C", "#FF4500", "#FFA500", "#800080"]
+};
+function originHitGeometry(scene, spec) {
+  const targets = [];
+  for (const layer of scene?.layers || []) {
+    const { index: index2, left, top, width, height, boxes = {} } = layer;
+    if (![left, top, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue;
+    const add = (key2, x, y, w, h2, kind, id) => {
+      const box = boxes[key2] || { x, y, width: w, height: h2 };
+      if (![box.x, box.y, box.width, box.height].every(Number.isFinite)) return;
+      targets.push({ key: key2, layer: index2, kind, id, x: left + (box.x - box.width / 2) * width, y: top + (box.y - box.height / 2) * height, width: box.width * width, height: box.height * height });
+    };
+    add("x", 0.5, 1, 1, 0.045);
+    add("y", 0, 0.5, 0.045, 1);
+    add("ticks:x", 0.5, 1.065, 1, 0.08);
+    add("ticks:y", -0.105, 0.5, 0.16, 1);
+    for (const axis of ["x", "y"]) {
+      const horizontal = axis === "x", style = spec[axis + "TitleStyle"] || {};
+      if (spec[axis + "Label"]) add("axis-title:" + axis, style.x ?? (horizontal ? 0.5 : -0.22), style.y ?? (horizontal ? 1.16 : 0.5), horizontal ? 0.3 : 0.09, horizontal ? 0.09 : 0.3, axis);
     }
-  }
-  if (!points.length) return node2.getBoundingClientRect();
-  const left = Math.min(...points.map((p) => p.x)), right = Math.max(...points.map((p) => p.x)), top = Math.min(...points.map((p) => p.y)), bottom = Math.max(...points.map((p) => p.y));
-  return { left, right, top, bottom, width: right - left, height: bottom - top };
-}
-function originHitGeometry(source) {
-  const doc = new DOMParser().parseFromString(source, "image/svg+xml");
-  if (doc.querySelector("parsererror")) throw Error("Origin SVG 无法解析");
-  const shapes = [];
-  for (const node2 of doc.querySelectorAll("path,polyline,polygon,rect,circle,ellipse,line,text")) {
-    let classes = "";
-    for (let parent = node2; parent && parent !== doc.documentElement; parent = parent.parentElement) classes += " " + (parent.getAttribute("class") || "") + " " + (parent.getAttributeNS("http://www.originlab.com/namespaces/olab", "scope") || "").replaceAll(".", " ");
-    const match = /\bLayer(\d+)\b/.exec(classes), plot = /\bPlot(\d+)\b/.exec(classes), axis = /\bAxis(\d+)\b/.exec(classes);
-    if (!match || !["path", "polyline", "polygon", "rect", "circle", "ellipse", "line", "text"].includes(node2.localName)) continue;
-    const attrs = {};
-    for (const key2 of ["d", "points", "x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "x1", "x2", "y1", "y2", "dx", "dy", "font-size", "font-weight", "rotate"]) {
-      const value = node2.getAttribute(key2);
-      if (value !== null && /^[\d\s.,eE+\-MmZzLlHhVvCcSsQqTtAa]+$/.test(value)) attrs[key2] = value;
+    if (index2 === 0) {
+      if (spec.titleText) add("title", spec.titleStyle?.x ?? 0.5, spec.titleStyle?.y ?? 0.06, 0.4, 0.09, "title");
+      for (const note of spec.annotations || []) if (note.kind === "text" && note.text?.trim()) add("note:" + note.id, note.x, note.y, 0.22, 0.08, "note", note.id);
     }
-    if (node2.localName === "text") {
-      const ancestors = [];
-      for (let parent = node2; parent && parent !== doc.documentElement; parent = parent.parentElement) ancestors.unshift(parent);
-      for (const parent of ancestors) {
-        const t = typography(parent);
-        const inherited = { ...t };
-        for (const k of ["x", "y", "dx", "dy", "rotate"]) if (parent !== node2) delete inherited[k];
-        const previousStyle = attrs.style;
-        Object.assign(attrs, inherited);
-        attrs.style = { ...previousStyle, ...t.style };
+    if (spec.showLegend) add("legend", spec.legendX, spec.legendY, 0.4, Math.min(0.95, 0.11 * (spec.layout.mode === "panels" ? 1 : spec.yCols.length)), "legend");
+  }
+  return targets;
+}
+function seriesAtPixel(pixels2, spec, layer) {
+  const palette2 = palettes[spec.palette] || palettes.classic;
+  let distance = 75 ** 2, match;
+  for (const [i, column] of spec.yCols.entries()) {
+    if (spec.layout.mode === "panels" && i !== layer) continue;
+    const style = spec.series?.find((item) => item.column === column) || {};
+    if (style.visible === false) continue;
+    const colors = /* @__PURE__ */ new Set([style.color || palette2[i % 6], style.fillColor, style.borderColor]);
+    for (const color2 of colors) {
+      if (!color2) continue;
+      const [r, g, b] = [1, 3, 5].map((start) => parseInt(color2.slice(start, start + 2), 16));
+      for (let j = 0; j < pixels2.length; j += 4) {
+        if (!pixels2[j + 3]) continue;
+        const d = (pixels2[j] - r) ** 2 + (pixels2[j + 1] - g) ** 2 + (pixels2[j + 2] - b) ** 2;
+        if (d < distance) {
+          distance = d;
+          match = column;
+        }
       }
     }
-    const transforms = [];
-    for (let parent = node2; parent && parent !== doc.documentElement; parent = parent.parentElement) {
-      const value = parent.getAttribute("transform");
-      if (safeTransform(value)) transforms.unshift(value);
-    }
-    if (transforms.length) attrs.transform = transforms.join(" ");
-    const children = node2.localName === "text" ? textChildren(node2) : [];
-    if (Object.keys(attrs).length) shapes.push({ tag: node2.localName, attrs, layer: Number(match[1]), plot: plot ? Number(plot[1]) : void 0, axis: axis ? Number(axis[1]) : void 0, part: /\bTitle\b/.test(classes) ? "title" : /\bTickLabel\b/.test(classes) ? "digits" : "axis", text: node2.textContent.trim(), children });
   }
-  return shapes;
+  return match;
 }
-function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change, disabled, panelEditing = true, previewBusy = false }) {
-  const [shapes, setShapes] = (0, import_react13.useState)([]), drag = (0, import_react13.useRef)(null), [ghost, setGhost] = (0, import_react13.useState)(null), root = (0, import_react13.useRef)(null), [bounds2, setBounds] = (0, import_react13.useState)(null);
-  const floating = (0, import_react13.useRef)(null);
+var placement = ({ x, y, width, height }) => ({ position: "absolute", left: x * 100 + "%", top: y * 100 + "%", width: width * 100 + "%", height: height * 100 + "%" });
+function NativeSceneOverlay({ scene, spec, shown = spec, selected, onSelect, change, disabled, panelEditing = true, previewBusy = false }) {
+  const drag = (0, import_react13.useRef)(null), [ghost, setGhost] = (0, import_react13.useState)(null), floating = (0, import_react13.useRef)(null);
   (0, import_react13.useLayoutEffect)(() => {
     if (!previewBusy && floating.current) floating.current.hidden = true;
-  }, [previewBusy, url2]);
-  const moveLegend = (work, e) => {
-    const canvas = floating.current, node2 = root.current, image = node2.closest(".ib-plot-native-frame")?.querySelector("img");
-    if (!canvas || !image?.naturalWidth || !bounds2 || selected !== "legend") return false;
+  }, [previewBusy, scene]);
+  if (!scene?.layers?.length) return null;
+  const multi = spec.layout.mode === "panels", targetLayer = (index2) => scene.layers.find((row) => row.index === index2);
+  const pickSeries = (e, layer) => {
+    const image = e.currentTarget.closest(".ib-plot-native-frame")?.querySelector("img");
+    if (disabled || !image?.naturalWidth) return;
+    const rect = image.getBoundingClientRect(), canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 9;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(image, rect.left - e.clientX + 4, rect.top - e.clientY + 4, rect.width, rect.height);
+    const column = seriesAtPixel(ctx.getImageData(0, 0, 9, 9).data, shown, layer.index);
+    if (column !== void 0) onSelect("series:" + column);
+  };
+  const moveObject = (e, target) => {
+    const work = drag.current;
+    if (!work) return;
+    const image = e.currentTarget.closest(".ib-plot-native-frame")?.querySelector("img"), canvas = floating.current;
+    if (!canvas || !image?.naturalWidth) return;
     if (canvas.hidden) {
-      const box = image.getBoundingClientRect();
-      if (!box.width || !box.height) return false;
-      const x = Math.max(0, bounds2.x - (scene.legendOnly ? 0 : bounds2.height * 0.45)), y = Math.max(0, bounds2.y - 0.025);
-      const w = Math.min(1 - x, bounds2.width + bounds2.x - x + 0.01), h2 = Math.min(1 - y, bounds2.height + 0.05);
-      if (!(w > 0 && h2 > 0)) return false;
-      canvas.width = Math.ceil(w * image.naturalWidth);
-      canvas.height = Math.ceil(h2 * image.naturalHeight);
+      const { x, y, width, height } = target;
+      canvas.width = Math.ceil(width * image.naturalWidth);
+      canvas.height = Math.ceil(height * image.naturalHeight);
       canvas.getContext("2d").drawImage(image, -x * image.naturalWidth, -y * image.naturalHeight);
-      Object.assign(canvas.style, { left: x * 100 + "%", top: y * 100 + "%", width: w * 100 + "%", height: h2 * 100 + "%" });
+      Object.assign(canvas.style, placement(target));
       canvas.hidden = false;
     }
     canvas.style.transform = "translate(" + (e.clientX - work.clientX) + "px," + (e.clientY - work.clientY) + "px)";
-    return true;
-  };
-  (0, import_react13.useLayoutEffect)(() => {
-    const node2 = root.current;
-    if (!node2) return;
-    const all = [...node2.querySelectorAll("[data-native-key]")].filter((n) => n.getAttribute("data-native-key") === selected).map((n) => inkRect(n));
-    if (!all.length) {
-      setBounds(null);
-      return;
-    }
-    const r = node2.getBoundingClientRect();
-    setBounds({ x: (Math.min(...all.map((b) => b.left)) - r.left) / r.width, y: (Math.min(...all.map((b) => b.top)) - r.top) / r.height, width: (Math.max(...all.map((b) => b.right)) - Math.min(...all.map((b) => b.left))) / r.width, height: (Math.max(...all.map((b) => b.bottom)) - Math.min(...all.map((b) => b.top))) / r.height });
-  }, [selected, shapes, scene]);
-  (0, import_react13.useEffect)(() => {
-    const abort = new AbortController();
-    setShapes([]);
-    setBounds(null);
-    setGhost(null);
-    if (!url2) return;
-    fetch(url2, { signal: abort.signal }).then((response) => {
-      if (!response.ok) throw Error("SVG 场景不可用");
-      return response.text();
-    }).then((source) => {
-      if (!abort.signal.aborted) {
-        setShapes(originHitGeometry(source));
-        setGhost(null);
-      }
-    }).catch(() => {
-    });
-    return () => abort.abort();
-  }, [url2]);
-  if (!scene?.layers?.length) return null;
-  const multi = spec.layout.mode === "panels", view = scene.viewBox || [0, 0, 1, 1];
-  const nativeLayer = (index2) => scene.layers.find((row) => row.index === index2);
-  const targetLayer = (index2) => nativeLayer(index2);
-  const normalized = (text) => String(text || "").replace(/\s+/g, "");
-  const textKey = (shape) => {
-    const text = normalized(shape.text);
-    if (spec.titleText && text === normalized(spec.titleText)) return "title";
-    const note = spec.annotations.find((n) => n.kind === "text" && text === normalized(n.text));
-    if (note) return "note:" + note.id;
-    return spec.showLegend ? "legend" : null;
   };
   const move = (e) => {
     const box = (e.currentTarget.closest(".ib-plot-native-frame") || e.currentTarget.closest(".ib-plot-paper")).getBoundingClientRect(), frame = targetLayer(drag.current?.layer ?? 0);
@@ -21385,8 +21319,10 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
     e.stopPropagation();
     drag.current = { kind, id, layer, clientX: e.clientX, clientY: e.clientY };
     drag.current.start = move(e);
-    const style = kind === "legend" ? { x: spec.legendX, y: spec.legendY } : kind === "title" ? { x: 0.5, y: 0.06, ...spec.titleStyle } : ["x", "y"].includes(kind) ? { x: kind === "x" ? 0.5 : -0.14, y: kind === "x" ? 1.12 : 0.5, ...spec[kind + "TitleStyle"] } : spec.annotations.find((n) => n.id === id);
-    drag.current.base = kind === "note-end" && style ? { x: style.x2 ?? style.x + 0.15, y: style.y2 ?? style.y + 0.15 } : style;
+    const style = kind === "legend" ? { x: shown.legendX, y: shown.legendY } : kind === "title" ? { x: 0.5, y: 0.06, ...spec.titleStyle } : ["x", "y"].includes(kind) ? { x: kind === "x" ? 0.5 : -0.14, y: kind === "x" ? 1.12 : 0.5, ...spec[kind + "TitleStyle"] } : spec.annotations.find((n) => n.id === id);
+    const key2 = kind === "title" ? "title" : kind === "legend" ? "legend" : kind === "note" ? "note:" + id : "axis-title:" + kind;
+    const measured = targetLayer(layer).boxes?.[key2];
+    drag.current.base = kind === "note-end" && style ? { x: style.x2 ?? style.x + 0.15, y: style.y2 ?? style.y + 0.15 } : measured || style;
     e.currentTarget.setPointerCapture(e.pointerId);
     onSelect(kind.startsWith("note") ? "note:" + id : ["x", "y"].includes(kind) ? "axis-title:" + kind : kind);
   };
@@ -21399,6 +21335,10 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
       if (floating.current) floating.current.hidden = true;
       setGhost(null);
       return;
+    }
+    if (work.kind !== "legend") {
+      floating.current.hidden = true;
+      setGhost(null);
     }
     const rounded = (value) => Number(Math.max(-1, Math.min(2, value)).toFixed(3));
     if (work.kind === "note-end") change({ annotations: spec.annotations.map((row) => row.id === work.id ? { ...row, x2: rounded(point.x), y2: rounded(point.y) } : row) });
@@ -21441,51 +21381,20 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
       }
     }, label2);
   };
+  const targets = originHitGeometry(scene, shown);
   return h(
     "div",
     { className: "ib-plot-native-scene" },
-    h("svg", { ref: root, viewBox: "0 0 1 1", preserveAspectRatio: "none", className: "ib-plot-geometry-hits", "aria-label": "Origin 图形对象命中层" }, ...(scene.legendOnly ? [{ tag: "rect", attrs: scene.legendBox, layer: 0, children: [] }] : shapes).map((shape, index2) => {
-      const frame = nativeLayer(shape.layer), target = targetLayer(shape.layer);
-      if (!frame || !target) return null;
-      const column = multi ? spec.yCols[shape.layer] : spec.yCols[shape.plot];
-      let key2;
-      if (scene.legendOnly) key2 = "legend";
-      else if (shape.plot !== void 0) key2 = "series:" + column;
-      else if (shape.axis !== void 0) {
-        const axis = shape.axis % 2 === (spec.kind === "bar" ? 1 : 0) ? "x" : "y";
-        key2 = shape.part === "title" ? "axis-title:" + axis : shape.part === "digits" ? "ticks:" + axis : axis;
-      } else if (shape.tag === "text") key2 = textKey(shape);
-      else if (spec.showLegend && shape.tag === "polyline") {
-        const points = (shape.attrs.points || "").trim().split(/[\s,]+/).map(Number), labels = shapes.filter((s) => s.layer === shape.layer && s.tag === "text" && s.axis === void 0 && s.plot === void 0 && textKey(s) === "legend");
-        if (points.length === 4 && Math.abs(points[1] - points[3]) < 1 && labels.some((s) => {
-          const x = Number(s.attrs.x), y = Number(s.attrs.y), size = Number(s.attrs["font-size"]) || 12;
-          return Math.abs(y - points[1]) < size && Math.abs(x - points[2]) < size;
-        })) key2 = "legend";
-        else return null;
-      } else return null;
-      if (!key2) return null;
-      const dragKind = key2.startsWith("axis-title:") ? key2.slice(11) : ["title", "legend"].includes(key2) ? key2 : key2.startsWith("note:") ? "note" : null;
-      const events = { onClick: (e) => {
-        e.stopPropagation();
-        if (!disabled) onSelect(key2);
-      }, ...dragKind ? { onPointerDown: (e) => begin(e, dragKind, key2.startsWith("note:") ? key2.slice(5) : key2, shape.layer), onPointerMove: (e) => {
-        const work = drag.current;
-        if (!work) return;
-        if (work.kind === "legend" && moveLegend(work, e)) return;
-        const box = root.current.getBoundingClientRect();
-        setGhost({ dx: (e.clientX - work.clientX) / box.width, dy: (e.clientY - work.clientY) / box.height });
-      }, onPointerUp: finish, onPointerCancel: () => {
+    ...scene.layers.map((layer) => h("div", { key: "layer" + layer.index, onClick: (e) => pickSeries(e, layer), style: { ...placement({ x: layer.left, y: layer.top, width: layer.width, height: layer.height }), pointerEvents: disabled ? "none" : "auto" } })),
+    ...targets.map((target) => {
+      const { kind, id, layer, key: key2 } = target;
+      if (kind === "note" && !spec.annotations.some((note) => note.id === id)) return null;
+      const events = kind ? { onPointerDown: (e) => begin(e, kind, id, layer), onPointerMove: (e) => moveObject(e, target), onPointerUp: finish, onPointerCancel: () => {
         drag.current = null;
-        if (floating.current) floating.current.hidden = true;
-        setGhost(null);
-      } } : {} };
-      const offset = key2 === "legend" && scene.legendOffset;
-      const m = scene.mapping;
-      const transform2 = (m ? "translate(" + m.x + " " + m.y + ") scale(" + m.sx + " " + m.sy + ") " : "") + (offset ? "translate(" + offset.dx + " " + offset.dy + ") " : "") + `scale(${1 / view[2]} ${1 / view[3]}) translate(${-view[0]} ${-view[1]})`;
-      const children = renderText(shape.children);
-      return h("g", { key: index2, transform: transform2 }, h(shape.tag, { ...shape.attrs, fill: "transparent", stroke: "transparent", strokeWidth: 20, vectorEffect: "non-scaling-stroke", pointerEvents: disabled ? "none" : scene.legendOnly ? "all" : shape.tag === "text" ? "bounding-box" : "stroke", style: { cursor: disabled ? "not-allowed" : dragKind ? drag.current ? "grabbing" : "grab" : "pointer", userSelect: "none", touchAction: "none" }, ...events, "data-native-key": key2, "data-column": shape.plot !== void 0 ? column : void 0 }, ...children), selected === key2 && !scene.legendOnly && shape.tag !== "text" ? h(shape.tag, { ...shape.attrs, fill: "none", stroke: "#13A58B", strokeWidth: 4, opacity: 0.5, vectorEffect: "non-scaling-stroke", pointerEvents: "none" }) : null);
-    })),
-    bounds2 ? h("svg", { viewBox: "0 0 1 1", preserveAspectRatio: "none", className: "ib-plot-geometry-hits", style: { pointerEvents: "none" }, "aria-hidden": true }, h("rect", { ...bounds2, x: bounds2.x + (ghost?.dx || 0), y: bounds2.y + (ghost?.dy || 0), fill: "none", stroke: "#13A58B", strokeWidth: 2, vectorEffect: "non-scaling-stroke", "data-native-selection": selected })) : null,
+        floating.current.hidden = true;
+      } } : { onClick: () => onSelect(key2) };
+      return h("div", { key: layer + ":" + key2, "data-native-key": key2, ...events, style: { ...placement(target), pointerEvents: disabled ? "none" : "auto", outline: selected === key2 ? "2px solid #13A58B" : void 0, cursor: kind ? "grab" : "pointer", touchAction: "none" } });
+    }),
     ...spec.annotations.flatMap((note) => [note.kind !== "text" ? handle("note", note.id, note.x, note.y, { arrow: "箭头起点", rectangle: "矩形起点", line: "直线起点" }[note.kind]) : null, note.kind !== "text" && selected === "note:" + note.id ? handle("note-end", note.id, note.x2 ?? note.x + 0.15, note.y2 ?? note.y + 0.15, "标注终点") : null]),
     h("canvas", { ref: floating, hidden: true, "aria-hidden": true, style: { position: "absolute", pointerEvents: "none", opacity: 0.9, outline: "2px solid #13A58B" } }),
     multi && panelEditing ? h(PanelHandles, { spec, scene, change, onSelect, disabled }) : null
@@ -21953,7 +21862,7 @@ var rawPresets = [
     fontSize: 8,
     titleSize: 9,
     exportDpi: 600,
-    exportFormats: ["png", "pdf", "svg", "opju"]
+    exportFormats: ["png", "pdf", "opju"]
   },
   {
     id: "nature-double",
@@ -21968,7 +21877,7 @@ var rawPresets = [
     fontSize: 8,
     titleSize: 9,
     exportDpi: 600,
-    exportFormats: ["png", "pdf", "svg", "opju"]
+    exportFormats: ["png", "pdf", "opju"]
   },
   {
     id: "science-single",
@@ -21983,7 +21892,7 @@ var rawPresets = [
     fontSize: 8,
     titleSize: 9,
     exportDpi: 600,
-    exportFormats: ["png", "pdf", "svg", "opju"]
+    exportFormats: ["png", "pdf", "opju"]
   },
   {
     id: "science-double",
@@ -21998,7 +21907,7 @@ var rawPresets = [
     fontSize: 8,
     titleSize: 9,
     exportDpi: 600,
-    exportFormats: ["png", "pdf", "svg", "opju"]
+    exportFormats: ["png", "pdf", "opju"]
   },
   {
     id: "acs-single",
@@ -22013,7 +21922,7 @@ var rawPresets = [
     fontSize: 8,
     titleSize: 9,
     exportDpi: 300,
-    exportFormats: ["png", "pdf", "svg", "opju"]
+    exportFormats: ["png", "pdf", "opju"]
   },
   {
     id: "acs-double",
@@ -22028,7 +21937,7 @@ var rawPresets = [
     fontSize: 8,
     titleSize: 9,
     exportDpi: 300,
-    exportFormats: ["png", "pdf", "svg", "opju"]
+    exportFormats: ["png", "pdf", "opju"]
   },
   {
     id: "cell-single",
@@ -22043,7 +21952,7 @@ var rawPresets = [
     fontSize: 8,
     titleSize: 9,
     exportDpi: 300,
-    exportFormats: ["png", "pdf", "svg", "opju"]
+    exportFormats: ["png", "pdf", "opju"]
   },
   {
     id: "cell-double",
@@ -22058,7 +21967,7 @@ var rawPresets = [
     fontSize: 8,
     titleSize: 9,
     exportDpi: 300,
-    exportFormats: ["png", "pdf", "svg", "opju"]
+    exportFormats: ["png", "pdf", "opju"]
   }
 ];
 var JOURNAL_PRESETS = Object.freeze(rawPresets.map((preset) => Object.freeze(journalPresetSchema.parse(preset))));
@@ -22104,8 +22013,8 @@ var EXPORT_FORMATS = Object.freeze({
     mime: "image/svg+xml",
     raster: false,
     vector: true,
-    kinds: Object.freeze({ figure: true, layout: false, image: false }),
-    note: "矢量格式，适合排版；字体是否转曲或嵌入取决于 Origin 导出设置。"
+    kinds: Object.freeze({ figure: false, layout: false, image: false }),
+    note: "仅供下载旧版本已有文件。"
   }),
   pdf: Object.freeze({
     id: "pdf",
@@ -22138,14 +22047,14 @@ var EXPORT_FORMATS = Object.freeze({
     note: "可重新编辑的 Origin 工程，不是通用图片格式；适合版本留档和后续精修。"
   })
 });
-var EXPORT_FORMAT_IDS = Object.freeze(Object.keys(EXPORT_FORMATS));
+var EXPORT_FORMAT_IDS = Object.freeze(Object.keys(EXPORT_FORMATS).filter((id) => id !== "svg"));
 var FORMAT_SET = new Set(EXPORT_FORMAT_IDS);
 var exportSettingsSchema = external_exports.object({
   dpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]).default(300),
   formats: external_exports.array(external_exports.enum(EXPORT_FORMAT_IDS)).min(1).max(EXPORT_FORMAT_IDS.length)
 }).strict();
 var DEFAULT_EXPORT_SETTINGS = Object.freeze({
-  figure: Object.freeze({ dpi: 300, formats: Object.freeze(["png", "pdf", "svg"]) }),
+  figure: Object.freeze({ dpi: 300, formats: Object.freeze(["png", "pdf", "opju"]) }),
   layout: Object.freeze({ dpi: 300, formats: Object.freeze(["png", "pdf", "tiff"]) }),
   image: Object.freeze({ dpi: 300, formats: Object.freeze(["png"]) })
 });
@@ -22157,8 +22066,8 @@ function normalizeExportSettings(settings, { kind = "figure" } = {}) {
   const fallback = defaultExportSettings(kind);
   const dpi = EXPORT_DPI_OPTIONS.includes(settings?.dpi) ? settings.dpi : fallback.dpi;
   const requested = Array.isArray(settings?.formats) ? settings.formats : fallback.formats;
-  const formats = [...new Set(requested.filter((id) => FORMAT_SET.has(id)))];
-  return { dpi, formats };
+  const formats = [...new Set(requested.filter((id) => id !== "svg" && FORMAT_SET.has(id)))];
+  return { dpi, formats: !formats.length && requested.includes("svg") ? [...fallback.formats] : formats };
 }
 function exportFormatAvailability(kind = "figure") {
   return EXPORT_FORMAT_IDS.map((id) => {
@@ -23032,7 +22941,7 @@ var import_react_dom3 = require("react-dom");
 // src/plot/onboarding.js
 var PLOT_GUIDE_VERSION = 1;
 var PLOT_GUIDE_STORAGE_KEY = "ibm-plot-guide:v1";
-var step = (id, target, title, body, placement = "bottom", fallbackTarget = null) => Object.freeze({ id, target, fallbackTarget, title, body, placement });
+var step = (id, target, title, body, placement2 = "bottom", fallbackTarget = null) => Object.freeze({ id, target, fallbackTarget, title, body, placement: placement2 });
 var PLOT_GUIDE_STAGES = Object.freeze({
   panel: Object.freeze({
     id: "panel",
@@ -23067,7 +22976,7 @@ var PLOT_GUIDE_STAGES = Object.freeze({
     badge: "新手指引 · 模板与产物",
     steps: Object.freeze([
       step("output-presets", '[data-plot-guide="output-tab-presets"]', "按期刊套用模板", "单栏/双栏模板会调整画布尺寸、边距、字体字号和导出偏好，不改变数据列、图型、坐标轴或标注。边距用 pageFit 近似。", "bottom"),
-      step("output-export", '[data-plot-guide="output-tab-export"]', "导出格式与限制", "DPI 支持 150/300/600。SVG 保留矢量，TIFF 必须位图渲染且当前只由多面板版面生成；下载只使用已经生成的版本。", "bottom"),
+      step("output-export", '[data-plot-guide="output-tab-export"]', "导出格式与限制", "DPI 支持 150/300/600。PDF 可保留矢量，TIFF 必须位图渲染且当前只由多面板版面生成；下载只使用已经生成的版本。", "bottom"),
       step("output-artifacts", '[data-plot-guide="output-tab-artifacts"]', "定位版本与工程文件", "当前版本可直接下载；历史版本保留时间、路径和校验信息，可通过桌面宿主在资源管理器中定位。没有桌面能力时会降级为复制路径或下载当前版本。", "bottom")
     ])
   }),
@@ -23364,7 +23273,7 @@ var LOCAL_PREVIEW_BOUNDARY = "当前为离线草图（尚未获取 Origin 渲染
 
 // client/src/components-plotting.js
 var busyStatus = /* @__PURE__ */ new Set(["analyzing", "recommending", "generating", "saving"]);
-var artifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(["quick-preview", "quick-scene"].includes(slot) ? row.workflow?.quickPreview?.sha256 || "" : slot === "working-preview" ? row.workflow?.workingPreview?.sha256 || "" : slot.startsWith("draft-") ? row.workflow?.draft?.preview.sha256 || "" : row.workflow?.saved?.preview.sha256 || "")}${["quick-preview", "quick-scene"].includes(slot) ? "&r=" + encodeURIComponent(row.workflow?.quickPreview?.renderId || "") : ""}`;
+var artifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(slot === "quick-preview" ? row.workflow?.quickPreview?.sha256 || "" : slot === "working-preview" ? row.workflow?.workingPreview?.sha256 || "" : slot.startsWith("draft-") ? row.workflow?.draft?.preview.sha256 || "" : row.workflow?.saved?.preview.sha256 || "")}${slot === "quick-preview" ? "&r=" + encodeURIComponent(row.workflow?.quickPreview?.renderId || "") : ""}`;
 var chartName = (kind) => chartCatalog.find((row) => row.id === kind)?.name || "科研绘图";
 var dateText = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未保存";
 var typeName = { number: "数值", category: "类别", date: "日期", empty: "空列" };
@@ -23977,12 +23886,12 @@ function DataProfile({ profile, autoOpenWarnings = false }) {
   return h("div", { className: "ib-plot-profile" }, h("p", null, `${profile.rows} 行 · ${profile.columns.length} 列`), h("div", { className: "ib-plot-table-scroll" }, h("table", null, h("thead", null, h("tr", null, ...profile.columns.map((col) => h("th", { key: col.index }, col.name, h("small", null, typeName[col.type]))))), h("tbody", null, ...profile.sample.map((row, i) => h("tr", { key: i }, ...row.map((value, j) => h("td", { key: j }, value === null ? "—" : String(value)))))))), profile.warnings.length ? h("details", { open: autoOpenWarnings || void 0 }, h("summary", null, `数据提示（${profile.warnings.length}）`), ...profile.warnings.map((text, i) => h("p", { key: i }, text))) : null);
 }
 function ColumnMapping({ profile, spec, onChange, disabled }) {
-  const numeric2 = profile.columns.filter((col) => col.type === "number" && col.count > 0), distribution = ["box", "histogram"].includes(spec.kind), allowedX = ["line", "line_symbol", "scatter"].includes(spec.kind) ? numeric2 : profile.columns.filter((col) => col.count > 0);
+  const numeric = profile.columns.filter((col) => col.type === "number" && col.count > 0), distribution = ["box", "histogram"].includes(spec.kind), allowedX = ["line", "line_symbol", "scatter"].includes(spec.kind) ? numeric : profile.columns.filter((col) => col.count > 0);
   return h(
     "div",
     { className: "ib-plot-column-map" },
     !distribution ? h("label", null, "X 数据列", h("select", { "aria-label": "X 数据列", value: spec.xCol ?? "", disabled, onChange: (e) => onChange({ xCol: Number(e.target.value), yCols: spec.yCols.filter((i) => i !== Number(e.target.value)) }) }, h("option", { value: "", disabled: true }, "选择 X"), ...allowedX.map((col) => h("option", { key: col.index, value: col.index }, col.name)))) : null,
-    h("fieldset", { disabled }, h("legend", null, spec.kind === "histogram" ? "数据列（单选）" : "Y 数据列"), ...numeric2.filter((col) => distribution || col.index !== spec.xCol).map((col) => h("label", { key: col.index }, h("input", { type: spec.kind === "histogram" ? "radio" : "checkbox", name: "plot-y", checked: spec.yCols.includes(col.index), onChange: (e) => onChange({ yCols: spec.kind === "histogram" ? [col.index] : e.target.checked ? [...spec.yCols, col.index] : spec.yCols.filter((i) => i !== col.index) }) }), col.name))),
+    h("fieldset", { disabled }, h("legend", null, spec.kind === "histogram" ? "数据列（单选）" : "Y 数据列"), ...numeric.filter((col) => distribution || col.index !== spec.xCol).map((col) => h("label", { key: col.index }, h("input", { type: spec.kind === "histogram" ? "radio" : "checkbox", name: "plot-y", checked: spec.yCols.includes(col.index), onChange: (e) => onChange({ yCols: spec.kind === "histogram" ? [col.index] : e.target.checked ? [...spec.yCols, col.index] : spec.yCols.filter((i) => i !== col.index) }) }), col.name))),
     spec.yCols.length > 1 ? h("div", { "aria-label": "绘图系列顺序" }, h("b", null, "绘图顺序"), ...spec.yCols.map((col, index2) => h("div", { key: col }, h("span", null, profile.columns[col]?.name), button4("↑", () => {
       const next = [...spec.yCols];
       [next[index2 - 1], next[index2]] = [next[index2], next[index2 - 1]];
@@ -24074,7 +23983,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
       request.lastHash = specHash;
       const seq = ++request.seq;
       let deadline;
-      const work = call("plot_workspace_preview", { request: { projectId, id: row.id, spec: parsed.data, clientId: request.clientId, requestSeq: seq, legendMove: !!request.legendMove, wait: true } });
+      const work = call("plot_workspace_preview", { request: { projectId, id: row.id, spec: parsed.data, clientId: request.clientId, requestSeq: seq, wait: true } });
       void Promise.race([work, new Promise((_, reject) => {
         deadline = setTimeout(() => reject(Error("预览更新超时，可继续编辑或重试")), 3e4);
       })]).then((result) => {
@@ -24231,13 +24140,13 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
           setQuickError("Origin 图片加载失败，请重试");
           unlockPreview();
         }
-      }, style: { width: "100%", height: "auto" } }), !nativePixels && !progress && !w.pendingRefinement && (quick?.scene || image?.scene)?.layers?.length ? h(NativeSceneOverlay, { previewBusy, url: quick?.scene?.legendOnly ? null : artifact(projectId, quick ? quickRow : row, quick?.svg ? "quick-scene" : w.draft ? "draft-scene" : "scene"), scene: quick?.scene || image.scene, canvas: quick?.canvas || (!quick ? image.canvas : void 0), spec, selected, onSelect: layoutOnly ? () => {
+      }, style: { width: "100%", height: "auto" } }), !nativePixels && !progress && !w.pendingRefinement && (quick?.scene || image?.scene)?.layers?.length ? h(NativeSceneOverlay, { previewBusy, shown: quick ? spec : w.renderedSpec || w.savedSpec || spec, scene: quick?.scene || image.scene, canvas: quick?.canvas || (!quick ? image.canvas : void 0), spec, selected, onSelect: layoutOnly ? () => {
       } : setSelected, change, disabled, panelEditing: layoutOnly }) : null)) : h("p", { role: "status" }, "Origin 正在生成图片…"))),
       h(
         "aside",
         { className: "ib-plot-properties" },
         h("h4", null, objectName),
-        h(BufferedEditorProperties, { selected, spec, change, profile: w.profile, disabled, scene: image?.scene, onSelect: setSelected })
+        h(BufferedEditorProperties, { selected, spec, change, profile: w.profile, disabled, scene: quick?.scene || image?.scene, onSelect: setSelected })
       )
     ),
     h("footer", { className: "ib-plot-editor-foot" }, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true, { "data-plot-guide": "canvas-save" }) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true, { "data-plot-guide": "canvas-save" })),
