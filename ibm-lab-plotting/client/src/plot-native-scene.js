@@ -76,8 +76,8 @@ export function NativeSceneOverlay({url,scene,spec,selected,onSelect,change,disa
   if(canvas.hidden){
    const box=image.getBoundingClientRect();
    if(!box.width||!box.height)return false;
-   const x=Math.max(0,bounds.x-bounds.height*.65),y=Math.max(0,bounds.y-.005);
-   const w=Math.min(1-x,bounds.width+bounds.x-x+.01),h=Math.min(1-y,bounds.height+.01);
+   const x=Math.max(0,bounds.x-(scene.legendOnly?0:bounds.height*.45)),y=Math.max(0,bounds.y-.025);
+   const w=Math.min(1-x,bounds.width+bounds.x-x+.01),h=Math.min(1-y,bounds.height+.05);
    if(!(w>0&&h>0))return false;
    canvas.width=Math.ceil(w*image.naturalWidth);canvas.height=Math.ceil(h*image.naturalHeight);
    canvas.getContext('2d').drawImage(image,-x*image.naturalWidth,-y*image.naturalHeight);
@@ -129,10 +129,11 @@ export function NativeSceneOverlay({url,scene,spec,selected,onSelect,change,disa
   return h('button',{key:kind+id,className:'ib-plot-object-handle','aria-label':'拖动'+label,title:'拖动'+label,disabled,'data-selected':selected===(kind.startsWith('note')?'note:'+id:kind),style:{left:(frame.left+point.x*frame.width)*100+'%',top:(frame.top+point.y*frame.height)*100+'%'},
    onPointerDown:e=>begin(e,kind,id,layer),onPointerMove:e=>{if(drag.current){const point=move(e);setGhost({...point,id,kind});}},onPointerUp:finish,onPointerCancel:()=>{drag.current=null;if(floating.current)floating.current.hidden=true;setGhost(null);}},label);
  };
- return h('div',{className:'ib-plot-native-scene'},h('svg',{ref:root,viewBox:'0 0 1 1',preserveAspectRatio:'none',className:'ib-plot-geometry-hits','aria-label':'Origin 图形对象命中层'},...shapes.map((shape,index)=>{
+ return h('div',{className:'ib-plot-native-scene'},h('svg',{ref:root,viewBox:'0 0 1 1',preserveAspectRatio:'none',className:'ib-plot-geometry-hits','aria-label':'Origin 图形对象命中层'},...(scene.legendOnly?[{tag:'rect',attrs:scene.legendBox,layer:0,children:[]}]:shapes).map((shape,index)=>{
   const frame=nativeLayer(shape.layer),target=targetLayer(shape.layer);if(!frame||!target)return null;
   const column=multi?spec.yCols[shape.layer]:spec.yCols[shape.plot];let key;
-  if(shape.plot!==undefined)key='series:'+column;
+  if(scene.legendOnly)key='legend';
+  else if(shape.plot!==undefined)key='series:'+column;
   else if(shape.axis!==undefined){const axis=shape.axis%2===(spec.kind==='bar'?1:0)?'x':'y';key=shape.part==='title'?'axis-title:'+axis:shape.part==='digits'?'ticks:'+axis:axis;}
   else if(shape.tag==='text')key=textKey(shape);
   else if(spec.showLegend&&shape.tag==='polyline'){
@@ -147,7 +148,7 @@ export function NativeSceneOverlay({url,scene,spec,selected,onSelect,change,disa
   const m=scene.mapping;
   const transform=(m?'translate('+m.x+' '+m.y+') scale('+m.sx+' '+m.sy+') ':'')+(offset?'translate('+offset.dx+' '+offset.dy+') ':'')+`scale(${1/view[2]} ${1/view[3]}) translate(${-view[0]} ${-view[1]})`;
   const children=renderText(shape.children);
-  return h('g',{key:index,transform},h(shape.tag,{...shape.attrs,fill:'transparent',stroke:'transparent',strokeWidth:20,vectorEffect:'non-scaling-stroke',pointerEvents:disabled?'none':shape.tag==='text'?'bounding-box':'stroke',style:{cursor:disabled?'not-allowed':dragKind?(drag.current?'grabbing':'grab'):'pointer',userSelect:'none',touchAction:'none'},...events,'data-native-key':key,'data-column':shape.plot!==undefined?column:undefined},...children),selected===key&&shape.tag!=='text'?h(shape.tag,{...shape.attrs,fill:'none',stroke:'#13A58B',strokeWidth:4,opacity:.5,vectorEffect:'non-scaling-stroke',pointerEvents:'none'}):null);
+  return h('g',{key:index,transform},h(shape.tag,{...shape.attrs,fill:'transparent',stroke:'transparent',strokeWidth:20,vectorEffect:'non-scaling-stroke',pointerEvents:disabled?'none':scene.legendOnly?'all':shape.tag==='text'?'bounding-box':'stroke',style:{cursor:disabled?'not-allowed':dragKind?(drag.current?'grabbing':'grab'):'pointer',userSelect:'none',touchAction:'none'},...events,'data-native-key':key,'data-column':shape.plot!==undefined?column:undefined},...children),selected===key&&!scene.legendOnly&&shape.tag!=='text'?h(shape.tag,{...shape.attrs,fill:'none',stroke:'#13A58B',strokeWidth:4,opacity:.5,vectorEffect:'non-scaling-stroke',pointerEvents:'none'}):null);
  })),
   bounds?h('svg',{viewBox:'0 0 1 1',preserveAspectRatio:'none',className:'ib-plot-geometry-hits',style:{pointerEvents:'none'},'aria-hidden':true},h('rect',{...bounds,x:bounds.x+(ghost?.dx||0),y:bounds.y+(ghost?.dy||0),fill:'none',stroke:'#13A58B',strokeWidth:2,vectorEffect:'non-scaling-stroke','data-native-selection':selected})):null,
   ...spec.annotations.flatMap(note=>[note.kind!=='text'?handle('note',note.id,note.x,note.y,{arrow:'箭头起点',rectangle:'矩形起点',line:'直线起点'}[note.kind]):null,note.kind!=='text'&&selected==='note:'+note.id?handle('note-end',note.id,note.x2??note.x+.15,note.y2??note.y+.15,'标注终点'):null]),

@@ -277,14 +277,24 @@ async def preview_layer(call,graph):
     # Page fitting can move the axes between the saved SVG and the quick PNG.
     # Read percentages in the graph's own context, restoring its unit immediately.
     script=(f'win -o {graph} {{double ibmSavedUnit=layer.unit; layer.unit=1; '
-            'layer.left=; layer.top=; layer.width=; layer.height=; layer.unit=ibmSavedUnit;};')
+            'layer.left=; layer.top=; layer.width=; layer.height=; layer.unit=ibmSavedUnit; '
+            'layer.x.from=; layer.x.to=; layer.y.from=; layer.y.to=; legend.dx=; legend.dy=;};')
     log=await call('origin_run_labtalk',script=script,capture_log=True)
-    frame={}
+    frame={};values={}
     for line in log.get('message_log',{}).get('lines',[]):
+        if '=' in line:
+            key,value=line.split('=',1)
+            with contextlib.suppress(ValueError):
+                values[key.lower()]=float(value)
         match=re.fullmatch(r'layer\.(left|top|width|height)=([-+.0-9eE]+)',line.strip(),re.I)
         if match:
             frame[match[1].lower()]=float(match[2])/100
     if len(frame)==4 and frame['width']>0 and frame['height']>0:
+        for axis,size in [('x','width'),('y','height')]:
+            with contextlib.suppress(KeyError,ZeroDivisionError):
+                span=values['layer.'+axis+'.to']-values['layer.'+axis+'.from']
+                extent=frame[size]*abs(values['legend.d'+axis]/span)
+                if 0<extent<=1:frame['legend'+size.title()]=extent
         return {'index':0,**frame}
 
 

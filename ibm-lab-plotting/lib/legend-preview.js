@@ -26,3 +26,19 @@ export function alignPreview(geometry, frame) {
  const mapping={sx,sy,x:frame.left-old.left*sx,y:frame.top-old.top*sy};
  return {...geometry,scene:{...scene,layers:[frame],mapping}};
 }
+
+// A restored local draft may have no corresponding SVG. Never use unrelated
+// series hit targets in that case. The native layer still supports legend drags.
+export function legendDragOnly(move,spec) {
+ return move===true && spec.showLegend && spec.layout.mode!=='panels' && spec.kind!=='bar';
+}
+export function legendScene(frame,spec) {
+ if (!frame) return null;
+ const {legendWidth,legendHeight,...layer}=frame;
+ const width=legendWidth||Math.min(.3,layer.width*.4);
+ const height=legendHeight||Math.min(.45,.055*spec.yCols.length);
+ return {scene:{layers:[layer],legendOnly:true,legendBox:{
+  x:layer.left+spec.legendX*layer.width-width/2,
+  y:layer.top+spec.legendY*layer.height-height/2,width,height
+ }}};
+}

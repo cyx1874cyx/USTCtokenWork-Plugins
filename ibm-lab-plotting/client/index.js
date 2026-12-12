@@ -21321,8 +21321,8 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
     if (canvas.hidden) {
       const box = image.getBoundingClientRect();
       if (!box.width || !box.height) return false;
-      const x = Math.max(0, bounds2.x - bounds2.height * 0.65), y = Math.max(0, bounds2.y - 5e-3);
-      const w = Math.min(1 - x, bounds2.width + bounds2.x - x + 0.01), h2 = Math.min(1 - y, bounds2.height + 0.01);
+      const x = Math.max(0, bounds2.x - (scene.legendOnly ? 0 : bounds2.height * 0.45)), y = Math.max(0, bounds2.y - 0.025);
+      const w = Math.min(1 - x, bounds2.width + bounds2.x - x + 0.01), h2 = Math.min(1 - y, bounds2.height + 0.05);
       if (!(w > 0 && h2 > 0)) return false;
       canvas.width = Math.ceil(w * image.naturalWidth);
       canvas.height = Math.ceil(h2 * image.naturalHeight);
@@ -21444,12 +21444,13 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
   return h(
     "div",
     { className: "ib-plot-native-scene" },
-    h("svg", { ref: root, viewBox: "0 0 1 1", preserveAspectRatio: "none", className: "ib-plot-geometry-hits", "aria-label": "Origin 图形对象命中层" }, ...shapes.map((shape, index2) => {
+    h("svg", { ref: root, viewBox: "0 0 1 1", preserveAspectRatio: "none", className: "ib-plot-geometry-hits", "aria-label": "Origin 图形对象命中层" }, ...(scene.legendOnly ? [{ tag: "rect", attrs: scene.legendBox, layer: 0, children: [] }] : shapes).map((shape, index2) => {
       const frame = nativeLayer(shape.layer), target = targetLayer(shape.layer);
       if (!frame || !target) return null;
       const column = multi ? spec.yCols[shape.layer] : spec.yCols[shape.plot];
       let key2;
-      if (shape.plot !== void 0) key2 = "series:" + column;
+      if (scene.legendOnly) key2 = "legend";
+      else if (shape.plot !== void 0) key2 = "series:" + column;
       else if (shape.axis !== void 0) {
         const axis = shape.axis % 2 === (spec.kind === "bar" ? 1 : 0) ? "x" : "y";
         key2 = shape.part === "title" ? "axis-title:" + axis : shape.part === "digits" ? "ticks:" + axis : axis;
@@ -21482,7 +21483,7 @@ function NativeSceneOverlay({ url: url2, scene, spec, selected, onSelect, change
       const m = scene.mapping;
       const transform2 = (m ? "translate(" + m.x + " " + m.y + ") scale(" + m.sx + " " + m.sy + ") " : "") + (offset ? "translate(" + offset.dx + " " + offset.dy + ") " : "") + `scale(${1 / view[2]} ${1 / view[3]}) translate(${-view[0]} ${-view[1]})`;
       const children = renderText(shape.children);
-      return h("g", { key: index2, transform: transform2 }, h(shape.tag, { ...shape.attrs, fill: "transparent", stroke: "transparent", strokeWidth: 20, vectorEffect: "non-scaling-stroke", pointerEvents: disabled ? "none" : shape.tag === "text" ? "bounding-box" : "stroke", style: { cursor: disabled ? "not-allowed" : dragKind ? drag.current ? "grabbing" : "grab" : "pointer", userSelect: "none", touchAction: "none" }, ...events, "data-native-key": key2, "data-column": shape.plot !== void 0 ? column : void 0 }, ...children), selected === key2 && shape.tag !== "text" ? h(shape.tag, { ...shape.attrs, fill: "none", stroke: "#13A58B", strokeWidth: 4, opacity: 0.5, vectorEffect: "non-scaling-stroke", pointerEvents: "none" }) : null);
+      return h("g", { key: index2, transform: transform2 }, h(shape.tag, { ...shape.attrs, fill: "transparent", stroke: "transparent", strokeWidth: 20, vectorEffect: "non-scaling-stroke", pointerEvents: disabled ? "none" : scene.legendOnly ? "all" : shape.tag === "text" ? "bounding-box" : "stroke", style: { cursor: disabled ? "not-allowed" : dragKind ? drag.current ? "grabbing" : "grab" : "pointer", userSelect: "none", touchAction: "none" }, ...events, "data-native-key": key2, "data-column": shape.plot !== void 0 ? column : void 0 }, ...children), selected === key2 && !scene.legendOnly && shape.tag !== "text" ? h(shape.tag, { ...shape.attrs, fill: "none", stroke: "#13A58B", strokeWidth: 4, opacity: 0.5, vectorEffect: "non-scaling-stroke", pointerEvents: "none" }) : null);
     })),
     bounds2 ? h("svg", { viewBox: "0 0 1 1", preserveAspectRatio: "none", className: "ib-plot-geometry-hits", style: { pointerEvents: "none" }, "aria-hidden": true }, h("rect", { ...bounds2, x: bounds2.x + (ghost?.dx || 0), y: bounds2.y + (ghost?.dy || 0), fill: "none", stroke: "#13A58B", strokeWidth: 2, vectorEffect: "non-scaling-stroke", "data-native-selection": selected })) : null,
     ...spec.annotations.flatMap((note) => [note.kind !== "text" ? handle("note", note.id, note.x, note.y, { arrow: "箭头起点", rectangle: "矩形起点", line: "直线起点" }[note.kind]) : null, note.kind !== "text" && selected === "note:" + note.id ? handle("note-end", note.id, note.x2 ?? note.x + 0.15, note.y2 ?? note.y + 0.15, "标注终点") : null]),
@@ -24073,7 +24074,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
       request.lastHash = specHash;
       const seq = ++request.seq;
       let deadline;
-      const work = call("plot_workspace_preview", { request: { projectId, id: row.id, spec: parsed.data, clientId: request.clientId, requestSeq: seq, wait: true } });
+      const work = call("plot_workspace_preview", { request: { projectId, id: row.id, spec: parsed.data, clientId: request.clientId, requestSeq: seq, legendMove: !!request.legendMove, wait: true } });
       void Promise.race([work, new Promise((_, reject) => {
         deadline = setTimeout(() => reject(Error("预览更新超时，可继续编辑或重试")), 3e4);
       })]).then((result) => {
@@ -24130,6 +24131,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
     } catch {
     }
   }, [spec, w.revision, w.spec, draftKey]);
+  const onlyLegendMoved = (a, b) => same2({ ...a, legendX: b.legendX, legendY: b.legendY }, b);
   const change = (patch) => {
     if (disabled || same2({ ...specRef.current, ...patch }, specRef.current)) return;
     lockPreview();
@@ -24169,6 +24171,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
         lockPreview();
         previewRequest.current.edited = true;
         const previous = history.at(-1);
+        previewRequest.current.legendMove = onlyLegendMoved(spec, previous);
         setFuture((old) => [spec, ...old]);
         setSpec(previous);
         setHistory((old) => old.slice(0, -1));
@@ -24176,6 +24179,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
       button4("重做", () => {
         lockPreview();
         previewRequest.current.edited = true;
+        previewRequest.current.legendMove = onlyLegendMoved(spec, future[0]);
         setHistory((old) => [...old, spec]);
         setSpec(future[0]);
         setFuture((old) => old.slice(1));
@@ -24227,7 +24231,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
           setQuickError("Origin 图片加载失败，请重试");
           unlockPreview();
         }
-      }, style: { width: "100%", height: "auto" } }), !nativePixels && !progress && !w.pendingRefinement && (quick?.scene || image?.scene)?.layers?.length ? h(NativeSceneOverlay, { previewBusy, url: artifact(projectId, quick ? quickRow : row, quick?.svg ? "quick-scene" : w.draft ? "draft-scene" : "scene"), scene: quick?.scene || image.scene, canvas: quick?.canvas || (!quick ? image.canvas : void 0), spec, selected, onSelect: layoutOnly ? () => {
+      }, style: { width: "100%", height: "auto" } }), !nativePixels && !progress && !w.pendingRefinement && (quick?.scene || image?.scene)?.layers?.length ? h(NativeSceneOverlay, { previewBusy, url: quick?.scene?.legendOnly ? null : artifact(projectId, quick ? quickRow : row, quick?.svg ? "quick-scene" : w.draft ? "draft-scene" : "scene"), scene: quick?.scene || image.scene, canvas: quick?.canvas || (!quick ? image.canvas : void 0), spec, selected, onSelect: layoutOnly ? () => {
       } : setSelected, change, disabled, panelEditing: layoutOnly }) : null)) : h("p", { role: "status" }, "Origin 正在生成图片…"))),
       h(
         "aside",
