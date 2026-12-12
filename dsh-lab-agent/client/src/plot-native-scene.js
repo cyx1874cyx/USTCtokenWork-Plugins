@@ -37,29 +37,47 @@ export function originHitGeometry(scene,spec){
 }
 
 // Sample a small neighborhood rather than building a DOM node per point.
-export function seriesAtPixel(pixels,spec,layer){
+const rgb=hex=>[1,3,5].map(start=>parseInt(hex.slice(start,start+2),16));
+export function seriesCandidates(pixels,spec,layer){
+ const background=rgb(spec.background||'#FFFFFF');
+ const matches=new Set();
  const palette=palettes[spec.palette]||palettes.classic;
- let distance=75**2,match;
+ let distance=75**2;
  for(const [i,column] of spec.yCols.entries()){
   if(spec.layout.mode==='panels'&&i!==layer)continue;
   const style=spec.series?.find(item=>item.column===column)||{};
-  if(style.visible===false)continue;
-  const colors=new Set([style.color||palette[i%6],style.fillColor,style.borderColor]);
+  const alpha=style.opacity??1;
+  if(style.visible===false||alpha===0)continue;
+  const base=style.color||palette[i%6];
+  const colors=new Set();
+  if(['line','line_symbol'].includes(spec.kind))colors.add(base);
+  if(spec.kind!=='line'){
+   colors.add(style.borderColor||base);
+   if(style.symbolFill!=='open'||!['line_symbol','scatter'].includes(spec.kind))colors.add(style.fillColor||base);
+  }
   for(const color of colors){
    if(!color)continue;
-   const [r,g,b]=[1,3,5].map(start=>parseInt(color.slice(start,start+2),16));
+   const [r,g,b]=rgb(color).map((channel,k)=>Math.round(channel*alpha+background[k]*(1-alpha)));
    for(let j=0;j<pixels.length;j+=4){
-    if(!pixels[j+3])continue;
+    if(!pixels[j+3]||background.every((channel,k)=>channel===pixels[j+k]))continue;
     const d=(pixels[j]-r)**2+(pixels[j+1]-g)**2+(pixels[j+2]-b)**2;
-    if(d<distance){distance=d;match=column;}
+    if(d<distance){distance=d;matches.clear();}
+    if(d===distance&&d<75**2)matches.add(column);
    }
   }
  }
- return match;
+ return [...matches];
+}
+
+export function seriesAtPixel(pixels,spec,layer){
+ const matches=seriesCandidates(pixels,spec,layer);
+ return matches.length===1?matches[0]:undefined;
 }
 
 const placement=({x,y,width,height})=>({position:'absolute',left:x*100+'%',top:y*100+'%',width:width*100+'%',height:height*100+'%'});
-export function NativeSceneOverlay({scene,spec,shown=spec,selected,onSelect,change,disabled,panelEditing=true,previewBusy=false}){
+export function NativeSceneOverlay({scene,profile,spec,shown=spec,selected,onSelect,change,disabled,panelEditing=true,previewBusy=false}){
+ const [choices,setChoices]=useState([]);
+ useLayoutEffect(()=>{setChoices([]);},[scene,selected,disabled,previewBusy]);
  const drag=useRef(null),[ghost,setGhost]=useState(null),floating=useRef(null);
  useLayoutEffect(()=>{if(!previewBusy&&floating.current)floating.current.hidden=true;},[previewBusy,scene]);
  if(!scene?.layers?.length)return null;
@@ -71,8 +89,9 @@ export function NativeSceneOverlay({scene,spec,shown=spec,selected,onSelect,chan
   canvas.width=canvas.height=9;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.drawImage(image,rect.left-e.clientX+4,rect.top-e.clientY+4,rect.width,rect.height);
-  const column=seriesAtPixel(ctx.getImageData(0,0,9,9).data,shown,layer.index);
-  if(column!==undefined)onSelect('series:'+column);
+  const columns=seriesCandidates(ctx.getImageData(0,0,9,9).data,shown,layer.index).filter(c=>spec.yCols.includes(c));
+  setChoices(columns.length>1?columns:[]);
+  if(columns.length===1)onSelect('series:'+columns[0]);
  };
  const moveObject=(e,target)=>{
   const work=drag.current;if(!work)return;
@@ -129,6 +148,11 @@ export function NativeSceneOverlay({scene,spec,shown=spec,selected,onSelect,chan
   }),
   ...spec.annotations.flatMap(note=>[note.kind!=='text'?handle('note',note.id,note.x,note.y,{arrow:'箭头起点',rectangle:'矩形起点',line:'直线起点'}[note.kind]):null,note.kind!=='text'&&selected==='note:'+note.id?handle('note-end',note.id,note.x2??note.x+.15,note.y2??note.y+.15,'标注终点'):null]),
   h('canvas',{ref:floating,hidden:true,'aria-hidden':true,style:{position:'absolute',pointerEvents:'none',opacity:.9,outline:'2px solid #13A58B'}}),
+  choices.length>1?h('div',{role:'group','aria-label':'选择数据系列',style:{position:'absolute',top:'5%',left:'5%',maxWidth:'90%',maxHeight:'90%',overflow:'auto',pointerEvents:'auto',background:'white',color:'#222',padding:8,border:'1px solid #bbb',zIndex:3}},
+   h('strong',null,'多个系列匹配，请选择'),
+   ...choices.map(column=>h('button',{key:column,type:'button',style:{display:'block'},onClick:()=>{setChoices([]);onSelect('series:'+column);}},
+    '第 '+(column+1)+' 列 '+(shown.series?.find(item=>item.column===column)?.label||profile?.columns?.[column]?.name||''))),
+   h('button',{type:'button',onClick:()=>setChoices([])},'取消')):null,
   multi&&panelEditing?h(PanelHandles,{spec,scene,change,onSelect,disabled}):null);
 }
 

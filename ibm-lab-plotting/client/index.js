@@ -21252,31 +21252,46 @@ function originHitGeometry(scene, spec) {
   }
   return targets;
 }
-function seriesAtPixel(pixels2, spec, layer) {
+var rgb = (hex3) => [1, 3, 5].map((start) => parseInt(hex3.slice(start, start + 2), 16));
+function seriesCandidates(pixels2, spec, layer) {
+  const background = rgb(spec.background || "#FFFFFF");
+  const matches = /* @__PURE__ */ new Set();
   const palette2 = palettes[spec.palette] || palettes.classic;
-  let distance = 75 ** 2, match;
+  let distance = 75 ** 2;
   for (const [i, column] of spec.yCols.entries()) {
     if (spec.layout.mode === "panels" && i !== layer) continue;
     const style = spec.series?.find((item) => item.column === column) || {};
-    if (style.visible === false) continue;
-    const colors = /* @__PURE__ */ new Set([style.color || palette2[i % 6], style.fillColor, style.borderColor]);
+    const alpha = style.opacity ?? 1;
+    if (style.visible === false || alpha === 0) continue;
+    const base2 = style.color || palette2[i % 6];
+    const colors = /* @__PURE__ */ new Set();
+    if (["line", "line_symbol"].includes(spec.kind)) colors.add(base2);
+    if (spec.kind !== "line") {
+      colors.add(style.borderColor || base2);
+      if (style.symbolFill !== "open" || !["line_symbol", "scatter"].includes(spec.kind)) colors.add(style.fillColor || base2);
+    }
     for (const color2 of colors) {
       if (!color2) continue;
-      const [r, g, b] = [1, 3, 5].map((start) => parseInt(color2.slice(start, start + 2), 16));
+      const [r, g, b] = rgb(color2).map((channel, k) => Math.round(channel * alpha + background[k] * (1 - alpha)));
       for (let j = 0; j < pixels2.length; j += 4) {
-        if (!pixels2[j + 3]) continue;
+        if (!pixels2[j + 3] || background.every((channel, k) => channel === pixels2[j + k])) continue;
         const d = (pixels2[j] - r) ** 2 + (pixels2[j + 1] - g) ** 2 + (pixels2[j + 2] - b) ** 2;
         if (d < distance) {
           distance = d;
-          match = column;
+          matches.clear();
         }
+        if (d === distance && d < 75 ** 2) matches.add(column);
       }
     }
   }
-  return match;
+  return [...matches];
 }
 var placement = ({ x, y, width, height }) => ({ position: "absolute", left: x * 100 + "%", top: y * 100 + "%", width: width * 100 + "%", height: height * 100 + "%" });
-function NativeSceneOverlay({ scene, spec, shown = spec, selected, onSelect, change, disabled, panelEditing = true, previewBusy = false }) {
+function NativeSceneOverlay({ scene, profile, spec, shown = spec, selected, onSelect, change, disabled, panelEditing = true, previewBusy = false }) {
+  const [choices, setChoices] = (0, import_react13.useState)([]);
+  (0, import_react13.useLayoutEffect)(() => {
+    setChoices([]);
+  }, [scene, selected, disabled, previewBusy]);
   const drag = (0, import_react13.useRef)(null), [ghost, setGhost] = (0, import_react13.useState)(null), floating = (0, import_react13.useRef)(null);
   (0, import_react13.useLayoutEffect)(() => {
     if (!previewBusy && floating.current) floating.current.hidden = true;
@@ -21290,8 +21305,9 @@ function NativeSceneOverlay({ scene, spec, shown = spec, selected, onSelect, cha
     canvas.width = canvas.height = 9;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(image, rect.left - e.clientX + 4, rect.top - e.clientY + 4, rect.width, rect.height);
-    const column = seriesAtPixel(ctx.getImageData(0, 0, 9, 9).data, shown, layer.index);
-    if (column !== void 0) onSelect("series:" + column);
+    const columns = seriesCandidates(ctx.getImageData(0, 0, 9, 9).data, shown, layer.index).filter((c) => spec.yCols.includes(c));
+    setChoices(columns.length > 1 ? columns : []);
+    if (columns.length === 1) onSelect("series:" + columns[0]);
   };
   const moveObject = (e, target) => {
     const work = drag.current;
@@ -21397,6 +21413,20 @@ function NativeSceneOverlay({ scene, spec, shown = spec, selected, onSelect, cha
     }),
     ...spec.annotations.flatMap((note) => [note.kind !== "text" ? handle("note", note.id, note.x, note.y, { arrow: "箭头起点", rectangle: "矩形起点", line: "直线起点" }[note.kind]) : null, note.kind !== "text" && selected === "note:" + note.id ? handle("note-end", note.id, note.x2 ?? note.x + 0.15, note.y2 ?? note.y + 0.15, "标注终点") : null]),
     h("canvas", { ref: floating, hidden: true, "aria-hidden": true, style: { position: "absolute", pointerEvents: "none", opacity: 0.9, outline: "2px solid #13A58B" } }),
+    choices.length > 1 ? h(
+      "div",
+      { role: "group", "aria-label": "选择数据系列", style: { position: "absolute", top: "5%", left: "5%", maxWidth: "90%", maxHeight: "90%", overflow: "auto", pointerEvents: "auto", background: "white", color: "#222", padding: 8, border: "1px solid #bbb", zIndex: 3 } },
+      h("strong", null, "多个系列匹配，请选择"),
+      ...choices.map((column) => h(
+        "button",
+        { key: column, type: "button", style: { display: "block" }, onClick: () => {
+          setChoices([]);
+          onSelect("series:" + column);
+        } },
+        "第 " + (column + 1) + " 列 " + (shown.series?.find((item) => item.column === column)?.label || profile?.columns?.[column]?.name || "")
+      )),
+      h("button", { type: "button", onClick: () => setChoices([]) }, "取消")
+    ) : null,
     multi && panelEditing ? h(PanelHandles, { spec, scene, change, onSelect, disabled }) : null
   );
 }
@@ -24140,7 +24170,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
           setQuickError("Origin 图片加载失败，请重试");
           unlockPreview();
         }
-      }, style: { width: "100%", height: "auto" } }), !nativePixels && !progress && !w.pendingRefinement && (quick?.scene || image?.scene)?.layers?.length ? h(NativeSceneOverlay, { previewBusy, shown: quick ? spec : w.renderedSpec || w.savedSpec || spec, scene: quick?.scene || image.scene, canvas: quick?.canvas || (!quick ? image.canvas : void 0), spec, selected, onSelect: layoutOnly ? () => {
+      }, style: { width: "100%", height: "auto" } }), !nativePixels && !progress && !w.pendingRefinement && (quick?.scene || image?.scene)?.layers?.length ? h(NativeSceneOverlay, { profile: w.profile, previewBusy, shown: quick ? spec : w.renderedSpec || w.savedSpec || spec, scene: quick?.scene || image.scene, canvas: quick?.canvas || (!quick ? image.canvas : void 0), spec, selected, onSelect: layoutOnly ? () => {
       } : setSelected, change, disabled, panelEditing: layoutOnly }) : null)) : h("p", { role: "status" }, "Origin 正在生成图片…"))),
       h(
         "aside",

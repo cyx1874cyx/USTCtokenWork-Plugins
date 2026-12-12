@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {installHostStubs} from "./helpers/host-stubs.mjs";
 installHostStubs();
-const {originHitGeometry,seriesAtPixel}=await import("../client/src/plot-native-scene.js");
+const {originHitGeometry,seriesAtPixel,seriesCandidates}=await import("../client/src/plot-native-scene.js");
 
 const spec={kind:"column",showLegend:true,layout:{mode:"single"},legendX:.25,legendY:.5,series:[{column:1}],yCols:[1,2]};
 const frame={index:0,left:.125,top:.25,width:.5,height:.25};
@@ -46,4 +46,20 @@ test("every warm and blue Origin color resolves to its own column",()=>{
   const rgba=[rgb>>16,(rgb>>8)&255,rgb&255,255];
   assert.equal(seriesAtPixel(rgba,{...spec,palette,yCols:[1,2,3,4,5,6]},0),index+1);
  });
+});
+
+test("same-color series require explicit column selection",()=>{
+ const chart={...spec,kind:"line",yCols:[1,2,3,4,5,6,7]};
+ const black=[0,0,0,255];
+ assert.deepEqual(seriesCandidates(black,chart,0),[1,7]);
+ assert.equal(seriesAtPixel(black,chart,0),undefined);
+ assert.deepEqual(seriesCandidates(black,{...spec,series:[{column:2,color:"#000000"}]},0),[1,2]);
+ assert.equal(seriesAtPixel(black,{...chart,layout:{mode:"panels"}},6),7);
+});
+test("series picking accounts for compositing and ignores invisible lines",()=>{
+ const chart={...spec,kind:"line",series:[{column:1,opacity:.5}]};
+ assert.equal(seriesAtPixel([128,128,128,255],chart,0),1);
+ assert.equal(seriesAtPixel([128,64,0,255],{...chart,background:"#ff8000"},0),1);
+ assert.equal(seriesAtPixel([255,255,255,255],chart,0),undefined);
+ assert.equal(seriesAtPixel([0,0,0,255],{...chart,series:[{column:1,opacity:0}]},0),undefined);
 });
