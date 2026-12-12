@@ -39,7 +39,7 @@ const SELF_SPECIFIERS = [
 
 test("包身份与版本", () => {
 	assert.equal(pkg.name, PACKAGE_NAME);
-	assert.equal(pkg.version, "0.1.4");
+	assert.equal(pkg.version, "0.1.5");
 	assert.equal(pkg.private, true);
 	assert.equal(pkg.type, "module");
 	assert.equal(pkg.main, "./lib/index.js");
@@ -122,7 +122,7 @@ test("包入口已切换到 E8 三步流程阶段", async () => {
 	assert.equal(entry.name, "lab-plotting");
 	assert.deepEqual(entry.inject, []);
 	assert.equal(typeof entry.apply, "function");
-	assert.equal(entry.PLOTTING_PACKAGE.stage, "E8-three-step-flow");
+	assert.equal(entry.PLOTTING_PACKAGE.stage, "E9-auto-arrange");
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/origin-diagnostics"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/progress"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot-runtime-progress"));

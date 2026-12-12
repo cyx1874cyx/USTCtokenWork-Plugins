@@ -17,7 +17,7 @@ export class LabPlotRecordsService extends Service {
 		this.config = config ?? {};
 	}
 	async [Service.init]() {
-		this.plotClosed=false;this.plotJobs=new Map();this.plotStarting=new Set();this.plotPreviews=new Map();this.plotPreviewCache=new Map();this.plotProgressState=new Map();
+		this.plotClosed=false;this.plotJobs=new Map();this.plotStarting=new Set();this.plotPreviews=new Map();this.plotPreviewCache=new Map();this.plotProgressState=new Map();this.plotArrangeJobs=new Map();
 		this.domain = await this.ctx.storageDomain.open(labPlotRecordsDomainSpec);
 		const projectFiles = this.ctx.get('ibmCore')?.projectFiles;
 		if (projectFiles) this.domain = await projectFiles.attachDomain(labPlotRecordsDomainSpec, this.domain);
@@ -26,8 +26,9 @@ export class LabPlotRecordsService extends Service {
 		for(const id of this.table.keys()){
 		 const row=this.table.get(id);
 		 if(row.workflow&&['analyzing','recommending','generating','saving'].includes(row.workflow.status))await this.update(id,{workflow:{...row.workflow,status:'failed',stage:'上次操作已中断',error:'应用已重启；原始数据及上次保存的工程仍保留，请重试。'}});
+		 if(row.workflow?.autoStyle?.status==='running'){const next=(await this.get(id))?.workflow??row.workflow;await this.update(id,{workflow:{...next,autoStyle:{...next.autoStyle,status:'failed',reason:'应用已重启，AI 自动排版未完成',at:new Date().toISOString()},stage:'Origin 最终图已生成；AI 自动排版未完成，可继续微调'}});}
 		}
-		this.ctx.effect(()=>async()=>{this.plotClosed=true;for(const value of this.plotJobs.values())value.controller.abort(Error('绘图服务已停止'));for(const value of this.plotPreviews.values())value.controller.abort(Error('绘图服务已停止'));await Promise.allSettled([...this.plotJobs.values(),...this.plotPreviews.values()].map(value=>value.job));},'lab.plot-workspace.stop');
+		this.ctx.effect(()=>async()=>{this.plotClosed=true;for(const value of this.plotArrangeJobs.values())value.controller.abort(Error('绘图服务已停止'));for(const value of this.plotJobs.values())value.controller.abort(Error('绘图服务已停止'));for(const value of this.plotPreviews.values())value.controller.abort(Error('绘图服务已停止'));await Promise.allSettled([...this.plotJobs.values(),...this.plotPreviews.values()].map(value=>value.job));},'lab.plot-workspace.stop');
 	}
 	async list(projectId) {
 		const rows = [...this.table.keys()].map((key) => this.table.get(key));

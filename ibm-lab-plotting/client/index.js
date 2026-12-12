@@ -20302,7 +20302,7 @@ var plotWorkflowSchema = external_exports.object({
   selection: plotSelectionSchema.optional(),
   plan: plotPlanSchema.optional(),
   exportSettings: external_exports.object({ dpi: external_exports.union([external_exports.literal(150), external_exports.literal(300), external_exports.literal(600)]), formats: external_exports.array(external_exports.enum(["png", "svg", "pdf", "tiff", "opju"])).min(1).max(5) }).optional(),
-  autoStyle: external_exports.object({ status: external_exports.enum(["applied", "failed", "skipped"]), reason: external_exports.string().max(600).optional(), adjustments: external_exports.record(external_exports.string(), external_exports.unknown()).optional(), at: external_exports.string() }).optional(),
+  autoStyle: external_exports.object({ status: external_exports.enum(["running", "applied", "failed", "skipped"]), reason: external_exports.string().max(600).optional(), adjustments: external_exports.record(external_exports.string(), external_exports.unknown()).optional(), at: external_exports.string() }).optional(),
   spec: plotSpecSchema.optional(),
   renderedSpec: plotSpecSchema.optional(),
   savedSpec: plotSpecSchema.optional(),
@@ -23455,6 +23455,7 @@ var LOCAL_PREVIEW_BOUNDARY = "当前为离线草图（尚未获取 Origin 渲染
 
 // client/src/components-plotting.js
 var busyStatus = /* @__PURE__ */ new Set(["analyzing", "recommending", "generating", "saving"]);
+var workflowBusy = (w) => busyStatus.has(w?.status) || w?.autoStyle?.status === "running";
 var artifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(slot === "quick-preview" ? row.workflow?.quickPreview?.sha256 || "" : slot === "working-preview" ? row.workflow?.workingPreview?.sha256 || "" : slot.startsWith("draft-") ? row.workflow?.draft?.preview.sha256 || "" : row.workflow?.saved?.preview.sha256 || "")}${slot === "quick-preview" ? "&r=" + encodeURIComponent(row.workflow?.quickPreview?.renderId || "") : ""}`;
 var chartName = (kind) => chartCatalog.find((row) => row.id === kind)?.name || "科研绘图";
 var dateText = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未保存";
@@ -23887,7 +23888,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       if (files.length) void upload(files);
     } }),
     loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h("div", { className: "ib-plot-list" }, ...list.map((row) => {
-      const w = row.workflow, processing = busyStatus.has(w?.status), saved = !!w?.saved, stageProgress = progressFor(row), showStage = !!stageProgress && (processing || stageProgress.status === "running" || stageProgress.status === "failed" || typeof stageProgress.read === "function");
+      const w = row.workflow, processing = workflowBusy(w), saved = !!w?.saved, stageProgress = progressFor(row), showStage = !!stageProgress && (processing || stageProgress.status === "running" || stageProgress.status === "failed" || typeof stageProgress.read === "function");
       const legacyUrl = `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
       return h(
         "article",
@@ -23956,7 +23957,7 @@ function PlotImagePreview({ row, projectId, onClose, onEdit }) {
   }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit, false, true))));
 }
 function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onCompose, onClose, onRefresh, onRender, onSave }) {
-  const w = row.workflow, profile = w.profile, busy = busyStatus.has(w.status);
+  const w = row.workflow, profile = w.profile, busy = workflowBusy(w);
   const initial = w.selection ?? (profile ? defaultSelection(profile) : { xCol: void 0, yCols: [] });
   const [step2, setStep] = (0, import_react18.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [templateId, setTemplateId] = (0, import_react18.useState)(w.plan?.templateId ?? DEFAULT_TEMPLATE_ID);
   const [selection, setSelection] = (0, import_react18.useState)({ xCol: initial.xCol, yCols: [...initial.yCols] });
@@ -24098,7 +24099,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
       h("div", { className: "ib-plot-templates" }, h("h4", null, "绘图模板"), ...PLOT_TEMPLATES.map((template) => h("button", { key: template.id, type: "button", className: "ib-plot-template", "data-selected": templateId === template.id, "aria-pressed": templateId === template.id, disabled, onClick: () => setTemplateId(template.id) }, h("b", null, template.name), templateId === template.id ? h("em", null, selected?.templateId === template.id ? "已选 · AI 推荐" : "已选") : selected?.templateId === template.id ? h("em", null, "AI 推荐") : null, h("p", null, template.description), h("small", null, `${template.exportSettings.dpi} dpi · ${template.exportSettings.formats.join(" / ")}`)))),
       h("footer", null, button4("返回第一步", () => setStep(1)), button4("生成 Origin 初稿", begin, disabled || !selected, true, { "data-plot-guide": "wizard-begin" }))
     ) : null,
-    step2 === 3 ? [w.plan ? h("div", { key: "plan", className: "ib-plot-plan-note", role: "status" }, `AI 已按「${plotTemplateById(w.plan.templateId)?.name ?? "绘图模板"}」生成初稿；可继续微调，保存仍由你确认。`) : null, h(PlotCanvas, { key: "canvas", row, layoutOnly, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
+    step2 === 3 ? [w.autoStyle?.status === "running" ? h("div", { key: "auto-running", className: "ib-plot-plan-note", role: "status" }, "AI 正在读图并按课题组规范调整版式，草图会自动更新…") : w.autoStyle?.status === "failed" ? h("div", { key: "auto-failed", className: "ib-plot-native-warning", role: "status" }, "AI 自动排版未完成：" + (w.autoStyle.reason || "可继续手动微调")) : w.autoStyle?.status === "applied" ? h("div", { key: "auto-applied", className: "ib-plot-plan-note", role: "status" }, "AI 已自动完成版式调整，可继续微调后保存。") : null, w.plan ? h("div", { key: "plan", className: "ib-plot-plan-note", role: "status" }, `AI 已按「${plotTemplateById(w.plan.templateId)?.name ?? "绘图模板"}」生成初稿；可继续微调，保存仍由你确认。`) : null, h(PlotCanvas, { key: "canvas", row, layoutOnly, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving" || w.autoStyle?.status === "running", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
       await call("plot_workspace_restore", { request: { projectId, id: row.id, index: index2, mode, revision: w.revision } });
       await onRefresh();
     }), onDiscard: () => run(async () => {

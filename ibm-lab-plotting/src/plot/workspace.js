@@ -65,7 +65,7 @@ export const plotWorkflowSchema=z.object({
  recommendations:z.array(plotPlanSchema).default([]),
  selection:plotSelectionSchema.optional(),plan:plotPlanSchema.optional(),
  exportSettings:z.object({dpi:z.union([z.literal(150),z.literal(300),z.literal(600)]),formats:z.array(z.enum(['png','svg','pdf','tiff','opju'])).min(1).max(5)}).optional(),
- autoStyle:z.object({status:z.enum(['applied','failed','skipped']),reason:z.string().max(600).optional(),adjustments:z.record(z.string(),z.unknown()).optional(),at:z.string()}).optional(),
+ autoStyle:z.object({status:z.enum(['running','applied','failed','skipped']),reason:z.string().max(600).optional(),adjustments:z.record(z.string(),z.unknown()).optional(),at:z.string()}).optional(),
  spec:plotSpecSchema.optional(),renderedSpec:plotSpecSchema.optional(),savedSpec:plotSpecSchema.optional(),
  draft:artifacts.optional(),saved:artifacts.optional(),workingPreview:file.extend(imageMeta.shape).optional(),quickPreview:file.extend(imageMeta.shape).optional(),
  recommendationSource:z.enum(['ai','rules']).optional(),recommendationWarning:z.string().optional(),originSpec:plotSpecSchema.optional(),refinement:z.object({reason:z.string(),before:z.number(),after:z.number(),scope:z.string()}).optional(),pendingRefinement:z.object({originSpec:plotSpecSchema,baseOriginSha256:z.string(),refinement:z.object({reason:z.string(),before:z.number(),after:z.number(),scope:z.string()})}).optional(),savedAt:z.string().optional(),
