@@ -23692,6 +23692,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       finalizing.current = null;
       setOpenId(null);
       setEditId(null);
+      setPreviewId(null);
       setLayoutOnly(false);
       setNotice("绘图已保存，原始数据、图片预览与 Origin 工程已归入条目。");
     } else if (row?.workflow?.operation === pending.operation && row.workflow.status === "editing" && row.workflow.error) {
@@ -23714,6 +23715,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     if (!w.draft || w.autoStyle?.status === "running" || workflowBusy(w)) return;
     composing.current = null;
     setOpenId(null);
+    setPreviewId(pending.id);
     setNotice(w.autoStyle?.status === "applied" ? "AI 已生成可直接使用的图稿，可在条目中保存或微调。" : w.autoStyle?.status === "failed" ? "图稿已生成；AI 完善未完成，可微调后保存。" : "图稿已生成，可在条目中保存或微调。");
   }, [rows]);
   const run = async (work) => {
@@ -23953,7 +23955,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       setPreviewId(null);
       setLayoutOnly(false);
       setEditId(previewId);
-    } }), document.body) : null,
+    }, onSave: () => void run(() => saveDraft(rows.find((row) => row.id === previewId))) }), document.body) : null,
     layoutPicker ? (0, import_react_dom4.createPortal)(h(LayoutPicker, { rows, projectId, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
     current ? (0, import_react_dom4.createPortal)(current.layout ? h(LayoutEditor, { key: projectId + current.id, row: current, rows, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => setRows((old) => old.map((item) => item.id === record2.id ? record2 : item)) }) : current.image ? h(ImageEntryEditor, { key: projectId + current.id, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => {
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
@@ -23974,7 +23976,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     h(PlotGuide, { context: activeGuide, active: active && !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
   );
 }
-function PlotImagePreview({ row, projectId, onClose, onEdit }) {
+function PlotImagePreview({ row, projectId, onClose, onEdit, onSave }) {
   const [error62, setError] = (0, import_react18.useState)("");
   (0, import_react18.useEffect)(() => {
     const key2 = (e) => {
@@ -23989,7 +23991,7 @@ function PlotImagePreview({ row, projectId, onClose, onEdit }) {
   };
   return h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-wizard ib-plot-image-preview", role: "dialog", "aria-modal": true, "aria-label": "绘图图片预览" }, h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, row.topic), h("small", null, row.workflow.savedAt ? "绘制时间 " + dateText(row.workflow.savedAt) : "初版预览，尚未确认保存")), button4("关闭", onClose)), error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null, h("div", { className: "ib-plot-image-scroll" }, row.workflow.saved || row.workflow.draft ? h("img", { src: artifact(projectId, row, row.workflow.saved ? "preview" : "draft-preview"), alt: row.topic }) : h("div", { className: "ib-plot-local-full" }, h("p", null, "本地草图，非验收图"), h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec: row.workflow.spec, profile: row.workflow.profile, selected: "", onSelect: () => {
   }, change: () => {
-  }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit, false, true))));
+  }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit), row.workflow.draft && !row.workflow.saved ? button4("保存 Origin 工程", onSave, false, true) : null)));
 }
 function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onCompose, onClose, onRefresh }) {
   const w = row.workflow, profile = w.profile, busy = workflowBusy(w);

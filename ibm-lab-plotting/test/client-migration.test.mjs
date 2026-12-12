@@ -172,6 +172,8 @@ test("绘图向导只保留数据与图型两步，人工微调作为条目独�
 	assert.match(text, /button\(w\?\.draft\|\|w\?\.saved\?'微调':'继续设置'/);
 	assert.match(text, /保存 Origin 工程/);
 	assert.match(text, /composing\.current/);
+	assert.match(text, /setPreviewId\(pending\.id\)/);
+	assert.match(text, /row\.workflow\.draft&&!row\.workflow\.saved\?button\('保存 Origin 工程'/);
 });
 
 test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，忽略已连通时的捆绑 Python 提示", async () => {
