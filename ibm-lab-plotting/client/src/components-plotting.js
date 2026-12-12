@@ -334,7 +334,7 @@ function PlotCanvas({row,layoutOnly=false,projectId,call,onRequestGuide=null,onO
     setQuickError('');if(result.preview){expectedPreview.current=result.preview.renderId;setCachedPreview(result.preview);}
     else{unlockPreview();setQuickError(result.stale?'预览已被更新，请重试':'Origin 未返回预览图片');}
    }).catch(error=>{if(request.seq===seq&&currentHash.current===specHash){request.lastHash='';setQuickError(error.message);unlockPreview();}}).finally(()=>clearTimeout(deadline));
-  },120);return()=>clearTimeout(timer);
+  },250);return()=>clearTimeout(timer);
  },[call,projectId,row.id,specText,specHash,w.pendingRefinement,w.status,retryPreview]);
  useEffect(()=>{const node=viewport.current;if(!node)return;const fit=()=>setFitWidth(Math.max(100,Math.min(node.clientWidth-40,(node.clientHeight-56)*imageRatio)));fit();const observer=new ResizeObserver(fit);observer.observe(node);return()=>observer.disconnect();},[imageRatio]);
  const baseline=useRef(w.revision),serverSpec=useRef(w.spec),specRef=useRef(spec);specRef.current=spec;

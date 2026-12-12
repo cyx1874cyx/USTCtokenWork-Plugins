@@ -24059,7 +24059,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onRequestGuide =
           unlockPreview();
         }
       }).finally(() => clearTimeout(deadline));
-    }, 120);
+    }, 250);
     return () => clearTimeout(timer);
   }, [call, projectId, row.id, specText, specHash, w.pendingRefinement, w.status, retryPreview]);
   (0, import_react18.useEffect)(() => {

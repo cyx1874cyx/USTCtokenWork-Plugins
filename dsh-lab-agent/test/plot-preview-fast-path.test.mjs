@@ -27,4 +27,9 @@ test("plot_session and plot_job use single-pass preview exports without geometry
 	// Incremental full export must validate preview-created sessions before saving PDF/OPJU.
 	assert.match(sessionSrc, /if not old\.get\('importValidated'\):\s+await validate_imported_sheet\(/);
 	assert.match(sessionSrc, /old\['importValidated'\]=True/);
+
+	// In-place fast preview executes mutations and export in a single win -o round trip without switching folder/window.
+	assert.match(sessionSrc, /in_place_preview=args\.get\('tier'\)=='preview' and fast and 'pageFit' not in changed/);
+	assert.match(sessionSrc, /if not in_place_preview:/);
+	assert.match(sessionSrc, /if in_place_preview:/);
 });
