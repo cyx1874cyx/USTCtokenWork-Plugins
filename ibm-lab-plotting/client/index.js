@@ -23972,6 +23972,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       await call("plot_workspace_discard", { request: { projectId, id: manualRow.id, revision: manualRow.workflow.revision } });
       await refresh();
       setEditId(null);
+      if (!manualRow.workflow.saved) setOpenId(manualRow.id);
     } }), document.body) : null,
     h(PlotGuide, { context: activeGuide, active: active && !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
   );
