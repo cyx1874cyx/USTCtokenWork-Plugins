@@ -39,7 +39,7 @@ const SELF_SPECIFIERS = [
 
 test("包身份与版本", () => {
 	assert.equal(pkg.name, PACKAGE_NAME);
-	assert.equal(pkg.version, "0.1.5");
+	assert.equal(pkg.version, "0.1.6");
 	assert.equal(pkg.private, true);
 	assert.equal(pkg.type, "module");
 	assert.equal(pkg.main, "./lib/index.js");
