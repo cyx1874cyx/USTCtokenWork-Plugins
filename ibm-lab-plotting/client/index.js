@@ -20625,9 +20625,6 @@ var journalTemplate = (preset) => plotTemplateSchema.parse({
 });
 var PLOT_TEMPLATES = Object.freeze([GROUP_TEMPLATE, ...JOURNAL_PRESETS.map(journalTemplate)].map((row) => Object.freeze(row)));
 var DEFAULT_TEMPLATE_ID = GROUP_TEMPLATE.id;
-function plotTemplateById(id) {
-  return PLOT_TEMPLATES.find((row) => row.id === id) ?? null;
-}
 
 // src/plot/plan.js
 function defaultSelection(profile) {
@@ -23138,9 +23135,9 @@ var PLOT_GUIDE_STAGES = Object.freeze({
     id: "wizard",
     badge: "新手指引 · 绘图向导",
     steps: Object.freeze([
-      step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步完成一张图", "向导按「数据预处理 → 图型与模板 → 微调与保存」组织流程，已完成的步骤可以随时点回查看。", "bottom"),
+      step("wizard-steps", '[data-plot-guide="wizard-steps"]', "两步生成一张图", "向导按「数据预处理 → 图型与模板」组织流程；生成完成后自动回到条目，AI 会读图完善标题、坐标轴与图例，无需人工微调即可保存。", "bottom"),
       step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "确认工作表与表头后，在这里选择需要绘制的 X 和 Y 数据列。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
-      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成带样式的 Origin 初稿", "AI 会按所选模板生成带样式的 Origin 初稿，再由你微调。AI 只影响图型排序、模板与视觉样式，不会自动做平滑、拟合或统计检验。", "top")
+      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可用图稿", "AI 会按所选模板生成 Origin 初稿，并自动读图完善标题、刻度、图例与布局；完成后回到条目，可直接保存。需要时再从条目的「微调」进入画布调整。AI 不会做平滑、拟合或统计检验。", "top")
     ])
   }),
   canvas: Object.freeze({
@@ -23613,7 +23610,7 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
 }
 function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null, progressAdapter = null, active = true }) {
   const [rows, setRows] = (0, import_react18.useState)([]), [legacy, setLegacy] = (0, import_react18.useState)([]), [loading, setLoading] = (0, import_react18.useState)(true), [error62, setError] = (0, import_react18.useState)(""), [notice, setNotice] = (0, import_react18.useState)("");
-  const [layoutPicker, setLayoutPicker] = (0, import_react18.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react18.useState)(false), [openId, setOpenId] = (0, import_react18.useState)(null), [previewId, setPreviewId] = (0, import_react18.useState)(null), [newPlot, setNewPlot] = (0, import_react18.useState)(false), [uploading, setUploading] = (0, import_react18.useState)(false), [drag, setDrag] = (0, import_react18.useState)(false);
+  const [layoutPicker, setLayoutPicker] = (0, import_react18.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react18.useState)(false), [openId, setOpenId] = (0, import_react18.useState)(null), [editId, setEditId] = (0, import_react18.useState)(null), [previewId, setPreviewId] = (0, import_react18.useState)(null), [newPlot, setNewPlot] = (0, import_react18.useState)(false), [uploading, setUploading] = (0, import_react18.useState)(false), [drag, setDrag] = (0, import_react18.useState)(false);
   const [entryMenu, setEntryMenu] = (0, import_react18.useState)(null), deleteLock = (0, import_react18.useRef)(false);
   const [activeGuide, setActiveGuide] = (0, import_react18.useState)(null), guideSeen = (0, import_react18.useRef)(/* @__PURE__ */ new Set()), activeGuideRef = (0, import_react18.useRef)(null);
   activeGuideRef.current = activeGuide;
@@ -23640,7 +23637,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
   }, [notice]);
-  const fileInput = (0, import_react18.useRef)(null), uploadLock = (0, import_react18.useRef)(false), depth = (0, import_react18.useRef)(0), finalizing = (0, import_react18.useRef)(null), projectRef = (0, import_react18.useRef)(projectId);
+  const fileInput = (0, import_react18.useRef)(null), uploadLock = (0, import_react18.useRef)(false), depth = (0, import_react18.useRef)(0), finalizing = (0, import_react18.useRef)(null), composing = (0, import_react18.useRef)(null), projectRef = (0, import_react18.useRef)(projectId);
   projectRef.current = projectId;
   const refresh = (0, import_react18.useCallback)(async () => {
     const [plots, tasks] = await Promise.all([call("plot_records_list", { request: { projectId } }), call("characterization_list", { request: { projectId } }).catch(() => ({ tasks: [] }))]);
@@ -23676,12 +23673,14 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setLayoutPicker(false);
     setLayoutOnly(false);
     setOpenId(null);
+    setEditId(null);
     setPreviewId(null);
     setNewPlot(false);
     setEntryMenu(null);
     setError("");
     setNotice("");
     finalizing.current = null;
+    composing.current = null;
     setActiveGuide(null);
     guideSeen.current = /* @__PURE__ */ new Set();
   }, [projectId]);
@@ -23692,6 +23691,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     if (row?.workflow?.operation === pending.operation && row.workflow.status === "completed") {
       finalizing.current = null;
       setOpenId(null);
+      setEditId(null);
       setLayoutOnly(false);
       setNotice("绘图已保存，原始数据、图片预览与 Origin 工程已归入条目。");
     } else if (row?.workflow?.operation === pending.operation && row.workflow.status === "editing" && row.workflow.error) {
@@ -23701,6 +23701,20 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       finalizing.current = null;
       setError("保存失败：" + (row.workflow.error || "Origin 未能完成保存，请重试。"));
     }
+  }, [rows]);
+  (0, import_react18.useEffect)(() => {
+    const pending = composing.current;
+    if (!pending) return;
+    const row = rows.find((row2) => row2.id === pending.id), w = row?.workflow;
+    if (!w) return;
+    if (w.status === "failed") {
+      composing.current = null;
+      return;
+    }
+    if (!w.draft || w.autoStyle?.status === "running" || workflowBusy(w)) return;
+    composing.current = null;
+    setOpenId(null);
+    setNotice(w.autoStyle?.status === "applied" ? "AI 已生成可直接使用的图稿，可在条目中保存或微调。" : w.autoStyle?.status === "failed" ? "图稿已生成；AI 完善未完成，可微调后保存。" : "图稿已生成，可在条目中保存或微调。");
   }, [rows]);
   const run = async (work) => {
     setError("");
@@ -23794,10 +23808,21 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   };
   const compose = async (id, plan) => {
     const row = rows.find((row2) => row2.id === id), result = await call("plot_workspace_compose", { request: { projectId, id, plan, revision: row.workflow.revision } });
+    composing.current = { id };
     setRows((old) => old.map((item) => item.id === id ? result.record : item));
     return result;
   };
+  const saveDraft = async (row) => {
+    const spec = row.workflow?.renderedSpec ?? row.workflow?.spec;
+    if (!spec) throw Error("图稿尚未生成");
+    await queue(row.id, spec, true);
+  };
   const modify = (row) => {
+    if (row.workflow?.draft || row.workflow?.saved) {
+      setLayoutOnly(false);
+      setEditId(row.id);
+      return;
+    }
     setLayoutOnly(false);
     setOpenId(row.id);
   };
@@ -23807,10 +23832,11 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setRows((old) => old.map((item) => item.id === row.id ? result.record : item));
     await onRefineConversation(result.record, { autoLayout: true, prompt: result.prompt });
     setOpenId(null);
+    setEditId(null);
   };
   const list = [...rows, ...legacy].sort((a, b) => (b.layout?.savedAt || b.image?.savedAt || b.workflow?.savedAt || b.createdAt || "").localeCompare(a.layout?.savedAt || a.image?.savedAt || a.workflow?.savedAt || a.createdAt || ""));
   const progressFor = (row) => typeof progressAdapter === "function" ? progressAdapter({ row, projectId, call }) : row.workflow?.plotProgress ?? row.plotProgress ?? null;
-  const current = rows.find((row) => row.id === openId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+  const current = rows.find((row) => row.id === openId), manualRow = rows.find((row) => row.id === editId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
   const guideContext = current ? current.layout ? "layout" : current.image ? "image" : "wizard" : !loading && !newPlot && !layoutPicker && !previewId ? "panel" : null;
   (0, import_react18.useEffect)(() => {
     if (!active || !guideContext || activeGuide) return;
@@ -23915,7 +23941,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
           { className: "ib-plot-entry-files" },
           button4("原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })), !w?.raw, false, { "aria-label": "原始数据 " + (row.topic || row.title) }),
           button4("Origin 工程", () => void run(() => openOfficeArtifact(w ? artifact(projectId, row, saved ? "origin" : w.draft ? "draft-origin" : "data-origin") : legacyUrl, "origin")), w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin, false, { "aria-label": "Origin 工程 " + (row.topic || row.title) }),
-          button4("修改图片", () => void modify(row), !w || processing, false, { "aria-label": "修改图片 " + (row.topic || row.title) })
+          w?.draft && !saved ? button4("保存 Origin 工程", () => void run(() => saveDraft(row)), processing, true, { "aria-label": "保存 Origin 工程 " + (row.topic || row.title) }) : null,
+          button4(w?.draft || w?.saved ? "微调" : "继续设置", () => void modify(row), !w || processing, false, { "aria-label": (w?.draft || w?.saved ? "微调 " : "继续设置 ") + (row.topic || row.title) })
         )
       );
     })),
@@ -23925,17 +23952,25 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     previewId && rows.some((row) => row.id === previewId) ? (0, import_react_dom4.createPortal)(h(PlotImagePreview, { row: rows.find((row) => row.id === previewId), projectId, onClose: () => setPreviewId(null), onEdit: () => {
       setPreviewId(null);
       setLayoutOnly(false);
-      setOpenId(previewId);
+      setEditId(previewId);
     } }), document.body) : null,
     layoutPicker ? (0, import_react_dom4.createPortal)(h(LayoutPicker, { rows, projectId, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
     current ? (0, import_react_dom4.createPortal)(current.layout ? h(LayoutEditor, { key: projectId + current.id, row: current, rows, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => setRows((old) => old.map((item) => item.id === record2.id ? record2 : item)) }) : current.image ? h(ImageEntryEditor, { key: projectId + current.id, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => {
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
       setOpenId(null);
       setNotice("图片已保存。");
-    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onAutoLayout: (spec) => autoLayout(current, spec), onCompose: (plan) => compose(current.id, plan), onClose: () => {
+    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onCompose: (plan) => compose(current.id, plan), onClose: () => {
       setOpenId(null);
       setLayoutOnly(false);
-    }, onRefresh: refresh, onRender: (spec) => queue(current.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(current.id, spec, true, localPreviewBase64, confirmRefinement) }), document.body) : null,
+    }, onRefresh: refresh }), document.body) : null,
+    manualRow ? (0, import_react_dom4.createPortal)(h(PlotManualEditor, { key: projectId + manualRow.id, row: manualRow, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onAutoLayout: (spec) => autoLayout(manualRow, spec), onClose: () => setEditId(null), onRender: (spec) => queue(manualRow.id, spec), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(manualRow.id, spec, true, localPreviewBase64, confirmRefinement), onRestore: async (index2, mode) => {
+      await call("plot_workspace_restore", { request: { projectId, id: manualRow.id, index: index2, mode, revision: manualRow.workflow.revision } });
+      await refresh();
+    }, onDiscard: async () => {
+      await call("plot_workspace_discard", { request: { projectId, id: manualRow.id, revision: manualRow.workflow.revision } });
+      await refresh();
+      setEditId(null);
+    } }), document.body) : null,
     h(PlotGuide, { context: activeGuide, active: active && !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
   );
 }
@@ -23956,17 +23991,16 @@ function PlotImagePreview({ row, projectId, onClose, onEdit }) {
   }, change: () => {
   }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit, false, true))));
 }
-function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onAutoLayout, onCompose, onClose, onRefresh, onRender, onSave }) {
+function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide = null, onOpenGuide = null, onCompose, onClose, onRefresh }) {
   const w = row.workflow, profile = w.profile, busy = workflowBusy(w);
   const initial = w.selection ?? (profile ? defaultSelection(profile) : { xCol: void 0, yCols: [] });
-  const [step2, setStep] = (0, import_react18.useState)(w.spec ? 3 : profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [templateId, setTemplateId] = (0, import_react18.useState)(w.plan?.templateId ?? DEFAULT_TEMPLATE_ID);
+  const [step2, setStep] = (0, import_react18.useState)(profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [templateId, setTemplateId] = (0, import_react18.useState)(w.plan?.templateId ?? DEFAULT_TEMPLATE_ID);
   const [selection, setSelection] = (0, import_react18.useState)({ xCol: initial.xCol, yCols: [...initial.yCols] });
-  const [sheet, setSheet] = (0, import_react18.useState)(w.sheet || ""), [header, setHeader] = (0, import_react18.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react18.useState)(initial.intent ?? ""), [error62, setError] = (0, import_react18.useState)(""), [submitting, setSubmitting] = (0, import_react18.useState)(false);
+  const [sheet, setSheet] = (0, import_react18.useState)(w.sheet || ""), [header, setHeader] = (0, import_react18.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react18.useState)(initial.intent ?? ""), [error62, setError] = (0, import_react18.useState)(""), [submitting, setSubmitting] = (0, import_react18.useState)(false), [submitted, setSubmitted] = (0, import_react18.useState)(false);
   const [topic, setTopic] = (0, import_react18.useState)(row.topic);
   (0, import_react18.useEffect)(() => {
-    if (w.spec) setStep(3);
-    else if (profile) setStep(w.status === "inspected" ? 1 : 2);
-  }, [w.spec?.kind, profile?.normalizedPath, w.status]);
+    if (profile) setStep(w.status === "inspected" ? 1 : 2);
+  }, [profile?.normalizedPath, w.status]);
   (0, import_react18.useEffect)(() => {
     if (profile) setSheet(profile.sheet);
   }, [profile?.sheet]);
@@ -24020,20 +24054,11 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
     await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: profile?.sheet, headerRow: w.headerRow, xCol: selection.xCol, yCols: selection.yCols, intent } });
     await onRefresh();
   });
-  const defaultSpec = (choice) => {
-    const x = choice.xCol !== void 0 ? profile.columns[choice.xCol]?.name : "", y = choice.yCols.length === 1 ? profile.columns[choice.yCols[0]]?.name : "Value";
-    return plotSpecSchema.parse({ kind: choice.kind, xCol: choice.xCol, yCols: choice.yCols, title: topic, xLabel: choice.kind === "bar" ? y : choice.kind === "histogram" ? profile.columns[choice.yCols[0]]?.name : x, yLabel: choice.kind === "bar" ? x : choice.kind === "histogram" ? "Frequency" : y, showLegend: choice.yCols.length > 1 });
-  };
   const begin = () => void run(async () => {
     await call("plot_records_update", { request: { id: row.id, patch: { topic: topic.trim() || row.topic } } });
-    if (w.draft) {
-      await call("plot_workspace_edit", { request: { projectId, id: row.id, spec: defaultSpec(selected), revision: w.revision } });
-      await onRefresh();
-    } else {
-      await onCompose({ kind: selected.kind, xCol: selected.xCol, yCols: selected.yCols, templateId, style: selected.style, reason: selected.reason });
-      await onRefresh();
-    }
-    setStep(3);
+    await onCompose({ kind: selected.kind, xCol: selected.xCol, yCols: selected.yCols, templateId, style: selected.style, reason: selected.reason });
+    await onRefresh();
+    setSubmitted(true);
   });
   const closeRef = (0, import_react18.useRef)(onClose);
   closeRef.current = onClose;
@@ -24051,7 +24076,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
     "section",
     { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "科研绘图向导" },
     h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button4(busy ? "稍后查看" : "关闭", onClose)),
-    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["数据预处理", "图型与模板", "微调与保存"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: i === 1 && (!profile || !selection.yCols.length) || i === 2 && !w.spec, onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
+    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["数据预处理", "图型与模板"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: i === 1 && (!profile || !selection.yCols.length), onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
     w.recommendationWarning ? h("div", { className: "ib-plot-native-warning", role: "status" }, w.recommendationWarning) : null,
     error62 || w.error ? h("div", { className: "ib-error", role: "alert" }, error62 || w.error) : null,
     busy ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), w.stage, w.status === "recommending" ? button4("跳过 AI，手动选图", () => void run(async () => {
@@ -24060,6 +24085,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
       setStep(2);
     }), submitting) : null) : null,
     busy && w.plotProgress ? h("div", { style: { padding: "0 22px 10px" } }, h(PlotStageProgress, { progress: w.plotProgress })) : null,
+    submitted ? h("div", { className: "ib-plot-plan-note", role: "status" }, "AI 正在生成并完善图稿，完成后会自动返回条目；也可以关闭此窗口稍后查看。") : null,
     step2 === 1 ? h(
       "div",
       { className: "ib-plot-data", "data-plot-guide": "wizard-data" },
@@ -24097,17 +24123,26 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onRequestGuide =
         h("p", { className: "ib-muted" }, "保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。")
       ),
       h("div", { className: "ib-plot-templates" }, h("h4", null, "绘图模板"), ...PLOT_TEMPLATES.map((template) => h("button", { key: template.id, type: "button", className: "ib-plot-template", "data-selected": templateId === template.id, "aria-pressed": templateId === template.id, disabled, onClick: () => setTemplateId(template.id) }, h("b", null, template.name), templateId === template.id ? h("em", null, selected?.templateId === template.id ? "已选 · AI 推荐" : "已选") : selected?.templateId === template.id ? h("em", null, "AI 推荐") : null, h("p", null, template.description), h("small", null, `${template.exportSettings.dpi} dpi · ${template.exportSettings.formats.join(" / ")}`)))),
-      h("footer", null, button4("返回第一步", () => setStep(1)), button4("生成 Origin 初稿", begin, disabled || !selected, true, { "data-plot-guide": "wizard-begin" }))
-    ) : null,
-    step2 === 3 ? [w.autoStyle?.status === "running" ? h("div", { key: "auto-running", className: "ib-plot-plan-note", role: "status" }, "AI 正在读图并完善图稿（标题、坐标轴、图例等），草图会自动更新…") : w.autoStyle?.status === "failed" ? h("div", { key: "auto-failed", className: "ib-plot-native-warning", role: "status" }, "AI 图稿完善未完成：" + (w.autoStyle.reason || "可继续手动微调")) : w.autoStyle?.status === "applied" ? h("div", { key: "auto-applied", className: "ib-plot-plan-note", role: "status" }, "AI 已生成可直接使用的图稿，可继续微调后保存。") : null, w.plan ? h("div", { key: "plan", className: "ib-plot-plan-note", role: "status" }, `AI 已按「${plotTemplateById(w.plan.templateId)?.name ?? "绘图模板"}」生成初稿；可继续微调，保存仍由你确认。`) : null, h(PlotCanvas, { key: "canvas", row, layoutOnly, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: submitting || w.status === "saving" || w.autoStyle?.status === "running", renderDisabled: disabled, onRestore: (index2, mode) => run(async () => {
-      await call("plot_workspace_restore", { request: { projectId, id: row.id, index: index2, mode, revision: w.revision } });
-      await onRefresh();
-    }), onDiscard: () => run(async () => {
-      await call("plot_workspace_discard", { request: { projectId, id: row.id, revision: w.revision } });
-      await onRefresh();
-      setSelected(null);
-      setStep(w.saved ? 3 : 2);
-    }) })] : null
+      h("footer", null, button4("返回第一步", () => setStep(1)), button4(submitted ? "AI 正在生成…" : "生成可用图稿", begin, disabled || !selected || submitted, true, { "data-plot-guide": "wizard-begin" }))
+    ) : null
+  ));
+}
+function PlotManualEditor({ row, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout, onClose, onRender, onSave, onRestore, onDiscard }) {
+  const w = row.workflow, processing = workflowBusy(w), [error62, setError] = (0, import_react18.useState)("");
+  const run = async (work) => {
+    setError("");
+    try {
+      await work();
+    } catch (reason) {
+      setError(reason.message);
+    }
+  };
+  return h("div", { className: "ib-plot-backdrop" }, h(
+    "section",
+    { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "微调图稿" },
+    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, "微调 · " + (row.topic || "图稿")), h("small", null, "可选步骤：AI 图稿已生成，可直接保存；仅需要时调整细节")), button4("关闭", onClose)),
+    error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
+    h(PlotCanvas, { key: "canvas", row, projectId, call, onRequestGuide, onOpenGuide, onAutoLayout: (spec) => run(() => onAutoLayout(spec)), onRender: (spec) => run(() => onRender(spec)), onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: processing, renderDisabled: processing, onRestore: (index2, mode) => run(() => onRestore(index2, mode)), onDiscard: () => run(() => onDiscard()) })
   ));
 }
 function DataProfile({ profile, autoOpenWarnings = false }) {
