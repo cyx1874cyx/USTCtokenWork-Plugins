@@ -24,9 +24,6 @@
     "./experiment-plan-templates": {
       "default": "./lib/experiment-plan-templates.js"
     },
-    "./plot-records": {
-      "default": "./lib/plot-records.js"
-    },
     "./ppt-templates": {
       "default": "./lib/ppt-templates.js"
     },
@@ -140,9 +137,6 @@
     },
     "./pptx-*": {
       "default": "./src/pptx-*.js"
-    },
-    "./plot/*": {
-      "default": "./src/plot/*.js"
     },
     "./nmr/*": {
       "default": "./src/nmr/*.js"
