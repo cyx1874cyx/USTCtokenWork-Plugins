@@ -6,7 +6,6 @@ layer-axis-obj/, layer-axis-label-obj/, layer-obj/ and draw-cmd/.
 import math
 import re
 import copy
-import xml.etree.ElementTree as ET
 
 
 TITLE_X=.5
@@ -353,23 +352,98 @@ async def add_panels(call,graph,sheet,spec,column_names=None):
     await call('origin_run_labtalk',script=f'win -a {graph}; doc -uw; pfit2l margin:=tight go:=1; doc -uw;')
     return geometry
 
+def align_axis_titles(frame, ink):
+    # Origin reports the axis label anchor before its automatic offset.
+    # Only snap to isolated bands of ink matching the reported text size.
+    for axis in ('x','y'):
+        box=frame['boxes'].get('axis-title:'+axis)
+        if not box:continue
+        horizontal=axis=='x'
+        mask=ink if horizontal else ink.T[::-1]
+        h,w=mask.shape
+        if horizontal:
+            start=frame['top']+frame['height']
+            cx=frame['left']+frame['width']*box['x']
+            cy=frame['top']+frame['height']*box['y']
+            bw,bh=box['width']*frame['width'],box['height']*frame['height']
+        else:
+            start=1-frame['left']
+            cx=frame['top']+frame['height']*box['y']
+            cy=1-frame['left']-frame['width']*box['x']
+            bw,bh=box['height']*frame['height'],box['width']*frame['width']
+        if cy<=start or start>=1:continue
+        rows=mask.any(axis=1)
+        end=h
+        while end>0 and not rows[end-1]:end-=1
+        begin=end
+        while begin>0 and rows[begin-1]:begin-=1
+        if begin<=start*h or not .3*bh*h<=end-begin<=1.5*bh*h:continue
+        cols=mask[begin:end].any(axis=0).nonzero()[0]
+        if len(cols)==0 or not .45*bw*w<=cols[-1]-cols[0]+1<=1.35*bw*w:continue
+        u=float(cols[0]+cols[-1]+1)/(2*w)
+        v=(begin+end)/(2*h)
+        if abs(u-cx)>.2 or abs(v-cy)>.25:continue
+        x,y=(u,v) if horizontal else (1-v,u)
+        box.update(x=(x-frame['left'])/frame['width'],y=(y-frame['top'])/frame['height'])
 
-def svg_scene(path):
-    root=ET.parse(path).getroot();namespace='{http://www.originlab.com/namespaces/olab}'
-    view=[float(n) for n in re.split(r'[, ]+',root.attrib['viewBox']) if n]
-    objects={};frames={}
-    for element in root.iter():
-        scope=element.get(namespace+'scope','');match=re.match(r'Layer(\d+)\.(Plot(\d+)|Axis(\d+))',scope)
-        if not match:
-            continue
-        layer=int(match[1]);key=f'series:{layer}:{match[3]}' if match[3] is not None else f'axis:{layer}:{match[4]}'
-        objects.setdefault(key,{'key':key,'layer':layer,'scope':scope})
-        if '.SubAxis0.Line' in scope and element.tag.endswith('polyline'):
-            values=[float(n) for n in re.split(r'[, ]+',element.get('points','')) if n]
-            if len(values)>=4:
-                points=list(zip(values[::2],values[1::2]));frames.setdefault(layer,[]).extend(points)
-    bounds=[]
-    for layer,points in sorted(frames.items()):
-        xs,ys=zip(*points)
-        bounds.append({'index':layer,'left':min(xs)/view[2],'top':min(ys)/view[3],'width':(max(xs)-min(xs))/view[2],'height':(max(ys)-min(ys))/view[3]})
-    return {'viewBox':view,'layers':bounds,'objects':list(objects.values())}
+
+async def native_scene(call,graph,spec,panel_geometry=None,raster=None):
+    # Measure layers after export. Object coordinates use axis units, while the
+    # layer itself is measured as percentages of the current Origin page.
+    layers=[]
+    multi=spec['layout']['mode']=='panels'
+    native=native_spec(spec)
+    for index in range(len(spec['yCols']) if multi else 1):
+        names={}
+        if spec.get('showLegend'):names['legend']='legend'
+        if native.get('xLabel'):names['xb']='axis-title:y' if spec['kind']=='bar' else 'axis-title:x'
+        if native.get('yLabel'):names['yl']='axis-title:x' if spec['kind']=='bar' else 'axis-title:y'
+        if index==0:
+            if spec.get('titleText'):names['ibmTitle']='title'
+            for i,note in enumerate(spec.get('annotations',[])):
+                if note['kind']=='text' and note['text'].strip():names[f'ibmNote{i}']='note:'+note['id']
+        props=['layer.x.from','layer.x.to','layer.y.from','layer.y.to']
+        props.extend(f'{name}.{field}' for name in names for field in ('x','y','dx','dy'))
+        script=(f'win -o {graph} {{layer -s {index+1}; double ibmSavedUnit=layer.unit; layer.unit=1; '
+                'layer.left=; layer.top=; layer.width=; layer.height=; layer.unit=ibmSavedUnit; '
+                + ' '.join(prop+'=;' for prop in props)+'};')
+        log=await call('origin_run_labtalk',script=script,capture_log=True)
+        values={}
+        for line in log.get('message_log',{}).get('lines',[]):
+            key,_,value=line.partition('=')
+            try:number=float(value)
+            except ValueError:continue
+            if math.isfinite(number):values[key.strip().lower()]=number
+        frame={k:values['layer.'+k]/100 for k in ('left','top','width','height') if 'layer.'+k in values}
+        if len(frame)!=4 or min(frame['width'],frame['height'])<=0:continue
+        frame.update(index=index,boxes={})
+        for name,key in names.items():
+            coords=[]
+            for axis in ('x','y'):
+                try:
+                    lo,hi=(values[f'layer.{axis}.{suffix}'] for suffix in ('from','to'))
+                    pos=values[name.lower()+'.'+axis]
+                    size=abs(values[name.lower()+'.d'+axis])
+                    if native[axis+'Axis']['scale']=='log10':
+                        span=math.log(hi/lo)
+                        center=math.log(pos/lo)/span
+                        extent=abs(math.log((pos+size/2)/max(lo,pos-size/2))/span)
+                    else:
+                        center=(pos-lo)/(hi-lo)
+                        extent=abs(size/(hi-lo))
+                    if not (-3<center<4 and 0<extent<6):break
+                    coords.append((center,extent))
+                except (KeyError,ValueError,ZeroDivisionError):break
+            if len(coords)!=2:continue
+            if spec['kind']=='bar':coords.reverse()
+            (x,w),(y,h)=coords
+            frame['boxes'][key]={'x':x,'y':1-y,'width':w,'height':h}
+        layers.append(frame)
+    if raster and len(layers)==1 and not multi and any(k.startswith('axis-title:') for k in layers[0]['boxes']):
+        from PIL import Image
+        import numpy as np
+        with Image.open(raster) as image:
+            pixels=np.asarray(image.convert('RGB'),dtype=np.int16)
+        background=np.median(pixels[[0,-1],:,:],axis=(0,1)).astype(np.int16)
+        align_axis_titles(layers[0],np.any(np.abs(pixels-background)>60,axis=2))
+    return {'layers':layers,'panelGeometry':panel_geometry or [],'native':True}

@@ -11,8 +11,8 @@ export const EXPORT_FORMATS = Object.freeze({
 	}),
 	svg: Object.freeze({
 		id: "svg", label: "SVG", extension: "svg", mime: "image/svg+xml", raster: false, vector: true,
-		kinds: Object.freeze({ figure: true, layout: false, image: false }),
-		note: "矢量格式，适合排版；字体是否转曲或嵌入取决于 Origin 导出设置。"
+		kinds: Object.freeze({ figure: false, layout: false, image: false }),
+		note: "仅供下载旧版本已有文件。"
 	}),
 	pdf: Object.freeze({
 		id: "pdf", label: "PDF", extension: "pdf", mime: "application/pdf", raster: false, vector: true,
@@ -31,7 +31,7 @@ export const EXPORT_FORMATS = Object.freeze({
 	})
 });
 
-export const EXPORT_FORMAT_IDS = Object.freeze(Object.keys(EXPORT_FORMATS));
+export const EXPORT_FORMAT_IDS = Object.freeze(Object.keys(EXPORT_FORMATS).filter(id => id !== "svg"));
 const FORMAT_SET = new Set(EXPORT_FORMAT_IDS);
 
 export const exportSettingsSchema = z.object({
@@ -40,7 +40,7 @@ export const exportSettingsSchema = z.object({
 }).strict();
 
 export const DEFAULT_EXPORT_SETTINGS = Object.freeze({
-	figure: Object.freeze({ dpi: 300, formats: Object.freeze(["png", "pdf", "svg"]) }),
+	figure: Object.freeze({ dpi: 300, formats: Object.freeze(["png", "pdf", "opju"]) }),
 	layout: Object.freeze({ dpi: 300, formats: Object.freeze(["png", "pdf", "tiff"]) }),
 	image: Object.freeze({ dpi: 300, formats: Object.freeze(["png"]) })
 });
@@ -54,8 +54,8 @@ export function normalizeExportSettings(settings, { kind = "figure" } = {}) {
 	const fallback = defaultExportSettings(kind);
 	const dpi = EXPORT_DPI_OPTIONS.includes(settings?.dpi) ? settings.dpi : fallback.dpi;
 	const requested = Array.isArray(settings?.formats) ? settings.formats : fallback.formats;
-	const formats = [...new Set(requested.filter((id) => FORMAT_SET.has(id)))];
-	return { dpi, formats };
+	const formats = [...new Set(requested.filter((id) => id !== "svg" && FORMAT_SET.has(id)))];
+	return { dpi, formats: !formats.length && requested.includes("svg") ? [...fallback.formats] : formats };
 }
 
 /** 返回当前条目类型下每个格式的可用性与限制说明。 */

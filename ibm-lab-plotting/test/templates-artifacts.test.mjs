@@ -39,10 +39,10 @@ test("期刊预设全部可校验，应用只改画布/字体并返回导出设�
 });
 
 test("导出 DPI/格式校验拒绝当前不支持的格式并解释限制", async () => {
-	const { defaultExportSettings, validateExportSettings, exportFormatAvailability, exportFileName, formatFileSize } = await import("../src/plot/export.js");
+	const { defaultExportSettings, normalizeExportSettings, validateExportSettings, exportFormatAvailability, exportFileName, formatFileSize } = await import("../src/plot/export.js");
 	const figure = validateExportSettings(defaultExportSettings("figure"), { kind: "figure" });
 	assert.equal(figure.ok, true);
-	assert.deepEqual(figure.settings.formats, ["png", "pdf", "svg"]);
+	assert.deepEqual(figure.settings.formats, ["png", "pdf", "opju"]);
 	assert.equal(figure.warnings.some((text) => /1800 px/.test(text)), true);
 
 	const figureTiff = validateExportSettings({ dpi: 300, formats: ["tiff"] }, { kind: "figure" });
@@ -50,6 +50,9 @@ test("导出 DPI/格式校验拒绝当前不支持的格式并解释限制", asy
 	assert.match(figureTiff.errors.join(" "), /TIFF/);
 	assert.match(figureTiff.formats.find((format) => format.id === "tiff").reason, /不支持/);
 
+	assert.equal(exportFormatAvailability("figure").some(format=>format.id==="svg"),false);
+	assert.deepEqual(normalizeExportSettings({formats:["png","pdf","svg"]}).formats,["png","pdf"]);
+	assert.deepEqual(normalizeExportSettings({formats:["svg"]}).formats,["png","pdf","opju"]);
 	const layoutSvg = validateExportSettings({ dpi: 300, formats: ["svg"] }, { kind: "layout" });
 	assert.equal(layoutSvg.ok, false);
 	assert.match(layoutSvg.errors.join(" "), /SVG/);

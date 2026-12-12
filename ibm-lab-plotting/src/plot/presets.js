@@ -39,7 +39,7 @@ const rawPresets = [
 		fontSize: 8,
 		titleSize: 9,
 		exportDpi: 600,
-		exportFormats: ["png", "pdf", "svg", "opju"]
+		exportFormats: ["png", "pdf", "opju"]
 	},
 	{
 		id: "nature-double",
@@ -54,7 +54,7 @@ const rawPresets = [
 		fontSize: 8,
 		titleSize: 9,
 		exportDpi: 600,
-		exportFormats: ["png", "pdf", "svg", "opju"]
+		exportFormats: ["png", "pdf", "opju"]
 	},
 	{
 		id: "science-single",
@@ -69,7 +69,7 @@ const rawPresets = [
 		fontSize: 8,
 		titleSize: 9,
 		exportDpi: 600,
-		exportFormats: ["png", "pdf", "svg", "opju"]
+		exportFormats: ["png", "pdf", "opju"]
 	},
 	{
 		id: "science-double",
@@ -84,7 +84,7 @@ const rawPresets = [
 		fontSize: 8,
 		titleSize: 9,
 		exportDpi: 600,
-		exportFormats: ["png", "pdf", "svg", "opju"]
+		exportFormats: ["png", "pdf", "opju"]
 	},
 	{
 		id: "acs-single",
@@ -99,7 +99,7 @@ const rawPresets = [
 		fontSize: 8,
 		titleSize: 9,
 		exportDpi: 300,
-		exportFormats: ["png", "pdf", "svg", "opju"]
+		exportFormats: ["png", "pdf", "opju"]
 	},
 	{
 		id: "acs-double",
@@ -114,7 +114,7 @@ const rawPresets = [
 		fontSize: 8,
 		titleSize: 9,
 		exportDpi: 300,
-		exportFormats: ["png", "pdf", "svg", "opju"]
+		exportFormats: ["png", "pdf", "opju"]
 	},
 	{
 		id: "cell-single",
@@ -129,7 +129,7 @@ const rawPresets = [
 		fontSize: 8,
 		titleSize: 9,
 		exportDpi: 300,
-		exportFormats: ["png", "pdf", "svg", "opju"]
+		exportFormats: ["png", "pdf", "opju"]
 	},
 	{
 		id: "cell-double",
@@ -144,7 +144,7 @@ const rawPresets = [
 		fontSize: 8,
 		titleSize: 9,
 		exportDpi: 300,
-		exportFormats: ["png", "pdf", "svg", "opju"]
+		exportFormats: ["png", "pdf", "opju"]
 	}
 ];
 

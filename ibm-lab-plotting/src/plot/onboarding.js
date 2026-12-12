@@ -40,7 +40,7 @@ export const PLOT_GUIDE_STAGES = Object.freeze({
 		badge: "新手指引 · 模板与产物",
 		steps: Object.freeze([
 			step("output-presets", '[data-plot-guide="output-tab-presets"]', "按期刊套用模板", "单栏/双栏模板会调整画布尺寸、边距、字体字号和导出偏好，不改变数据列、图型、坐标轴或标注。边距用 pageFit 近似。", "bottom"),
-			step("output-export", '[data-plot-guide="output-tab-export"]', "导出格式与限制", "DPI 支持 150/300/600。SVG 保留矢量，TIFF 必须位图渲染且当前只由多面板版面生成；下载只使用已经生成的版本。", "bottom"),
+			step("output-export", '[data-plot-guide="output-tab-export"]', "导出格式与限制", "DPI 支持 150/300/600。PDF 可保留矢量，TIFF 必须位图渲染且当前只由多面板版面生成；下载只使用已经生成的版本。", "bottom"),
 			step("output-artifacts", '[data-plot-guide="output-tab-artifacts"]', "定位版本与工程文件", "当前版本可直接下载；历史版本保留时间、路径和校验信息，可通过桌面宿主在资源管理器中定位。没有桌面能力时会降级为复制路径或下载当前版本。", "bottom"),
 		]),
 	}),

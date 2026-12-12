@@ -33,16 +33,40 @@ async def run(root):
  seed()
  write_png=True
  result=await ps.process(args)
- assert result['previewLayer']['width']==.5 and 'svg' not in result
+ assert result['scene']['layers'][0]['width']==.5 and 'svg' not in result
  assert 'legend.x=' in calls[0] and 'type:=svg' not in calls[0]
  seed()
  result=await ps.process({**args,'pngOnly':False})
  assert 'svg' not in result and result['preview']['byteLength']==3
+ assert not any('svg' in command for command in calls)
+ from plot_collision import check_spans
+ def span(text,box):
+  return dict(chars=[(ord(c),) for c in text],bbox=box,dir=(1,0))
+ title=span('Time',[10,10,35,20])
+ assert check_spans([title],50,50,['Time'])['status']=='clear'
+ assert check_spans([title,span('12',[15,10,25,20])],50,50,['Time'])['conflicts']
+ assert check_spans([title],30,50)['clipped']
+ assert check_spans([],30,50)['status']=='unverified'
  (root/'quick.png').unlink()
  seed()
  write_png=False
  assert (await ps.process(args))['rebuilt']
  assert calls.count('cold')==1
+ # Saving a preview-only session has no prior canvas to inherit.
+ seed()
+ ps.sessions[key]['importValidated']=True
+ async def noop(*a,**kw):return {}
+ ps.stabilize_geometry=ps.editor_readback=noop
+ ps.text_boxes=lambda *a:{'status':'clear'}
+ async def full(tool,**kw):
+  if tool=='origin_list_project_folder':return {'folder':{'path':'Owned'}}
+  return await fake(tool,**kw)
+ ps.call=full
+ for name in ('figure.png','figure.pdf','figure.opju'):(root/name).write_bytes(b'file')
+ saved=await ps.process({**args,'tier':'full'})
+ assert saved['canvas']==dict(left=.1,top=.2,width=.5,height=.6)
+ ps.native_scene=noop
+ assert 'canvas' not in await ps.process({**args,'tier':'full'})
 with tempfile.TemporaryDirectory() as root:
  asyncio.run(run(Path(root)))
 `;

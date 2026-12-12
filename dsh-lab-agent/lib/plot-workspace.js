@@ -187,7 +187,7 @@ export const plotWorkspaceMethods={
       if(state.token!==work.token||state.controller.signal.aborted)continue;
       const path=await this.plotSafePath(work.projectId,join(output,'quick.png')),image=await readFile(path);
       if(image.length!==result.preview.byteLength||digest(image)!==result.preview.sha256||!image.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')))throw Error('Origin 快速预览校验失败');
-      const preview={...result.preview,path,...result.pixels,specHash:work.specHash,renderId,tier:'quick',...(result.svg?{svg:result.svg,scene:result.scene,canvas:result.canvas}:{})};
+      const preview={...result.preview,path,...result.pixels,specHash:work.specHash,renderId,tier:'quick',scene:result.scene,canvas:result.canvas};
       if((await this.get(work.id))?.workflow&&state.token===work.token){state.current=preview;this.plotPreviewCache.set(cacheKey,preview);if(this.plotPreviewCache.size>20)this.plotPreviewCache.delete(this.plotPreviewCache.keys().next().value);}
      }catch(error){if(state.token===work.token&&!state.controller.signal.aborted)state.error=String(error.message||error).slice(0,300);}
      finally{release?.();}
