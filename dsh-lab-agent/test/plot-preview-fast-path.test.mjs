@@ -35,3 +35,11 @@ test("plot_session and plot_job use single-pass preview exports without geometry
 	assert.match(sessionSrc, /if not in_place_preview:/);
 	assert.match(sessionSrc, /if in_place_preview:/);
 });
+
+test("axis-title ink refinement keeps the Origin anchor separate from the drawn text box", async () => {
+	const editorSrc = await readFile(fileURLToPath(new URL("../scripts/runtime/plot_editor.py", import.meta.url)), "utf8");
+	// Drags must offset the reported anchor; overwriting boxes with ink would add
+	// Origin's automatic label offset again on the first move.
+	assert.match(editorSrc, /frame\.setdefault\('ink',\{\}\)\['axis-title:'\+axis\]/);
+	assert.doesNotMatch(editorSrc, /box\.update\(x=\(x-frame\['left'\]\)/);
+});

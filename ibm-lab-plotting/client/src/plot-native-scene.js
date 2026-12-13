@@ -17,7 +17,11 @@ export function originHitGeometry(scene,spec){
   const add=(key,x,y,w,h,kind,id)=>{
    const box=boxes[key]||{x,y,width:w,height:h};
    if(![box.x,box.y,box.width,box.height].every(Number.isFinite))return;
-   targets.push({key,layer:index,kind,id,x:left+(box.x-box.width/2)*width,y:top+(box.y-box.height/2)*height,width:box.width*width,height:box.height*height});
+   // Origin reports the label anchor; raster refinement moves only the visible
+   // ink box. Keeping the anchor separate lets the first drag move the anchor
+   // by the pointer delta instead of re-basing it on offset ink.
+   const center=layer.ink?.[key]||box;
+   targets.push({key,layer:index,kind,id,x:left+(center.x-box.width/2)*width,y:top+(center.y-box.height/2)*height,width:box.width*width,height:box.height*height});
   };
   add('x',.5,1,1,.045);
   add('y',0,.5,.045,1);

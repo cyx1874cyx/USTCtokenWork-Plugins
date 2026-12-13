@@ -189,6 +189,14 @@ test("微调画布只在标题栏保留缩放，并支持滚轮调整", () => {
 	assert.doesNotMatch(text, /原始像素/);
 });
 
+test("滚轮缩放以指针为锚点，切换档位时保持视口中心", () => {
+	const text = source("client/src/components-plotting.js");
+	assert.match(text, /zoomAnchor\.current=\{rx:\(node\.scrollLeft\+px-originX\)\/Math\.max\(1,box\?\.width\|\|1\)/);
+	assert.match(text, /node\.scrollLeft=Math\.max\(0,originX\+anchor\.rx\*\(box\?\.width\|\|0\)-anchor\.px\)/);
+	assert.match(text, /useLayoutEffect\(\(\)=>\{const node=viewport\.current;if\(!node\)return;let anchor=zoomAnchor\.current/);
+	assert.match(text, /const px=before\.viewWidth\/2/);
+});
+
 test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，忽略已连通时的捆绑 Python 提示", async () => {
 	const { summarizeOriginDiagnostics } = await import("../client/src/plot-startup-diagnostics.js");
 	const healthy = summarizeOriginDiagnostics({ connected: true }, { status: "ready", origin: { product: "2025b" }, bridge: { state: "ready" }, issues: [], suggestions: [] });
