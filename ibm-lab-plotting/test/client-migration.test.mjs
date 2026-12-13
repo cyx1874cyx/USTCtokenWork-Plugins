@@ -289,3 +289,15 @@ test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，
 	assert.equal(brokenLink.url, "https://example.edu.cn/docs/origin");
 	assert.equal(originGuideLink(disconnected, { docsUrl: "javascript:alert(1)" }).visible, false);
 });
+
+test("参考图拖放只进入向导，不触发外层文件导入或拖放遮罩", async () => {
+ const {wizardDragHandlers}=await import("../client/src/components-plotting.js");
+ for(const type of ["onDragEnter","onDragOver","onDragLeave","onDrop"]){
+  let prevented=false,stopped=false;
+  wizardDragHandlers[type]({preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});
+  assert.ok(prevented && stopped,type);
+ }
+ const wizard=source("client/src/components-plotting.js").split("function PlotWizard(")[1].split("function PlotManualEditor(")[0];
+ assert.ok(wizard.includes("className:'ib-plot-backdrop',...wizardDragHandlers"));
+ assert.ok(wizard.includes("onDrop:e=>{containWizardDrag(e);if(!disabled&&!submitted"));
+});

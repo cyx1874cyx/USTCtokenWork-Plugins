@@ -265,6 +265,17 @@ function PlotImagePreview({row,projectId,onClose,onEdit,onSave}){
  return h('div',{className:'ib-plot-backdrop'},h('section',{className:'ib-plot-wizard ib-plot-image-preview',role:'dialog','aria-modal':true,'aria-label':'绘图图片预览'},h('header',{className:'ib-plot-wizard-head'},h('div',null,h('b',null,row.topic),h('small',null,row.workflow.savedAt?'绘制时间 '+dateText(row.workflow.savedAt):'初版预览，尚未确认保存')),button('关闭',onClose)),error?h('p',{className:'ib-error',role:'alert'},error):null,h('div',{className:'ib-plot-image-scroll'},row.workflow.saved||row.workflow.draft?h('img',{src:artifact(projectId,row,row.workflow.saved?'preview':'draft-preview'),alt:row.topic}):h('div',{className:'ib-plot-local-full'},h('p',null,'本地草图，非验收图'),h(LivePlotPreview,{url:artifact(projectId,row,'data'),spec:row.workflow.spec,profile:row.workflow.profile,selected:'',onSelect:()=>{},change:()=>{},disabled:true}))),h('footer',{className:'ib-plot-editor-foot'},h('span',null,row.workflow.saved||row.workflow.draft?'Origin 原生图':'本地草图，非验收图'),button('下载 PNG',()=>download('preview'),!row.workflow.saved),button('下载 PDF',()=>download('pdf'),!row.workflow.saved),button('编辑画布',onEdit),row.workflow.draft&&!row.workflow.saved?button('保存 Origin 工程',onSave,false,true):null)));
 }
 
+// React portals bubble through PlottingPanel. Keep its import overlay and
+// file importer out of the entire wizard, including disabled drop targets.
+function containWizardDrag(event){
+ event.preventDefault();
+ event.stopPropagation();
+}
+export const wizardDragHandlers={
+ onDragEnter:containWizardDrag,onDragOver:containWizardDrag,
+ onDragLeave:containWizardDrag,onDrop:containWizardDrag
+};
+
 async function preparePlotReference(file){
  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('请上传 PNG、JPEG 或 WebP 截图');
  if(file.size>12*1024*1024)throw Error('参考图请小于 12 MB，建议裁剪到单幅图');
@@ -322,7 +333,7 @@ function PlotWizard({row,layoutOnly=false,projectId,call,onCompose,onClose,onRef
  });
  const closeRef=useRef(onClose);closeRef.current=onClose;
  useEffect(()=>{const escape=e=>{if(e.key==='Escape'){e.stopPropagation();closeRef.current();}};document.addEventListener('keydown',escape);return()=>document.removeEventListener('keydown',escape);},[]);
- return h('div',{className:'ib-plot-backdrop'},h('section',{className:'ib-plot-wizard',role:'dialog','aria-modal':true,'aria-label':'科研绘图向导'},
+ return h('div',{className:'ib-plot-backdrop',...wizardDragHandlers},h('section',{className:'ib-plot-wizard',role:'dialog','aria-modal':true,'aria-label':'科研绘图向导'},
   h('header',{className:'ib-plot-wizard-head'},h('div',null,h('b',null,layoutOnly?'多面板排版 · '+row.topic:row.topic),h('small',null,w.raw.fileName)),button(busy?'稍后查看':'关闭',onClose,submitting)),
   !layoutOnly?h('nav',{className:'ib-plot-steps','data-plot-guide':'wizard-steps','aria-label':'绘图步骤'},...['数据预处理','图型与模板'].map((label,i)=>h('button',{key:i,'data-active':step===i+1,disabled:disabled||submitted||i===1&&(!profile||!selection.yCols.length||dataSelectionDirty),onClick:()=>{if(i===1&&step===1)choose();else setStep(i+1);}},h('span',null,i+1),label))):null,
   (error||w.error)?h('div',{className:'ib-error',role:'alert'},error||w.error):null,
@@ -343,7 +354,7 @@ function PlotWizard({row,layoutOnly=false,projectId,call,onCompose,onClose,onRef
    h('footer',null,button('预览所选数据',inspect,disabled||!!w.draft,dataSelectionDirty),button('下一步：选择图型与模板',choose,disabled||!!w.draft||!selection.yCols.length||dataSelectionDirty,true))):null,
   step===2?h('div',{className:'ib-plot-choose','data-plot-guide':'wizard-choose'},
    h('h3',null,'2. 选择图型与模板，或使用参考图'),
-   h('div',{className:'ib-plot-reference','data-active':!!reference,onDragOver:e=>e.preventDefault(),onDrop:e=>{e.preventDefault();if(!disabled&&!submitted&&e.dataTransfer.files[0])uploadReference(e.dataTransfer.files[0]);}},
+   h('div',{className:'ib-plot-reference','data-active':!!reference,onDrop:e=>{containWizardDrag(e);if(!disabled&&!submitted&&e.dataTransfer.files[0])uploadReference(e.dataTransfer.files[0]);}},
     h('input',{hidden:true,type:'file',accept:'image/png,image/jpeg,image/webp',ref:referenceInput,onChange:e=>{const file=e.target.files[0];e.target.value='';if(file)uploadReference(file);}}),
     reference?h('img',{src:'data:image/png;base64,'+reference.base64,alt:'参考图预览'}):null,
     h('div',null,h('b',null,reference?reference.name:'论文参考图（可选）'),

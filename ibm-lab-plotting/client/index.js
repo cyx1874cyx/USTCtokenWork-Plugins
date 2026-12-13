@@ -23976,6 +23976,16 @@ function PlotImagePreview({ row, projectId, onClose, onEdit, onSave }) {
   }, change: () => {
   }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit), row.workflow.draft && !row.workflow.saved ? button4("保存 Origin 工程", onSave, false, true) : null)));
 }
+function containWizardDrag(event) {
+  event.preventDefault();
+  event.stopPropagation();
+}
+var wizardDragHandlers = {
+  onDragEnter: containWizardDrag,
+  onDragOver: containWizardDrag,
+  onDragLeave: containWizardDrag,
+  onDrop: containWizardDrag
+};
 async function preparePlotReference(file5) {
   if (!file5 || !["image/png", "image/jpeg", "image/webp"].includes(file5.type)) throw Error("请上传 PNG、JPEG 或 WebP 截图");
   if (file5.size > 12 * 1024 * 1024) throw Error("参考图请小于 12 MB，建议裁剪到单幅图");
@@ -24093,7 +24103,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, []);
-  return h("div", { className: "ib-plot-backdrop" }, h(
+  return h("div", { className: "ib-plot-backdrop", ...wizardDragHandlers }, h(
     "section",
     { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "科研绘图向导" },
     h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button4(busy ? "稍后查看" : "关闭", onClose, submitting)),
@@ -24132,8 +24142,8 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
       h("h3", null, "2. 选择图型与模板，或使用参考图"),
       h(
         "div",
-        { className: "ib-plot-reference", "data-active": !!reference, onDragOver: (e) => e.preventDefault(), onDrop: (e) => {
-          e.preventDefault();
+        { className: "ib-plot-reference", "data-active": !!reference, onDrop: (e) => {
+          containWizardDrag(e);
           if (!disabled && !submitted && e.dataTransfer.files[0]) uploadReference(e.dataTransfer.files[0]);
         } },
         h("input", { hidden: true, type: "file", accept: "image/png,image/jpeg,image/webp", ref: referenceInput, onChange: (e) => {
