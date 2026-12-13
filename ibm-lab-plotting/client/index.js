@@ -23444,7 +23444,8 @@ var LOCAL_PREVIEW_BOUNDARY = "当前为离线草图（尚未获取 Origin 渲染
 // client/src/components-plotting.js
 var busyStatus = /* @__PURE__ */ new Set(["analyzing", "recommending", "generating", "saving"]);
 var workflowBusy = (w) => busyStatus.has(w?.status) || w?.autoStyle?.status === "running";
-var ZOOM_LEVELS = [0, 50, 75, 100, 125, 150, 200, 300];
+var ZOOM_LEVELS = [0, 25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+var ZOOM_STEPS = ZOOM_LEVELS.slice(1);
 var artifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(slot === "quick-preview" ? row.workflow?.quickPreview?.sha256 || "" : slot === "working-preview" ? row.workflow?.workingPreview?.sha256 || "" : slot.startsWith("draft-") ? row.workflow?.draft?.preview.sha256 || "" : row.workflow?.saved?.preview.sha256 || "")}${slot === "quick-preview" ? "&r=" + encodeURIComponent(row.workflow?.quickPreview?.renderId || "") : ""}`;
 var chartName = (kind) => chartCatalog.find((row) => row.id === kind)?.name || "科研绘图";
 var dateText = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未保存";
@@ -24183,9 +24184,9 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
     if (!node2 || typeof onZoom !== "function") return;
     const wheel = (event) => {
       event.preventDefault();
-      const current = zoom || 100, index2 = Math.max(0, ZOOM_LEVELS.indexOf(current)), next = ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, Math.max(0, index2 + (event.deltaY < 0 ? 1 : -1)))];
-      if (next === zoom) return;
-      const paper = node2.querySelector(".ib-plot-paper"), rect = node2.getBoundingClientRect(), box = paper?.getBoundingClientRect(), px = event.clientX - rect.left, py = event.clientY - rect.top, originX = box ? box.left - rect.left + node2.scrollLeft : 0, originY = box ? box.top - rect.top + node2.scrollTop : 0;
+      const paper = node2.querySelector(".ib-plot-paper"), rect = node2.getBoundingClientRect(), box = paper?.getBoundingClientRect(), fitPct = box ? box.width / Math.max(1, node2.clientWidth - 40) * 100 : 100, current = zoom > 0 ? zoom : fitPct, next = event.deltaY < 0 ? ZOOM_STEPS.find((value) => value > current + 0.5) : [...ZOOM_STEPS].reverse().find((value) => value < current - 0.5);
+      if (next === void 0 || next === zoom) return;
+      const px = event.clientX - rect.left, py = event.clientY - rect.top, originX = box ? box.left - rect.left + node2.scrollLeft : 0, originY = box ? box.top - rect.top + node2.scrollTop : 0;
       zoomAnchor.current = { rx: (node2.scrollLeft + px - originX) / Math.max(1, box?.width || 1), ry: (node2.scrollTop + py - originY) / Math.max(1, box?.height || 1), px, py };
       onZoom(next);
     };

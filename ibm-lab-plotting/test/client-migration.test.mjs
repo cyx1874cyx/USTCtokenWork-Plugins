@@ -178,7 +178,10 @@ test("绘图向导只保留数据与图型两步，人工微调作为条目独�
 
 test("微调画布只在标题栏保留缩放，并支持滚轮调整", () => {
 	const text = source("client/src/components-plotting.js");
-	assert.match(text, /const ZOOM_LEVELS=\[0,50,75,100,125,150,200,300\]/);
+	assert.match(text, /const ZOOM_LEVELS=\[0,25,33,50,67,75,90,100,110,125,150,175,200,250,300\]/);
+	assert.match(text, /const ZOOM_STEPS=ZOOM_LEVELS\.slice\(1\)/);
+	assert.match(text, /ZOOM_STEPS\.find\(value=>value>current\+\.5\)/);
+	assert.match(text, /\.reverse\(\)\.find\(value=>value<current-\.5\)/);
 	assert.match(text, /className:'ib-plot-head-actions'/);
 	assert.match(text, /className:'ib-plot-zoom'/);
 	assert.match(text, /'aria-label':'画布缩放'/);
