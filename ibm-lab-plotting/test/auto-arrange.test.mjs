@@ -48,10 +48,11 @@ function initialRow() {
 	};
 }
 
-function agentHandle({ patches = [], events = [], onFollowup = null }) {
+function agentHandle({ patches = [], events = [], messages, onFollowup = null }) {
 	return {
 		agent: {
-			followup() {
+			followup(message) {
+				messages.push(message);
 				const patch = patches.length ? patches.shift() : {};
 				onFollowup?.(patch);
 				events.push({ type: "assistant/message", data: { message: { content: [{ type: "text", text: JSON.stringify({ reason: "调整", patch }) }] } } });
@@ -67,7 +68,7 @@ function agentHandle({ patches = [], events = [], onFollowup = null }) {
 function arrangeHost({ withModel = true, patches = [], fakeRender = false } = {}) {
 	let row = initialRow();
 	const events = [];
-	const restrictCalls = [];
+	const restrictCalls = [], messages = [];
 	const agents = {
 		async create({ setup }) {
 			const ctx = {
@@ -77,7 +78,7 @@ function arrangeHost({ withModel = true, patches = [], fakeRender = false } = {}
 			setup(ctx);
 			return agentHandle({
 				patches,
-				events,
+				events, messages,
 				onFollowup: fakeRender ? (patch) => {
 					if (!Object.keys(patch).length) return;
 					const merged = { ...row.workflow.renderedSpec, ...patch };
@@ -113,7 +114,7 @@ function arrangeHost({ withModel = true, patches = [], fakeRender = false } = {}
 			return { record: row };
 		};
 	}
-	return { host, restrictCalls };
+	return { host, restrictCalls, messages };
 }
 
 test("未配置 AI 模型时跳过自动完善并说明原因", async () => {
@@ -159,4 +160,52 @@ test("客户端在完善期间显示忙碌状态与提示", async () => {
 	const source = readFileSync(fileURLToPath(new URL("../client/src/components-plotting.js", import.meta.url)), "utf8");
 	assert.match(source, /const workflowBusy=w=>busyStatus\.has\(w\?\.status\)\|\|w\?\.autoStyle\?\.status==='running'/);
 	assert.match(source, /AI 正在生成并完善图稿/);
+});
+
+const {figureBrief,designCandidate}=await import('../lib/figure-design.js');
+const {plotSpecSchema}=await import('../src/plot/workspace.js');
+
+test('设计建议使用实际选中列、模板和图型，示例可通过 Origin 配置校验',()=>{
+ const wide={...profile,columns:Array.from({length:21},(_,i)=>column(i,'Sample_'+i))};
+ for(const kind of ['line','line_symbol','scatter','bar','column','histogram','box']){
+  const current=plotSpecSchema.parse({...spec,kind,yCols:kind==='histogram'?[20]:[19,20]});
+  const brief=figureBrief(current,wide,'journal-example');
+  assert.match(brief,/journal-example/);
+  assert.match(brief,/Sample_20/);
+  assert.doesNotMatch(brief,/Sample_13/);
+  const patch=JSON.parse(brief.split('\n').find(line=>line.startsWith('可选系列')).split('。').at(-1));
+  assert.deepEqual(designCandidate(current,patch,wide).yCols,current.yCols);
+ }
+});
+
+test('局部修改保留模板与系列设置，防止隐藏数据、改尺度和分箱',()=>{
+ const current=plotSpecSchema.parse({...spec,series:[{column:1,label:'Sample',symbolKind:3}]});
+ const result=designCandidate(current,{series:[{column:1,color:'#16639A'}],xAxis:{step:2}},profile);
+ assert.equal(result.xAxis.tickSize,32);
+ assert.equal(result.series[0].label,'Sample');
+ assert.equal(result.series[0].symbolKind,3);
+ for(const patch of [{yAxis:{max:8}},{xAxis:{scale:'log10'}},{series:[{column:1,visible:false}]},{series:[{column:1,opacity:0}]}])
+  assert.throws(()=>designCandidate(current,patch,profile));
+ assert.throws(()=>designCandidate({...current,kind:'histogram'},{series:[{column:1,binWidth:2}]},profile),/分箱/);
+ const positive={...profile,columns:[column(0,'t'),{...column(1,'i'),min:5}]};
+ assert.throws(()=>designCandidate({...current,kind:'bar'},{xAxis:{min:4}},positive),/零基线/);
+});
+
+test('裁掉数据的补丁触发重试，第二次返回的样式生效',async()=>{
+ const {host}=arrangeHost({fakeRender:true,patches:[{yAxis:{max:4}},{series:[{column:1,color:'#16639A'}]},{}]});
+ const result=await host.plotAutoArrange({projectId:'proj-1',id:'plot-arrange-1'});
+ assert.equal(result.status,'applied');
+ assert.equal(host.row().workflow.renderedSpec.series[0].color,'#16639A');
+ assert.notEqual(host.row().workflow.renderedSpec.yAxis.max,4);
+});
+
+test('自动读图使用设计 Skill，不混入手动排版工具，复核只针对新图',async()=>{
+ const {host,messages}=arrangeHost({fakeRender:true,patches:[{lineWidth:2},{}]});
+ await host.plotAutoArrange({projectId:'proj-1',id:'plot-arrange-1'});
+ const prompts=messages.map(message=>JSON.stringify(message));
+ assert.match(prompts[0],/第一眼看数据/);
+ assert.match(prompts[0],/点线图/);
+ assert.match(prompts[0],/不支持读图/);
+ assert.doesNotMatch(prompts[0],/lab_plot_editor_apply|read_image/);
+ assert.match(prompts[1],/仅修正剩余问题/);
 });
