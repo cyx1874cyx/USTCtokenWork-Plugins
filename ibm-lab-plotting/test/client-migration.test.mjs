@@ -195,6 +195,8 @@ test("滚轮缩放以指针为锚点，切换档位时保持视口中心", () =>
 	assert.match(text, /node\.scrollLeft=Math\.max\(0,originX\+anchor\.rx\*\(box\?\.width\|\|0\)-anchor\.px\)/);
 	assert.match(text, /useLayoutEffect\(\(\)=>\{const node=viewport\.current;if\(!node\)return;let anchor=zoomAnchor\.current/);
 	assert.match(text, /const px=before\.viewWidth\/2/);
+	assert.match(text, /useLayoutEffect\(\(\)=>\{captureView\(\);\}\);/);
+	assert.match(text, /requestAnimationFrame\(captureView\)/);
 });
 
 test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，忽略已连通时的捆绑 Python 提示", async () => {
