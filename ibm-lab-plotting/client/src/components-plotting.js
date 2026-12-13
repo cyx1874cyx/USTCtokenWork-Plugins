@@ -207,8 +207,8 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
   if(save)finalizing.current={id,operation:result.record.workflow.operation};
   return result;
  };
- const compose=async(id,plan)=>{
-  const row=rows.find(row=>row.id===id),result=await call('plot_workspace_compose',{request:{projectId,id,plan,revision:row.workflow.revision}});
+ const compose=async(id,plan,referenceBase64)=>{
+  const row=rows.find(row=>row.id===id),result=await call('plot_workspace_compose',{request:{projectId,id,plan,referenceBase64,revision:row.workflow.revision}});
   composing.current={id};setRows(old=>old.map(item=>item.id===id?result.record:item));return result;
  };
  const saveDraft=async row=>{const spec=row.workflow?.renderedSpec??row.workflow?.spec;if(!spec)throw Error('图稿尚未生成');await queue(row.id,spec,true);};
@@ -253,7 +253,7 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
   newPlot?createPortal(h('div',{className:'ib-plot-backdrop'},h('section',{className:'ib-plot-import',role:'dialog','aria-modal':true,'aria-label':'新建绘图'},h('header',null,h('h3',null,'新建绘图'),button('关闭',()=>setNewPlot(false),uploading)),h('ol',{className:'ib-plot-import-steps'},h('li',null,'1  导入数据或图片'),h('li',null,'2  数据选图 / 图片编辑'),h('li',null,'3  调整图片 · 保存与导出')),h('button',{className:'ib-plot-upload-zone',disabled:uploading,onClick:()=>fileInput.current?.click()},h(ChartGlyph,{kind:'line_symbol'}),h('strong',null,uploading?'正在导入文件…':'拖入数据文件，或点击选择'),h('span',null,'CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB')),error?h('p',{role:'alert',className:'ib-error'},error):null,h('p',{className:'ib-muted'},'数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。'))),document.body):null,
   previewId&&rows.some(row=>row.id===previewId)?createPortal(h(PlotImagePreview,{row:rows.find(row=>row.id===previewId),projectId,onClose:()=>setPreviewId(null),onEdit:()=>{setPreviewId(null);setLayoutOnly(false);setEditId(previewId);},onSave:()=>void run(()=>saveDraft(rows.find(row=>row.id===previewId)))}),document.body):null,
   layoutPicker?createPortal(h(LayoutPicker,{rows,projectId,onClose:()=>setLayoutPicker(false),onChoose:createLayout}),document.body):null,
-  current?createPortal(current.layout?h(LayoutEditor,{key:projectId+current.id,row:current,rows,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onClose:()=>setOpenId(null),onSaved:record=>setRows(old=>old.map(item=>item.id===record.id?record:item))}):current.image?h(ImageEntryEditor,{key:projectId+current.id,row:current,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onClose:()=>setOpenId(null),onSaved:record=>{setRows(old=>old.map(item=>item.id===record.id?record:item));setOpenId(null);setNotice('图片已保存。');}}):h(PlotWizard,{key:projectId+current.id+layoutOnly,layoutOnly,row:current,projectId,call,onCompose:plan=>compose(current.id,plan),onClose:()=>{setOpenId(null);setLayoutOnly(false);},onRefresh:refresh}),document.body):null,
+  current?createPortal(current.layout?h(LayoutEditor,{key:projectId+current.id,row:current,rows,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onClose:()=>setOpenId(null),onSaved:record=>setRows(old=>old.map(item=>item.id===record.id?record:item))}):current.image?h(ImageEntryEditor,{key:projectId+current.id,row:current,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onClose:()=>setOpenId(null),onSaved:record=>{setRows(old=>old.map(item=>item.id===record.id?record:item));setOpenId(null);setNotice('图片已保存。');}}):h(PlotWizard,{key:projectId+current.id+layoutOnly,layoutOnly,row:current,projectId,call,onCompose:(plan,reference)=>compose(current.id,plan,reference),onClose:()=>{setOpenId(null);setLayoutOnly(false);},onRefresh:refresh}),document.body):null,
   manualRow?createPortal(h(PlotManualEditor,{key:projectId+manualRow.id,row:manualRow,projectId,call,onClose:()=>setEditId(null),onSave:(spec,localPreviewBase64,confirmRefinement)=>queue(manualRow.id,spec,true,localPreviewBase64,confirmRefinement),onDiscard:async()=>{await call('plot_workspace_discard',{request:{projectId,id:manualRow.id,revision:manualRow.workflow.revision}});await refresh();setEditId(null);if(!manualRow.workflow.saved)setOpenId(manualRow.id);}}),document.body):null,
   h(PlotGuide,{context:activeGuide,active:active&&!!activeGuide,onFinish:finishGuide,onSkip:finishGuide}));
 }
@@ -265,6 +265,35 @@ function PlotImagePreview({row,projectId,onClose,onEdit,onSave}){
  return h('div',{className:'ib-plot-backdrop'},h('section',{className:'ib-plot-wizard ib-plot-image-preview',role:'dialog','aria-modal':true,'aria-label':'绘图图片预览'},h('header',{className:'ib-plot-wizard-head'},h('div',null,h('b',null,row.topic),h('small',null,row.workflow.savedAt?'绘制时间 '+dateText(row.workflow.savedAt):'初版预览，尚未确认保存')),button('关闭',onClose)),error?h('p',{className:'ib-error',role:'alert'},error):null,h('div',{className:'ib-plot-image-scroll'},row.workflow.saved||row.workflow.draft?h('img',{src:artifact(projectId,row,row.workflow.saved?'preview':'draft-preview'),alt:row.topic}):h('div',{className:'ib-plot-local-full'},h('p',null,'本地草图，非验收图'),h(LivePlotPreview,{url:artifact(projectId,row,'data'),spec:row.workflow.spec,profile:row.workflow.profile,selected:'',onSelect:()=>{},change:()=>{},disabled:true}))),h('footer',{className:'ib-plot-editor-foot'},h('span',null,row.workflow.saved||row.workflow.draft?'Origin 原生图':'本地草图，非验收图'),button('下载 PNG',()=>download('preview'),!row.workflow.saved),button('下载 PDF',()=>download('pdf'),!row.workflow.saved),button('编辑画布',onEdit),row.workflow.draft&&!row.workflow.saved?button('保存 Origin 工程',onSave,false,true):null)));
 }
 
+// React portals bubble through PlottingPanel. Keep its import overlay and
+// file importer out of the entire wizard, including disabled drop targets.
+function containWizardDrag(event){
+ event.preventDefault();
+ event.stopPropagation();
+}
+export const wizardDragHandlers={
+ onDragEnter:containWizardDrag,onDragOver:containWizardDrag,
+ onDragLeave:containWizardDrag,onDrop:containWizardDrag
+};
+
+async function preparePlotReference(file){
+ if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('请上传 PNG、JPEG 或 WebP 截图');
+ if(file.size>12*1024*1024)throw Error('参考图请小于 12 MB，建议裁剪到单幅图');
+ const bitmap=await createImageBitmap(file).catch(()=>{throw Error('无法读取截图，请重新选择图片');});
+ try{
+  const canvas=document.createElement('canvas');
+  for(const limit of [1800,1200,900]){
+   const scale=Math.min(1,limit/Math.max(bitmap.width,bitmap.height));
+   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+   const ctx=canvas.getContext('2d');
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+   if(blob&&blob.size<=4*1024*1024)return {name:file.name||'粘贴的截图',base64:await fileToBase64(blob)};
+  }
+  throw Error('截图过大，请裁剪后重试');
+ }finally{bitmap.close();}
+}
+
 function PlotWizard({row,layoutOnly=false,projectId,call,onCompose,onClose,onRefresh}){
  const w=row.workflow,profile=w.profile,busy=workflowBusy(w);
  const initial=w.selection??(profile?defaultSelection(profile):{xCol:undefined,yCols:[]});
@@ -272,38 +301,44 @@ function PlotWizard({row,layoutOnly=false,projectId,call,onCompose,onClose,onRef
  const [selection,setSelection]=useState({xCol:initial.xCol,yCols:[...initial.yCols]});
  const [sheet,setSheet]=useState(w.sheet||''),[header,setHeader]=useState(w.headerRow+1),[intent,setIntent]=useState(initial.intent??''),[error,setError]=useState(''),[submitting,setSubmitting]=useState(false),[submitted,setSubmitted]=useState(false);
  const [topic,setTopic]=useState(row.topic);
- useEffect(()=>{if(profile)setStep(w.status==='inspected'?1:2);},[profile?.normalizedPath,w.status]);
+ useEffect(()=>{if(profile&&w.status==='inspected')setStep(1);},[profile?.normalizedPath]);
+ useEffect(()=>{if(w.status==='failed')setSubmitted(false);},[w.status]);
  useEffect(()=>{if(profile)setSheet(profile.sheet);},[profile?.sheet]);
  useEffect(()=>{setHeader(w.headerRow+1);},[w.headerRow]);
  useEffect(()=>{if(!profile)return;const next=w.selection??defaultSelection(profile);setSelection({xCol:next.xCol,yCols:[...next.yCols]});},[profile?.normalizedPath]);
- let choices=[];try{choices=profile&&selection.yCols.length?selectionChartChoices(profile,w.recommendations,selection):[];}catch{choices=[];}
- const recommendationsKey=JSON.stringify(choices.map(choice=>[choice.kind,choice.xCol,choice.yCols,choice.templateId]));
+ let choices=[];try{choices=profile&&selection.yCols.length?selectionChartChoices(profile,[],selection):[];}catch{choices=[];}
+ const choicesKey=JSON.stringify(choices.map(choice=>[choice.kind,choice.xCol,choice.yCols,choice.templateId]));
  const dataSelectionDirty=Boolean(profile&&(sheet!==profile.sheet||Number(header)-1!==w.headerRow));
- useEffect(()=>{setSelected(choices[0]?{...choices[0]}:null);},[recommendationsKey]);
- useEffect(()=>{if(selected?.templateId)setTemplateId(selected.templateId);},[selected?.kind,selected?.templateId]);
+ useEffect(()=>{setSelected(choices[0]?{...choices[0]}:null);},[choicesKey]);
+ const [reference,setReference]=useState(null),referenceInput=useRef(null);
  const lock=useRef(false);
  const run=async work=>{if(lock.current)return;lock.current=true;setSubmitting(true);setError('');try{await work();}catch(reason){setError(reason.message);}finally{lock.current=false;setSubmitting(false);}};
  const disabled=busy||submitting;
- const recommend=(inspectOnly=false)=>void run(async()=>{setSelected(null);await call('plot_workspace_recommend',{request:{projectId,id:row.id,sheet:sheet||undefined,headerRow:Number(header)-1,intent,inspectOnly,...(!inspectOnly?{xCol:selection.xCol,yCols:selection.yCols}:{})}});await onRefresh();});
+ const inspect=()=>void run(async()=>{await call('plot_workspace_recommend',{request:{projectId,id:row.id,sheet:sheet||undefined,headerRow:Number(header)-1,intent,inspectOnly:true}});await onRefresh();});
+ const uploadReference=file=>void run(async()=>setReference(await preparePlotReference(file)));
+ useEffect(()=>{
+  if(step!==2||disabled||submitted)return;
+  const paste=e=>{const file=Array.from(e.clipboardData?.files??[]).find(f=>f.type.startsWith('image/'));if(file){e.preventDefault();uploadReference(file);}};
+  document.addEventListener('paste',paste);return()=>document.removeEventListener('paste',paste);
+ },[step,disabled,submitted]);
  const choose=()=>void run(async()=>{
-  await call('plot_workspace_select',{request:{projectId,id:row.id,xCol:selection.xCol,yCols:selection.yCols,intent}});
+  if(dataSelectionDirty||!selection.yCols.length)return;
+  await call('plot_workspace_select',{request:{projectId,id:row.id,sheet:profile.sheet,headerRow:w.headerRow,xCol:selection.xCol,yCols:selection.yCols,intent}});
   await onRefresh();setStep(2);
-  await call('plot_workspace_recommend',{request:{projectId,id:row.id,sheet:profile?.sheet,headerRow:w.headerRow,xCol:selection.xCol,yCols:selection.yCols,intent}});
-  await onRefresh();
  });
  const begin=()=>void run(async()=>{
   await call('plot_records_update',{request:{id:row.id,patch:{topic:topic.trim()||row.topic}}});
-  await onCompose({kind:selected.kind,xCol:selected.xCol,yCols:selected.yCols,templateId,style:selected.style,reason:selected.reason});
-  await onRefresh();setSubmitted(true);
+  await onCompose(reference?undefined:{kind:selected.kind,xCol:selected.xCol,yCols:selected.yCols,templateId},reference?.base64);
+  setSubmitted(true);await onRefresh();
  });
  const closeRef=useRef(onClose);closeRef.current=onClose;
  useEffect(()=>{const escape=e=>{if(e.key==='Escape'){e.stopPropagation();closeRef.current();}};document.addEventListener('keydown',escape);return()=>document.removeEventListener('keydown',escape);},[]);
- return h('div',{className:'ib-plot-backdrop'},h('section',{className:'ib-plot-wizard',role:'dialog','aria-modal':true,'aria-label':'科研绘图向导'},
-  h('header',{className:'ib-plot-wizard-head'},h('div',null,h('b',null,layoutOnly?'多面板排版 · '+row.topic:row.topic),h('small',null,w.raw.fileName)),button(busy?'稍后查看':'关闭',onClose)),
-  !layoutOnly?h('nav',{className:'ib-plot-steps','data-plot-guide':'wizard-steps','aria-label':'绘图步骤'},...['数据预处理','图型与模板'].map((label,i)=>h('button',{key:i,'data-active':step===i+1,disabled:i===1&&(!profile||!selection.yCols.length),onClick:()=>setStep(i+1)},h('span',null,i+1),label))):null,
-  w.recommendationWarning?h('div',{className:'ib-plot-native-warning',role:'status'},w.recommendationWarning):null,
+ return h('div',{className:'ib-plot-backdrop',...wizardDragHandlers},h('section',{className:'ib-plot-wizard',role:'dialog','aria-modal':true,'aria-label':'科研绘图向导'},
+  h('header',{className:'ib-plot-wizard-head'},h('div',null,h('b',null,layoutOnly?'多面板排版 · '+row.topic:row.topic),h('small',null,w.raw.fileName)),button(busy?'稍后查看':'关闭',onClose,submitting)),
+  !layoutOnly?h('nav',{className:'ib-plot-steps','data-plot-guide':'wizard-steps','aria-label':'绘图步骤'},...['数据预处理','图型与模板'].map((label,i)=>h('button',{key:i,'data-active':step===i+1,disabled:disabled||submitted||i===1&&(!profile||!selection.yCols.length||dataSelectionDirty),onClick:()=>{if(i===1&&step===1)choose();else setStep(i+1);}},h('span',null,i+1),label))):null,
   (error||w.error)?h('div',{className:'ib-error',role:'alert'},error||w.error):null,
-  busy?h('div',{className:'ib-plot-job',role:'status'},h('span',{className:'ib-plot-spinner'}),w.stage,w.status==='recommending'?button('跳过 AI，手动选图',()=>void run(async()=>{await call('plot_workspace_recommend',{request:{projectId,id:row.id,manualOnly:true,xCol:selection.xCol,yCols:selection.yCols,intent}});await onRefresh();setStep(2);}),submitting):null):null,
+  busy?h('div',{className:'ib-plot-job',role:'status'},h('span',{className:'ib-plot-spinner'}),w.stage):null,
+  submitting&&reference&&step===2?h('div',{className:'ib-plot-job',role:'status'},h('span',{className:'ib-plot-spinner'}),'正在读取参考图并生成图稿…'):null,
   busy&&w.plotProgress?h('div',{style:{padding:'0 22px 10px'}},h(PlotStageProgress,{progress:w.plotProgress})):null,
   submitted?h('div',{className:'ib-plot-plan-note',role:'status'},'AI 正在生成并完善图稿，完成后会自动返回条目；也可以关闭此窗口稍后查看。'):null,
   step===1?h('div',{className:'ib-plot-data','data-plot-guide':'wizard-data'},h('h3',null,'1. 数据预处理'),h('div',{className:'ib-plot-data-file'},h('b',null,w.raw.fileName),h('span',null,(w.raw.byteLength/1024).toFixed(1)+' KB'),button('下载原始数据',()=>void run(()=>downloadVerifiedBinary(artifact(projectId,row,'raw'),{silentCancel:true})))),
@@ -316,14 +351,23 @@ function PlotWizard({row,layoutOnly=false,projectId,call,onCompose,onClose,onRef
    !busy&&dataSelectionDirty?h('div',{className:'ib-plot-native-warning',role:'status'},'工作表或「表头所在行」已修改，请先点击下方「预览所选数据」重新识别数据列。'):null,
    !busy&&profile&&!profile.columns.some(col=>col.type==='number'&&col.count>0)&&!dataSelectionDirty?h('div',{className:'ib-plot-native-warning',role:'status'},'当前表头设置下未识别到数值列。若前几行为仪器参数、标题或单位说明，请调整上方「表头所在行」（例如改为 2）后点击「预览所选数据」。'):null,
    !busy&&profile&&selection.yCols.length===0?h('div',{className:'ib-plot-native-warning',role:'status'},'请至少选择一个数值列作为 Y。'):null,
-   h('footer',null,button('预览所选数据',()=>recommend(true),disabled||!!w.draft,dataSelectionDirty),button('下一步：选择图型与模板',choose,disabled||!!w.draft||!selection.yCols.length||dataSelectionDirty,true))):null,
-  step===2?h('div',{className:'ib-plot-choose','data-plot-guide':'wizard-choose'},h('div',{className:'ib-plot-choose-head'},h('div',null,h('h3',null,'2. 选择图型与绘图模板'),h('p',null,profile?`${profile.rows} 行 · ${profile.columns.length} 列 · ${profile.sheet}，${w.recommendationSource==='ai'?'AI 已给出图型排序与模板建议':'可直接手动选择图型与模板'}`:'正在读取数据结构…')),button('AI 重新推荐',()=>recommend(false),disabled)),
-   choices.length?h('div',{className:'ib-plot-recommendations'},...choices.map((choice,i)=>h('button',{key:choice.kind,className:'ib-plot-choice','data-selected':selected?.kind===choice.kind,disabled,onClick:()=>{setSelected({...choice});if(choice.templateId)setTemplateId(choice.templateId);},'aria-pressed':selected?.kind===choice.kind},h('span',{className:'ib-plot-rank'},String(i+1).padStart(2,'0')),h(ChartGlyph,{kind:choice.kind}),h('div',null,h('b',null,chartName(choice.kind)),w.recommendations.some(c=>c.kind===choice.kind)&&w.recommendationSource==='ai'?h('em',null,'AI 推荐'):null,h('p',null,choice.reason)),h('small',null,'样式示意')))):!busy?h('div',{className:'ib-plot-empty'},h('p',null,'当前已选列没有可用图型，请返回第一步调整 X/Y。')):null,
+   h('footer',null,button('预览所选数据',inspect,disabled||!!w.draft,dataSelectionDirty),button('下一步：选择图型与模板',choose,disabled||!!w.draft||!selection.yCols.length||dataSelectionDirty,true))):null,
+  step===2?h('div',{className:'ib-plot-choose','data-plot-guide':'wizard-choose'},
+   h('h3',null,'2. 选择图型与模板，或使用参考图'),
+   h('div',{className:'ib-plot-reference','data-active':!!reference,onDrop:e=>{containWizardDrag(e);if(!disabled&&!submitted&&e.dataTransfer.files[0])uploadReference(e.dataTransfer.files[0]);}},
+    h('input',{hidden:true,type:'file',accept:'image/png,image/jpeg,image/webp',ref:referenceInput,onChange:e=>{const file=e.target.files[0];e.target.value='';if(file)uploadReference(file);}}),
+    reference?h('img',{src:'data:image/png;base64,'+reference.base64,alt:'参考图预览'}):null,
+    h('div',null,h('b',null,reference?reference.name:'论文参考图（可选）'),
+     h('p',null,reference?'已按参考图模式设置，无需另选图型或尺寸。生成时将截图发给当前视觉模型，按坐标框比例换算尺寸，默认宽 9 cm。':'上传、拖入或按 Ctrl+V 粘贴单幅论文截图，可跳过图型和尺寸选择。支持 PNG、JPEG、WebP。'),
+     reference?h('p',null,'仅参考样式，绘图数据来自第一步。建议裁掉图注和其他子图。'):null),
+    button(reference?'更换截图':'上传参考图',()=>referenceInput.current?.click(),disabled||submitted),
+    reference?button('移除',()=>{setReference(null);setError('');},disabled||submitted):null),
+   reference?null:choices.length?h('div',{className:'ib-plot-recommendations'},...choices.map(choice=>h('button',{key:choice.kind,className:'ib-plot-choice','data-selected':selected?.kind===choice.kind,disabled,onClick:()=>setSelected({...choice}),'aria-pressed':selected?.kind===choice.kind},h(ChartGlyph,{kind:choice.kind}),h('div',null,h('b',null,chartName(choice.kind)),h('p',null,chartCatalog.find(chart=>chart.id===choice.kind)?.description))))):!busy?h('div',{className:'ib-plot-empty'},h('p',null,'当前已选列没有可用图型，请返回第一步调整 X/Y。')):null,
    h('div',{className:'ib-plot-mapping'},h('h4',null,'已确认的数据列'),h('p',null,`X：${selection.xCol!==undefined?profile?.columns[selection.xCol]?.name??'—':'未指定'}；Y：${selection.yCols.map(col=>profile?.columns[col]?.name).filter(Boolean).join('、')}`),
-    selected?.kind==='histogram'?h('label',null,'直方图数据列',h('select',{value:selected.yCols[0],disabled,onChange:e=>setSelected(old=>({...old,yCols:[Number(e.target.value)]}))},...selection.yCols.map(col=>h('option',{key:col,value:col},profile?.columns[col]?.name??String(col))))):null,
+    !reference&&selected?.kind==='histogram'?h('label',null,'直方图数据列',h('select',{value:selected.yCols[0],disabled,onChange:e=>setSelected(old=>({...old,yCols:[Number(e.target.value)]}))},...selection.yCols.map(col=>h('option',{key:col,value:col},profile?.columns[col]?.name??String(col))))):null,
     h('p',{className:'ib-muted'},'保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。')),
-   h('div',{className:'ib-plot-templates'},h('h4',null,'绘图模板'),...PLOT_TEMPLATES.map(template=>h('button',{key:template.id,type:'button',className:'ib-plot-template','data-selected':templateId===template.id,'aria-pressed':templateId===template.id,disabled,onClick:()=>setTemplateId(template.id)},h('b',null,template.name),templateId===template.id?h('em',null,selected?.templateId===template.id?'已选 · AI 推荐':'已选'):selected?.templateId===template.id?h('em',null,'AI 推荐'):null,h('p',null,template.description),h('small',null,`${template.exportSettings.dpi} dpi · ${template.exportSettings.formats.join(' / ')}`)))),
-   h('footer',null,button('返回第一步',()=>setStep(1)),button(submitted?'AI 正在生成…':'生成可用图稿',begin,disabled||!selected||submitted,true,{'data-plot-guide':'wizard-begin'}))):null));
+   !reference&&h('div',{className:'ib-plot-templates'},h('h4',null,'绘图模板'),...PLOT_TEMPLATES.map(template=>h('button',{key:template.id,type:'button',className:'ib-plot-template','data-selected':templateId===template.id,'aria-pressed':templateId===template.id,disabled,onClick:()=>setTemplateId(template.id)},h('b',null,template.name),templateId===template.id?h('em',null,'已选'):null,h('p',null,template.description),h('small',null,`${template.exportSettings.dpi} dpi · ${template.exportSettings.formats.join(' / ')}`)))),
+   h('footer',null,button('返回第一步',()=>setStep(1),disabled||submitted),button(submitted?'AI 正在生成…':reference?'按参考图生成':'生成可用图稿',begin,disabled||(!reference&&!selected)||submitted,true,{'data-plot-guide':'wizard-begin'}))):null));
 }
 
 function PlotManualEditor({row,projectId,call,onClose,onSave,onDiscard}){

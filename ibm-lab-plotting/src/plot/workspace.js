@@ -154,7 +154,7 @@ export function selectionChartChoices(profile,recommendations,selection){
  return manualChartChoices(profile,recommendations).map(choice=>{
   const needsX=!['box','histogram'].includes(choice.kind),xCol=needsX?parsed.xCol:undefined;
   if(needsX&&xCol===undefined)return null;
-  const picked=choice.yCols.filter(i=>allowed.has(i)&&i!==xCol);
+  const picked=recommendations.some(item=>item.kind===choice.kind)?choice.yCols.filter(i=>allowed.has(i)&&i!==xCol):[];
   const fallback=parsed.yCols.filter(i=>i!==xCol).slice(0,choice.kind==='histogram'?1:16);
   const yCols=choice.kind==='histogram'?(picked.length?picked.slice(0,1):fallback):(picked.length?picked:fallback);
   const next={...choice,xCol,yCols};

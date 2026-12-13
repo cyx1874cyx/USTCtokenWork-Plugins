@@ -11,8 +11,6 @@ const guidance={
 };
 const colors=['#16639A','#BD4B19','#00796B','#824C94','#465563','#996515'];
 
-export const planStyleGuide='初稿先按比较目的设计。单组用深蓝，多组可从 '+colors.join('、')+' 中选择，保持同一样品跨方案同色。仅在明确对照时强调特定组。用 style.series 按原始 column 指定 color；多条线配合 lineStyle 整数 0–4，散点配合 symbolKind 整数 1–10，柱形指定 fillColor。避免彩虹配色、满屏网格、粗重图例框和不必要的装饰。不隐藏任何系列，不修改分箱。';
-
 export function figureBrief(spec,profile,templateId){
  const ids=[...new Set([spec.xCol,...spec.yCols])].filter(Number.isInteger);
  const columns=ids.map(index=>{

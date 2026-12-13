@@ -209,3 +209,20 @@ test('自动读图使用设计 Skill，不混入手动排版工具，复核只�
  assert.doesNotMatch(prompts[0],/lab_plot_editor_apply|read_image/);
  assert.match(prompts[1],/仅修正剩余问题/);
 });
+
+test('参考模式两轮都同时提供初稿与截图，保护尺寸、图例和轴标题',async()=>{
+ const {host,messages}=arrangeHost({patches:[{widthCm:17,xLabel:'论文轴',series:[{column:1,label:'论文组',color:'#114488'}]},{}]});
+ const original=host.ctx.get;
+ host.ctx.get=name=>name==='llm'?{resolveModelInfo:async()=>({inputModalities:['image']})}:name==='attachments'?{saveImages:async()=>[{id:'draft-png'}]}:original(name);
+ host.plotArtifactFile=async()=>({buffer:Buffer.from('draft')});
+ host.plotRender=async({spec})=>host.plotStore(null,{renderedSpec:spec,spec});
+ const result=await host.plotAutoArrange({projectId:'proj-1',id:'plot-arrange-1',reference:{id:'paper-png'}});
+ assert.equal(result.status,'applied');
+ assert.equal(messages.length,2);
+ for(const message of messages)assert.match(JSON.stringify(message),/draft-png.*paper-png/);
+ const styled=host.row().workflow.renderedSpec;
+ assert.equal(styled.widthCm,9);
+ assert.equal(styled.xLabel,'Time');
+ assert.equal(styled.series[0].label,undefined);
+ assert.equal(styled.series[0].color,'#114488');
+});

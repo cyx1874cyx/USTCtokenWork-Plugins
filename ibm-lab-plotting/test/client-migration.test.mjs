@@ -159,7 +159,8 @@ test("模板选中态只作用于当前模板并显示已选徽标", async () =>
 	assert.ok(plottingCss.includes(".ib-plot-template[data-selected=true]"));
 	assert.doesNotMatch(plottingCss, /\.ib-plot-template\[data-selected\](?!=)/);
 	const text = source("client/src/components-plotting.js");
-	assert.match(text, /templateId===template\.id\?h\('em',null,selected\?\.templateId===template\.id\?'已选 · AI 推荐':'已选'\)/);
+	assert.match(text, /templateId===template\.id\?h\('em',null,'已选'\)/);
+	assert.doesNotMatch(text, /AI 重新推荐|已选 · AI 推荐|AI 已给出图型排序/);
 	assert.match(text, /'aria-pressed':templateId===template\.id/);
 });
 
@@ -287,4 +288,16 @@ test("summarizeOriginDiagnostics 仅在存在真实异常时标记 hasProblem，
 	assert.equal(brokenLink.visible, true);
 	assert.equal(brokenLink.url, "https://example.edu.cn/docs/origin");
 	assert.equal(originGuideLink(disconnected, { docsUrl: "javascript:alert(1)" }).visible, false);
+});
+
+test("参考图拖放只进入向导，不触发外层文件导入或拖放遮罩", async () => {
+ const {wizardDragHandlers}=await import("../client/src/components-plotting.js");
+ for(const type of ["onDragEnter","onDragOver","onDragLeave","onDrop"]){
+  let prevented=false,stopped=false;
+  wizardDragHandlers[type]({preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});
+  assert.ok(prevented && stopped,type);
+ }
+ const wizard=source("client/src/components-plotting.js").split("function PlotWizard(")[1].split("function PlotManualEditor(")[0];
+ assert.ok(wizard.includes("className:'ib-plot-backdrop',...wizardDragHandlers"));
+ assert.ok(wizard.includes("onDrop:e=>{containWizardDrag(e);if(!disabled&&!submitted"));
 });
