@@ -73,3 +73,30 @@ with tempfile.TemporaryDirectory() as root:
  const result=spawnSync(process.platform==="win32"?"python":"python3",["-B","-c",script],{cwd:fileURLToPath(new URL("../scripts/runtime/",import.meta.url)),encoding:"utf8",timeout:15000});
  assert.equal(result.status,0,result.error?.message||result.stderr);
 });
+
+test("preloaded Origin books rebind ambiguous A/B/C headers before adding curves and restore labels after panels",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const job=await readFile(new URL("../scripts/runtime/plot_job.py",import.meta.url),"utf8");
+ const bind=job.indexOf("labels=binding_labels(range(len(column_names)))");
+ const add=job.indexOf("await call('origin_add_plot_to_graph'");
+ const panels=job.indexOf("await add_panels(");
+ const restore=job.indexOf("labels=native_names,label_type='L'",panels);
+ assert.ok(bind>job.indexOf("pe_load fname:=")&&bind<add&&add<panels&&panels<restore);
+ const script=String.raw`
+from pathlib import Path
+import tempfile,csv
+from plot_job import binding_labels,make_native_input
+with tempfile.TemporaryDirectory() as folder:
+ src=Path(folder)/'source.csv'
+ out=Path(folder)/'copy.csv'
+ src.write_text('Time,A,B,C\n40,0.88,0.62,0.39\n')
+ assert make_native_input(src,out)==['Time','A','B','C']
+ with out.open(encoding='utf-8-sig') as stream:
+  names,row=list(csv.reader(stream))
+ assert names==binding_labels(range(4))
+ assert len(set(names))==4 and not set(names).intersection('ABCD')
+ assert row==['40','0.88','0.62','0.39']
+`;
+ const result=spawnSync(process.platform==="win32"?"python":"python3",["-B","-c",script],{cwd:fileURLToPath(new URL("../scripts/runtime/",import.meta.url)),encoding:"utf8",timeout:15000});
+ assert.equal(result.status,0,result.error?.message||result.stderr);
+});

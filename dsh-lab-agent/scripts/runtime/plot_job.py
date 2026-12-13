@@ -247,6 +247,10 @@ async def stabilize_geometry(call,graph,output,raster,width,tight=False):
     raise RuntimeError('Tight 页面仍有文字越界、无法验证的文字边界或不稳定布局；已保留上次有效图片，请调整文字后重试')
 
 
+def binding_labels(indices):
+    return ['iBMColumn_'+str(index+1) for index in indices]
+
+
 def make_native_input(source,output,columns=None):
     """Rename only a derived table's header, leaving every data field intact."""
     csv.field_size_limit(10_000_000)
@@ -254,7 +258,7 @@ def make_native_input(source,output,columns=None):
         reader=csv.reader(original);writer=csv.writer(derived,lineterminator='\n')
         column_names=next(reader)
         selected=list(range(len(column_names))) if columns is None else columns
-        writer.writerow(['iBMColumn_'+str(index+1) for index in selected])
+        writer.writerow(binding_labels(selected))
         writer.writerows([row[index] if index<len(row) else '' for index in selected] for row in reader)
     return column_names
 
@@ -336,6 +340,12 @@ async def render_origin(args):
                 book=books[0];loaded_sheet=book['sheets'][0]
             if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*',book['name']) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*',loaded_sheet['name']):
                 raise RuntimeError('Origin 数据工作表名称无法安全绑定')
+            # The bridge resolves integer indices to long names before adding
+            # curves. A label like B can then select Origin's short column B.
+            # Bind against unique neutral names in our copy until all layers exist.
+            if not packed and (len(initial_columns)>1 or panel_mode):
+                await call('origin_set_column_labels',book_name=book['name'],sheet_name=loaded_sheet['name'],
+                           labels=binding_labels(range(len(column_names))),label_type='L')
             templates={'line':('line','l'),'scatter':('scatter','s'),'line_symbol':('line','y'),'column':('column','c'),'bar':('bar','215'),'box':('box','206'),'histogram':('hist','219')}
             template,plot_type=templates[kind]
             selected=initial_columns if kind in ('box','histogram') else [spec['xCol']]+initial_columns
