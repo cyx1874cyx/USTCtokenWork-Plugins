@@ -35,14 +35,14 @@ __export(entry_exports, {
 });
 module.exports = __toCommonJS(entry_exports);
 
-// node_modules/dsh-lab-agent/client/src/h.js
+// ../dsh-lab-agent/client/src/h.js
 var import_react = __toESM(require("react"), 1);
 var h = import_react.default.createElement;
 
-// node_modules/dsh-lab-agent/client/src/project-view-state.js
+// ../dsh-lab-agent/client/src/project-view-state.js
 var import_react2 = require("react");
 
-// node_modules/dsh-lab-agent/client/src/plugin-switches.js
+// ../dsh-lab-agent/client/src/plugin-switches.js
 var STORAGE_KEY = "ibm-lab:plugin-soft";
 function load() {
   try {
@@ -54,7 +54,7 @@ function load() {
 }
 var state = load();
 
-// node_modules/dsh-lab-agent/client/src/module-registry.js
+// ../dsh-lab-agent/client/src/module-registry.js
 var REGISTRY_KEY = Symbol.for("ibm.lab.workbench");
 function store() {
   const existing = globalThis[REGISTRY_KEY];
@@ -88,7 +88,7 @@ function registerWorkbenchModule(module2) {
   };
 }
 
-// node_modules/dsh-lab-agent/client/src/panel-registry.js
+// ../dsh-lab-agent/client/src/panel-registry.js
 var REGISTRY_KEY2 = Symbol.for("ibm.lab.project-panels");
 function store2() {
   const existing = globalThis[REGISTRY_KEY2];
@@ -113,13 +113,13 @@ function registerProjectPanel(panel) {
   };
 }
 
-// node_modules/dsh-lab-agent/client/src/mode.js
+// ../dsh-lab-agent/client/src/mode.js
 var STATE_KEY = Symbol.for("ibm.lab:mode-state");
 
-// node_modules/dsh-lab-agent/client/src/components-core.js
+// ../dsh-lab-agent/client/src/components-core.js
 var import_react3 = __toESM(require("react"), 1);
 
-// node_modules/dsh-lab-agent/client/src/desktop-client.js
+// ../dsh-lab-agent/client/src/desktop-client.js
 var key = Symbol.for("ibm.lab.desktop-client");
 function host() {
   return globalThis[key];
@@ -133,7 +133,7 @@ async function nativeArtifact(action2, input3) {
   return await host().call("desktop_artifact", { request: { action: action2, ...input3 } });
 }
 
-// node_modules/dsh-lab-agent/client/src/lib.js
+// ../dsh-lab-agent/client/src/lib.js
 function downloadBlob(fileName, mime, blob) {
   const url2 = URL.createObjectURL(blob);
   const anchor2 = document.createElement("a");
@@ -333,13 +333,13 @@ var openExternalUrl = async (url2) => {
   window.open(url2, "_blank", "noopener,noreferrer");
 };
 
-// node_modules/dsh-lab-agent/client/src/components-templates.js
+// ../dsh-lab-agent/client/src/components-templates.js
 var import_react4 = require("react");
 
-// node_modules/dsh-lab-agent/client/src/entry-conversation.js
+// ../dsh-lab-agent/client/src/entry-conversation.js
 var import_react5 = require("react");
 
-// node_modules/dsh-lab-agent/client/src/reading-context-menu.js
+// ../dsh-lab-agent/client/src/reading-context-menu.js
 var import_react6 = require("react");
 var import_react_dom = require("react-dom");
 function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, extraItems, label: label2 = "精读条目操作" }) {
@@ -396,19 +396,19 @@ function ReadingContextMenu({ menu, onClose, onDelete, onDeleteOutputs, items, e
   ), document.body);
 }
 
-// node_modules/dsh-lab-agent/client/src/reading-interactions.js
+// ../dsh-lab-agent/client/src/reading-interactions.js
 var import_react7 = require("react");
 
-// node_modules/dsh-lab-agent/client/src/reading-link-upload.js
+// ../dsh-lab-agent/client/src/reading-link-upload.js
 var import_react8 = require("react");
 
-// node_modules/dsh-lab-agent/client/src/reader-host.js
+// ../dsh-lab-agent/client/src/reader-host.js
 var HOST_KEY = Symbol.for("ibm.lab.reader-host");
 
-// node_modules/dsh-lab-agent/client/src/subagent-host.js
+// ../dsh-lab-agent/client/src/subagent-host.js
 var HOST_KEY2 = Symbol.for("ibm.lab.subagent-host");
 
-// node_modules/dsh-lab-agent/client/src/file-encoding.js
+// ../dsh-lab-agent/client/src/file-encoding.js
 function fileToBase64(file5) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -423,7 +423,7 @@ function fileToBase64(file5) {
   });
 }
 
-// node_modules/dsh-lab-agent/client/src/sdk.js
+// ../dsh-lab-agent/client/src/sdk.js
 function injectStyle(id, css) {
   if (typeof document === "undefined" || document.head === void 0) return () => {
   };
@@ -20399,7 +20399,7 @@ function selectionChartChoices(profile, recommendations, selection) {
   return manualChartChoices(profile, recommendations).map((choice) => {
     const needsX = !["box", "histogram"].includes(choice.kind), xCol = needsX ? parsed.xCol : void 0;
     if (needsX && xCol === void 0) return null;
-    const picked = choice.yCols.filter((i) => allowed.has(i) && i !== xCol);
+    const picked = recommendations.some((item) => item.kind === choice.kind) ? choice.yCols.filter((i) => allowed.has(i) && i !== xCol) : [];
     const fallback = parsed.yCols.filter((i) => i !== xCol).slice(0, choice.kind === "histogram" ? 1 : 16);
     const yCols = choice.kind === "histogram" ? picked.length ? picked.slice(0, 1) : fallback : picked.length ? picked : fallback;
     const next = { ...choice, xCol, yCols };
@@ -23138,7 +23138,7 @@ var PLOT_GUIDE_STAGES = Object.freeze({
     steps: Object.freeze([
       step("wizard-steps", '[data-plot-guide="wizard-steps"]', "两步生成一张图", "向导按「数据预处理 → 图型与模板」组织流程；生成完成后自动回到条目，AI 会读图完善标题、坐标轴与图例，无需人工微调即可保存。", "bottom"),
       step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "确认工作表与表头后，在这里选择需要绘制的 X 和 Y 数据列。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
-      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可用图稿", "AI 会按所选模板生成 Origin 初稿，并自动读图完善标题、刻度、图例与布局；完成后回到条目，可直接保存。需要时再从条目的「微调」进入画布调整。AI 不会做平滑、拟合或统计检验。", "top")
+      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可用图稿", "手选图型与模板，或粘贴单幅论文截图跳过图型和尺寸选择。AI 会使用第一步的数据生成 Origin 初稿，并自动读图完善标题、刻度、图例与布局；完成后回到条目，可直接保存。需要时再从条目的「微调」进入画布调整。AI 不会做平滑、拟合或统计检验。", "top")
     ])
   }),
   output: Object.freeze({
@@ -23801,8 +23801,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     if (save) finalizing.current = { id, operation: result.record.workflow.operation };
     return result;
   };
-  const compose = async (id, plan) => {
-    const row = rows.find((row2) => row2.id === id), result = await call("plot_workspace_compose", { request: { projectId, id, plan, revision: row.workflow.revision } });
+  const compose = async (id, plan, referenceBase64) => {
+    const row = rows.find((row2) => row2.id === id), result = await call("plot_workspace_compose", { request: { projectId, id, plan, referenceBase64, revision: row.workflow.revision } });
     composing.current = { id };
     setRows((old) => old.map((item) => item.id === id ? result.record : item));
     return result;
@@ -23946,7 +23946,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
       setOpenId(null);
       setNotice("图片已保存。");
-    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onCompose: (plan) => compose(current.id, plan), onClose: () => {
+    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onCompose: (plan, reference) => compose(current.id, plan, reference), onClose: () => {
       setOpenId(null);
       setLayoutOnly(false);
     }, onRefresh: refresh }), document.body) : null,
@@ -23976,6 +23976,30 @@ function PlotImagePreview({ row, projectId, onClose, onEdit, onSave }) {
   }, change: () => {
   }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit), row.workflow.draft && !row.workflow.saved ? button4("保存 Origin 工程", onSave, false, true) : null)));
 }
+async function preparePlotReference(file5) {
+  if (!file5 || !["image/png", "image/jpeg", "image/webp"].includes(file5.type)) throw Error("请上传 PNG、JPEG 或 WebP 截图");
+  if (file5.size > 12 * 1024 * 1024) throw Error("参考图请小于 12 MB，建议裁剪到单幅图");
+  const bitmap = await createImageBitmap(file5).catch(() => {
+    throw Error("无法读取截图，请重新选择图片");
+  });
+  try {
+    const canvas = document.createElement("canvas");
+    for (const limit2 of [1800, 1200, 900]) {
+      const scale = Math.min(1, limit2 / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (blob && blob.size <= 4 * 1024 * 1024) return { name: file5.name || "粘贴的截图", base64: await fileToBase64(blob) };
+    }
+    throw Error("截图过大，请裁剪后重试");
+  } finally {
+    bitmap.close();
+  }
+}
 function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClose, onRefresh }) {
   const w = row.workflow, profile = w.profile, busy = workflowBusy(w);
   const initial = w.selection ?? (profile ? defaultSelection(profile) : { xCol: void 0, yCols: [] });
@@ -23984,8 +24008,11 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
   const [sheet, setSheet] = (0, import_react18.useState)(w.sheet || ""), [header, setHeader] = (0, import_react18.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react18.useState)(initial.intent ?? ""), [error62, setError] = (0, import_react18.useState)(""), [submitting, setSubmitting] = (0, import_react18.useState)(false), [submitted, setSubmitted] = (0, import_react18.useState)(false);
   const [topic, setTopic] = (0, import_react18.useState)(row.topic);
   (0, import_react18.useEffect)(() => {
-    if (profile) setStep(w.status === "inspected" ? 1 : 2);
-  }, [profile?.normalizedPath, w.status]);
+    if (profile && w.status === "inspected") setStep(1);
+  }, [profile?.normalizedPath]);
+  (0, import_react18.useEffect)(() => {
+    if (w.status === "failed") setSubmitted(false);
+  }, [w.status]);
   (0, import_react18.useEffect)(() => {
     if (profile) setSheet(profile.sheet);
   }, [profile?.sheet]);
@@ -23999,18 +24026,16 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
   }, [profile?.normalizedPath]);
   let choices = [];
   try {
-    choices = profile && selection.yCols.length ? selectionChartChoices(profile, w.recommendations, selection) : [];
+    choices = profile && selection.yCols.length ? selectionChartChoices(profile, [], selection) : [];
   } catch {
     choices = [];
   }
-  const recommendationsKey = JSON.stringify(choices.map((choice) => [choice.kind, choice.xCol, choice.yCols, choice.templateId]));
+  const choicesKey = JSON.stringify(choices.map((choice) => [choice.kind, choice.xCol, choice.yCols, choice.templateId]));
   const dataSelectionDirty = Boolean(profile && (sheet !== profile.sheet || Number(header) - 1 !== w.headerRow));
   (0, import_react18.useEffect)(() => {
     setSelected(choices[0] ? { ...choices[0] } : null);
-  }, [recommendationsKey]);
-  (0, import_react18.useEffect)(() => {
-    if (selected?.templateId) setTemplateId(selected.templateId);
-  }, [selected?.kind, selected?.templateId]);
+  }, [choicesKey]);
+  const [reference, setReference] = (0, import_react18.useState)(null), referenceInput = (0, import_react18.useRef)(null);
   const lock = (0, import_react18.useRef)(false);
   const run = async (work) => {
     if (lock.current) return;
@@ -24027,23 +24052,34 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
     }
   };
   const disabled = busy || submitting;
-  const recommend = (inspectOnly = false) => void run(async () => {
-    setSelected(null);
-    await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: sheet || void 0, headerRow: Number(header) - 1, intent, inspectOnly, ...!inspectOnly ? { xCol: selection.xCol, yCols: selection.yCols } : {} } });
+  const inspect = () => void run(async () => {
+    await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: sheet || void 0, headerRow: Number(header) - 1, intent, inspectOnly: true } });
     await onRefresh();
   });
+  const uploadReference = (file5) => void run(async () => setReference(await preparePlotReference(file5)));
+  (0, import_react18.useEffect)(() => {
+    if (step2 !== 2 || disabled || submitted) return;
+    const paste = (e) => {
+      const file5 = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
+      if (file5) {
+        e.preventDefault();
+        uploadReference(file5);
+      }
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [step2, disabled, submitted]);
   const choose = () => void run(async () => {
-    await call("plot_workspace_select", { request: { projectId, id: row.id, xCol: selection.xCol, yCols: selection.yCols, intent } });
+    if (dataSelectionDirty || !selection.yCols.length) return;
+    await call("plot_workspace_select", { request: { projectId, id: row.id, sheet: profile.sheet, headerRow: w.headerRow, xCol: selection.xCol, yCols: selection.yCols, intent } });
     await onRefresh();
     setStep(2);
-    await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: profile?.sheet, headerRow: w.headerRow, xCol: selection.xCol, yCols: selection.yCols, intent } });
-    await onRefresh();
   });
   const begin = () => void run(async () => {
     await call("plot_records_update", { request: { id: row.id, patch: { topic: topic.trim() || row.topic } } });
-    await onCompose({ kind: selected.kind, xCol: selected.xCol, yCols: selected.yCols, templateId, style: selected.style, reason: selected.reason });
-    await onRefresh();
+    await onCompose(reference ? void 0 : { kind: selected.kind, xCol: selected.xCol, yCols: selected.yCols, templateId }, reference?.base64);
     setSubmitted(true);
+    await onRefresh();
   });
   const closeRef = (0, import_react18.useRef)(onClose);
   closeRef.current = onClose;
@@ -24060,15 +24096,14 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
   return h("div", { className: "ib-plot-backdrop" }, h(
     "section",
     { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "科研绘图向导" },
-    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button4(busy ? "稍后查看" : "关闭", onClose)),
-    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["数据预处理", "图型与模板"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: i === 1 && (!profile || !selection.yCols.length), onClick: () => setStep(i + 1) }, h("span", null, i + 1), label2))) : null,
-    w.recommendationWarning ? h("div", { className: "ib-plot-native-warning", role: "status" }, w.recommendationWarning) : null,
+    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button4(busy ? "稍后查看" : "关闭", onClose, submitting)),
+    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["数据预处理", "图型与模板"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: disabled || submitted || i === 1 && (!profile || !selection.yCols.length || dataSelectionDirty), onClick: () => {
+      if (i === 1 && step2 === 1) choose();
+      else setStep(i + 1);
+    } }, h("span", null, i + 1), label2))) : null,
     error62 || w.error ? h("div", { className: "ib-error", role: "alert" }, error62 || w.error) : null,
-    busy ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), w.stage, w.status === "recommending" ? button4("跳过 AI，手动选图", () => void run(async () => {
-      await call("plot_workspace_recommend", { request: { projectId, id: row.id, manualOnly: true, xCol: selection.xCol, yCols: selection.yCols, intent } });
-      await onRefresh();
-      setStep(2);
-    }), submitting) : null) : null,
+    busy ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), w.stage) : null,
+    submitting && reference && step2 === 2 ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), "正在读取参考图并生成图稿…") : null,
     busy && w.plotProgress ? h("div", { style: { padding: "0 22px 10px" } }, h(PlotStageProgress, { progress: w.plotProgress })) : null,
     submitted ? h("div", { className: "ib-plot-plan-note", role: "status" }, "AI 正在生成并完善图稿，完成后会自动返回条目；也可以关闭此窗口稍后查看。") : null,
     step2 === 1 ? h(
@@ -24089,26 +24124,48 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
       !busy && dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "工作表或「表头所在行」已修改，请先点击下方「预览所选数据」重新识别数据列。") : null,
       !busy && profile && !profile.columns.some((col) => col.type === "number" && col.count > 0) && !dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "当前表头设置下未识别到数值列。若前几行为仪器参数、标题或单位说明，请调整上方「表头所在行」（例如改为 2）后点击「预览所选数据」。") : null,
       !busy && profile && selection.yCols.length === 0 ? h("div", { className: "ib-plot-native-warning", role: "status" }, "请至少选择一个数值列作为 Y。") : null,
-      h("footer", null, button4("预览所选数据", () => recommend(true), disabled || !!w.draft, dataSelectionDirty), button4("下一步：选择图型与模板", choose, disabled || !!w.draft || !selection.yCols.length || dataSelectionDirty, true))
+      h("footer", null, button4("预览所选数据", inspect, disabled || !!w.draft, dataSelectionDirty), button4("下一步：选择图型与模板", choose, disabled || !!w.draft || !selection.yCols.length || dataSelectionDirty, true))
     ) : null,
     step2 === 2 ? h(
       "div",
       { className: "ib-plot-choose", "data-plot-guide": "wizard-choose" },
-      h("div", { className: "ib-plot-choose-head" }, h("div", null, h("h3", null, "2. 选择图型与绘图模板"), h("p", null, profile ? `${profile.rows} 行 · ${profile.columns.length} 列 · ${profile.sheet}，${w.recommendationSource === "ai" ? "AI 已给出图型排序与模板建议" : "可直接手动选择图型与模板"}` : "正在读取数据结构…")), button4("AI 重新推荐", () => recommend(false), disabled)),
-      choices.length ? h("div", { className: "ib-plot-recommendations" }, ...choices.map((choice, i) => h("button", { key: choice.kind, className: "ib-plot-choice", "data-selected": selected?.kind === choice.kind, disabled, onClick: () => {
-        setSelected({ ...choice });
-        if (choice.templateId) setTemplateId(choice.templateId);
-      }, "aria-pressed": selected?.kind === choice.kind }, h("span", { className: "ib-plot-rank" }, String(i + 1).padStart(2, "0")), h(ChartGlyph, { kind: choice.kind }), h("div", null, h("b", null, chartName(choice.kind)), w.recommendations.some((c) => c.kind === choice.kind) && w.recommendationSource === "ai" ? h("em", null, "AI 推荐") : null, h("p", null, choice.reason)), h("small", null, "样式示意")))) : !busy ? h("div", { className: "ib-plot-empty" }, h("p", null, "当前已选列没有可用图型，请返回第一步调整 X/Y。")) : null,
+      h("h3", null, "2. 选择图型与模板，或使用参考图"),
+      h(
+        "div",
+        { className: "ib-plot-reference", "data-active": !!reference, onDragOver: (e) => e.preventDefault(), onDrop: (e) => {
+          e.preventDefault();
+          if (!disabled && !submitted && e.dataTransfer.files[0]) uploadReference(e.dataTransfer.files[0]);
+        } },
+        h("input", { hidden: true, type: "file", accept: "image/png,image/jpeg,image/webp", ref: referenceInput, onChange: (e) => {
+          const file5 = e.target.files[0];
+          e.target.value = "";
+          if (file5) uploadReference(file5);
+        } }),
+        reference ? h("img", { src: "data:image/png;base64," + reference.base64, alt: "参考图预览" }) : null,
+        h(
+          "div",
+          null,
+          h("b", null, reference ? reference.name : "论文参考图（可选）"),
+          h("p", null, reference ? "已按参考图模式设置，无需另选图型或尺寸。生成时将截图发给当前视觉模型，按坐标框比例换算尺寸，默认宽 9 cm。" : "上传、拖入或按 Ctrl+V 粘贴单幅论文截图，可跳过图型和尺寸选择。支持 PNG、JPEG、WebP。"),
+          reference ? h("p", null, "仅参考样式，绘图数据来自第一步。建议裁掉图注和其他子图。") : null
+        ),
+        button4(reference ? "更换截图" : "上传参考图", () => referenceInput.current?.click(), disabled || submitted),
+        reference ? button4("移除", () => {
+          setReference(null);
+          setError("");
+        }, disabled || submitted) : null
+      ),
+      reference ? null : choices.length ? h("div", { className: "ib-plot-recommendations" }, ...choices.map((choice) => h("button", { key: choice.kind, className: "ib-plot-choice", "data-selected": selected?.kind === choice.kind, disabled, onClick: () => setSelected({ ...choice }), "aria-pressed": selected?.kind === choice.kind }, h(ChartGlyph, { kind: choice.kind }), h("div", null, h("b", null, chartName(choice.kind)), h("p", null, chartCatalog.find((chart) => chart.id === choice.kind)?.description))))) : !busy ? h("div", { className: "ib-plot-empty" }, h("p", null, "当前已选列没有可用图型，请返回第一步调整 X/Y。")) : null,
       h(
         "div",
         { className: "ib-plot-mapping" },
         h("h4", null, "已确认的数据列"),
         h("p", null, `X：${selection.xCol !== void 0 ? profile?.columns[selection.xCol]?.name ?? "—" : "未指定"}；Y：${selection.yCols.map((col) => profile?.columns[col]?.name).filter(Boolean).join("、")}`),
-        selected?.kind === "histogram" ? h("label", null, "直方图数据列", h("select", { value: selected.yCols[0], disabled, onChange: (e) => setSelected((old) => ({ ...old, yCols: [Number(e.target.value)] })) }, ...selection.yCols.map((col) => h("option", { key: col, value: col }, profile?.columns[col]?.name ?? String(col))))) : null,
+        !reference && selected?.kind === "histogram" ? h("label", null, "直方图数据列", h("select", { value: selected.yCols[0], disabled, onChange: (e) => setSelected((old) => ({ ...old, yCols: [Number(e.target.value)] })) }, ...selection.yCols.map((col) => h("option", { key: col, value: col }, profile?.columns[col]?.name ?? String(col))))) : null,
         h("p", { className: "ib-muted" }, "保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。")
       ),
-      h("div", { className: "ib-plot-templates" }, h("h4", null, "绘图模板"), ...PLOT_TEMPLATES.map((template) => h("button", { key: template.id, type: "button", className: "ib-plot-template", "data-selected": templateId === template.id, "aria-pressed": templateId === template.id, disabled, onClick: () => setTemplateId(template.id) }, h("b", null, template.name), templateId === template.id ? h("em", null, selected?.templateId === template.id ? "已选 · AI 推荐" : "已选") : selected?.templateId === template.id ? h("em", null, "AI 推荐") : null, h("p", null, template.description), h("small", null, `${template.exportSettings.dpi} dpi · ${template.exportSettings.formats.join(" / ")}`)))),
-      h("footer", null, button4("返回第一步", () => setStep(1)), button4(submitted ? "AI 正在生成…" : "生成可用图稿", begin, disabled || !selected || submitted, true, { "data-plot-guide": "wizard-begin" }))
+      !reference && h("div", { className: "ib-plot-templates" }, h("h4", null, "绘图模板"), ...PLOT_TEMPLATES.map((template) => h("button", { key: template.id, type: "button", className: "ib-plot-template", "data-selected": templateId === template.id, "aria-pressed": templateId === template.id, disabled, onClick: () => setTemplateId(template.id) }, h("b", null, template.name), templateId === template.id ? h("em", null, "已选") : null, h("p", null, template.description), h("small", null, `${template.exportSettings.dpi} dpi · ${template.exportSettings.formats.join(" / ")}`)))),
+      h("footer", null, button4("返回第一步", () => setStep(1), disabled || submitted), button4(submitted ? "AI 正在生成…" : reference ? "按参考图生成" : "生成可用图稿", begin, disabled || !reference && !selected || submitted, true, { "data-plot-guide": "wizard-begin" }))
     ) : null
   ));
 }
@@ -24385,6 +24442,12 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
 
 // client/src/plotting.css.js
 var plottingCss = `
+.ib-plot-reference{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border:1px dashed var(--ib-accent,#248464);background:var(--ib-panel);padding:14px 16px;border-radius:12px;margin:14px 0}
+.ib-plot-reference[data-active=true]{border-style:solid}
+.ib-plot-reference>div{flex:1 1 210px;min-width:0;overflow-wrap:anywhere}
+.ib-plot-reference p{font-size:12px;line-height:1.6;color:var(--ib-muted);margin:4px 0 0}
+.ib-plot-reference img{width:clamp(140px,32%,320px);max-height:230px;object-fit:contain;border-radius:6px;background:white}
+
 .ib-layout-picker{max-height:90vh;display:flex;flex-direction:column;gap:12px}.ib-layout-candidates{overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;min-height:80px}.ib-layout-candidate{display:flex!important;align-items:center;gap:10px;padding:8px;border:1px solid var(--ib-line);border-radius:8px;cursor:pointer}.ib-layout-candidate[data-selected=true]{border-color:var(--ib-accent)}.ib-layout-candidate input{width:auto!important}.ib-layout-candidate img{width:72px;height:60px;object-fit:contain;background:#fff}.ib-layout-candidate span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.ib-layout-picker-actions{display:flex;align-items:center;gap:10px}.ib-layout-editor{display:flex;flex-direction:column;width:min(1700px,100%)}.ib-layout-editor>.ib-plot-wizard-head input{font:600 18px Arial;width:min(450px,60vw);padding:4px}.ib-layout-body{display:grid;grid-template-columns:160px minmax(0,1fr) 260px;flex:1;min-height:0;overflow:hidden}.ib-layout-library,.ib-layout-properties{padding:12px;overflow:auto;min-width:0;border-right:1px solid var(--ib-line)}.ib-layout-properties{border-right:0;border-left:1px solid var(--ib-line)}.ib-layout-properties fieldset{border:0;padding:0;margin:0;min-width:0}.ib-layout-properties fieldset>div{display:flex;flex-direction:column;gap:10px}.ib-layout-properties label{display:flex!important;align-items:center;justify-content:space-between;gap:6px;font-size:15px!important}.ib-layout-properties input[type=number]{width:92px;min-width:0;font:inherit;padding:5px}.ib-layout-properties select{width:125px;min-width:0;font:inherit}.ib-layout-properties textarea{width:100%;font:inherit}.ib-layout-check input{width:auto!important}.ib-layout-properties .ib-btn{font-size:13px;padding:5px 7px}.ib-layout-asset{display:grid;width:100%;padding:6px;margin:8px 0;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);cursor:pointer;text-align:left;font:12px Arial;overflow-wrap:anywhere}.ib-layout-asset img{width:100%;height:75px;object-fit:contain;background:white}.ib-layout-layer{display:block;width:100%;padding:7px 3px;border:0;border-radius:4px;background:transparent;text-align:left;font:13px Arial;color:var(--ib-text);cursor:pointer;overflow-wrap:anywhere}.ib-layout-layer[data-selected=true]{background:var(--ib-accent-soft,#daf0e8)}.ib-layout-stage{min-width:0;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--ib-panel2,#e9efed)}.ib-layout-page{flex:none;display:block;touch-action:none;user-select:none;box-shadow:0 1px 14px #0002;background:repeating-conic-gradient(#eee 0% 25%,#fff 0% 50%) 0 0/16px 16px}.ib-layout-button-grid{display:grid!important;grid-template-columns:1fr 1fr;gap:5px}.ib-layout-editor .ib-plot-editor-foot{flex-wrap:wrap;gap:8px}.ib-layout-editor .ib-plot-editor-foot label{display:flex;gap:5px;align-items:center}.ib-layout-editor .ib-plot-editor-foot [role=alert]{flex-basis:100%;overflow-wrap:anywhere}.ib-layout-editor .ib-plot-editor-foot small{flex-basis:100%;color:var(--ib-muted)}@media(max-width:900px){.ib-layout-body{grid-template-columns:100px minmax(0,1fr) 210px}.ib-layout-properties{padding:8px}.ib-layout-stage{padding:12px}}@media(max-width:650px){.ib-layout-body{grid-template-columns:minmax(0,1fr) 180px}.ib-layout-library{display:none}.ib-layout-properties label{font-size:12px!important}.ib-layout-properties input[type=number]{width:75px}.ib-layout-stage{padding:5px}}
 .ib-image-editor{display:flex;flex-direction:column}.ib-image-editor-body{display:grid;grid-template-columns:minmax(0,1fr) 240px;flex:1;min-height:0;overflow:auto;gap:16px;padding:16px}.ib-image-stage{display:flex;align-items:center;justify-content:center;min-width:0;min-height:240px;overflow:hidden;background:repeating-conic-gradient(#e8e8e8 0% 25%,#fff 0% 50%) 0 0/20px 20px}.ib-image-stage canvas{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.ib-image-crop-stage{position:relative;overflow:hidden;max-width:100%;flex:none;touch-action:none}.ib-image-crop-stage>img{display:block;width:100%;height:auto;user-select:none}.ib-image-crop-box{position:absolute;border:2px solid #168b6a;box-shadow:0 0 0 9999px #0007;box-sizing:border-box;cursor:move;touch-action:none}.ib-image-crop-handle{position:absolute;width:16px;height:16px;padding:0;border:2px solid white;background:#168b6a;touch-action:none}.ib-image-crop-handle[data-corner=nw]{left:0;top:0;cursor:nwse-resize}.ib-image-crop-handle[data-corner=ne]{right:0;top:0;cursor:nesw-resize}.ib-image-crop-handle[data-corner=sw]{left:0;bottom:0;cursor:nesw-resize}.ib-image-crop-handle[data-corner=se]{right:0;bottom:0;cursor:nwse-resize}.ib-image-properties{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:16px}.ib-image-editor .ib-image-properties label{display:flex;align-items:center;justify-content:space-between;gap:8px}.ib-image-properties input{width:110px;min-width:0;font:inherit;padding:5px}.ib-image-properties p{margin:4px 0}.ib-image-editor .ib-plot-editor-foot{flex-wrap:wrap}.ib-image-editor .ib-plot-editor-foot [role=alert]{flex:1;min-width:160px}@media(max-width:650px){.ib-image-editor-body{grid-template-columns:minmax(0,1fr)}.ib-image-properties{display:grid;grid-template-columns:1fr 1fr}}
 .ib-plot-origin-connection{position:relative;display:inline-block;margin:0 0 10px}.ib-plot-canvas-toolbar .ib-plot-origin-connection,.ib-plot-main-actions .ib-plot-origin-connection{margin:0}.ib-plot-origin-connection[data-connected=true]>button,.ib-plot-origin-connection[data-tone=ready]>button{color:var(--ib-accent,#248464)}.ib-plot-origin-connection[data-tone=warn]>button{color:#b45309}.ib-plot-origin-connection[data-connected=false]>button,.ib-plot-origin-connection[data-tone=danger]>button{color:var(--ib-red,#b54235)}.ib-plot-origin-details{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:360px;max-width:85vw;padding:14px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel,#fff);color:var(--ib-text);box-shadow:0 8px 25px #0002;white-space:normal;font-size:13.5px;line-height:1.55;text-align:left}.ib-plot-origin-details p{margin:6px 0;overflow-wrap:anywhere}.ib-plot-origin-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.ib-plot-origin-close{border:0;background:transparent;color:var(--ib-muted,#64748b);cursor:pointer;font-size:18px;line-height:1;padding:2px 6px;border-radius:4px}.ib-plot-origin-close:hover{background:var(--ib-hover,#f1f5f9);color:var(--ib-text)}.ib-plot-origin-suggestions{margin:6px 0 10px 18px;padding:0;font-size:12.5px;line-height:1.55}.ib-plot-origin-suggestions li+li{margin-top:4px}.ib-plot-origin-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}

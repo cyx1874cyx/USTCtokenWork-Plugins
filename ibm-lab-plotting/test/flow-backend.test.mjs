@@ -192,7 +192,65 @@ test("plotRecommend 预览新工作表时清除不再兼容的旧选择而不是
 	}
 });
 
-test("client 确认数据列后请求推荐时带上已确认的工作表", async () => {
+test("client 确认数据列时带上工作表，第二步无需推荐请求", async () => {
 	const source = await readFile(fileURLToPath(new URL("../client/src/components-plotting.js", import.meta.url)), "utf8");
-	assert.match(source, /plot_workspace_recommend[^\n]+sheet:profile\?\.sheet,headerRow:w\.headerRow/);
+	assert.match(source, /plot_workspace_select[^\n]+sheet:profile\.sheet,headerRow:w\.headerRow/);
+	const choose=source.slice(source.indexOf('const choose=()=>void run'),source.indexOf('const begin=()=>void run',source.indexOf('const choose=()=>void run')));
+	assert.match(choose,/setStep\(2\)/);
+	assert.doesNotMatch(choose,/plot_workspace_recommend/);
+	assert.match(source,/onCompose\(reference\?undefined:/);
+	assert.match(source,/!reference&&h\('div',\{className:'ib-plot-templates'/);
+});
+
+const {referencePlan}=await import('../lib/plot-reference.js');
+const {selectionChartChoices}=await import('../src/plot/workspace.js');
+const referenceBase64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+function referenceHost(answer,visual=true){
+ const {host,rowRef}=hostWith({id:'ref',projectId:'p',topic:'测量',workflow:{
+  version:1,status:'inspected',stage:'ready',revision:2,headerRow:0,profile,raw,selection:{xCol:0,yCols:[2,1]}
+ }});
+ const messages=[];
+ const services={
+  agentDefaultModel:{currentSelection:()=>({provider:'p',model:'model'})},
+  llm:{resolveModelInfo:async()=>({inputModalities:visual?['image']:['text']})},
+  attachments:{saveImages:async files=>{assert.equal(files[0].mediaType,'image/png');return [{id:'reference'}];}},
+  agents:{create:async({setup})=>{
+   setup({tools:{restrict:({allow})=>assert.deepEqual(allow,[])},systemPrompt:{section(){},getSectionOrder(){return 0;}}});
+   return {dispose:async()=>{},agent:{followup:message=>messages.push(message),whenIdle:async()=>{},session:{snapshotEvents:()=>[
+    {type:'assistant/message',data:{message:{content:[{type:'text',text:JSON.stringify(answer)}]}}},
+    {type:'turn/end',data:{reason:{kind:'completed'}}}
+   ]}}};
+  }}
+ };
+ host.ctx={get:key=>services[key],ibmCore:{requireProject:()=>({workspacePath:'C:/proj'})}};
+ return {host,rowRef,messages};
+}
+
+test('截图生成不要求 plan，按画框等比出图，忽略截图中其他映射和文字',async()=>{
+ const {host,rowRef,messages}=referenceHost({kind:'scatter',aspectRatio:1.5,xCol:3,yCols:[1],title:'不要复制'});
+ await host.plotCompose({projectId:'p',id:'ref',revision:2,referenceBase64});
+ const {spec}=host.renderCalls[0];
+ assert.deepEqual([spec.kind,spec.widthCm,spec.heightCm],['scatter',9,6]);
+ assert.deepEqual(spec.yCols,[2,1]);
+ assert.equal(spec.xCol,0);
+ assert.equal(spec.title,'测量');
+ assert.equal(messages.length,1);
+ assert.ok(JSON.stringify(messages).includes('reference'));
+ assert.ok(!JSON.stringify(rowRef()).includes(referenceBase64));
+});
+
+test('不能读图、错误文件、不兼容图型或不明确的多列直方图都不会偷偷改用其他图',async()=>{
+ for(const [answer,visual,image] of [[{},false,referenceBase64],[{},true,'AAAA'],[{kind:'pie',aspectRatio:1},true,referenceBase64],[{kind:'histogram',aspectRatio:1},true,referenceBase64]]){
+  const {host}=referenceHost(answer,visual);
+  await assert.rejects(()=>host.plotCompose({projectId:'p',id:'ref',referenceBase64:image,revision:2}),/参考|截图/);
+  assert.equal(host.renderCalls.length,0);
+ }
+});
+
+test('参考图尺寸限制和手动模式均保留已选列顺序',()=>{
+ const selection={xCol:0,yCols:[2,1]};
+ assert.deepEqual(selectionChartChoices(profile,[],selection).find(c=>c.kind==='line').yCols,[2,1]);
+ assert.deepEqual(referencePlan({kind:'line',aspectRatio:4},profile,selection).size,{widthCm:16,heightCm:4});
+ assert.deepEqual(referencePlan({kind:'line',aspectRatio:0.2},profile,selection).size,{widthCm:6,heightCm:30});
+ assert.throws(()=>referencePlan({kind:'line',aspectRatio:0},profile,selection),/比例/);
 });
