@@ -21544,7 +21544,8 @@ function originHitGeometry(scene, spec) {
     const add = (key2, x, y, w, h2, kind, id) => {
       const box = boxes[key2] || { x, y, width: w, height: h2 };
       if (![box.x, box.y, box.width, box.height].every(Number.isFinite)) return;
-      targets.push({ key: key2, layer: index2, kind, id, x: left + (box.x - box.width / 2) * width, y: top + (box.y - box.height / 2) * height, width: box.width * width, height: box.height * height });
+      const center = layer.ink?.[key2] || box;
+      targets.push({ key: key2, layer: index2, kind, id, x: left + (center.x - box.width / 2) * width, y: top + (center.y - box.height / 2) * height, width: box.width * width, height: box.height * height });
     };
     add("x", 0.5, 1, 1, 0.045);
     add("y", 0, 0.5, 0.045, 1);
@@ -24162,18 +24163,53 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
     return plotSpecSchema.parse(w.spec || w.savedSpec || { kind: "line", xCol: 0, yCols: [1] });
   }), [selected, setSelected] = (0, import_react18.useState)(layoutOnly ? "layout" : "canvas"), [history, setHistory] = (0, import_react18.useState)([]), [future, setFuture] = (0, import_react18.useState)([]), [error62, setError] = (0, import_react18.useState)("");
   const viewport = (0, import_react18.useRef)(null), [imageRatio] = (0, import_react18.useState)(1), [fitWidth, setFitWidth] = (0, import_react18.useState)(450);
+  const zoomAnchor = (0, import_react18.useRef)(null), viewSnapshot = (0, import_react18.useRef)(null);
   const [autoBusy, setAutoBusy] = (0, import_react18.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react18.useState)(false), editLock = (0, import_react18.useRef)(false), expectedPreview = (0, import_react18.useRef)(null);
+  const captureView = () => {
+    const node2 = viewport.current;
+    if (!node2) return;
+    const paper = node2.querySelector(".ib-plot-paper"), rect = node2.getBoundingClientRect(), box = paper?.getBoundingClientRect();
+    viewSnapshot.current = { left: node2.scrollLeft, top: node2.scrollTop, viewWidth: node2.clientWidth, viewHeight: node2.clientHeight, paperX: box ? box.left - rect.left + node2.scrollLeft : 0, paperY: box ? box.top - rect.top + node2.scrollTop : 0, paperWidth: box?.width || 1, paperHeight: box?.height || 1 };
+  };
+  (0, import_react18.useEffect)(() => {
+    const node2 = viewport.current;
+    if (!node2) return;
+    captureView();
+    node2.addEventListener("scroll", captureView, { passive: true });
+    return () => node2.removeEventListener("scroll", captureView);
+  }, []);
   (0, import_react18.useEffect)(() => {
     const node2 = viewport.current;
     if (!node2 || typeof onZoom !== "function") return;
     const wheel = (event) => {
       event.preventDefault();
       const current = zoom || 100, index2 = Math.max(0, ZOOM_LEVELS.indexOf(current)), next = ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, Math.max(0, index2 + (event.deltaY < 0 ? 1 : -1)))];
-      if (next !== zoom) onZoom(next);
+      if (next === zoom) return;
+      const paper = node2.querySelector(".ib-plot-paper"), rect = node2.getBoundingClientRect(), box = paper?.getBoundingClientRect(), px = event.clientX - rect.left, py = event.clientY - rect.top, originX = box ? box.left - rect.left + node2.scrollLeft : 0, originY = box ? box.top - rect.top + node2.scrollTop : 0;
+      zoomAnchor.current = { rx: (node2.scrollLeft + px - originX) / Math.max(1, box?.width || 1), ry: (node2.scrollTop + py - originY) / Math.max(1, box?.height || 1), px, py };
+      onZoom(next);
     };
     node2.addEventListener("wheel", wheel, { passive: false });
     return () => node2.removeEventListener("wheel", wheel);
   }, [zoom, onZoom]);
+  (0, import_react18.useLayoutEffect)(() => {
+    const node2 = viewport.current;
+    if (!node2) return;
+    let anchor2 = zoomAnchor.current;
+    zoomAnchor.current = null;
+    if (!anchor2) {
+      const before = viewSnapshot.current;
+      if (!before) return;
+      const px = before.viewWidth / 2, py = before.viewHeight / 2;
+      anchor2 = { rx: (before.left + px - before.paperX) / Math.max(1, before.paperWidth), ry: (before.top + py - before.paperY) / Math.max(1, before.paperHeight), px, py };
+    }
+    const paper = node2.querySelector(".ib-plot-paper"), rect = node2.getBoundingClientRect(), box = paper?.getBoundingClientRect(), originX = box ? box.left - rect.left + node2.scrollLeft : 0, originY = box ? box.top - rect.top + node2.scrollTop : 0;
+    node2.scrollLeft = Math.max(0, originX + anchor2.rx * (box?.width || 0) - anchor2.px);
+    node2.scrollTop = Math.max(0, originY + anchor2.ry * (box?.height || 0) - anchor2.py);
+  }, [zoom]);
+  (0, import_react18.useLayoutEffect)(() => {
+    captureView();
+  });
   disabled = disabled || autoBusy;
   renderDisabled = renderDisabled || autoBusy;
   const lockPreview = () => {
@@ -24326,6 +24362,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
         unlockPreview();
       } })) : image || progress || quick ? h("figure", null, h("div", { className: "ib-plot-native-frame", style: { opacity: previewBusy ? 0.92 : 1, transition: "opacity .12s ease", pointerEvents: void 0 }, "aria-busy": previewBusy }, previewBusy ? h("span", { className: "ib-plot-sync-badge", role: "status" }, "Origin 同步中…") : null, h("img", { src: artifact(projectId, quick ? quickRow : row, progress ? "working-preview" : quick ? "quick-preview" : w.draft ? "draft-preview" : "preview"), alt: "Origin 绘图", draggable: false, onLoad: (e) => {
         setImageWidth(e.currentTarget.naturalWidth || 1800);
+        requestAnimationFrame(captureView);
         if (expectedPreview.current && new URL(e.currentTarget.src).searchParams.get("r") === expectedPreview.current) unlockPreview();
       }, onError: () => {
         if (editLock.current) {

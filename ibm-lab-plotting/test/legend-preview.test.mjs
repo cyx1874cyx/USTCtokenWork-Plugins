@@ -34,6 +34,14 @@ test("native labels and annotations remain draggable across layers",()=>{
  for(const key of ["title","note:a","legend","axis-title:x","axis-title:y"])assert.ok(hits.some(t=>t.key===key&&t.kind));
  assert.equal(legend({layout:{mode:"panels"}},{...frame,index:1}).layer,1);
 });
+test("ink refinement only moves the visible axis-title box, not its drag anchor",()=>{
+ const boxes={"axis-title:x":{x:.5,y:.5,width:.2,height:.1}};
+ const anchored=targets({xLabel:"x"}, {...frame,boxes}).find(t=>t.key==="axis-title:x");
+ const refined=targets({xLabel:"x"}, {...frame,boxes,ink:{"axis-title:x":{x:.6,y:.5}}}).find(t=>t.key==="axis-title:x");
+ assert.equal(anchored.x+anchored.width/2,.375);
+ assert.equal(refined.x+refined.width/2,.425);
+ assert.equal(refined.width,.1);
+});
 test("series picking uses visible pixels and panel identity",()=>{
  assert.equal(seriesAtPixel([0,0,255,255],spec,0),2);
  assert.equal(seriesAtPixel([0,0,255,255],{...spec,layout:{mode:"panels"}},0),undefined);

@@ -384,7 +384,10 @@ def align_axis_titles(frame, ink):
         v=(begin+end)/(2*h)
         if abs(u-cx)>.2 or abs(v-cy)>.25:continue
         x,y=(u,v) if horizontal else (1-v,u)
-        box.update(x=(x-frame['left'])/frame['width'],y=(y-frame['top'])/frame['height'])
+        # Keep the reported anchor in boxes; ink is only where the text is
+        # drawn. Drags must move the anchor, otherwise Origin's automatic
+        # axis-label offset is added a second time on the first move.
+        frame.setdefault('ink',{})['axis-title:'+axis]={'x':(x-frame['left'])/frame['width'],'y':(y-frame['top'])/frame['height']}
 
 
 async def native_scene(call,graph,spec,panel_geometry=None,raster=None):
