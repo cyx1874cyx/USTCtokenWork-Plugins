@@ -254,3 +254,42 @@ test('参考图尺寸限制和手动模式均保留已选列顺序',()=>{
  assert.deepEqual(referencePlan({kind:'line',aspectRatio:0.2},profile,selection).size,{widthCm:6,heightCm:30});
  assert.throws(()=>referencePlan({kind:'line',aspectRatio:0},profile,selection),/比例/);
 });
+
+const {frameRatio,readableDraft,repairDraft}=await import('../src/plot/readable.js');
+test('按截图内框确定比例，保留可用的线宽、颜色和对数尺度',()=>{
+ const width=120,height=90,data=new Uint8ClampedArray(width*height*4).fill(255);
+ for(let x=20;x<=100;x++)for(let y=10;y<=70;y++){
+  if(x===20||x===100||y===10||y===70)data.fill(0,4*(y*width+x),4*(y*width+x)+3);
+ }
+ const ratio=frameRatio({width,height,data});
+ assert.equal(ratio,80/60);
+ const ref=referencePlan({kind:'line',aspectRatio:1.8,colors:['#112233','not a color'],lineWidth:1.2,xScale:'log10'},profile,{xCol:0,yCols:[2,1]},ratio);
+ assert.equal(ref.size.heightCm,6.75);
+ assert.deepEqual(ref.plan.style.series,[{column:2,color:'#112233'}]);
+ assert.equal(ref.plan.style.lineWidth,1.2);
+ assert.equal(ref.design.xScale,'log10');
+ assert.equal(frameRatio({width,height,data:data.fill(255)}),undefined);
+});
+test('宽频数据初稿无需 AI 完善，参考线性轴优先，负值不能取对数',async()=>{
+ const freq={...profile,rows:801,columns:[{...profile.columns[0],name:'Freq[Hz]',min:20,max:500000},{...profile.columns[1],min:.0582642,max:365.195}]};
+ const {host}=referenceHost({kind:'line_symbol',aspectRatio:1.8});
+ await host.plotStore('ref',{profile:freq,selection:{xCol:0,yCols:[1]}});
+ await host.plotCompose({projectId:'p',id:'ref',revision:2,referenceBase64,referenceRatio:1.308});
+ const {spec}=host.renderCalls[0];
+ assert.equal(spec.heightCm,6.88);
+ assert.equal(spec.xAxis.scale,'log10');
+ assert.equal(spec.xAxis.step,1);
+ assert.equal(spec.xAxis.format,'scientific');
+ assert.ok(spec.xAxis.tickSize<=12);
+ assert.deepEqual([spec.yAxis.min,spec.yAxis.max,spec.yAxis.step,spec.yAxis.decimals],[0,400,100,0]);
+ const initial={...spec,xAxis:{scale:'linear'}};
+ const linear=readableDraft(initial,freq,{xScale:'linear'});
+ assert.equal(linear.xAxis.scale,'linear');
+ assert.equal(linear.xAxis.step,100000);
+ const negative={...freq,columns:[{...freq.columns[0],min:-20},freq.columns[1]]};
+ assert.equal(readableDraft(initial,negative,{xScale:'log10'}).xAxis.scale,'linear');
+ const retry=repairDraft(linear,{status:'detected',legendSuggestion:{legendX:.25,legendY:.8}});
+ assert.equal(retry.xAxis.step,200000);
+ assert.equal(retry.legendX,.25);
+ assert.equal(linear.xAxis.step,100000);
+});

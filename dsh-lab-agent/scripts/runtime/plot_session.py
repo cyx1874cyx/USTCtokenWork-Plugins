@@ -4,7 +4,7 @@ from pathlib import Path
 sys.stdin.reconfigure(encoding='utf-8')
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from plot_job import render_origin,lt_quote,pixel_fingerprint,page_fit_command,stabilize_geometry,validate_imported_sheet
-from plot_collision import text_boxes
+from plot_collision import check_legend,text_boxes
 from plot_editor import apply_editor,editor_readback,native_scene,coordinate,series_commands,native_spec
 
 sessions={}
@@ -127,6 +127,7 @@ async def render_session(args):
   first=pixel_fingerprint(out/'figure.png');final=pixel_fingerprint(out/'final-check.png')
   if first!=final:raise RuntimeError('Origin 增量导出发生布局变化，请重试')
   scene=await native_scene(call,graph,spec,old.get('panelGeometry'),out/'figure.png')
+  check_legend(source,spec,scene,readback['collision'])
   result={'preview':artifact('figure.png'),'pdf':artifact('figure.pdf'),'origin':artifact('figure.opju'),'scene':scene,'readback':readback,'pixelVerification':{'probe':first,'final':final,'equal':first==final}}
   # A preview session has no cached canvas. Only publish measured final geometry.
   if not multi and scene.get('layers'):

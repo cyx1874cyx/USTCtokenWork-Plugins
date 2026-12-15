@@ -438,6 +438,105 @@ function injectStyle(id, css) {
   };
 }
 
+// src/plot/readable.js
+var clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+var rounded = (n) => Number(n.toPrecision(14));
+function linearLimits(lo, hi, intervals) {
+  const raw = (hi - lo) / intervals;
+  if (!(raw > 0 && Number.isFinite(raw))) return {};
+  const unit = 10 ** Math.floor(Math.log10(raw));
+  const step2 = rounded(([1, 2, 2.5, 5, 10].find((n) => n * unit >= raw * (1 - 1e-12)) ?? 10) * unit);
+  if (!(step2 > 0 && Number.isFinite(step2))) return {};
+  const min = Math.min(lo, rounded(Math.floor(lo / step2) * step2)), max = Math.max(hi, rounded(Math.ceil(hi / step2) * step2));
+  if (!Number.isFinite(max - min)) return {};
+  const magnitude = Math.max(Math.abs(min), Math.abs(max));
+  const scientific = step2 < 1e-12 || (magnitude >= 1e5 || step2 < 1e-4) && magnitude / step2 <= 1e10;
+  const scaled = scientific ? step2 / 10 ** Math.floor(Math.log10(magnitude)) : step2;
+  if (!Number.isFinite(scaled) || scaled <= 0) return {};
+  let decimals = 0;
+  while (decimals < 12 && Number(scaled.toFixed(decimals)) !== rounded(scaled)) decimals++;
+  return { min, max, step: step2, format: scientific ? "scientific" : "decimal", decimals };
+}
+function readableDraft(input3, profile, reference = {}) {
+  const spec = { ...input3 };
+  if (!profile) return input3;
+  const compact = Math.min(spec.widthCm / 9, spec.heightCm / 8);
+  const tick = clamp(Math.round(Math.min(spec.fontSize, 14 * compact, reference.tickSize ?? 100)), 8, 20);
+  spec.fontSize = tick;
+  spec.titleSize = clamp(Math.round(Math.min(spec.titleSize, tick * 1.3)), tick, 26);
+  spec.lineWidth = Math.min(spec.lineWidth, Math.max(1, tick / 8));
+  if (profile.rows > 250) spec.symbolSize = Math.min(spec.symbolSize, Math.max(1.5, tick / 6));
+  for (const key2 of ["xAxis", "yAxis"]) {
+    const x = key2 === "xAxis", axis = spec[key2] = { ...input3[key2] };
+    axis.tickSize = Math.min(axis.tickSize ?? tick, tick);
+    axis.lineWidth = Math.min(axis.lineWidth ?? 2, Math.max(1, tick / 8));
+    if (spec.kind === "histogram" || x && spec.kind === "box" || !x && spec.kind === "bar") continue;
+    const cols = (x && spec.kind !== "bar" ? [spec.xCol] : spec.yCols).map((i) => profile.columns[i]);
+    if (!cols.length || cols.some((c) => c?.type !== "number" || !Number.isFinite(c.min) || !Number.isFinite(c.max))) continue;
+    const lo = Math.min(...cols.map((c) => c.min)), hi = Math.max(...cols.map((c) => c.max));
+    const frequency = x && ["line", "line_symbol", "scatter"].includes(spec.kind) && /freq|频率|hz\b/i.test(cols[0].name);
+    const scale = reference[x ? "xScale" : "yScale"];
+    const log = axis.scale === "log10" || scale === "log10" && hi / lo >= 10 || !scale && frequency && hi / lo >= 1e3;
+    if (log && lo > 0 && hi > lo && !["column", "bar"].includes(spec.kind)) {
+      const first = Math.floor(Math.log10(lo)), last = Math.ceil(Math.log10(hi));
+      const min = 10 ** first, max = 10 ** last;
+      if (min > 0 && Number.isFinite(max) && max > min) {
+        Object.assign(axis, { scale: "log10", min: Math.min(lo, min), max: Math.max(hi, max), step: Math.max(1, Math.ceil((last - first) / (x ? Math.max(2, Math.floor(spec.widthCm / 1.7)) : 5))), format: "scientific", decimals: 0 });
+        continue;
+      }
+    }
+    if (axis.scale !== "linear") continue;
+    const baseline = x && spec.kind === "bar" || !x && spec.kind === "column";
+    const intervals = x ? clamp(Math.floor(spec.widthCm / 1.8), 2, 6) : clamp(Math.round(spec.heightCm / 1.4), 3, 6);
+    const from = baseline ? Math.min(0, lo) : lo, to = baseline ? Math.max(0, hi) : hi;
+    Object.assign(axis, linearLimits(from === to ? axis.min : from, from === to ? axis.max : to, intervals));
+  }
+  return spec;
+}
+function frameRatio({ width, height, data }) {
+  const rows = new Uint32Array(height), cols = new Uint32Array(width), runs = new Uint32Array(width);
+  let run = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = 4 * (y * width + x);
+    if (!x) run = 0;
+    if (data[i] + data[i + 1] + data[i + 2] < 525) {
+      rows[y] = Math.max(rows[y], ++run);
+      cols[x] = Math.max(cols[x], ++runs[x]);
+    } else {
+      run = 0;
+      runs[x] = 0;
+    }
+  }
+  function edges(counts, span) {
+    const lines = [];
+    for (let i = 2; i < counts.length - 2; i++) {
+      if (counts[i] < span * 0.4) continue;
+      if (!lines.length || i - lines.at(-1) > 4) lines.push(i);
+      else if (counts[i] > counts[lines.at(-1)]) lines[lines.length - 1] = i;
+    }
+    return lines;
+  }
+  const xs = edges(cols, height), ys = edges(rows, width);
+  if (xs.length !== 2 || ys.length !== 2) return;
+  const [l, r] = xs, [t, b] = ys;
+  if (r - l < width * 0.4 || b - t < height * 0.4) return;
+  const dark = (x, y) => {
+    const i = 4 * (y * width + x);
+    return data[i] + data[i + 1] + data[i + 2] < 525;
+  };
+  for (const y of ys) {
+    let n = 0;
+    for (let x = l; x <= r; x++) if (dark(x, y)) n++;
+    if (n < (r - l) * 0.9) return;
+  }
+  for (const x of xs) {
+    let n = 0;
+    for (let y = t; y <= b; y++) if (dark(x, y)) n++;
+    if (n < (b - t) * 0.9) return;
+  }
+  return (r - l) / (b - t);
+}
+
 // client/src/components-plotting.js
 var import_react18 = require("react");
 var import_react_dom4 = require("react-dom");
@@ -20590,7 +20689,7 @@ var GROUP_TEMPLATE = plotTemplateSchema.parse({
   id: "ibm-standard",
   name: "课题组标准（9×8）",
   source: "group",
-  description: "课题组规范：9×8 cm、Arial、轴标题 36 / 数字 32、轴线 3 pt、刻度向内、Tight 页面，多系列用深色区分线型。",
+  description: "课题组规范：9×8 cm、Arial、字号与线宽按图层尺寸适配、刻度向内、Tight 页面，多系列用深色区分线型。",
   specPatch: {
     widthCm: 9,
     heightCm: 8,
@@ -21196,14 +21295,14 @@ var PLOT_PROGRESS_STAGES = Object.freeze([
 var STAGE_BY_ID = new Map(PLOT_PROGRESS_STAGES.map((stage) => [stage.id, stage]));
 var STATUS_SET = new Set(PLOT_PROGRESS_STAGE_STATUSES);
 var JOB_STATUSES = /* @__PURE__ */ new Set(["idle", "running", "done", "failed"]);
-var clamp = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+var clamp2 = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 var isStageId = (value) => STAGE_BY_ID.has(value);
 function overallPlotProgress(stages = []) {
   if (!stages.length) return 0;
   const total = stages.reduce((sum, stage) => {
     if (stage?.status === "done") return sum + 1;
-    if (stage?.status === "failed") return sum + clamp(stage.progress);
-    return sum + clamp(stage?.progress);
+    if (stage?.status === "failed") return sum + clamp2(stage.progress);
+    return sum + clamp2(stage?.progress);
   }, 0);
   return Number((total / stages.length).toFixed(4));
 }
@@ -21233,7 +21332,7 @@ function normalizePlotProgress(value) {
     return {
       ...base2,
       status,
-      progress: status === "done" ? 1 : clamp(stage.progress),
+      progress: status === "done" ? 1 : clamp2(stage.progress),
       message: typeof stage.message === "string" ? stage.message.slice(0, 500) : "",
       error: stage.error == null ? null : String(stage.error).slice(0, 1e3),
       startedAt: typeof stage.startedAt === "string" ? stage.startedAt : null,
@@ -21667,14 +21766,14 @@ function NativeSceneOverlay({ scene, profile, spec, shown = spec, selected, onSe
       floating.current.hidden = true;
       setGhost(null);
     }
-    const rounded = (value) => Number(Math.max(-1, Math.min(2, value)).toFixed(3));
-    if (work.kind === "note-end") change({ annotations: spec.annotations.map((row) => row.id === work.id ? { ...row, x2: rounded(point.x), y2: rounded(point.y) } : row) });
+    const rounded2 = (value) => Number(Math.max(-1, Math.min(2, value)).toFixed(3));
+    if (work.kind === "note-end") change({ annotations: spec.annotations.map((row) => row.id === work.id ? { ...row, x2: rounded2(point.x), y2: rounded2(point.y) } : row) });
     else if (work.kind === "note") {
       const old = spec.annotations.find((row) => row.id === work.id), dx = point.x - old.x, dy = point.y - old.y;
-      change({ annotations: spec.annotations.map((row) => row.id === work.id ? { ...row, x: rounded(point.x), y: rounded(point.y), ...row.kind !== "text" ? { x2: rounded(row.x2 + dx), y2: rounded(row.y2 + dy) } : {} } : row) });
+      change({ annotations: spec.annotations.map((row) => row.id === work.id ? { ...row, x: rounded2(point.x), y: rounded2(point.y), ...row.kind !== "text" ? { x2: rounded2(row.x2 + dx), y2: rounded2(row.y2 + dy) } : {} } : row) });
     } else if (work.kind === "x" || work.kind === "y" || work.kind === "title") {
       const key2 = work.kind === "title" ? "titleStyle" : work.kind + "TitleStyle";
-      change({ [key2]: { ...spec[key2], x: rounded(point.x), y: rounded(point.y) } });
+      change({ [key2]: { ...spec[key2], x: rounded2(point.x), y: rounded2(point.y) } });
     } else if (work.kind === "legend") {
       const legendX = Math.max(0, Math.min(1, point.x)), legendY = Math.max(0, Math.min(1, point.y));
       if (legendX === spec.legendX && legendY === spec.legendY) floating.current.hidden = true;
@@ -21804,7 +21903,7 @@ var imageRecordSchema = external_exports.object({
 // client/src/plot-image-editor.js
 var imageArtifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(row.image.saved.preview.sha256)}`;
 var equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var clamp2 = (n, a, b) => Math.max(a, Math.min(b, n));
+var clamp3 = (n, a, b) => Math.max(a, Math.min(b, n));
 var button = (label2, onClick, disabled = false, props = {}) => h("button", { type: "button", className: "ib-btn", onClick, disabled, ...props }, label2);
 function ImageEntryEditor({ row, projectId, call, onOpenGuide = null, onSaved, onClose }) {
   const image = row.image, [spec, setSpec] = (0, import_react14.useState)(image.spec), [history, setHistory] = (0, import_react14.useState)([]), [future, setFuture] = (0, import_react14.useState)([]), [cropping, setCropping] = (0, import_react14.useState)(false), [busy, setBusy] = (0, import_react14.useState)(false), [error62, setError] = (0, import_react14.useState)(""), [source, setSource] = (0, import_react14.useState)(null), [loadKey, setLoadKey] = (0, import_react14.useState)(0);
@@ -21912,15 +22011,15 @@ function ImageEntryEditor({ row, projectId, call, onOpenGuide = null, onSaved, o
     let left = c.x, top = c.y, right = c.x + c.w, bottom = c.y + c.h;
     const minW = 1 / image.width, minH = 1 / image.height;
     if (d.kind === "move") {
-      left = clamp2(c.x + dx, 0, 1 - c.w);
-      top = clamp2(c.y + dy, 0, 1 - c.h);
+      left = clamp3(c.x + dx, 0, 1 - c.w);
+      top = clamp3(c.y + dy, 0, 1 - c.h);
       right = left + c.w;
       bottom = top + c.h;
     } else {
-      if (d.kind.includes("w")) left = clamp2(c.x + dx, 0, right - minW);
-      if (d.kind.includes("e")) right = clamp2(c.x + c.w + dx, left + minW, 1);
-      if (d.kind.includes("n")) top = clamp2(c.y + dy, 0, bottom - minH);
-      if (d.kind.includes("s")) bottom = clamp2(c.y + c.h + dy, top + minH, 1);
+      if (d.kind.includes("w")) left = clamp3(c.x + dx, 0, right - minW);
+      if (d.kind.includes("e")) right = clamp3(c.x + c.w + dx, left + minW, 1);
+      if (d.kind.includes("n")) top = clamp3(c.y + dy, 0, bottom - minH);
+      if (d.kind.includes("s")) bottom = clamp3(c.y + c.h + dy, top + minH, 1);
     }
     const next = { ...d.initial, crop: { x: left, y: top, w: right - left, h: bottom - top } };
     specRef.current = next;
@@ -21946,10 +22045,10 @@ function ImageEntryEditor({ row, projectId, call, onOpenGuide = null, onSaved, o
     if (!Number.isFinite(value)) return;
     const c = { ...pixels2 };
     c[key2] = Math.round(value);
-    c.x = clamp2(c.x, 0, image.width - 1);
-    c.y = clamp2(c.y, 0, image.height - 1);
-    c.w = clamp2(c.w, 1, image.width - c.x);
-    c.h = clamp2(c.h, 1, image.height - c.y);
+    c.x = clamp3(c.x, 0, image.width - 1);
+    c.y = clamp3(c.y, 0, image.height - 1);
+    c.w = clamp3(c.w, 1, image.width - c.x);
+    c.h = clamp3(c.h, 1, image.height - c.y);
     edit({ crop: { x: c.x / image.width, y: c.y / image.height, w: c.w / image.width, h: c.h / image.height } });
   };
   return h("div", { className: "ib-plot-backdrop" }, h(
@@ -23241,7 +23340,7 @@ function computePlotGuideLayout(targetRect, viewport, popover, preferred = "bott
   if (!targetRect || targetRect.width <= 0 || targetRect.height <= 0) {
     return { top: Math.round(Math.max(margin, (vh - ph) / 2)), left: Math.round(Math.max(margin, (vw - pw) / 2)), placement: "center" };
   }
-  const clamp3 = (value, min, max) => Math.max(min, Math.min(max, value));
+  const clamp4 = (value, min, max) => Math.max(min, Math.min(max, value));
   const right = targetRect.left + targetRect.width;
   const bottom = targetRect.top + targetRect.height;
   const candidates = {
@@ -23254,8 +23353,8 @@ function computePlotGuideLayout(targetRect, viewport, popover, preferred = "bott
   const chosen = order.find((key2) => candidates[key2].fits) ?? order[0];
   const pos = candidates[chosen];
   return {
-    top: Math.round(clamp3(pos.top, margin, Math.max(margin, vh - ph - margin))),
-    left: Math.round(clamp3(pos.left, margin, Math.max(margin, vw - pw - margin))),
+    top: Math.round(clamp4(pos.top, margin, Math.max(margin, vh - ph - margin))),
+    left: Math.round(clamp4(pos.left, margin, Math.max(margin, vw - pw - margin))),
     placement: chosen
   };
 }
@@ -23801,8 +23900,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     if (save) finalizing.current = { id, operation: result.record.workflow.operation };
     return result;
   };
-  const compose = async (id, plan, referenceBase64) => {
-    const row = rows.find((row2) => row2.id === id), result = await call("plot_workspace_compose", { request: { projectId, id, plan, referenceBase64, revision: row.workflow.revision } });
+  const compose = async (id, plan, reference) => {
+    const row = rows.find((row2) => row2.id === id), result = await call("plot_workspace_compose", { request: { projectId, id, plan, referenceBase64: reference?.base64, referenceRatio: reference?.ratio, revision: row.workflow.revision } });
     composing.current = { id };
     setRows((old) => old.map((item) => item.id === id ? result.record : item));
     return result;
@@ -24003,7 +24102,7 @@ async function preparePlotReference(file5) {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (blob && blob.size <= 4 * 1024 * 1024) return { name: file5.name || "粘贴的截图", base64: await fileToBase64(blob) };
+      if (blob && blob.size <= 4 * 1024 * 1024) return { name: file5.name || "粘贴的截图", ratio: frameRatio(ctx.getImageData(0, 0, canvas.width, canvas.height)), base64: await fileToBase64(blob) };
     }
     throw Error("截图过大，请裁剪后重试");
   } finally {
@@ -24087,7 +24186,7 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
   });
   const begin = () => void run(async () => {
     await call("plot_records_update", { request: { id: row.id, patch: { topic: topic.trim() || row.topic } } });
-    await onCompose(reference ? void 0 : { kind: selected.kind, xCol: selected.xCol, yCols: selected.yCols, templateId }, reference?.base64);
+    await onCompose(reference ? void 0 : { kind: selected.kind, xCol: selected.xCol, yCols: selected.yCols, templateId }, reference);
     setSubmitted(true);
     await onRefresh();
   });
@@ -24419,7 +24518,8 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
     image?.pixelVerification?.equal === false ? h("p", { className: "ib-plot-native-warning", role: "status" }, "本次进度图与最终图的像素不同；请以最终导出图为准。") : null,
     image?.readback?.layoutFallback ? h("p", { className: "ib-plot-native-warning", role: "status" }, image.readback.layoutFallback) : null,
     w.pendingRefinement ? h("p", { className: "ib-plot-native-warning", role: "status" }, "精修候选尚未保存。请核对文字是否重叠、裁切以及整体可读性；位置分数不能证明视觉效果改善。") : null,
-    image?.readback?.collision?.status === "detected" ? h("p", { className: "ib-plot-native-warning", role: "alert" }, "估算检测到坐标轴文字重叠或裁切，不能保存此图，请调整并重新生成。") : null,
+    image?.readback?.collision?.legendOverlap && !currentQuick ? h("p", { className: "ib-plot-native-warning", role: "alert" }, "图例可能遮挡数据，请将图例拖到空白区域。") : null,
+    image?.readback?.collision?.status === "detected" && !currentQuick ? h("p", { className: "ib-plot-native-warning", role: "alert" }, "估算检测到坐标轴文字重叠或裁切，不能保存此图，请调整并重新生成。") : null,
     h(
       "div",
       { className: "ib-plot-editor-body" },
@@ -24446,7 +24546,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
         h(BufferedEditorProperties, { selected, spec, change, profile: w.profile, disabled, scene: quick?.scene || image?.scene, onSelect: setSelected })
       )
     ),
-    h("footer", { className: "ib-plot-editor-foot" }, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true, { "data-plot-guide": "canvas-save" }) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true, { "data-plot-guide": "canvas-save" }))
+    h("footer", { className: "ib-plot-editor-foot" }, !layoutOnly && !w.pendingRefinement ? button4("整理坐标轴", () => change(readableDraft(spec, w.profile)), disabled || previewBusy, false, { title: "按全部数据整理范围、字号和线宽。跨度达到千倍的频率轴可能改用对数刻度，可撤销。" }) : null, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true, { "data-plot-guide": "canvas-save" }) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true, { "data-plot-guide": "canvas-save" }))
   );
 }
 

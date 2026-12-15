@@ -1,3 +1,4 @@
+import {frameRatio,readableDraft} from '../../src/plot/readable.js';
 import {useState,useEffect,useLayoutEffect,useCallback,useRef} from 'react';
 import {createPortal} from 'react-dom';
 import {h,fileToBase64,openOfficeArtifact,downloadVerifiedBinary,ReadingContextMenu,openExternalUrl} from 'dsh-lab-agent/client-sdk';
@@ -207,8 +208,8 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
   if(save)finalizing.current={id,operation:result.record.workflow.operation};
   return result;
  };
- const compose=async(id,plan,referenceBase64)=>{
-  const row=rows.find(row=>row.id===id),result=await call('plot_workspace_compose',{request:{projectId,id,plan,referenceBase64,revision:row.workflow.revision}});
+ const compose=async(id,plan,reference)=>{
+  const row=rows.find(row=>row.id===id),result=await call('plot_workspace_compose',{request:{projectId,id,plan,referenceBase64:reference?.base64,referenceRatio:reference?.ratio,revision:row.workflow.revision}});
   composing.current={id};setRows(old=>old.map(item=>item.id===id?result.record:item));return result;
  };
  const saveDraft=async row=>{const spec=row.workflow?.renderedSpec??row.workflow?.spec;if(!spec)throw Error('图稿尚未生成');await queue(row.id,spec,true);};
@@ -288,7 +289,7 @@ async function preparePlotReference(file){
    const ctx=canvas.getContext('2d');
    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-   if(blob&&blob.size<=4*1024*1024)return {name:file.name||'粘贴的截图',base64:await fileToBase64(blob)};
+   if(blob&&blob.size<=4*1024*1024)return {name:file.name||'粘贴的截图',ratio:frameRatio(ctx.getImageData(0,0,canvas.width,canvas.height)),base64:await fileToBase64(blob)};
   }
   throw Error('截图过大，请裁剪后重试');
  }finally{bitmap.close();}
@@ -328,7 +329,7 @@ function PlotWizard({row,layoutOnly=false,projectId,call,onCompose,onClose,onRef
  });
  const begin=()=>void run(async()=>{
   await call('plot_records_update',{request:{id:row.id,patch:{topic:topic.trim()||row.topic}}});
-  await onCompose(reference?undefined:{kind:selected.kind,xCol:selected.xCol,yCols:selected.yCols,templateId},reference?.base64);
+  await onCompose(reference?undefined:{kind:selected.kind,xCol:selected.xCol,yCols:selected.yCols,templateId},reference);
   setSubmitted(true);await onRefresh();
  });
  const closeRef=useRef(onClose);closeRef.current=onClose;
@@ -451,12 +452,13 @@ function PlotCanvas({row,layoutOnly=false,projectId,call,onSave,onDiscard,disabl
   image?.pixelVerification?.equal===false?h('p',{className:'ib-plot-native-warning',role:'status'},'本次进度图与最终图的像素不同；请以最终导出图为准。'):null,
   image?.readback?.layoutFallback?h('p',{className:'ib-plot-native-warning',role:'status'},image.readback.layoutFallback):null,
   w.pendingRefinement?h('p',{className:'ib-plot-native-warning',role:'status'},'精修候选尚未保存。请核对文字是否重叠、裁切以及整体可读性；位置分数不能证明视觉效果改善。'):null,
-  image?.readback?.collision?.status==='detected'?h('p',{className:'ib-plot-native-warning',role:'alert'},'估算检测到坐标轴文字重叠或裁切，不能保存此图，请调整并重新生成。'):null,
+  image?.readback?.collision?.legendOverlap&&!currentQuick?h('p',{className:'ib-plot-native-warning',role:'alert'},'图例可能遮挡数据，请将图例拖到空白区域。'):null,
+  image?.readback?.collision?.status==='detected'&&!currentQuick?h('p',{className:'ib-plot-native-warning',role:'alert'},'估算检测到坐标轴文字重叠或裁切，不能保存此图，请调整并重新生成。'):null,
 
 
   h('div',{className:'ib-plot-editor-body'},h('div',{className:'ib-plot-object-tree','aria-label':'图形对象'},h('b',null,'图形对象'),...(layoutOnly?[["layout","多面板排版"]]:[["canvas","画布"],["title","图标题"],["x","X 坐标轴"],["y","Y 坐标轴"],["series","数据系列"],...spec.yCols.map(col=>['series:'+col,w.profile?.columns[col]?.name||'系列 '+col]),["legend","图例"],["annotations","文字与标注"]]).map(([id,name])=>h('button',{key:id,'data-selected':selected===id||(['x','y'].includes(id)&&[id,'ticks:'+id,'axis-title:'+id].includes(selected)),onClick:()=>setSelected(id)},name))),
    h('div',{className:'ib-plot-canvas-scroll',ref:viewport},h('div',{className:'ib-plot-paper',style:{width:nativePixels?imageWidth+'px':zoom?zoom+'%':fitWidth+'px'}},surface==='local'?h('div',{className:'ib-plot-live-surface'},h('p',{className:'ib-plot-live-note'},LOCAL_PREVIEW_BOUNDARY),h(LivePlotPreview,{url:artifact(projectId,row,'data'),spec,profile:w.profile,selected,onSelect:layoutOnly?()=>{}:setSelected,change,disabled,onError:message=>{setQuickError(message);unlockPreview();}})):(image||progress||quick)?h('figure',null,h('div',{className:'ib-plot-native-frame',style:{opacity:previewBusy?.92:1,transition:'opacity .12s ease',pointerEvents:undefined},'aria-busy':previewBusy},previewBusy?h('span',{className:'ib-plot-sync-badge',role:'status'},'Origin 同步中…'):null,h('img',{src:artifact(projectId,quick?quickRow:row,progress?'working-preview':quick?'quick-preview':w.draft?'draft-preview':'preview'),alt:'Origin 绘图',draggable:false,onLoad:e=>{setImageWidth(e.currentTarget.naturalWidth||1800);requestAnimationFrame(captureView);if(expectedPreview.current&&new URL(e.currentTarget.src).searchParams.get('r')===expectedPreview.current)unlockPreview();},onError:()=>{if(editLock.current){setQuickError('Origin 图片加载失败，请重试');unlockPreview();}},style:{width:'100%',height:'auto'}}),!nativePixels&&!progress&&!w.pendingRefinement&&(quick?.scene||image?.scene)?.layers?.length?h(NativeSceneOverlay,{profile:w.profile,previewBusy,shown:quick?spec:(w.renderedSpec||w.savedSpec||spec),scene:quick?.scene||image.scene,canvas:quick?.canvas||(!quick?image.canvas:undefined),spec,selected,onSelect:layoutOnly?()=>{}:setSelected,change,disabled,panelEditing:layoutOnly}):null)):h('p',{role:'status'},'Origin 正在生成图片…'))),
    h('aside',{className:'ib-plot-properties'},h('h4',null,objectName),h(BufferedEditorProperties,{selected,spec,change,profile:w.profile,disabled,scene:quick?.scene||image?.scene,onSelect:setSelected}),
    )),
-  h('footer',{className:'ib-plot-editor-foot'},w.status==='failed'&&w.error?h('span',{className:'ib-error',role:'alert'},'保存 / 绘图失败：'+w.error):null,h('span',null,w.savedAt?'上次保存 '+dateText(w.savedAt):'初版尚未确认保存'),button(w.saved?'放弃本次修改':'重新选择图样式',onDiscard,renderDisabled),w.pendingRefinement&&fresh?button('确认精修候选并保存',()=>execute(true,true),renderDisabled,true,{'data-plot-guide':'canvas-save'}):button('保存 Origin 工程',()=>execute(true),renderDisabled,true,{'data-plot-guide':'canvas-save'})));
+  h('footer',{className:'ib-plot-editor-foot'},!layoutOnly&&!w.pendingRefinement?button('整理坐标轴',()=>change(readableDraft(spec,w.profile)),disabled||previewBusy,false,{title:'按全部数据整理范围、字号和线宽。跨度达到千倍的频率轴可能改用对数刻度，可撤销。'}):null,w.status==='failed'&&w.error?h('span',{className:'ib-error',role:'alert'},'保存 / 绘图失败：'+w.error):null,h('span',null,w.savedAt?'上次保存 '+dateText(w.savedAt):'初版尚未确认保存'),button(w.saved?'放弃本次修改':'重新选择图样式',onDiscard,renderDisabled),w.pendingRefinement&&fresh?button('确认精修候选并保存',()=>execute(true,true),renderDisabled,true,{'data-plot-guide':'canvas-save'}):button('保存 Origin 工程',()=>execute(true),renderDisabled,true,{'data-plot-guide':'canvas-save'})));
 }

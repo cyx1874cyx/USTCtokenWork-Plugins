@@ -1,3 +1,4 @@
+import {readableDraft,repairDraft} from '../src/plot/readable.js';
 import {readPlotReference} from './plot-reference.js';
 import {figureBrief,designCandidate} from './figure-design.js';
 import {spawn} from 'node:child_process';
@@ -234,7 +235,7 @@ export const plotWorkspaceMethods={
   return {record:await this.plotStore(id,{selection,status:'inspected',stage:'数据列已确认，请选择图型与模板',error:undefined})};
  },
  /** 第二步：根据手选图型或参考截图合成 spec 并生成 Origin 初稿。 */
- async plotCompose({projectId,id,plan,revision,referenceBase64}){
+ async plotCompose({projectId,id,plan,revision,referenceBase64,referenceRatio}){
   const row=await this.plotEntry(projectId,id),w=row.workflow;
   if(arrangeRunning(w))throw Error('AI 正在自动排版，请稍候');
   if(revision!==w.revision)throw Error('条目已更新，请重新打开');
@@ -245,7 +246,7 @@ export const plotWorkspaceMethods={
   if(busy.has(w.status))throw Error('请等待当前操作完成');
   let reference;
   if(referenceBase64!==undefined){
-   reference=await readPlotReference(this.ctx,projectId,referenceBase64,w);
+   reference=await readPlotReference(this.ctx,projectId,referenceBase64,w,referenceRatio);
    const latest=(await this.plotEntry(projectId,id)).workflow;
    if(this.plotClosed||latest.revision!==revision||latest.draft||latest.saved||busy.has(latest.status)||
       latest.profile?.normalizedPath!==w.profile.normalizedPath||JSON.stringify(latest.selection)!==JSON.stringify(w.selection))
@@ -254,10 +255,15 @@ export const plotWorkspaceMethods={
   }
   const {plan:normalized,template,warning}=normalizePlan(plan,w.profile,w.selection);
   const built=buildPlanSpec({profile:w.profile,plan:normalized,template,topic:row.topic});
-  const spec=reference?plotSpecSchema.parse({...built.spec,...reference.size}):built.spec,exportSettings=built.exportSettings;
+  const initial={...built.spec,...reference?.size};
+  if(reference&&plan.style.fontFamily){
+   initial.fontFamily=plan.style.fontFamily;
+   for(const key of ['xAxis','yAxis'])initial[key]={...initial[key],tickFont:initial.fontFamily};
+  }
+  const spec=plotSpecSchema.parse(readableDraft(initial,w.profile,reference?.design)),exportSettings=built.exportSettings;
   const nextRevision=w.revision+1;
   await this.plotStore(id,{plan:normalized,exportSettings,spec,status:'editing',stage:'正在生成 Origin 初稿',recommendationWarning:warning,error:undefined,revision:nextRevision});
-  const queued=await this.plotRender({projectId,id,spec,revision:nextRevision});
+  const queued=await this.plotRender({projectId,id,spec,revision:nextRevision,initialDraft:true});
   const job=this.plotJobs.get(id)?.job;
   if(job)void job.then(async()=>{
    const current=await this.get(id);
@@ -337,9 +343,12 @@ export const plotWorkspaceMethods={
     const job=this.plotJobs.get(id)?.job;if(job)await job;
     const next=(await this.get(id))?.workflow;
     if(!next||next.status==='failed'||!next.draft)throw Error(next?.error||'Origin 未能生成修改后的图');
+    if(JSON.stringify(next.renderedSpec)===JSON.stringify(current))break;
     current=next.renderedSpec;changed=true;
     await this.plotStore(id,{autoStyle:{status:'running',at:now()},stage:`AI 已调整图稿（第 ${round+1} 轮），正在复核`});
    }
+   const report=(await this.get(id))?.workflow?.draft?.readback?.collision;
+   if(report?.status==='detected'||report?.legendOverlap)throw Error('仍检测到文字重叠、裁切或图例遮挡，请微调后再保存');
    await this.plotStore(id,{
     autoStyle:{status:changed?'applied':'skipped',reason:changed?'AI 已完善图稿：标题、坐标轴、图例等按规范调整':'AI 判断初稿已可直接使用',at:now()},
     stage:changed?'AI 已生成可直接使用的图稿，请核对并微调':'Origin 最终图已生成，请核对'
@@ -470,14 +479,14 @@ export const plotWorkspaceMethods={
   if(wait){await state.job;if(state.token!==token)return {queued:false,stale:true};if(state.error)throw Error(state.error);return {queued:false,specHash,preview:state.current};}
   return {queued:true,specHash};
  },
- async plotRender({projectId,id,spec,revision,save=false,localPreviewBase64,confirmRefinement=false}){
+ async plotRender({projectId,id,spec,revision,initialDraft=false,save=false,localPreviewBase64,confirmRefinement=false}){
   const row=await this.plotEntry(projectId,id),workflow=row.workflow;
   if(save&&arrangeRunning(workflow))throw Error('AI 正在自动排版，请稍候');
   if(revision!==workflow.revision)throw Error('条目已更新，请重新打开画布后操作');
   if(!workflow.profile)throw Error('请先预览并确认数据');
   spec=materializeNumericAxes(validatePlotSelection(plotSpecSchema.parse(spec),workflow.profile),workflow.profile);
   if(arrangeRunning(workflow)&&workflow.spec&&autoArrangeMappingKey(plotSpecSchema.parse(workflow.spec))!==autoArrangeMappingKey(spec))throw Error('AI 自动方案不能修改数据映射、图型或标注文字');
-  const specHash=digest(Buffer.from(JSON.stringify(spec)));
+  let specHash=digest(Buffer.from(JSON.stringify(spec)));
   this.plotInvalidatePreview(id,specHash);
   const previewState=this.plotPreviews.get(id),previewToken=previewState?.token;
   const retirePreview=()=>{if(previewState&&previewState.token===previewToken)previewState.current=null;};
@@ -502,11 +511,11 @@ export const plotWorkspaceMethods={
    let release;this.plotOriginQueue=new Promise(resolve=>{release=resolve;});
    try{
     await prior;signal.throwIfAborted();
-    const directory=await this.plotDirectory(projectId,id),output=join(directory,'版本',randomUUID());
+    const directory=await this.plotDirectory(projectId,id);let output=join(directory,'版本',randomUUID());
     const path=await this.plotSafePath(projectId,workflow.profile.normalizedPath);
     if(workflow.profile.normalizedSha256&&digest(await readFile(path))!==workflow.profile.normalizedSha256)throw Error('绘图数据副本已在外部修改，请重新导入数据');
     const runtime=this.ctx.get('ibmRuntime');if(!runtime)throw Error('科学运行环境尚未就绪');
-    const operation=(await this.get(id)).workflow.operation,renderId=randomUUID();
+    const operation=(await this.get(id)).workflow.operation;let renderId=randomUUID();
     const onProgress=async preview=>{
      progress?.preview(preview);
      if(signal.aborted||preview.renderId!==renderId||preview.specHash!==specHash||preview.tier!=='progress')return;
@@ -521,7 +530,25 @@ export const plotWorkspaceMethods={
     if(dataOrigin&&digest(await readFile(await this.plotSafePath(projectId,dataOrigin.path)))!==dataOrigin.sha256)throw Error('Origin 数据工程已在外部修改');
     progress?.done('template','数据工程与绘图脚本已就绪');
     progress?.start('render','Origin 正在渲染并导出图片');
-    const result=await runtime.plot(projectId,'render',{path,output,spec,renderId,specHash,...(dataOrigin?{dataOrigin:dataOrigin.path}:{})},{signal,onProgress});
+    const render=()=>runtime.plot(projectId,'render',{path,output,spec,renderId,specHash,...(dataOrigin?{dataOrigin:dataOrigin.path}:{})},{signal,onProgress});
+    let result=await render();
+    if(initialDraft&&!save&&!workflow.draft){
+     const repaired=repairDraft(spec,result.readback?.collision);
+     if(repaired!==spec){
+      signal.throwIfAborted();
+      spec=plotSpecSchema.parse(repaired);
+      output=join(directory,'版本',randomUUID());renderId=randomUUID();
+      specHash=digest(Buffer.from(JSON.stringify(spec)));
+      await this.plotStore(id,{spec,workingPreview:undefined,stage:'正在调整拥挤的刻度或图例'});
+      result=await render();
+     }
+    }
+    if(arrangeRunning(workflow)&&workflow.draft&&
+       (result.readback?.collision?.status==='detected'||result.readback?.collision?.legendOverlap)&&
+       workflow.draft.readback?.collision?.status==='clear'&&!workflow.draft.readback.collision.legendOverlap){
+     await this.plotStore(id,{spec:workflow.renderedSpec,status:'editing',workingPreview:undefined,stage:'AI 修改造成遮挡，已保留原图稿'});
+     return;
+    }
     progress?.done('render','Origin 图片与工程已导出');
     progress?.start('compose',spec.layout.mode==='panels'?'正在校验多面板排版与最终产物':'正在校验最终产物');
     if(result.pixelVerification?.final)result.previewMeta={...result.pixelVerification.final,specHash,renderId,tier:'final'};
