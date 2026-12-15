@@ -20,7 +20,7 @@ const GROUP_TEMPLATE=plotTemplateSchema.parse({
  id:'ibm-standard',
  name:'课题组标准（9×8）',
  source:'group',
- description:'课题组规范：9×8 cm、Arial、轴标题 36 / 数字 32、轴线 3 pt、刻度向内、Tight 页面，多系列用深色区分线型。',
+ description:'课题组规范：9×8 cm、Arial、字号与线宽按图层尺寸适配、刻度向内、Tight 页面，多系列用深色区分线型。',
  specPatch:{
   widthCm:9,heightCm:8,fontFamily:'Arial',fontSize:32,titleSize:36,pageFit:'tight',
   palette:'classic',lineStyle:'distinct',lineWidth:3,

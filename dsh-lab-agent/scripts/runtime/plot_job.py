@@ -15,7 +15,7 @@ import uuid
 import zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from plot_editor import apply_editor,add_panels,native_scene,position_editor,editor_readback,native_spec,physical_graph_info
-from plot_collision import text_boxes,page_text_bounds
+from plot_collision import check_legend,text_boxes,page_text_bounds
 
 # Embedded Windows Python otherwise writes JSON in the local ANSI code page.
 sys.stdout.reconfigure(encoding='utf-8')
@@ -532,6 +532,7 @@ async def render_origin(args):
         if pixel_fingerprint(output/'figure.png')!=pixel_fingerprint(output/'saved-check.png'):
             raise RuntimeError('Origin 保存工程后布局变化，已保留原工程，请重试')
         result = {'readback': readback,'scene':await native_scene(call,graph,spec,panel_geometry,output/'figure.png')}
+        check_legend(source,spec,result['scene'],readback['collision'])
         probe_fingerprint=pixel_fingerprint(output/'layout-probe-2.png')
         final_fingerprint=pixel_fingerprint(output/'figure.png')
         result['pixelVerification']={'probe':probe_fingerprint,'final':final_fingerprint,'equal':probe_fingerprint==final_fingerprint}

@@ -47,6 +47,21 @@ async def run(root):
  assert check_spans([title,span('12',[15,10,25,20])],50,50,['Time'])['conflicts']
  assert check_spans([title],30,50)['clipped']
  assert check_spans([],30,50)['status']=='unverified'
+ crowded=check_spans([span('99996',[1,5,25,15]),span('199992',[20,5,48,15])],50,50)
+ assert crowded['status']=='detected' and crowded['conflicts'][0]['kind']=='ticks'
+ assert check_spans([span('10',[1,6,19,16]),span('5',[17,2,21,9])],50,50)['status']=='clear'
+ from plot_collision import check_legend
+ source2=root/'legend.csv'
+ source2.write_text('x,y\n0,0\n1,1\n')
+ axis=dict(min=0,max=1,scale='linear')
+ sample=dict(kind='line',layout=dict(mode='single'),showLegend=True,xAxis=axis,yAxis=axis,xCol=0,yCols=[1])
+ scene=dict(layers=[dict(boxes=dict(legend=dict(x=.5,y=.5,width=.2,height=.1)))])
+ report={}
+ check_legend(source2,sample,scene,report)
+ assert report['legendOverlap'] and report['legendSuggestion']
+ report={}
+ check_legend(source2,{**sample,'kind':'scatter'},scene,report)
+ assert not report
  (root/'quick.png').unlink()
  seed()
  write_png=False
