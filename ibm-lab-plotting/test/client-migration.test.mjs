@@ -170,11 +170,11 @@ test("绘图向导只保留数据与图型两步，人工微调作为条目独�
 	assert.doesNotMatch(text, /微调与保存/);
 	assert.doesNotMatch(text, /step===3/);
 	assert.match(text, /function PlotManualEditor/);
-	assert.match(text, /button\(w\?\.draft\|\|w\?\.saved\?'微调':'继续设置'/);
+	assert.match(text, /button\(ready\?'手动微调':'继续设置'/);
 	assert.match(text, /保存 Origin 工程/);
 	assert.match(text, /composing\.current/);
 	assert.match(text, /setPreviewId\(pending\.id\)/);
-	assert.match(text, /row\.workflow\.draft&&!row\.workflow\.saved\?button\('保存 Origin 工程'/);
+	assert.match(text, /unsavedPlot\(row\.workflow\)\?button\('保存 Origin 工程'/);
 });
 
 test("微调画布只在标题栏保留缩放，并支持滚轮调整", () => {
@@ -300,4 +300,13 @@ test("参考图拖放只进入向导，不触发外层文件导入或拖放遮�
  const wizard=source("client/src/components-plotting.js").split("function PlotWizard(")[1].split("function PlotManualEditor(")[0];
  assert.ok(wizard.includes("className:'ib-plot-backdrop',...wizardDragHandlers"));
  assert.ok(wizard.includes("onDrop:e=>{containWizardDrag(e);if(!disabled&&!submitted"));
+});
+
+test("缩略图缩放按步长限制范围，预览优先使用独立草稿", async () => {
+	const { thumbnailSize, unsavedPlot } = await import("../client/src/components-plotting.js");
+	assert.deepEqual([null, "bad", 10, 253, 600].map(thumbnailSize), [240, 240, 120, 260, 480]);
+	const saved = { origin: { path: "saved.opju" } };
+	assert.equal(unsavedPlot({ saved, draft: saved }), false);
+	assert.equal(unsavedPlot({ saved, draft: { origin: { path: "new.opju" } } }), true);
+	assert.match(source("client/src/plotting.css.js"), /repeat\(auto-fill,/);
 });

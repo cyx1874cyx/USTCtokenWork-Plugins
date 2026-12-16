@@ -90,6 +90,7 @@ function arrangeHost({ withModel = true, patches = [], fakeRender = false } = {}
 	const host = {
 		...plotWorkspaceMethods,
 		plotClosed: false,
+		plotStarting: new Set(),
 		plotJobs: new Map(),
 		plotArrangeJobs: new Map(),
 		async plotEntry() { return row; },
@@ -225,4 +226,31 @@ test('参考模式两轮都同时提供初稿与截图，保护尺寸、图例�
  assert.equal(styled.xLabel,'Time');
  assert.equal(styled.series[0].label,undefined);
  assert.equal(styled.series[0].color,'#114488');
+});
+
+test("详情重绘即使没有样式补丁也生成独立草稿，保留已保存工程", async () => {
+	const { host } = arrangeHost();
+	const { projectId, id, workflow } = host.row();
+	await host.plotStore(id, { saved: draft, savedSpec: workflow.spec, status: "completed" });
+	const request = { projectId, id, revision: workflow.revision, redraw: true };
+	await assert.rejects(host.plotCompose({ ...request, revision: 2 }), /更新/);
+	host.plotRender = async ({ spec, save }) => {
+		assert.ok(!save);
+		await host.plotStore(id, { spec, renderedSpec: spec, draft: { ...draft, origin: artifact("new.opju") }, revision: 4, status: "editing" });
+	};
+	const { record } = await host.plotCompose(request);
+	assert.equal(record.workflow.autoStyle.status, "running");
+	const { job } = host.plotArrangeJobs.get(id);
+	await assert.rejects(host.plotCompose(request), /自动排版/);
+	assert.equal((await job).status, "applied");
+	assert.equal(host.row().workflow.saved.origin.path, draft.origin.path);
+	assert.equal(host.row().workflow.draft.origin.fileName, "new.opju");
+	assert.equal(host.plotArrangeJobs.size, 0);
+});
+
+test("未配置模型时拒绝重绘，不修改现有图稿", async () => {
+	const { host } = arrangeHost({ withModel: false });
+	const { projectId, id, workflow } = host.row();
+	await assert.rejects(host.plotCompose({ projectId, id, revision: workflow.revision, redraw: true }), /配置 AI 模型/);
+	assert.equal(host.row().workflow, workflow);
 });

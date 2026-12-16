@@ -23920,6 +23920,19 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setLayoutOnly(false);
     setOpenId(row.id);
   };
+  const redraw = async (row) => {
+    const w = row.workflow;
+    let local;
+    try {
+      local = JSON.parse(localStorage.getItem("ibm-plot-local:" + projectId + ":" + row.id) || "null");
+    } catch {
+    }
+    if (local?.revision === w.revision) throw Error("有尚未保存的手动修改，请先在微调中保存或放弃");
+    const result = await call("plot_workspace_compose", { request: { projectId, id: row.id, revision: w.revision, redraw: true } });
+    if (projectRef.current !== projectId) return;
+    setRows((old) => old.map((item) => item.id === row.id ? result.record : item));
+    await refresh();
+  };
   const list = [...rows, ...legacy].sort((a, b) => (b.layout?.savedAt || b.image?.savedAt || b.workflow?.savedAt || b.createdAt || "").localeCompare(a.layout?.savedAt || a.image?.savedAt || a.workflow?.savedAt || a.createdAt || ""));
   const progressFor = (row) => typeof progressAdapter === "function" ? progressAdapter({ row, projectId, call }) : row.workflow?.plotProgress ?? row.plotProgress ?? null;
   const current = rows.find((row) => row.id === openId), manualRow = rows.find((row) => row.id === editId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
@@ -23999,39 +24012,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       e.target.value = "";
       if (files.length) void upload(files);
     } }),
-    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h("div", { className: "ib-plot-list" }, ...list.map((row) => {
-      const w = row.workflow, processing = workflowBusy(w), saved = !!w?.saved, stageProgress = progressFor(row), showStage = !!stageProgress && (processing || stageProgress.status === "running" || stageProgress.status === "failed" || typeof stageProgress.read === "function");
-      const legacyUrl = `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
-      return h(
-        "article",
-        { className: "ib-plot-entry", key: row.id, onContextMenu: (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setEntryMenu({ x: e.clientX, y: e.clientY, reportIds: [row.id] });
-        } },
-        h("button", { className: "ib-plot-thumb", onClick: () => row.image || row.layout ? modify(row) : w ? w.saved || w.draft ? setPreviewId(row.id) : setOpenId(row.id) : void run(() => openOfficeArtifact(legacyUrl, "origin")), "aria-label": "查看绘图 " + (row.topic || row.title) }, row.layout ? h("img", { src: layoutArtifact(projectId, row, "preview"), alt: row.topic, loading: "lazy" }) : row.image ? h("img", { src: imageArtifact(projectId, row, "preview"), alt: row.topic, loading: "lazy" }) : w?.saved?.preview || w?.draft?.preview ? h("img", { src: artifact(projectId, row, w.saved ? "preview" : "draft-preview"), alt: row.topic || "Origin 图预览", loading: "lazy" }) : w?.spec && w?.profile ? h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec: w.spec, profile: w.profile, selected: "", onSelect: () => {
-        }, change: () => {
-        }, disabled: true }) : h(ChartGlyph, { kind: "line_symbol" })),
-        h(
-          "div",
-          { className: "ib-plot-entry-info" },
-          h("button", { className: "ib-plot-entry-name", onClick: () => w || row.image || row.layout ? modify(row) : void run(() => openOfficeArtifact(legacyUrl, "origin")) }, row.topic || row.title),
-          h("time", null, row.layout ? "修改时间 " + dateText(row.layout.savedAt) : row.image ? "修改时间 " + dateText(row.image.savedAt) : w?.savedAt ? "绘制时间 " + dateText(w.savedAt) : "创建时间 " + dateText(row.createdAt)),
-          h("small", { "data-failed": w?.status === "failed" || void 0 }, row.layout ? `组合版面 · ${row.layout.doc.objects.filter((o) => o.type === "panel").length} 张图片` : row.image ? `${row.image.format} 图片 · ${row.image.saved.width} × ${row.image.saved.height} px` : w?.status === "failed" ? w.error : w?.stage || "历史绘图条目"),
-          w?.refinement ? h("small", null, w.refinement.scope + "；位置偏差 " + w.refinement.before.toFixed(3) + " → " + w.refinement.after.toFixed(3)) : null,
-          showStage ? h(PlotStageProgress, { progress: stageProgress, compact: true }) : null,
-          processing ? h("span", { className: "ib-plot-progress", role: "status" }, "处理中…") : null
-        ),
-        row.layout ? h("div", { className: "ib-plot-entry-files" }, button4("下载 PNG", () => void run(() => downloadVerifiedBinary(layoutArtifact(projectId, row, "layout-png"), { silentCancel: true }))), button4("下载 PDF", () => void run(() => downloadVerifiedBinary(layoutArtifact(projectId, row, "pdf"), { silentCancel: true }))), button4("修改排版", () => modify(row))) : row.image ? h("div", { className: "ib-plot-entry-files" }, button4("原始图片", () => void run(() => downloadVerifiedBinary(imageArtifact(projectId, row, "raw"), { silentCancel: true }))), button4("下载图片", () => void run(() => downloadVerifiedBinary(imageArtifact(projectId, row, "image-export"), { silentCancel: true }))), button4("修改图片", () => modify(row))) : h(
-          "div",
-          { className: "ib-plot-entry-files" },
-          button4("原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })), !w?.raw, false, { "aria-label": "原始数据 " + (row.topic || row.title) }),
-          button4("Origin 工程", () => void run(() => openOfficeArtifact(w ? artifact(projectId, row, saved ? "origin" : w.draft ? "draft-origin" : "data-origin") : legacyUrl, "origin")), w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin, false, { "aria-label": "Origin 工程 " + (row.topic || row.title) }),
-          w?.draft && !saved ? button4("保存 Origin 工程", () => void run(() => saveDraft(row)), processing, true, { "aria-label": "保存 Origin 工程 " + (row.topic || row.title) }) : null,
-          button4(w?.draft || w?.saved ? "微调" : "继续设置", () => void modify(row), !w || processing, false, { "aria-label": (w?.draft || w?.saved ? "微调 " : "继续设置 ") + (row.topic || row.title) })
-        )
-      );
-    })),
+    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h(PlotGallery, { key: projectId, projectId, list, run, modify, progressFor, onMenu: setEntryMenu, onPreview: setPreviewId, onRedraw: redraw }),
     entryMenu ? h(ReadingContextMenu, { menu: entryMenu, label: "绘图条目操作", onClose: () => setEntryMenu(null), onDelete: (ids) => void remove(ids) }) : null,
     drag ? h("div", { className: "ib-plot-drop-hint" }, "松开以导入文件并创建条目") : null,
     newPlot ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-import", role: "dialog", "aria-modal": true, "aria-label": "新建绘图" }, h("header", null, h("h3", null, "新建绘图"), button4("关闭", () => setNewPlot(false), uploading)), h("ol", { className: "ib-plot-import-steps" }, h("li", null, "1  导入数据或图片"), h("li", null, "2  数据选图 / 图片编辑"), h("li", null, "3  调整图片 · 保存与导出")), h("button", { className: "ib-plot-upload-zone", disabled: uploading, onClick: () => fileInput.current?.click() }, h(ChartGlyph, { kind: "line_symbol" }), h("strong", null, uploading ? "正在导入文件…" : "拖入数据文件，或点击选择"), h("span", null, "CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB")), error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null, h("p", { className: "ib-muted" }, "数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。"))), document.body) : null,
@@ -24058,6 +24039,168 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     h(PlotGuide, { context: activeGuide, active: active && !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
   );
 }
+var gallerySizeKey = "ibm-plot-thumbnail-size";
+var thumbnailSize = (value) => Math.max(120, Math.min(480, Math.round((Number(value) || 240) / 20) * 20));
+var unsavedPlot = (w) => !!w?.draft && (!w.saved || w.draft.origin.path !== w.saved.origin.path);
+function thumbnail(row, projectId) {
+  const w = row.workflow;
+  if (row.layout) return layoutArtifact(projectId, row, "preview");
+  if (row.image) return imageArtifact(projectId, row, "preview");
+  if (w?.draft?.preview || w?.saved?.preview) return artifact(projectId, row, unsavedPlot(w) ? "draft-preview" : "preview");
+  return null;
+}
+function PlotGallery({ projectId, list, run, modify, progressFor, onMenu, onPreview, onRedraw }) {
+  const [selected, setSelected] = (0, import_react18.useState)(null), [size, setSize2] = (0, import_react18.useState)(() => {
+    try {
+      return thumbnailSize(localStorage.getItem(gallerySizeKey));
+    } catch {
+      return 240;
+    }
+  });
+  const root = (0, import_react18.useRef)(null), grid = (0, import_react18.useRef)(null), activeTile = (0, import_react18.useRef)(null);
+  const [columns, setColumns] = (0, import_react18.useState)(0);
+  const row = list.find((item) => item.id === selected);
+  (0, import_react18.useEffect)(() => {
+    try {
+      localStorage.setItem(gallerySizeKey, String(size));
+    } catch {
+    }
+  }, [size]);
+  (0, import_react18.useEffect)(() => {
+    const node2 = root.current;
+    const wheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey || !e.deltaY) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSize2((old) => thumbnailSize(old - Math.sign(e.deltaY) * 20));
+    };
+    node2.addEventListener("wheel", wheel, { passive: false });
+    return () => node2.removeEventListener("wheel", wheel);
+  }, []);
+  (0, import_react18.useLayoutEffect)(() => {
+    const node2 = grid.current;
+    const measure = () => {
+      if (node2.clientWidth) setColumns(Math.max(1, Math.floor((node2.clientWidth + 16) / (size + 16))));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(node2);
+    measure();
+    return () => observer.disconnect();
+  }, [size]);
+  (0, import_react18.useLayoutEffect)(() => {
+    if (!activeTile.current?.offsetWidth) return;
+    activeTile.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selected, size]);
+  const close = () => {
+    const tile = activeTile.current;
+    setSelected(null);
+    requestAnimationFrame(() => tile?.focus());
+  };
+  return h(
+    "div",
+    { className: "ib-plot-browser", ref: root, "data-detail": !!row, style: { "--plot-tile-size": size + "px" }, onKeyDown: (e) => {
+      if (e.key === "Escape" && row && !e.defaultPrevented) {
+        e.stopPropagation();
+        close();
+      }
+    } },
+    h(
+      "div",
+      { className: "ib-plot-library" },
+      h(
+        "div",
+        { className: "ib-plot-viewbar" },
+        h("span", null, list.length + " 项", columns ? " · 每行 " + columns + " 项" : ""),
+        h(
+          "div",
+          { className: "ib-plot-sizer", title: "Ctrl + 滚轮调整缩略图大小" },
+          button4("−", () => setSize2(thumbnailSize(size - 20)), size <= 120, false, { "aria-label": "缩小缩略图" }),
+          h("input", { type: "range", min: 120, max: 480, step: 20, value: size, onChange: (e) => setSize2(thumbnailSize(e.target.value)), "aria-label": "缩略图大小" }),
+          button4("＋", () => setSize2(thumbnailSize(size + 20)), size >= 480, false, { "aria-label": "放大缩略图" })
+        )
+      ),
+      h("div", { className: "ib-plot-grid", ref: grid }, ...list.map((item) => {
+        const title = item.topic || item.title || "未命名绘图", src = thumbnail(item, projectId), chosen = item.id === selected;
+        return h(
+          "button",
+          {
+            key: item.id,
+            type: "button",
+            ref: chosen ? activeTile : null,
+            className: "ib-plot-tile",
+            title,
+            "aria-pressed": chosen,
+            onClick: () => chosen ? close() : setSelected(item.id),
+            onContextMenu: (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onMenu({ x: e.clientX, y: e.clientY, reportIds: [item.id] });
+            }
+          },
+          h("span", { className: "ib-plot-sheet" }, src ? h("img", { src, alt: "", loading: "lazy", draggable: false }) : h(ChartGlyph, { kind: item.workflow?.spec?.kind || "line_symbol" })),
+          h("span", { className: "ib-plot-caption" }, title)
+        );
+      }))
+    ),
+    row ? h(PlotDetails, { key: row.id, row, projectId, run, modify, progress: progressFor(row), onPreview, onRedraw, close }) : null
+  );
+}
+function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedraw, close }) {
+  const [starting, setStarting] = (0, import_react18.useState)(false), pane = (0, import_react18.useRef)(null);
+  (0, import_react18.useLayoutEffect)(() => {
+    pane.current.focus({ preventScroll: true });
+    pane.current.scrollIntoView({ block: "nearest" });
+  }, []);
+  const w = row.workflow, spec = w?.renderedSpec || w?.spec, src = thumbnail(row, projectId), title = row.topic || row.title || "未命名绘图";
+  const processing = workflowBusy(w) || starting, ready = !!(w?.draft || w?.saved), saved = !!w?.saved;
+  const legacyUrl = `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
+  const origin = () => void run(() => openOfficeArtifact(w ? artifact(projectId, row, saved ? "origin" : w.draft ? "draft-origin" : "data-origin") : legacyUrl, "origin"));
+  const open2 = () => row.image || row.layout ? modify(row) : ready ? onPreview(row.id) : w ? modify(row) : origin();
+  const download = (url2) => void run(() => downloadVerifiedBinary(url2, { silentCancel: true }));
+  const redraw = () => void run(async () => {
+    setStarting(true);
+    try {
+      await onRedraw(row);
+    } finally {
+      setStarting(false);
+    }
+  });
+  const fields = [
+    ["类型", row.layout ? "多面板排版" : row.image ? row.image.format + " 图片" : spec ? chartName(spec.kind) : w ? "待设置" : "历史绘图"],
+    ["尺寸", row.image ? row.image.saved.width + " × " + row.image.saved.height + " px" : spec ? spec.widthCm + " × " + spec.heightCm + " cm" : null],
+    ["数据", w?.raw?.fileName],
+    [row.layout || row.image ? "修改时间" : w?.savedAt ? "保存时间" : "创建时间", dateText(row.layout?.savedAt || row.image?.savedAt || w?.savedAt || row.createdAt)]
+  ];
+  return h(
+    "aside",
+    { className: "ib-plot-detail", ref: pane, tabIndex: -1, "aria-label": "绘图详情" },
+    h("div", { className: "ib-plot-detail-head" }, h("h2", null, "绘图详情"), button4("×", close, false, false, { "aria-label": "关闭绘图详情" })),
+    src ? h("button", { type: "button", className: "ib-plot-detail-picture", onClick: open2, disabled: processing, "aria-label": "预览 " + title }, h("img", { src, alt: title })) : null,
+    h("h3", null, title),
+    h("dl", null, ...fields.filter(([, v]) => v).map(([key2, value]) => h("div", { key: key2 }, h("dt", null, key2), h("dd", null, value)))),
+    w ? h(
+      "p",
+      { className: "ib-plot-detail-status", role: "status" },
+      w.status === "failed" ? w.error : w.autoStyle?.status === "failed" && !processing ? w.autoStyle.reason : w.stage,
+      unsavedPlot(w) && !processing ? " · 点击大图预览并保存草稿" : ""
+    ) : null,
+    progress && (processing || progress.status === "running" || progress.status === "failed" || typeof progress.read === "function") ? h(PlotStageProgress, { progress, compact: true }) : null,
+    h("div", { className: "ib-plot-detail-actions" }, ...row.layout ? [
+      button4("下载 PNG", () => download(layoutArtifact(projectId, row, "layout-png"))),
+      button4("下载 PDF", () => download(layoutArtifact(projectId, row, "pdf"))),
+      button4("修改排版", () => modify(row))
+    ] : row.image ? [
+      button4("原始图片", () => download(imageArtifact(projectId, row, "raw"))),
+      button4("下载图片", () => download(imageArtifact(projectId, row, "image-export"))),
+      button4("修改图片", () => modify(row))
+    ] : [
+      button4("原始数据", () => download(artifact(projectId, row, "raw")), !w?.raw),
+      button4("Origin 工程", origin, w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin),
+      button4(ready ? "手动微调" : "继续设置", () => modify(row), !w || processing),
+      button4("AI 重绘", redraw, !w?.draft || !w.profile || processing || !!w.pendingRefinement, true, { title: "按当前数据和图型生成草稿，确认保存后替换已存工程" })
+    ])
+  );
+}
 function PlotImagePreview({ row, projectId, onClose, onEdit, onSave }) {
   const [error62, setError] = (0, import_react18.useState)("");
   (0, import_react18.useEffect)(() => {
@@ -24071,9 +24214,9 @@ function PlotImagePreview({ row, projectId, onClose, onEdit, onSave }) {
     setError("");
     void downloadVerifiedBinary(artifact(projectId, row, slot), { silentCancel: true }).catch((error63) => setError(error63.message));
   };
-  return h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-wizard ib-plot-image-preview", role: "dialog", "aria-modal": true, "aria-label": "绘图图片预览" }, h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, row.topic), h("small", null, row.workflow.savedAt ? "绘制时间 " + dateText(row.workflow.savedAt) : "初版预览，尚未确认保存")), button4("关闭", onClose)), error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null, h("div", { className: "ib-plot-image-scroll" }, row.workflow.saved || row.workflow.draft ? h("img", { src: artifact(projectId, row, row.workflow.saved ? "preview" : "draft-preview"), alt: row.topic }) : h("div", { className: "ib-plot-local-full" }, h("p", null, "本地草图，非验收图"), h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec: row.workflow.spec, profile: row.workflow.profile, selected: "", onSelect: () => {
+  return h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-wizard ib-plot-image-preview", role: "dialog", "aria-modal": true, "aria-label": "绘图图片预览" }, h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, row.topic), h("small", null, unsavedPlot(row.workflow) ? "草稿预览，尚未确认保存" : "绘制时间 " + dateText(row.workflow.savedAt))), button4("关闭", onClose)), error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null, h("div", { className: "ib-plot-image-scroll" }, row.workflow.saved || row.workflow.draft ? h("img", { src: artifact(projectId, row, unsavedPlot(row.workflow) ? "draft-preview" : "preview"), alt: row.topic }) : h("div", { className: "ib-plot-local-full" }, h("p", null, "本地草图，非验收图"), h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec: row.workflow.spec, profile: row.workflow.profile, selected: "", onSelect: () => {
   }, change: () => {
-  }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download("preview"), !row.workflow.saved), button4("下载 PDF", () => download("pdf"), !row.workflow.saved), button4("编辑画布", onEdit), row.workflow.draft && !row.workflow.saved ? button4("保存 Origin 工程", onSave, false, true) : null)));
+  }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download(unsavedPlot(row.workflow) ? "draft-preview" : "preview"), !row.workflow.saved && !row.workflow.draft), button4("下载 PDF", () => download(unsavedPlot(row.workflow) ? "draft-pdf" : "pdf"), !row.workflow.saved && !row.workflow.draft), button4("编辑画布", onEdit), unsavedPlot(row.workflow) ? button4("保存 Origin 工程", onSave, false, true) : null)));
 }
 function containWizardDrag(event) {
   event.preventDefault();
@@ -24561,7 +24704,7 @@ var plottingCss = `
 .ib-layout-picker{max-height:90vh;display:flex;flex-direction:column;gap:12px}.ib-layout-candidates{overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;min-height:80px}.ib-layout-candidate{display:flex!important;align-items:center;gap:10px;padding:8px;border:1px solid var(--ib-line);border-radius:8px;cursor:pointer}.ib-layout-candidate[data-selected=true]{border-color:var(--ib-accent)}.ib-layout-candidate input{width:auto!important}.ib-layout-candidate img{width:72px;height:60px;object-fit:contain;background:#fff}.ib-layout-candidate span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.ib-layout-picker-actions{display:flex;align-items:center;gap:10px}.ib-layout-editor{display:flex;flex-direction:column;width:min(1700px,100%)}.ib-layout-editor>.ib-plot-wizard-head input{font:600 18px Arial;width:min(450px,60vw);padding:4px}.ib-layout-body{display:grid;grid-template-columns:160px minmax(0,1fr) 260px;flex:1;min-height:0;overflow:hidden}.ib-layout-library,.ib-layout-properties{padding:12px;overflow:auto;min-width:0;border-right:1px solid var(--ib-line)}.ib-layout-properties{border-right:0;border-left:1px solid var(--ib-line)}.ib-layout-properties fieldset{border:0;padding:0;margin:0;min-width:0}.ib-layout-properties fieldset>div{display:flex;flex-direction:column;gap:10px}.ib-layout-properties label{display:flex!important;align-items:center;justify-content:space-between;gap:6px;font-size:15px!important}.ib-layout-properties input[type=number]{width:92px;min-width:0;font:inherit;padding:5px}.ib-layout-properties select{width:125px;min-width:0;font:inherit}.ib-layout-properties textarea{width:100%;font:inherit}.ib-layout-check input{width:auto!important}.ib-layout-properties .ib-btn{font-size:13px;padding:5px 7px}.ib-layout-asset{display:grid;width:100%;padding:6px;margin:8px 0;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);cursor:pointer;text-align:left;font:12px Arial;overflow-wrap:anywhere}.ib-layout-asset img{width:100%;height:75px;object-fit:contain;background:white}.ib-layout-layer{display:block;width:100%;padding:7px 3px;border:0;border-radius:4px;background:transparent;text-align:left;font:13px Arial;color:var(--ib-text);cursor:pointer;overflow-wrap:anywhere}.ib-layout-layer[data-selected=true]{background:var(--ib-accent-soft,#daf0e8)}.ib-layout-stage{min-width:0;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--ib-panel2,#e9efed)}.ib-layout-page{flex:none;display:block;touch-action:none;user-select:none;box-shadow:0 1px 14px #0002;background:repeating-conic-gradient(#eee 0% 25%,#fff 0% 50%) 0 0/16px 16px}.ib-layout-button-grid{display:grid!important;grid-template-columns:1fr 1fr;gap:5px}.ib-layout-editor .ib-plot-editor-foot{flex-wrap:wrap;gap:8px}.ib-layout-editor .ib-plot-editor-foot label{display:flex;gap:5px;align-items:center}.ib-layout-editor .ib-plot-editor-foot [role=alert]{flex-basis:100%;overflow-wrap:anywhere}.ib-layout-editor .ib-plot-editor-foot small{flex-basis:100%;color:var(--ib-muted)}@media(max-width:900px){.ib-layout-body{grid-template-columns:100px minmax(0,1fr) 210px}.ib-layout-properties{padding:8px}.ib-layout-stage{padding:12px}}@media(max-width:650px){.ib-layout-body{grid-template-columns:minmax(0,1fr) 180px}.ib-layout-library{display:none}.ib-layout-properties label{font-size:12px!important}.ib-layout-properties input[type=number]{width:75px}.ib-layout-stage{padding:5px}}
 .ib-image-editor{display:flex;flex-direction:column}.ib-image-editor-body{display:grid;grid-template-columns:minmax(0,1fr) 240px;flex:1;min-height:0;overflow:auto;gap:16px;padding:16px}.ib-image-stage{display:flex;align-items:center;justify-content:center;min-width:0;min-height:240px;overflow:hidden;background:repeating-conic-gradient(#e8e8e8 0% 25%,#fff 0% 50%) 0 0/20px 20px}.ib-image-stage canvas{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}.ib-image-crop-stage{position:relative;overflow:hidden;max-width:100%;flex:none;touch-action:none}.ib-image-crop-stage>img{display:block;width:100%;height:auto;user-select:none}.ib-image-crop-box{position:absolute;border:2px solid #168b6a;box-shadow:0 0 0 9999px #0007;box-sizing:border-box;cursor:move;touch-action:none}.ib-image-crop-handle{position:absolute;width:16px;height:16px;padding:0;border:2px solid white;background:#168b6a;touch-action:none}.ib-image-crop-handle[data-corner=nw]{left:0;top:0;cursor:nwse-resize}.ib-image-crop-handle[data-corner=ne]{right:0;top:0;cursor:nesw-resize}.ib-image-crop-handle[data-corner=sw]{left:0;bottom:0;cursor:nesw-resize}.ib-image-crop-handle[data-corner=se]{right:0;bottom:0;cursor:nwse-resize}.ib-image-properties{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:16px}.ib-image-editor .ib-image-properties label{display:flex;align-items:center;justify-content:space-between;gap:8px}.ib-image-properties input{width:110px;min-width:0;font:inherit;padding:5px}.ib-image-properties p{margin:4px 0}.ib-image-editor .ib-plot-editor-foot{flex-wrap:wrap}.ib-image-editor .ib-plot-editor-foot [role=alert]{flex:1;min-width:160px}@media(max-width:650px){.ib-image-editor-body{grid-template-columns:minmax(0,1fr)}.ib-image-properties{display:grid;grid-template-columns:1fr 1fr}}
 .ib-plot-origin-connection{position:relative;display:inline-block;margin:0 0 10px}.ib-plot-canvas-toolbar .ib-plot-origin-connection,.ib-plot-main-actions .ib-plot-origin-connection{margin:0}.ib-plot-origin-connection[data-connected=true]>button,.ib-plot-origin-connection[data-tone=ready]>button{color:var(--ib-accent,#248464)}.ib-plot-origin-connection[data-tone=warn]>button{color:#b45309}.ib-plot-origin-connection[data-connected=false]>button,.ib-plot-origin-connection[data-tone=danger]>button{color:var(--ib-red,#b54235)}.ib-plot-origin-details{position:absolute;top:calc(100% + 6px);left:0;z-index:60;width:360px;max-width:85vw;padding:14px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel,#fff);color:var(--ib-text);box-shadow:0 8px 25px #0002;white-space:normal;font-size:13.5px;line-height:1.55;text-align:left}.ib-plot-origin-details p{margin:6px 0;overflow-wrap:anywhere}.ib-plot-origin-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.ib-plot-origin-close{border:0;background:transparent;color:var(--ib-muted,#64748b);cursor:pointer;font-size:18px;line-height:1;padding:2px 6px;border-radius:4px}.ib-plot-origin-close:hover{background:var(--ib-hover,#f1f5f9);color:var(--ib-text)}.ib-plot-origin-suggestions{margin:6px 0 10px 18px;padding:0;font-size:12.5px;line-height:1.55}.ib-plot-origin-suggestions li+li{margin-top:4px}.ib-plot-origin-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
-.ib-plot-thumb svg[data-live-preview]{width:100%;height:100%;pointer-events:none}.ib-plot-local-full{width:min(900px,100%);background:#fff}.ib-plot-thumb svg text{pointer-events:none}
+.ib-plot-local-full{width:min(900px,100%);background:#fff}
 .ib-plot-axis-tabs{display:flex;gap:4px;margin-bottom:12px}.ib-plot-axis-tabs button{flex:1;padding:7px 3px;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);cursor:pointer}.ib-plot-axis-tabs button[aria-selected=true]{background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent,#248464)}
 .ib-plot-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px;width:100%}.ib-plot-comparison figure{margin:0;min-width:0}.ib-plot-comparison figcaption{font-size:12px}.ib-plot-comparison figure img,.ib-plot-comparison>svg{display:block;width:100%;max-width:100%;height:auto;max-height:max(120px,calc(100vh - 340px));object-fit:contain;object-position:top center}.ib-plot-paper:has(.ib-plot-comparison){width:95%!important}.ib-plot-native-warning{padding:8px;color:#8c5a00}
 .ib-plot-sketch{min-width:0}.ib-plot-sketch>small{display:block;font-size:12px;color:#8c5a00}.ib-plot-paper figure{margin:0;min-width:0}.ib-plot-paper figure img{display:block;max-width:100%;height:auto}
@@ -24569,13 +24712,13 @@ var plottingCss = `
 .ib-plot-sync-badge{position:absolute;top:10px;right:10px;z-index:8;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,.74);color:#fff;font-size:12px;line-height:1.4;pointer-events:none;box-shadow:0 2px 8px rgba(15,23,42,.18)}
 .ib-plot-wizard:has(.ib-plot-editor[data-native-pixels]){width:min(2200px,100%);height:min(2200px,100%)}
 .ib-plot-canvas-toolbar{flex-wrap:wrap}
-.ib-plotting{position:relative;min-height:100%;padding:6px;box-sizing:border-box}.ib-plot-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.ib-plot-toolbar h2{font-size:20px;margin:0 0 6px}.ib-plot-toolbar p{margin:0;color:var(--ib-muted);font-size:13px}.ib-plotting .ib-btn,.ib-plot-backdrop .ib-btn,.ib-plot-main-actions .ib-btn{font:inherit;font-size:13px;padding:8px 13px;white-space:nowrap}.ib-plotting .ib-btn[data-primary],.ib-plot-backdrop .ib-btn[data-primary],.ib-plot-main-actions .ib-btn[data-primary]{background:var(--ib-fill,var(--ib-accent,#248464));color:var(--ib-fill-ink,#fff);border-color:transparent}.ib-plot-empty{width:100%;min-height:290px;border:1px dashed var(--ib-line);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--ib-panel);color:var(--ib-muted);font:inherit;cursor:pointer}.ib-plot-empty b{color:var(--ib-text);font-size:17px}.ib-plot-list{display:grid;gap:12px}.ib-plot-entry{display:flex;align-items:center;gap:16px;border:1px solid var(--ib-line);border-radius:13px;padding:14px;background:var(--ib-panel)}.ib-plot-thumb{flex:none;width:112px;height:86px;border:1px solid var(--ib-line);border-radius:8px;display:grid;place-items:center;color:var(--ib-accent,#248464);background:var(--ib-panel2);padding:4px;cursor:pointer;overflow:hidden}.ib-plot-thumb img{width:100%;height:100%;object-fit:contain;background:white}.ib-plot-entry-info{min-width:100px;flex:1;display:grid;gap:6px}.ib-plot-entry-name{display:block;min-width:0;text-align:left;padding:0;background:none;border:0;color:var(--ib-text);font:inherit;font-weight:650;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ib-plot-entry-info time,.ib-plot-entry-info small{font-size:12px;color:var(--ib-muted);overflow-wrap:anywhere}.ib-plot-entry-info small[data-failed]{color:var(--ib-red)}.ib-plot-entry-files,.ib-plot-entry-more{display:flex;gap:7px;flex-wrap:wrap}.ib-plot-entry-more{flex-direction:column}.ib-plot-entry-more .ib-btn{font-size:11px;padding:4px 8px}.ib-plot-notice{color:var(--ib-accent,#248464);font-size:13px}.ib-plot-drop-hint{position:absolute;inset:0;display:grid;place-items:center;background:var(--ib-accent-soft,#daf0e8);color:var(--ib-text);border:2px dashed var(--ib-accent,#248464);border-radius:14px;pointer-events:none;font-size:20px;z-index:10}.ib-plot-progress{font-size:11px;color:var(--ib-accent,#248464)}
+.ib-plotting{position:relative;min-height:100%;padding:6px;box-sizing:border-box}.ib-plot-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.ib-plot-toolbar h2{font-size:20px;margin:0 0 6px}.ib-plot-toolbar p{margin:0;color:var(--ib-muted);font-size:13px}.ib-plotting .ib-btn,.ib-plot-backdrop .ib-btn,.ib-plot-main-actions .ib-btn{font:inherit;font-size:13px;padding:8px 13px;white-space:nowrap}.ib-plotting .ib-btn[data-primary],.ib-plot-backdrop .ib-btn[data-primary],.ib-plot-main-actions .ib-btn[data-primary]{background:var(--ib-fill,var(--ib-accent,#248464));color:var(--ib-fill-ink,#fff);border-color:transparent}.ib-plot-empty{width:100%;min-height:290px;border:1px dashed var(--ib-line);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--ib-panel);color:var(--ib-muted);font:inherit;cursor:pointer}.ib-plot-empty b{color:var(--ib-text);font-size:17px}.ib-plot-notice{color:var(--ib-accent,#248464);font-size:13px}.ib-plot-drop-hint{position:absolute;inset:0;display:grid;place-items:center;background:var(--ib-accent-soft,#daf0e8);color:var(--ib-text);border:2px dashed var(--ib-accent,#248464);border-radius:14px;pointer-events:none;font-size:20px;z-index:10}.ib-plot-progress{font-size:11px;color:var(--ib-accent,#248464)}
 .ib-plot-backdrop{position:fixed;inset:var(--ib-native-top,0px) 0 0;z-index:10020;background:#0007;display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box;font:14px/1.55 Arial,'Microsoft YaHei',sans-serif;color:var(--ib-text)}.ib-plot-backdrop *{box-sizing:border-box}.ib-plot-import{width:min(630px,100%);border:1px solid var(--ib-line);border-radius:18px;background:var(--ib-panel);padding:24px;box-shadow:0 25px 100px #0003}.ib-plot-import header,.ib-plot-wizard-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.ib-plot-import h3{font-size:22px;margin:0}.ib-plot-import-steps{list-style:none;margin:20px 0;padding:0;display:grid;gap:8px;color:var(--ib-muted)}.ib-plot-upload-zone{width:100%;min-height:220px;border:1px dashed var(--ib-accent,#248464);border-radius:12px;background:var(--ib-panel2);color:var(--ib-text);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;font:inherit;cursor:pointer}.ib-plot-upload-zone svg{color:var(--ib-accent,#248464)}.ib-plot-upload-zone span{font-size:12px;color:var(--ib-muted)}.ib-plot-wizard{width:min(1320px,100%);height:min(850px,100%);min-height:0;display:flex;flex-direction:column;border-radius:16px;border:1px solid var(--ib-line);background:var(--ib-panel);overflow:hidden;box-shadow:0 25px 100px #0004}.ib-plot-wizard-head{flex:none;padding:16px 22px;border-bottom:1px solid var(--ib-line)}.ib-plot-wizard-head b{display:block;font-size:17px}.ib-plot-wizard-head small{color:var(--ib-muted)}.ib-plot-head-actions{display:flex;align-items:center;gap:12px}.ib-plot-head-actions .ib-plot-zoom{flex-direction:row!important;align-items:center;gap:6px;font-size:12px;color:var(--ib-muted);white-space:nowrap}.ib-plot-head-actions .ib-plot-zoom select{width:96px}.ib-plot-steps{display:flex;gap:8px;padding:14px 22px;border-bottom:1px solid var(--ib-line);flex:none}.ib-plot-steps button{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;padding:8px;border:0;border-radius:7px;background:transparent;color:var(--ib-muted);font:inherit;cursor:pointer}.ib-plot-steps span{width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--ib-line);border-radius:50%;font-size:12px}.ib-plot-steps button[data-active=true]{background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}.ib-plot-steps button[data-active=true] span{background:var(--ib-fill,var(--ib-accent,#248464));color:var(--ib-fill-ink,#fff);border-color:transparent}.ib-plot-steps button:disabled{opacity:.4;cursor:default}.ib-plot-job{flex:none;display:flex;align-items:center;gap:10px;padding:10px 22px;background:var(--ib-panel2);color:var(--ib-accent,#248464)}.ib-plot-spinner{width:16px;height:16px;border:2px solid var(--ib-line);border-top-color:currentColor;border-radius:50%;animation:ib-plot-spin 1s linear infinite}@keyframes ib-plot-spin{to{transform:rotate(360deg)}}.ib-plot-wizard>.ib-error{flex:none;margin:8px 20px;max-height:100px;overflow:auto}.ib-plot-data,.ib-plot-choose{flex:1;min-height:0;overflow:auto;padding:18px 22px}.ib-plot-data h3,.ib-plot-choose h3{margin:0 0 8px}.ib-plot-data-file{display:flex;gap:15px;align-items:center;padding:14px;background:var(--ib-panel2);border-radius:9px}.ib-plot-data-file span{flex:1;color:var(--ib-muted)}.ib-plot-form-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin:18px 0}.ib-plot-backdrop label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ib-muted)}.ib-plot-backdrop input:not([type=checkbox]):not([type=radio]),.ib-plot-backdrop select,.ib-plot-backdrop textarea{min-width:0;width:100%;padding:8px 9px;border:1px solid var(--ib-line);border-radius:6px;background:var(--ib-panel);color:var(--ib-text);font:inherit;outline:none}.ib-plot-backdrop input:focus,.ib-plot-backdrop select:focus,.ib-plot-backdrop textarea:focus{border-color:var(--ib-accent,#248464)}.ib-plot-backdrop input[type=checkbox],.ib-plot-backdrop input[type=radio]{accent-color:var(--ib-accent,#248464)}.ib-plot-backdrop textarea{min-height:60px;resize:vertical}.ib-plot-backdrop .ib-muted{font-size:12px;line-height:1.7}.ib-plot-data footer,.ib-plot-choose footer{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}.ib-plot-table-scroll{overflow:auto;max-height:230px;border:1px solid var(--ib-line);border-radius:8px}.ib-plot-profile table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}.ib-plot-profile th,.ib-plot-profile td{padding:7px 12px;text-align:left;border-bottom:1px solid var(--ib-line)}.ib-plot-profile th{background:var(--ib-panel2)}.ib-plot-profile th small{display:block;color:var(--ib-muted);font-weight:400}.ib-plot-profile details{margin-top:10px;color:var(--ib-muted);font-size:12px}.ib-plot-choose-head p{margin:0 0 16px;color:var(--ib-muted);font-size:12px}.ib-plot-recommendations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ib-plot-choice{display:flex;align-items:center;gap:12px;position:relative;text-align:left;padding:17px 15px 24px;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel);color:var(--ib-text);font:inherit;cursor:pointer}.ib-plot-choice[data-selected=true]{border:2px solid var(--ib-accent,#248464);padding:16px 14px 23px;background:var(--ib-accent-soft,#daf0e8)}.ib-plot-choice svg{flex:none;color:var(--ib-accent,#248464)}.ib-plot-rank{align-self:flex-start;font-size:11px;color:var(--ib-muted)}.ib-plot-choice b{font-size:15px}.ib-plot-choice em{display:inline-block;margin-left:10px;color:var(--ib-accent,#248464);font-size:10px;font-style:normal}.ib-plot-choice p{margin:7px 0 0;font-size:12px;color:var(--ib-muted);line-height:1.65}.ib-plot-choice>small{position:absolute;left:53px;bottom:5px;font-size:9px;color:var(--ib-muted)}.ib-plot-mapping{margin-top:18px;padding:15px;border:1px solid var(--ib-line);border-radius:9px}.ib-plot-mapping h4{margin:0 0 9px}.ib-plot-column-map{display:flex;gap:18px;align-items:flex-start}.ib-plot-column-map>label{min-width:170px}.ib-plot-column-map fieldset{display:flex;flex-wrap:wrap;gap:10px 16px;flex:1;border:1px solid var(--ib-line);border-radius:6px;padding:8px 12px}.ib-plot-column-map fieldset label,.ib-plot-check{flex-direction:row!important;align-items:center;gap:6px!important}
 .ib-plot-editor{min-height:0;flex:1;display:flex;flex-direction:column}.ib-plot-canvas-toolbar{display:flex;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--ib-line);flex:none}.ib-plot-canvas-toolbar>label{flex-direction:row;align-items:center;margin-left:8px}.ib-plot-canvas-toolbar select{width:85px}.ib-plot-render-state{margin-left:auto;color:var(--ib-muted);font-size:12px}.ib-plot-editor-body{flex:1;min-height:0;display:grid;grid-template-columns:135px minmax(0,1fr) 228px}.ib-plot-object-tree{padding:16px 10px;border-right:1px solid var(--ib-line);overflow:auto}.ib-plot-object-tree>b{display:block;color:var(--ib-muted);font-size:11px;margin:0 6px 12px}.ib-plot-object-tree button{display:block;width:100%;border:0;text-align:left;border-radius:6px;background:transparent;color:var(--ib-text);font:inherit;font-size:12px;padding:10px 9px;cursor:pointer}.ib-plot-object-tree button[data-selected=true]{background:var(--ib-accent-soft,#daf0e8);color:var(--ib-accent-ink,#155a42)}.ib-plot-canvas-scroll{overflow:auto;min-height:0;background:repeating-conic-gradient(var(--ib-panel2) 0% 25%,var(--ib-panel) 0% 50%) 50%/18px 18px;padding:28px 20px;display:block}.ib-plot-paper{max-width:none;min-width:200px;box-shadow:0 3px 17px #0002;background:white;margin:0 auto}.ib-plot-paper>img{display:block;width:100%;height:auto;user-select:none}.ib-plot-canvas-pending{min-height:330px;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:25px;color:#697c75;text-align:center;font-size:13px}.ib-plot-properties{padding:15px 16px;border-left:1px solid var(--ib-line);overflow:auto}.ib-plot-properties h4{font-size:14px;margin:0 0 16px}.ib-plot-properties label{margin-bottom:12px}.ib-plot-legend-locator{position:relative;width:100%;height:140px;border:1px solid var(--ib-line);background:var(--ib-panel2);touch-action:none;margin:16px 0 24px;cursor:crosshair;outline-offset:3px}.ib-plot-legend-locator>span{position:absolute;transform:translate(-50%,-50%);padding:2px 7px;border:1px solid var(--ib-accent,#248464);border-radius:4px;background:var(--ib-panel);color:var(--ib-accent,#248464);font-size:11px;pointer-events:none}.ib-plot-editor-foot{display:flex;align-items:center;gap:9px;padding:13px 18px;border-top:1px solid var(--ib-line);flex:none}.ib-plot-editor-foot>span{flex:1;color:var(--ib-muted);font-size:12px}.ib-plot-backdrop button:disabled{opacity:.5;cursor:not-allowed}
-@media(max-width:1050px){.ib-plot-entry{flex-wrap:wrap}.ib-plot-entry-files{margin-left:128px}.ib-plot-entry-more{flex-direction:row;margin-left:auto}.ib-plot-editor-body{grid-template-columns:110px minmax(0,1fr) 205px}.ib-plot-recommendations{grid-template-columns:1fr}.ib-plot-form-grid{grid-template-columns:1fr 1fr}.ib-plot-form-grid>label:first-child{grid-column:1/-1}}
-@media(max-width:700px){.ib-plot-backdrop{padding:0}.ib-plot-wizard{width:100%;height:100%;border-radius:0}.ib-plot-steps{padding:8px;gap:2px}.ib-plot-steps button{font-size:11px;gap:5px}.ib-plot-steps span{width:21px;height:21px;flex:none}.ib-plot-editor-body{grid-template-columns:minmax(0,1fr) 180px;grid-template-rows:auto minmax(0,1fr)}.ib-plot-object-tree{grid-column:1/-1;display:flex;gap:4px;padding:6px;border-bottom:1px solid var(--ib-line)}.ib-plot-object-tree>b{display:none}.ib-plot-object-tree button{width:auto;white-space:nowrap;font-size:11px;padding:6px}.ib-plot-properties{padding:12px 10px}.ib-plot-canvas-scroll{padding:15px 8px}.ib-plot-canvas-toolbar{padding:8px;flex-wrap:wrap}.ib-plot-render-state{display:none}.ib-plot-editor-foot{flex-wrap:wrap;padding:10px}.ib-plot-editor-foot>span{flex-basis:100%}.ib-plot-column-map{flex-direction:column}.ib-plot-column-map fieldset{width:100%}.ib-plot-entry{gap:10px;padding:10px}.ib-plot-thumb{width:88px;height:70px}.ib-plot-entry-files{margin-left:0;width:100%}.ib-plot-toolbar{align-items:flex-start}.ib-plot-toolbar p{font-size:11px}.ib-plot-data,.ib-plot-choose{padding:14px}.ib-plot-form-grid{grid-template-columns:1fr}.ib-plot-choice{gap:7px}.ib-plot-choice svg{width:60px}.ib-plot-data-file{flex-wrap:wrap}.ib-plot-data-file b{width:100%;overflow-wrap:anywhere}}
+@media(max-width:1050px){.ib-plot-editor-body{grid-template-columns:110px minmax(0,1fr) 205px}.ib-plot-recommendations{grid-template-columns:1fr}.ib-plot-form-grid{grid-template-columns:1fr 1fr}.ib-plot-form-grid>label:first-child{grid-column:1/-1}}
+@media(max-width:700px){.ib-plot-backdrop{padding:0}.ib-plot-wizard{width:100%;height:100%;border-radius:0}.ib-plot-steps{padding:8px;gap:2px}.ib-plot-steps button{font-size:11px;gap:5px}.ib-plot-steps span{width:21px;height:21px;flex:none}.ib-plot-editor-body{grid-template-columns:minmax(0,1fr) 180px;grid-template-rows:auto minmax(0,1fr)}.ib-plot-object-tree{grid-column:1/-1;display:flex;gap:4px;padding:6px;border-bottom:1px solid var(--ib-line)}.ib-plot-object-tree>b{display:none}.ib-plot-object-tree button{width:auto;white-space:nowrap;font-size:11px;padding:6px}.ib-plot-properties{padding:12px 10px}.ib-plot-canvas-scroll{padding:15px 8px}.ib-plot-canvas-toolbar{padding:8px;flex-wrap:wrap}.ib-plot-render-state{display:none}.ib-plot-editor-foot{flex-wrap:wrap;padding:10px}.ib-plot-editor-foot>span{flex-basis:100%}.ib-plot-column-map{flex-direction:column}.ib-plot-column-map fieldset{width:100%}.ib-plot-toolbar{align-items:flex-start}.ib-plot-toolbar p{font-size:11px}.ib-plot-data,.ib-plot-choose{padding:14px}.ib-plot-form-grid{grid-template-columns:1fr}.ib-plot-choice{gap:7px}.ib-plot-choice svg{width:60px}.ib-plot-data-file{flex-wrap:wrap}.ib-plot-data-file b{width:100%;overflow-wrap:anywhere}}
 .ib-plot-paper{position:relative}.ib-plot-canvas-handles{position:absolute;inset:0;pointer-events:none}.ib-plot-axis-hit{position:absolute;padding:0;border:0;background:transparent;pointer-events:auto;cursor:pointer}.ib-plot-axis-hit:hover,.ib-plot-axis-hit:focus-visible{outline:2px solid var(--ib-accent,#248464);outline-offset:-2px;background:#2484640c}.ib-plot-legend-handle{position:absolute;transform:translate(-50%,-50%);width:25px;height:25px;border:1px solid var(--ib-accent,#248464);border-radius:50%;background:#fff;color:#248464;pointer-events:auto;cursor:move;touch-action:none;opacity:.2;font:16px Arial}.ib-plot-legend-handle[data-selected=true],.ib-plot-legend-handle:hover,.ib-plot-legend-handle:focus-visible{opacity:1}.ib-plot-image-scroll{flex:1;min-height:0;overflow:auto;display:grid;place-items:start center;background:var(--ib-panel2);padding:22px}.ib-plot-image-scroll img{display:block;max-width:100%;max-height:100%;object-fit:contain;background:white;box-shadow:0 3px 16px #0002}
-.ib-plot-choice[data-selected=false]{border:1px solid var(--ib-line);padding:17px 15px 24px;background:var(--ib-panel)}.ib-plot-steps button[data-active=false]{background:transparent;color:var(--ib-muted)}.ib-plot-steps button[data-active=false] span{background:transparent;color:inherit;border:1px solid var(--ib-line)}.ib-plot-object-tree button[data-selected=false]{background:transparent;color:var(--ib-text)}.ib-wb .ib-plot-toolbar>div{display:none}.ib-wb .ib-plot-toolbar{justify-content:flex-end;margin-bottom:14px}.ib-plotting{container-type:inline-size;container-name:ib-plot-panel}.ib-plot-canvas-toolbar select{width:105px}@container ib-plot-panel (max-width:750px){.ib-plot-entry{flex-wrap:wrap}.ib-plot-entry-files{margin-left:0;flex-basis:100%}.ib-plot-entry-more{flex-direction:row;margin-left:auto}.ib-plot-entry-info{min-width:0}}
+.ib-plot-choice[data-selected=false]{border:1px solid var(--ib-line);padding:17px 15px 24px;background:var(--ib-panel)}.ib-plot-steps button[data-active=false]{background:transparent;color:var(--ib-muted)}.ib-plot-steps button[data-active=false] span{background:transparent;color:inherit;border:1px solid var(--ib-line)}.ib-plot-object-tree button[data-selected=false]{background:transparent;color:var(--ib-text)}.ib-wb .ib-plot-toolbar>div{display:none}.ib-wb .ib-plot-toolbar{justify-content:flex-end;margin-bottom:14px}.ib-plotting{container-type:inline-size;container-name:ib-plot-panel}.ib-plot-canvas-toolbar select{width:105px}@container ib-plot-panel (max-width:750px){}
 .ib-wb-project-page[data-workspace=plotting]>.ib-memory-drawer{display:none}
 .ib-plot-native-scene{position:absolute;inset:0;pointer-events:none}.ib-plot-geometry-hits{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.ib-plot-geometry-hits [data-column]{cursor:pointer;pointer-events:stroke}.ib-plot-object-handle{position:absolute;transform:translate(-50%,-50%);padding:3px 7px;max-width:170px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;border:1px dashed var(--ib-accent,#248464);border-radius:4px;background:#fff;color:#248464;font:11px Arial;pointer-events:auto;touch-action:none;cursor:move;opacity:.08}.ib-plot-object-handle[data-selected=true],.ib-plot-object-handle:hover,.ib-plot-object-handle:focus-visible{opacity:1}.ib-plot-properties h5{font-size:12px;padding-top:10px;border-top:1px solid var(--ib-line);margin:18px 0 12px}.ib-plot-checks{display:flex;flex-wrap:wrap;gap:4px 10px}.ib-plot-small-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ib-plot-legend-order{display:flex;align-items:center;gap:5px;margin:8px 0}.ib-plot-legend-order>span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}.ib-plot-legend-order .ib-btn{padding:3px 7px}.ib-plot-annotation-add{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.ib-plot-annotation-add .ib-btn{font-size:11px;padding:5px 8px}.ib-plot-object-button{display:block;width:100%;padding:6px;border:1px solid var(--ib-line);background:var(--ib-panel);color:var(--ib-text);border-radius:5px;margin-bottom:6px;cursor:pointer}.ib-plot-object-button[data-selected=true]{border-color:var(--ib-accent,#248464)}.ib-plot-panel-editor{border:1px solid var(--ib-line);margin:14px 0;padding:10px}.ib-plot-panel-handle{position:absolute;border:1px dashed transparent;pointer-events:none}.ib-plot-panel-handle:hover{border-color:#139680}.ib-plot-panel-handle button{position:absolute;pointer-events:auto;background:#fff;color:#248464;border:1px solid #248464;border-radius:4px;padding:2px 5px;touch-action:none;opacity:.35}.ib-plot-panel-handle:hover button,.ib-plot-panel-handle button:focus-visible{opacity:1}.ib-plot-panel-move{left:0;top:0;cursor:move}.ib-plot-panel-resize{bottom:0;right:0;cursor:nwse-resize}.ib-plot-properties input[type=color]{height:34px;padding:3px!important}.ib-plot-object-tree button{overflow:hidden;text-overflow:ellipsis}
 
@@ -24598,6 +24741,44 @@ var plottingCss = `
 .ib-plot-template small{color:var(--ib-muted)}
 .ib-plot-plan-note{margin:10px 22px 0;padding:8px 12px;border-radius:7px;background:var(--ib-panel2);color:var(--ib-text);font-size:13px}
 @media(max-width:700px){.ib-plot-selection-grid{grid-template-columns:1fr}}
+
+.ib-plot-browser{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:clamp(18px,2.3cqw,40px);align-items:start;color:var(--ib-text)}
+.ib-plot-browser[data-detail=true]{grid-template-columns:minmax(0,1fr) clamp(310px,29%,440px)}
+.ib-plot-library{min-width:0}
+.ib-plot-viewbar,.ib-plot-sizer,.ib-plot-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ib-plot-viewbar{margin:0 2px 16px;color:var(--ib-muted);font-size:13px;flex-wrap:wrap}
+.ib-plot-sizer{gap:6px}
+.ib-plot-sizer input[type=range]{accent-color:var(--ib-accent,#356ae6);width:clamp(92px,12cqw,166px);padding:0;border:0;cursor:pointer;min-width:0}
+.ib-plot-sizer .ib-btn,.ib-plot-detail-head .ib-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;font:400 20px/1 system-ui;color:var(--ib-muted)}
+.ib-plot-sizer .ib-btn:enabled:hover,.ib-plot-detail-head .ib-btn:hover{background:var(--ib-panel2,#eef1f6);color:var(--ib-text)}
+.ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}
+.ib-plot-tile,.ib-plot-detail-picture{appearance:none;box-sizing:border-box;min-width:0;margin:0;color:inherit;font:inherit;cursor:pointer;border:1px solid transparent;border-radius:12px;background:transparent}
+.ib-plot-tile{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);padding:8px 8px 10px;text-align:center}
+.ib-plot-sheet,.ib-plot-detail-picture{display:grid;place-items:center;overflow:hidden;background:white;border:1px solid var(--ib-line,#dfe3eb);border-radius:8px}
+.ib-plot-sheet{aspect-ratio:4/3;width:100%;box-sizing:border-box;box-shadow:0 2px 4px #10182808;color:#5182c5}
+.ib-plot-sheet img,.ib-plot-detail-picture img{display:block;box-sizing:border-box;width:100%;height:100%;min-height:0;min-width:0;object-fit:contain;padding:5%}
+.ib-plot-caption{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-weight:500;font-size:14px;line-height:1.45}
+.ib-plot-tile:hover{background:var(--ib-panel2,#f2f5fa)}
+.ib-plot-tile[aria-pressed=true]{color:var(--ib-accent,#356ae6);border-color:currentColor;background:color-mix(in srgb,currentColor 8%,transparent)}
+.ib-plot-tile:focus-visible,.ib-plot-detail-picture:focus-visible{outline:2px solid var(--ib-accent,#356ae6);outline-offset:2px}
+.ib-plot-detail{position:sticky;top:4px;min-width:0;border-left:1px solid var(--ib-hair,var(--ib-line));padding-left:clamp(16px,1.9cqw,30px);max-height:max(380px,calc(100dvh - 220px));overflow:auto;scrollbar-width:thin;outline:none}
+.ib-plot-detail-head h2{font:600 26px/1.25 var(--ib-serif,Georgia,serif);margin:0}
+.ib-plot-detail-picture{width:100%;height:clamp(148px,24vh,288px);padding:0;margin:18px 0 0;cursor:zoom-in}
+.ib-plot-detail-picture:enabled:hover{border-color:var(--ib-accent,#356ae6)}
+.ib-plot-detail h3{font:600 21px/1.4 var(--ib-serif,Georgia,serif);overflow-wrap:anywhere;margin:18px 0 12px}
+.ib-plot-detail dl{display:grid;gap:9px;margin:0;font-size:14px}
+.ib-plot-detail dl>div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:12px}
+.ib-plot-detail dt,.ib-plot-detail-status{color:var(--ib-muted)}
+.ib-plot-detail dd{margin:0;overflow-wrap:anywhere}
+.ib-plot-detail-status{line-height:1.6;font-size:13px;overflow-wrap:anywhere;margin:14px 0}
+.ib-plot-detail-actions{margin-top:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ib-plot-detail-actions .ib-btn{min-height:44px;display:flex;align-items:center;justify-content:center;white-space:normal;padding:8px 4px;font-size:15px}
+@container ib-plot-panel (max-width:740px){
+ .ib-plot-browser[data-detail=true]{grid-template-columns:minmax(0,1fr)}
+ .ib-plot-browser[data-detail=true] .ib-plot-library{display:none}
+ .ib-plot-detail{position:static;max-height:none;border:0;padding:0}
+ .ib-plot-detail-picture{height:clamp(170px,36vh,340px)}
+}
 `;
 
 // client/src/plot-progress.css.js
