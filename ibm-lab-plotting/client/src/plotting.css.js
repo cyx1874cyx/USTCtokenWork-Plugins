@@ -62,9 +62,14 @@ export const plottingCss=`
 .ib-plot-placeholder p{margin:70px 0 8px;text-align:center}
 .ib-plot-placeholder small{display:block;text-align:center}
 .ib-plot-main-actions [data-plot-guide=panel-layout]:disabled{opacity:.45;cursor:not-allowed}
-.ib-plot-detail-tools{display:flex;align-items:center;gap:4px}
-.ib-plot-detail-head .ib-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;font:400 20px/1 system-ui;color:var(--ib-muted)}
-.ib-plot-detail-head .ib-btn:hover{background:var(--ib-panel2,#eef1f6);color:var(--ib-text)}
+.ib-plot-detail-tools{display:flex;align-items:center;gap:8px;flex:none}
+.ib-plot-detail-tools .ib-plot-detail-tool{appearance:none;box-sizing:border-box;display:grid;place-items:center;width:42px;height:42px;padding:0;border:0;border-radius:11px;background:color-mix(in srgb,var(--ib-text,#18263b) 6%,transparent);color:color-mix(in srgb,var(--ib-text,#18263b) 76%,var(--ib-muted,#61728a));cursor:pointer;transition:background-color .15s,color .15s}
+.ib-plot-detail-tool svg{display:block;width:24px;height:24px;pointer-events:none}
+.ib-plot-detail-tools [data-icon=folder]{color:var(--ib-accent-ink,#245dd3);background:var(--ib-accent-soft,#edf3ff)}
+.ib-plot-detail-tool:enabled:hover{background:color-mix(in srgb,var(--ib-text,#18263b) 12%,transparent);color:var(--ib-text)}
+.ib-plot-detail-tool[data-icon=folder]:enabled:hover{background:color-mix(in srgb,var(--ib-accent,#3775eb) 20%,transparent);color:var(--ib-accent-ink,#245dd3)}
+.ib-plot-detail-tool:focus-visible{outline:2px solid var(--ib-accent,#3775eb);outline-offset:2px}
+.ib-plot-detail-tool:disabled{opacity:.45;cursor:not-allowed}
 .ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}
 .ib-plot-tile,.ib-plot-detail-picture{appearance:none;box-sizing:border-box;min-width:0;margin:0;color:inherit;font:inherit;cursor:pointer;border:1px solid transparent;border-radius:12px;background:transparent}
 .ib-plot-tile{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);padding:8px 8px 10px;text-align:center}

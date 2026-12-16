@@ -342,3 +342,12 @@ test("批量拖入文件夹不重复归类，拖入未分类移出文件夹", as
 	assert.equal(movePlots(folders,["a"],"missing"),folders);
 	assert.deepEqual(folders[0].items,["a","c"]);
 });
+
+test("详情工具按钮保留可访问名称与独立的图标尺寸", () => {
+	const client = source("client/src/components-plotting.js");
+	const css = source("client/src/plotting.css.js");
+	assert.match(client, /detailTool\('folder','打开所在文件夹'[\s\S]*detailTool\('close','关闭绘图详情'/);
+	assert.match(client, /className:'ib-plot-detail-tool'[^}]*'aria-label':label/);
+	assert.match(css, /\.ib-plot-detail-tool\{[^}]*width:42px;height:42px;padding:0/);
+	assert.match(css, /\.ib-plot-detail-tool svg\{[^}]*width:24px;height:24px/);
+});
