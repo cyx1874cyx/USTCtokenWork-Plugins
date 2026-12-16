@@ -22101,10 +22101,6 @@ function ImageEntryEditor({ row, projectId, call, onOpenGuide = null, onSaved, o
   ));
 }
 
-// client/src/plot-layout-editor.js
-var import_react16 = require("react");
-var import_react_dom2 = require("react-dom");
-
 // src/plot/layout.js
 var finite = external_exports.number().finite();
 var mm = finite.min(0).max(2e3);
@@ -22268,6 +22264,10 @@ function snapMove(doc, object2, x, y, excluded = []) {
   };
   return { x: snap(x, object2.w, targetsX), y: snap(y, object2.h, targetsY) };
 }
+
+// client/src/plot-layout-editor.js
+var import_react16 = require("react");
+var import_react_dom2 = require("react-dom");
 
 // client/src/plot-output-panel.js
 var import_react15 = require("react");
@@ -22759,8 +22759,8 @@ var bounds = (objects) => {
   const x = Math.min(...objects.map((o) => o.x)), y = Math.min(...objects.map((o) => o.y));
   return { x, y, w: Math.max(...objects.map((o) => o.x + o.w)) - x, h: Math.max(...objects.map((o) => o.y + o.h)) - y };
 };
-function LayoutPicker({ rows, projectId, onClose, onChoose, adding = false, exclude }) {
-  const [ids, setIds] = (0, import_react16.useState)([]), [name, setName] = (0, import_react16.useState)("组合版面"), [busy, setBusy] = (0, import_react16.useState)(false), [error62, setError] = (0, import_react16.useState)("");
+function LayoutPicker({ rows, projectId, onClose, onChoose, adding = false, exclude, initialIds = [] }) {
+  const [ids, setIds] = (0, import_react16.useState)(initialIds), [name, setName] = (0, import_react16.useState)("组合版面"), [busy, setBusy] = (0, import_react16.useState)(false), [error62, setError] = (0, import_react16.useState)("");
   const candidates = rows.filter((row) => row.id !== exclude && layoutSource(row));
   const choose = async () => {
     if (busy) return;
@@ -22784,7 +22784,7 @@ function LayoutPicker({ rows, projectId, onClose, onChoose, adding = false, excl
     h("div", { className: "ib-layout-candidates" }, ...candidates.map((row) => h("label", { key: row.id, className: "ib-layout-candidate", "data-selected": ids.includes(row.id) }, h("input", { type: "checkbox", checked: ids.includes(row.id), disabled: busy, onChange: () => setIds((old) => old.includes(row.id) ? old.filter((id) => id !== row.id) : [...old, row.id]) }), h("img", { src: layoutArtifact(projectId, row, layoutSource(row).preview), alt: row.topic }), h("span", null, h("b", null, row.topic), h("small", null, layoutSource(row).kind))))),
     !candidates.length ? h("p", null, "尚无成图。请先导入图片，或生成 Origin 初稿。") : null,
     error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null,
-    button3(busy ? "正在准备版面…" : adding ? "保存并添加" : "创建组合版面", () => void choose(), busy || !ids.length, { "data-primary": true })
+    button3(busy ? "正在准备版面…" : adding ? "保存并添加" : "创建组合版面", () => void choose(), busy || ids.length < (adding ? 1 : 2) || ids.length > 60, { "data-primary": true })
   ));
 }
 function PanelImage({ object: o, asset, source }) {
@@ -23227,7 +23227,7 @@ var PLOT_GUIDE_STAGES = Object.freeze({
     badge: "新手指引 · 科研绘图",
     steps: Object.freeze([
       step("panel-new", '[data-plot-guide="panel-new"]', "从数据或图片开始", "导入 CSV/Excel 生成 Origin 图，或直接拖入 PNG/JPEG/TIFF 等图片进入裁剪编辑。每个文件会生成独立条目，原文件保留。", "bottom", '[data-plot-guide="panel-empty"]'),
-      step("panel-layout", '[data-plot-guide="panel-layout"]', "组合多面板图", "多面板排版可以把已有 Origin 图、导入图片和组合版面放进同一页，统一设置分辨率、参考线和标注。", "bottom"),
+      step("panel-layout", '[data-plot-guide="panel-layout"]', "组合多面板图", "按住 Ctrl 选中至少两张图后，点击多面板排版，可以把已有 Origin 图、导入图片和组合版面放进同一页，统一设置分辨率、参考线和标注。", "bottom"),
       step("panel-origin", '[data-plot-guide="panel-origin"]', "Origin 连接与诊断", "绘图最终由本机 Origin 渲染。点击可查看 Origin、Python 与 MCP 桥接诊断；发现异常时会自动弹窗提示修复建议，正常时不打扰操作。", "bottom")
     ])
   }),
@@ -23703,6 +23703,7 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
 function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null, progressAdapter = null, active = true }) {
   const [rows, setRows] = (0, import_react18.useState)([]), [legacy, setLegacy] = (0, import_react18.useState)([]), [loading, setLoading] = (0, import_react18.useState)(true), [error62, setError] = (0, import_react18.useState)(""), [notice, setNotice] = (0, import_react18.useState)("");
   const [layoutPicker, setLayoutPicker] = (0, import_react18.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react18.useState)(false), [openId, setOpenId] = (0, import_react18.useState)(null), [editId, setEditId] = (0, import_react18.useState)(null), [previewId, setPreviewId] = (0, import_react18.useState)(null), [newPlot, setNewPlot] = (0, import_react18.useState)(false), [uploading, setUploading] = (0, import_react18.useState)(false), [drag, setDrag] = (0, import_react18.useState)(false);
+  const [picked, setPicked] = (0, import_react18.useState)([]);
   const [entryMenu, setEntryMenu] = (0, import_react18.useState)(null), deleteLock = (0, import_react18.useRef)(false);
   const [activeGuide, setActiveGuide] = (0, import_react18.useState)(null), guideSeen = (0, import_react18.useRef)(/* @__PURE__ */ new Set()), activeGuideRef = (0, import_react18.useRef)(null);
   activeGuideRef.current = activeGuide;
@@ -23759,6 +23760,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     };
   }, [refresh]);
   (0, import_react18.useEffect)(() => {
+    setPicked([]);
     setRows([]);
     setLegacy([]);
     setLoading(true);
@@ -23962,7 +23964,9 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setLayoutPicker(false);
     setOpenId(result.record.id);
   };
-  const actions = h("span", { className: "ib-plot-main-actions" }, h(OriginConnection, { projectId, call, guideTarget: "panel-origin" }), button4("指引", () => openGuide(guideContext || "panel")), button4("多面板排版", () => setLayoutPicker(true), uploading, false, { "data-plot-guide": "panel-layout" }), button4(uploading ? "正在导入…" : "＋ 新建绘图", () => {
+  const layoutIds = plotLayoutSelection(rows, picked);
+  const canLayout = !uploading && layoutIds.length >= 2;
+  const actions = h("span", { className: "ib-plot-main-actions" }, h(OriginConnection, { projectId, call, guideTarget: "panel-origin" }), button4("指引", () => openGuide(guideContext || "panel")), button4("多面板排版", () => setLayoutPicker(true), !canLayout, canLayout, { title: "按住 Ctrl 选择 2–60 张已生成的图", "data-plot-guide": "panel-layout" }), button4(uploading ? "正在导入…" : "＋ 新建绘图", () => {
     setError("");
     setNewPlot(true);
   }, uploading, true, { "data-plot-guide": "panel-new" }));
@@ -24012,7 +24016,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       e.target.value = "";
       if (files.length) void upload(files);
     } }),
-    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h(PlotGallery, { key: projectId, projectId, list, run, modify, progressFor, onMenu: setEntryMenu, onPreview: setPreviewId, onRedraw: redraw }),
+    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h(PlotGallery, { key: projectId, projectId, list, picked, setPicked, run, modify, progressFor, onMenu: setEntryMenu, onPreview: setPreviewId, onRedraw: redraw }),
     entryMenu ? h(ReadingContextMenu, { menu: entryMenu, label: "绘图条目操作", onClose: () => setEntryMenu(null), onDelete: (ids) => void remove(ids) }) : null,
     drag ? h("div", { className: "ib-plot-drop-hint" }, "松开以导入文件并创建条目") : null,
     newPlot ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-import", role: "dialog", "aria-modal": true, "aria-label": "新建绘图" }, h("header", null, h("h3", null, "新建绘图"), button4("关闭", () => setNewPlot(false), uploading)), h("ol", { className: "ib-plot-import-steps" }, h("li", null, "1  导入数据或图片"), h("li", null, "2  数据选图 / 图片编辑"), h("li", null, "3  调整图片 · 保存与导出")), h("button", { className: "ib-plot-upload-zone", disabled: uploading, onClick: () => fileInput.current?.click() }, h(ChartGlyph, { kind: "line_symbol" }), h("strong", null, uploading ? "正在导入文件…" : "拖入数据文件，或点击选择"), h("span", null, "CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB")), error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null, h("p", { className: "ib-muted" }, "数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。"))), document.body) : null,
@@ -24021,7 +24025,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       setLayoutOnly(false);
       setEditId(previewId);
     }, onSave: () => void run(() => saveDraft(rows.find((row) => row.id === previewId))) }), document.body) : null,
-    layoutPicker ? (0, import_react_dom4.createPortal)(h(LayoutPicker, { rows, projectId, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
+    layoutPicker ? (0, import_react_dom4.createPortal)(h(LayoutPicker, { rows, projectId, initialIds: layoutIds, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
     current ? (0, import_react_dom4.createPortal)(current.layout ? h(LayoutEditor, { key: projectId + current.id, row: current, rows, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => setRows((old) => old.map((item) => item.id === record2.id ? record2 : item)) }) : current.image ? h(ImageEntryEditor, { key: projectId + current.id, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => {
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
       setOpenId(null);
@@ -24049,17 +24053,162 @@ function thumbnail(row, projectId) {
   if (w?.draft?.preview || w?.saved?.preview) return artifact(projectId, row, unsavedPlot(w) ? "draft-preview" : "preview");
   return null;
 }
-function PlotGallery({ projectId, list, run, modify, progressFor, onMenu, onPreview, onRedraw }) {
-  const [selected, setSelected] = (0, import_react18.useState)(null), [size, setSize2] = (0, import_react18.useState)(() => {
+var plotDragType = "application/x-ibm-plot-items";
+var builtins = [{ id: "all", name: "全部" }, { id: "unfiled", name: "未分类" }];
+function plotLayoutSelection(rows, ids) {
+  if (ids.length < 2 || ids.length > 60) return [];
+  const sources = new Set(rows.filter(layoutSource).map((row) => row.id));
+  return ids.every((id) => sources.has(id)) ? ids : [];
+}
+function selectPlot(ids, id, multiple) {
+  if (!multiple) return ids.length === 1 && ids[0] === id ? [] : [id];
+  return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
+}
+function movePlots(folders, ids, target) {
+  if (target !== "unfiled" && !folders.some((f) => f.id === target)) return folders;
+  const moved = new Set(ids);
+  return folders.map((f) => {
+    const keep = f.items.filter((id) => !moved.has(id));
+    return { ...f, items: f.id === target ? [...keep, ...moved] : keep };
+  });
+}
+function readFolders(key2) {
+  const folders = JSON.parse(localStorage.getItem(key2) || "[]");
+  if (!Array.isArray(folders) || folders.some((f) => !f || typeof f.id !== "string" || typeof f.name !== "string" || !Array.isArray(f.items))) throw Error("绘图文件夹数据异常");
+  return folders;
+}
+function PlotFolders({ folders, save, active, choose, dragging, endDrag }) {
+  const [editing, edit] = (0, import_react18.useState)(null), [hover, setHover] = (0, import_react18.useState)(null), [error62, setError] = (0, import_react18.useState)("");
+  const begin = (folder = null) => {
+    setError("");
+    edit(folder || { name: "" });
+  };
+  const finish = () => {
+    edit(null);
+    setError("");
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    const name = editing.name.trim();
+    if (!name || [...builtins, ...folders].some((f) => f.id !== editing.id && f.name === name)) {
+      setError("请填写不重复的文件夹名称");
+      return;
+    }
+    const id = editing.id || crypto.randomUUID();
+    if (save((old) => editing.id ? old.map((f) => f.id === id ? { ...f, name } : f) : [...old, { id, name, items: [] }])) finish();
+  };
+  const remove = () => {
+    if (!window.confirm("删除文件夹「" + editing.name + "」？其中的图将移到未分类。")) return;
+    if (save((old) => old.filter((f) => f.id !== editing.id))) {
+      if (active === editing.id) choose("unfiled");
+      finish();
+    }
+  };
+  return h(
+    "div",
+    { className: "ib-plot-folders", "aria-label": "绘图文件夹" },
+    ...[...builtins, ...folders].map(({ id, name, items }) => {
+      const accepts = (e) => id !== "all" && dragging.current.length && Array.from(e.dataTransfer.types).includes(plotDragType);
+      return h("button", {
+        key: id,
+        type: "button",
+        className: "ib-lit-folder",
+        "data-active": active === id,
+        "aria-pressed": active === id,
+        title: name + (items ? " · 右键重命名或删除" : ""),
+        "data-drop-folder": hover === id && dragging.current.length > 0,
+        onClick: () => {
+          finish();
+          choose(id);
+        },
+        onContextMenu: (e) => {
+          if (items) {
+            e.preventDefault();
+            e.stopPropagation();
+            begin({ id, name });
+          }
+        },
+        onDragOver: (e) => {
+          if (accepts(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            setHover(id);
+          }
+        },
+        onDragLeave: () => setHover(null),
+        onDrop: (e) => {
+          if (!accepts(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const ids = dragging.current;
+          if (id !== active && save((old) => movePlots(old, ids, id))) choose(active);
+          setHover(null);
+          endDrag();
+        }
+      }, name);
+    }),
+    editing ? h(
+      "form",
+      { className: "ib-plot-folder-edit", onSubmit: submit },
+      h("input", { className: "ib-lit-folder-input", autoFocus: true, maxLength: 80, placeholder: "文件夹名称", value: editing.name, onChange: (e) => edit({ ...editing, name: e.target.value }), onKeyDown: (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          finish();
+        }
+      } }),
+      h("button", { type: "submit", className: "ib-lit-folder" }, "确定"),
+      button4("取消", finish),
+      editing.id ? button4("删除文件夹", remove) : null,
+      error62 ? h("span", { role: "alert" }, error62) : null
+    ) : button4("＋", () => begin(), false, false, { "aria-label": "新建文件夹", title: "新建文件夹" })
+  );
+}
+function PlotGallery({ projectId, list, picked, setPicked, run, modify, progressFor, onMenu, onPreview, onRedraw }) {
+  const [size, setSize2] = (0, import_react18.useState)(() => {
     try {
       return thumbnailSize(localStorage.getItem(gallerySizeKey));
     } catch {
       return 240;
     }
   });
-  const root = (0, import_react18.useRef)(null), grid = (0, import_react18.useRef)(null), activeTile = (0, import_react18.useRef)(null);
-  const [columns, setColumns] = (0, import_react18.useState)(0);
-  const row = list.find((item) => item.id === selected);
+  const root = (0, import_react18.useRef)(null), activeTile = (0, import_react18.useRef)(null), dragging = (0, import_react18.useRef)([]);
+  const key2 = "ibm-plot-folders:" + projectId;
+  const [folders, setFolders] = (0, import_react18.useState)(() => {
+    try {
+      return readFolders(key2);
+    } catch {
+      return [];
+    }
+  }), [active, setActive] = (0, import_react18.useState)("all"), [warning, warn] = (0, import_react18.useState)("");
+  const choose = (id) => {
+    setActive(id);
+    setPicked([]);
+  };
+  const save = (change) => {
+    try {
+      const next = change(readFolders(key2));
+      localStorage.setItem(key2, JSON.stringify(next));
+      setFolders(next);
+      warn("");
+      return true;
+    } catch {
+      warn("无法保存绘图文件夹，请检查本地存储。");
+      return false;
+    }
+  };
+  const membership = /* @__PURE__ */ new Map();
+  for (const folder of folders) for (const id of folder.items) membership.set(id, folder.id);
+  const visible = list.filter((item) => active === "all" || (membership.get(item.id) || "unfiled") === active);
+  const available = new Set(visible.map((item) => item.id));
+  const selection = picked.filter((id) => available.has(id));
+  (0, import_react18.useEffect)(() => {
+    if (selection.length !== picked.length) setPicked(selection);
+  }, [picked, visible]);
+  const selected = selection.at(-1), row = visible.find((item) => item.id === selected);
+  const endDrag = () => {
+    dragging.current = [];
+  };
   (0, import_react18.useEffect)(() => {
     try {
       localStorage.setItem(gallerySizeKey, String(size));
@@ -24078,22 +24227,12 @@ function PlotGallery({ projectId, list, run, modify, progressFor, onMenu, onPrev
     return () => node2.removeEventListener("wheel", wheel);
   }, []);
   (0, import_react18.useLayoutEffect)(() => {
-    const node2 = grid.current;
-    const measure = () => {
-      if (node2.clientWidth) setColumns(Math.max(1, Math.floor((node2.clientWidth + 16) / (size + 16))));
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(node2);
-    measure();
-    return () => observer.disconnect();
-  }, [size]);
-  (0, import_react18.useLayoutEffect)(() => {
     if (!activeTile.current?.offsetWidth) return;
     activeTile.current.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected, size]);
   const close = () => {
     const tile = activeTile.current;
-    setSelected(null);
+    setPicked([]);
     requestAnimationFrame(() => tile?.focus());
   };
   return h(
@@ -24107,19 +24246,28 @@ function PlotGallery({ projectId, list, run, modify, progressFor, onMenu, onPrev
     h(
       "div",
       { className: "ib-plot-library" },
-      h("div", { className: "ib-plot-viewbar", title: "Ctrl + 滚轮调整缩略图大小" }, list.length + " 项", columns ? " · 每行 " + columns + " 项" : ""),
-      h("div", { className: "ib-plot-grid", ref: grid }, ...list.map((item) => {
-        const title = item.topic || item.title || "未命名绘图", src = thumbnail(item, projectId), chosen = item.id === selected;
+      h(PlotFolders, { folders, save, active, choose, dragging, endDrag }),
+      warning ? h("p", { role: "alert" }, warning) : null,
+      !visible.length ? h("p", { className: "ib-muted" }, "此文件夹为空，可从“全部”拖入绘图。") : null,
+      h("div", { className: "ib-plot-grid" }, ...visible.map((item) => {
+        const title = item.topic || item.title || "未命名绘图", src = thumbnail(item, projectId), chosen = selection.includes(item.id);
         return h(
           "button",
           {
             key: item.id,
             type: "button",
-            ref: chosen ? activeTile : null,
+            ref: item.id === selected ? activeTile : null,
             className: "ib-plot-tile",
             title,
             "aria-pressed": chosen,
-            onClick: () => chosen ? close() : setSelected(item.id),
+            draggable: true,
+            onDragStart: (e) => {
+              dragging.current = chosen ? selection : [item.id];
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData(plotDragType, projectId);
+            },
+            onDragEnd: endDrag,
+            onClick: (e) => setPicked(selectPlot(selection, item.id, e.ctrlKey || e.metaKey)),
             onContextMenu: (e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -24131,14 +24279,16 @@ function PlotGallery({ projectId, list, run, modify, progressFor, onMenu, onPrev
         );
       }))
     ),
-    row ? h(PlotDetails, { key: row.id, row, projectId, run, modify, progress: progressFor(row), onPreview, onRedraw, close }) : null
+    row ? h(PlotDetails, { key: row.id, row, projectId, run, modify, progress: progressFor(row), onPreview, onRedraw, close }) : h("aside", { className: "ib-plot-detail ib-plot-placeholder" }, h("b", null, "绘图详情"), h("p", null, "选择绘图查看详情"), h("small", null, "按住 Ctrl 多选绘图进行排版"))
   );
 }
 function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedraw, close }) {
   const [starting, setStarting] = (0, import_react18.useState)(false), pane = (0, import_react18.useRef)(null);
   (0, import_react18.useLayoutEffect)(() => {
-    pane.current.focus({ preventScroll: true });
-    pane.current.scrollIntoView({ block: "nearest" });
+    if (getComputedStyle(pane.current).position === "sticky") {
+      pane.current.focus({ preventScroll: true });
+      pane.current.scrollIntoView({ block: "nearest" });
+    }
   }, []);
   const w = row.workflow, spec = w?.renderedSpec || w?.spec, src = thumbnail(row, projectId), title = row.topic || row.title || "未命名绘图";
   const processing = workflowBusy(w) || starting, ready = !!(w?.draft || w?.saved), saved = !!w?.saved;
@@ -24731,11 +24881,22 @@ var plottingCss = `
 .ib-plot-plan-note{margin:10px 22px 0;padding:8px 12px;border-radius:7px;background:var(--ib-panel2);color:var(--ib-text);font-size:13px}
 @media(max-width:700px){.ib-plot-selection-grid{grid-template-columns:1fr}}
 
-.ib-plot-browser{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:clamp(18px,2.3cqw,40px);align-items:start;color:var(--ib-text)}
-.ib-plot-browser[data-detail=true]{grid-template-columns:minmax(0,1fr) clamp(310px,29%,440px)}
+.ib-plot-browser{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) clamp(310px,29%,440px);gap:clamp(18px,2.3cqw,40px);align-items:start;color:var(--ib-text)}
+
 .ib-plot-library{min-width:0}
 .ib-plot-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.ib-plot-viewbar{margin:0 2px 16px;color:var(--ib-muted);font-size:13px}
+.ib-plot-folders,.ib-plot-folder-edit{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ib-plot-folders{position:sticky;top:0;z-index:2;background:var(--ib-bg,#fff);padding:6px 0;margin-bottom:10px}
+.ib-plot-folders .ib-lit-folder{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-plot-folders .ib-lit-folder[data-active=true]{background:var(--ib-accent-soft,#edf3ff);color:var(--ib-accent)}
+.ib-plot-folders .ib-lit-folder[data-drop-folder=true]{outline:2px dashed var(--ib-accent);outline-offset:1px}
+.ib-plot-folders .ib-btn{min-height:32px;padding:4px 10px}
+.ib-plot-folder-edit [role=alert]{color:var(--ib-danger,#b44)}
+.ib-plot-placeholder{min-height:300px;color:var(--ib-muted)}
+.ib-plot-placeholder b{font-size:20px;color:var(--ib-text)}
+.ib-plot-placeholder p{margin:70px 0 8px;text-align:center}
+.ib-plot-placeholder small{display:block;text-align:center}
+.ib-plot-main-actions [data-plot-guide=panel-layout]:disabled{opacity:.45;cursor:not-allowed}
 .ib-plot-detail-head .ib-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;font:400 20px/1 system-ui;color:var(--ib-muted)}
 .ib-plot-detail-head .ib-btn:hover{background:var(--ib-panel2,#eef1f6);color:var(--ib-text)}
 .ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}
@@ -24750,7 +24911,8 @@ var plottingCss = `
 .ib-plot-tile:focus-visible,.ib-plot-detail-picture:focus-visible{outline:2px solid var(--ib-accent,#356ae6);outline-offset:2px}
 .ib-plot-detail{position:sticky;top:4px;min-width:0;border-left:1px solid var(--ib-hair,var(--ib-line));padding-left:clamp(16px,1.9cqw,30px);max-height:max(380px,calc(100dvh - 220px));overflow:auto;scrollbar-width:thin;outline:none}
 .ib-plot-detail-head h2{font:600 26px/1.25 var(--ib-serif,Georgia,serif);margin:0}
-.ib-plot-detail-picture{width:100%;height:clamp(148px,24vh,288px);padding:0;margin:18px 0 0;cursor:zoom-in}
+.ib-plot-detail-picture{width:100%;display:block;max-height:42vh;padding:0;margin:18px 0 0;cursor:zoom-in}
+.ib-plot-detail-picture img{height:auto;max-height:42vh;padding:0}
 .ib-plot-detail-picture:enabled:hover{border-color:var(--ib-accent,#356ae6)}
 .ib-plot-detail h3{font:600 21px/1.4 var(--ib-serif,Georgia,serif);overflow-wrap:anywhere;margin:18px 0 12px}
 .ib-plot-detail dl{display:grid;gap:9px;margin:0;font-size:14px}
@@ -24761,10 +24923,10 @@ var plottingCss = `
 .ib-plot-detail-actions{margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .ib-plot-detail .ib-plot-detail-actions .ib-btn{box-sizing:border-box;width:100%;min-height:52px;display:flex;align-items:center;justify-content:center;white-space:normal;padding:12px 16px;font-size:16px}
 @container ib-plot-panel (max-width:740px){
- .ib-plot-browser[data-detail=true]{grid-template-columns:minmax(0,1fr)}
- .ib-plot-browser[data-detail=true] .ib-plot-library{display:none}
+ .ib-plot-browser{grid-template-columns:minmax(0,1fr)}
+ .ib-plot-browser .ib-plot-placeholder{display:none}
  .ib-plot-detail{position:static;max-height:none;border:0;padding:0}
- .ib-plot-detail-picture{height:clamp(170px,36vh,340px)}
+
 }
 `;
 

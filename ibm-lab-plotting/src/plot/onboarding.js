@@ -12,7 +12,7 @@ export const PLOT_GUIDE_STAGES = Object.freeze({
 		badge: "新手指引 · 科研绘图",
 		steps: Object.freeze([
 			step("panel-new", '[data-plot-guide="panel-new"]', "从数据或图片开始", "导入 CSV/Excel 生成 Origin 图，或直接拖入 PNG/JPEG/TIFF 等图片进入裁剪编辑。每个文件会生成独立条目，原文件保留。", "bottom", '[data-plot-guide="panel-empty"]'),
-			step("panel-layout", '[data-plot-guide="panel-layout"]', "组合多面板图", "多面板排版可以把已有 Origin 图、导入图片和组合版面放进同一页，统一设置分辨率、参考线和标注。", "bottom"),
+			step("panel-layout", '[data-plot-guide="panel-layout"]', "组合多面板图", "按住 Ctrl 选中至少两张图后，点击多面板排版，可以把已有 Origin 图、导入图片和组合版面放进同一页，统一设置分辨率、参考线和标注。", "bottom"),
 			step("panel-origin", '[data-plot-guide="panel-origin"]', "Origin 连接与诊断", "绘图最终由本机 Origin 渲染。点击可查看 Origin、Python 与 MCP 桥接诊断；发现异常时会自动弹窗提示修复建议，正常时不打扰操作。", "bottom"),
 		]),
 	}),

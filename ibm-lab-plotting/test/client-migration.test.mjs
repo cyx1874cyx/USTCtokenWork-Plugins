@@ -319,3 +319,26 @@ test("绘图库隐藏缩放控件并保留滚轮缩放，详情操作单列加�
 	assert.match(css, /\.ib-plot-detail-actions\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
 	assert.match(css, /\.ib-plot-detail-actions \.ib-btn\{[^}]*min-height:52px/);
 });
+
+test("绘图多选保留顺序，仅允许至少两张可用图进入排版", async () => {
+	const { selectPlot, plotLayoutSelection } = await import("../client/src/components-plotting.js");
+	const rows = [{id:"a",image:{}},{id:"b",workflow:{draft:{preview:{}}}},{id:"c"}];
+	const one = selectPlot([], "b", false);
+	assert.deepEqual(plotLayoutSelection(rows, one), []);
+	const two = selectPlot(one, "a", true);
+	assert.deepEqual(plotLayoutSelection(rows, two), ["b","a"]);
+	assert.deepEqual(selectPlot(two,"a",true),one);
+	assert.deepEqual(selectPlot(two,"a",false),["a"]);
+	assert.deepEqual(plotLayoutSelection(rows, ["a","c"]), []);
+	assert.deepEqual(plotLayoutSelection(rows, ["b","missing"]), []);
+});
+
+test("批量拖入文件夹不重复归类，拖入未分类移出文件夹", async () => {
+	const { movePlots } = await import("../client/src/components-plotting.js");
+	const folders = [{id:"one",items:["a","c"]},{id:"two",items:["b"]}];
+	const moved = movePlots(folders,["a","b"],"two");
+	assert.deepEqual(moved.map(f=>f.items),[["c"],["a","b"]]);
+	assert.deepEqual(movePlots(moved,["a"],"unfiled")[1].items,["b"]);
+	assert.equal(movePlots(folders,["a"],"missing"),folders);
+	assert.deepEqual(folders[0].items,["a","c"]);
+});

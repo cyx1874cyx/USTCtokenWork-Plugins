@@ -46,11 +46,22 @@ export const plottingCss=`
 .ib-plot-plan-note{margin:10px 22px 0;padding:8px 12px;border-radius:7px;background:var(--ib-panel2);color:var(--ib-text);font-size:13px}
 @media(max-width:700px){.ib-plot-selection-grid{grid-template-columns:1fr}}
 
-.ib-plot-browser{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:clamp(18px,2.3cqw,40px);align-items:start;color:var(--ib-text)}
-.ib-plot-browser[data-detail=true]{grid-template-columns:minmax(0,1fr) clamp(310px,29%,440px)}
+.ib-plot-browser{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) clamp(310px,29%,440px);gap:clamp(18px,2.3cqw,40px);align-items:start;color:var(--ib-text)}
+
 .ib-plot-library{min-width:0}
 .ib-plot-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.ib-plot-viewbar{margin:0 2px 16px;color:var(--ib-muted);font-size:13px}
+.ib-plot-folders,.ib-plot-folder-edit{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ib-plot-folders{position:sticky;top:0;z-index:2;background:var(--ib-bg,#fff);padding:6px 0;margin-bottom:10px}
+.ib-plot-folders .ib-lit-folder{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-plot-folders .ib-lit-folder[data-active=true]{background:var(--ib-accent-soft,#edf3ff);color:var(--ib-accent)}
+.ib-plot-folders .ib-lit-folder[data-drop-folder=true]{outline:2px dashed var(--ib-accent);outline-offset:1px}
+.ib-plot-folders .ib-btn{min-height:32px;padding:4px 10px}
+.ib-plot-folder-edit [role=alert]{color:var(--ib-danger,#b44)}
+.ib-plot-placeholder{min-height:300px;color:var(--ib-muted)}
+.ib-plot-placeholder b{font-size:20px;color:var(--ib-text)}
+.ib-plot-placeholder p{margin:70px 0 8px;text-align:center}
+.ib-plot-placeholder small{display:block;text-align:center}
+.ib-plot-main-actions [data-plot-guide=panel-layout]:disabled{opacity:.45;cursor:not-allowed}
 .ib-plot-detail-head .ib-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;font:400 20px/1 system-ui;color:var(--ib-muted)}
 .ib-plot-detail-head .ib-btn:hover{background:var(--ib-panel2,#eef1f6);color:var(--ib-text)}
 .ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}
@@ -65,7 +76,8 @@ export const plottingCss=`
 .ib-plot-tile:focus-visible,.ib-plot-detail-picture:focus-visible{outline:2px solid var(--ib-accent,#356ae6);outline-offset:2px}
 .ib-plot-detail{position:sticky;top:4px;min-width:0;border-left:1px solid var(--ib-hair,var(--ib-line));padding-left:clamp(16px,1.9cqw,30px);max-height:max(380px,calc(100dvh - 220px));overflow:auto;scrollbar-width:thin;outline:none}
 .ib-plot-detail-head h2{font:600 26px/1.25 var(--ib-serif,Georgia,serif);margin:0}
-.ib-plot-detail-picture{width:100%;height:clamp(148px,24vh,288px);padding:0;margin:18px 0 0;cursor:zoom-in}
+.ib-plot-detail-picture{width:100%;display:block;max-height:42vh;padding:0;margin:18px 0 0;cursor:zoom-in}
+.ib-plot-detail-picture img{height:auto;max-height:42vh;padding:0}
 .ib-plot-detail-picture:enabled:hover{border-color:var(--ib-accent,#356ae6)}
 .ib-plot-detail h3{font:600 21px/1.4 var(--ib-serif,Georgia,serif);overflow-wrap:anywhere;margin:18px 0 12px}
 .ib-plot-detail dl{display:grid;gap:9px;margin:0;font-size:14px}
@@ -76,9 +88,9 @@ export const plottingCss=`
 .ib-plot-detail-actions{margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .ib-plot-detail .ib-plot-detail-actions .ib-btn{box-sizing:border-box;width:100%;min-height:52px;display:flex;align-items:center;justify-content:center;white-space:normal;padding:12px 16px;font-size:16px}
 @container ib-plot-panel (max-width:740px){
- .ib-plot-browser[data-detail=true]{grid-template-columns:minmax(0,1fr)}
- .ib-plot-browser[data-detail=true] .ib-plot-library{display:none}
+ .ib-plot-browser{grid-template-columns:minmax(0,1fr)}
+ .ib-plot-browser .ib-plot-placeholder{display:none}
  .ib-plot-detail{position:static;max-height:none;border:0;padding:0}
- .ib-plot-detail-picture{height:clamp(170px,36vh,340px)}
+
 }
 `;
