@@ -49,12 +49,10 @@ export const plottingCss=`
 .ib-plot-browser{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:clamp(18px,2.3cqw,40px);align-items:start;color:var(--ib-text)}
 .ib-plot-browser[data-detail=true]{grid-template-columns:minmax(0,1fr) clamp(310px,29%,440px)}
 .ib-plot-library{min-width:0}
-.ib-plot-viewbar,.ib-plot-sizer,.ib-plot-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.ib-plot-viewbar{margin:0 2px 16px;color:var(--ib-muted);font-size:13px;flex-wrap:wrap}
-.ib-plot-sizer{gap:6px}
-.ib-plot-sizer input[type=range]{accent-color:var(--ib-accent,#356ae6);width:clamp(92px,12cqw,166px);padding:0;border:0;cursor:pointer;min-width:0}
-.ib-plot-sizer .ib-btn,.ib-plot-detail-head .ib-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;font:400 20px/1 system-ui;color:var(--ib-muted)}
-.ib-plot-sizer .ib-btn:enabled:hover,.ib-plot-detail-head .ib-btn:hover{background:var(--ib-panel2,#eef1f6);color:var(--ib-text)}
+.ib-plot-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ib-plot-viewbar{margin:0 2px 16px;color:var(--ib-muted);font-size:13px}
+.ib-plot-detail-head .ib-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;font:400 20px/1 system-ui;color:var(--ib-muted)}
+.ib-plot-detail-head .ib-btn:hover{background:var(--ib-panel2,#eef1f6);color:var(--ib-text)}
 .ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}
 .ib-plot-tile,.ib-plot-detail-picture{appearance:none;box-sizing:border-box;min-width:0;margin:0;color:inherit;font:inherit;cursor:pointer;border:1px solid transparent;border-radius:12px;background:transparent}
 .ib-plot-tile{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);padding:8px 8px 10px;text-align:center}
@@ -75,8 +73,8 @@ export const plottingCss=`
 .ib-plot-detail dt,.ib-plot-detail-status{color:var(--ib-muted)}
 .ib-plot-detail dd{margin:0;overflow-wrap:anywhere}
 .ib-plot-detail-status{line-height:1.6;font-size:13px;overflow-wrap:anywhere;margin:14px 0}
-.ib-plot-detail-actions{margin-top:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.ib-plot-detail-actions .ib-btn{min-height:44px;display:flex;align-items:center;justify-content:center;white-space:normal;padding:8px 4px;font-size:15px}
+.ib-plot-detail-actions{margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.ib-plot-detail .ib-plot-detail-actions .ib-btn{box-sizing:border-box;width:100%;min-height:52px;display:flex;align-items:center;justify-content:center;white-space:normal;padding:12px 16px;font-size:16px}
 @container ib-plot-panel (max-width:740px){
  .ib-plot-browser[data-detail=true]{grid-template-columns:minmax(0,1fr)}
  .ib-plot-browser[data-detail=true] .ib-plot-library{display:none}

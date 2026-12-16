@@ -300,11 +300,7 @@ function PlotGallery({projectId,list,run,modify,progressFor,onMenu,onPreview,onR
  };
  return h('div',{className:'ib-plot-browser',ref:root,'data-detail':!!row,style:{'--plot-tile-size':size+'px'},onKeyDown:e=>{if(e.key==='Escape'&&row&&!e.defaultPrevented){e.stopPropagation();close();}}},
   h('div',{className:'ib-plot-library'},
-   h('div',{className:'ib-plot-viewbar'},h('span',null,list.length+' 项',columns?' · 每行 '+columns+' 项':''),
-    h('div',{className:'ib-plot-sizer',title:'Ctrl + 滚轮调整缩略图大小'},
-     button('−',()=>setSize(thumbnailSize(size-20)),size<=120,false,{'aria-label':'缩小缩略图'}),
-     h('input',{type:'range',min:120,max:480,step:20,value:size,onChange:e=>setSize(thumbnailSize(e.target.value)),'aria-label':'缩略图大小'}),
-     button('＋',()=>setSize(thumbnailSize(size+20)),size>=480,false,{'aria-label':'放大缩略图'}))),
+   h('div',{className:'ib-plot-viewbar',title:'Ctrl + 滚轮调整缩略图大小'},list.length+' 项',columns?' · 每行 '+columns+' 项':''),
    h('div',{className:'ib-plot-grid',ref:grid},...list.map(item=>{
     const title=item.topic||item.title||'未命名绘图',src=thumbnail(item,projectId),chosen=item.id===selected;
     return h('button',{key:item.id,type:'button',ref:chosen?activeTile:null,className:'ib-plot-tile',title,'aria-pressed':chosen,

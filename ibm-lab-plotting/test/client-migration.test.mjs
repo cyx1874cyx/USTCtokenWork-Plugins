@@ -310,3 +310,12 @@ test("缩略图缩放按步长限制范围，预览优先使用独立草稿", as
 	assert.equal(unsavedPlot({ saved, draft: { origin: { path: "new.opju" } } }), true);
 	assert.match(source("client/src/plotting.css.js"), /repeat\(auto-fill,/);
 });
+
+test("绘图库隐藏缩放控件并保留滚轮缩放，详情操作单列加高", () => {
+	const client = source("client/src/components-plotting.js");
+	const css = source("client/src/plotting.css.js");
+	assert.doesNotMatch(client, /ib-plot-sizer|放大缩略图|缩小缩略图/);
+	assert.match(client, /addEventListener\('wheel',wheel/);
+	assert.match(css, /\.ib-plot-detail-actions\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
+	assert.match(css, /\.ib-plot-detail-actions \.ib-btn\{[^}]*min-height:52px/);
+});
