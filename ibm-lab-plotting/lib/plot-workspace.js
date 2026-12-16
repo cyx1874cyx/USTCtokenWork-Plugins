@@ -1,10 +1,10 @@
 import {readableDraft,repairDraft} from '../src/plot/readable.js';
 import {readPlotReference} from './plot-reference.js';
 import {figureBrief,designCandidate} from './figure-design.js';
-import {spawn} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {mkdir,readFile,realpath,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,realpath,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,dirname,extname,isAbsolute,join,relative} from 'node:path';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
@@ -20,6 +20,43 @@ import {normalizePlotProgress,progressFromWorkflow} from '../src/plot/progress.j
 import {buildArtifactIndex} from '../src/plot/artifacts.js';
 import {createPlotRuntimeProgress} from './plot-runtime-progress.js';
 import {probeOriginInstallation,startOriginDiagnostics} from './origin-diagnostics.js';
+
+const dataExtensions=['.csv','.tsv','.txt','.xlsx','.xls'];
+export async function plotExecutable(application){
+ if(process.platform!=='win32')throw Error('请使用 Windows 桌面客户端打开绘图文件');
+ if(application==='Origin'){
+  const {executable}=await probeOriginInstallation({resolveFileVersion:false});
+  if(executable&&isAbsolute(executable)&&/^origin(?:64|_32)?\.exe$/i.test(basename(executable))&&existsSync(executable))return executable;
+ }else if(application==='Excel'){
+  const reg=join(process.env.SystemRoot||'C:\\Windows','System32','reg.exe');
+  const output=await new Promise(resolve=>execFile(reg,['query','HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\excel.exe','/ve'],{windowsHide:true,timeout:3000},(error,stdout)=>resolve(error?'':stdout)));
+  const path=output.match(/REG_SZ\s+"?([^"\r\n]+?\.exe)"?\s*$/im)?.[1];
+  if(path&&isAbsolute(path)&&basename(path).toLowerCase()==='excel.exe'&&existsSync(path))return path;
+  for(const root of [process.env.ProgramW6432,process.env.ProgramFiles,process.env['ProgramFiles(x86)']].filter(Boolean)){
+   for(const sub of ['root/Office16','Office16','Office15','Office14']){
+    const file=join(root,'Microsoft Office',sub,'EXCEL.EXE');
+    if(existsSync(file))return file;
+   }
+  }
+ }
+ throw Error('找不到 '+application+'，请确认已安装');
+}
+
+export async function openPlotCopy(application,file,resolve=plotExecutable,launch=spawn){
+ const ext=extname(file.fileName).toLowerCase();
+ if(!(application==='Excel'?dataExtensions:['.opj','.opju']).includes(ext))throw Error('绘图文件格式与应用不匹配');
+ const executable=await resolve(application);
+ const dir=await mkdtemp(join(tmpdir(),'ibm-plot-'));
+ const stem=basename(file.fileName,extname(file.fileName)).replace(/[^a-zA-Z0-9_\-\u4e00-\u9fff]/g,'_').slice(0,60);
+ const path=join(dir,'plot-'+stem+'-'+basename(dir).slice(-6)+ext);
+ await writeFile(path,file.buffer,{flag:'wx'});
+ await new Promise((ok,fail)=>{
+  const child=launch(executable,[path],{shell:false,detached:true,stdio:'ignore',cwd:dir});
+  child.once('error',fail);
+  child.once('spawn',()=>{child.unref();ok();});
+ });
+ return {application};
+}
 
 const busy=new Set(['analyzing','recommending','generating','saving']);
 const arrangeRunning=workflow=>workflow?.autoStyle?.status==='running';
@@ -184,15 +221,29 @@ export const plotWorkspaceMethods={
   if(!rel||rel.startsWith('..')||isAbsolute(rel))throw Error('文件必须位于当前课题目录');
   return actual;
  },
- async plotUpload({projectId,name,base64,inspectOnly=true}){
+ async plotOpen({projectId,id,application}){
+  const {workflow:w}=await this.plotEntry(projectId,id);
+  if(!['Excel','Origin'].includes(application))throw Error('不支持的绘图应用');
+  const slot=application==='Excel'?'raw':w.saved?'origin':w.draft?'draft-origin':'data-origin';
+  const file=await this.plotArtifactFile(id,projectId,slot);
+  return openPlotCopy(application,file);
+ },
+ async plotUpload({projectId,name,base64,inspectOnly=true,sourceId}){
+  let raw;
+  if(sourceId!==undefined){
+   await this.plotEntry(projectId,sourceId);
+   raw=await this.plotArtifactFile(sourceId,projectId,'raw');
+   if(!dataExtensions.includes(extname(raw.fileName).toLowerCase()))throw Error('请使用原始数据文件重绘');
+   name=raw.fileName;inspectOnly=true;
+  }
   this.ctx.ibmCore.requireProject(projectId);
   const fileName=basename(String(name||'').replaceAll('\\','/')).replace(/[\u0000-\u001f<>:"/\\|?*]/g,'_').replace(/[. ]+$/,'').slice(-160);
-  if(!['.csv','.tsv','.txt','.xlsx','.xls',...imageExtensions].includes(extname(fileName).toLowerCase()))throw Error('请选择 CSV、Excel 或支持的图片文件');
-  const buffer=decodeUploadBase64(base64);if(!buffer.length)throw Error('数据文件为空');
+  if(![...dataExtensions,...imageExtensions].includes(extname(fileName).toLowerCase()))throw Error('请选择 CSV、Excel 或支持的图片文件');
+  const buffer=raw?.buffer??decodeUploadBase64(base64);if(!buffer.length)throw Error('数据文件为空');
   if(imageExtensions.includes(extname(fileName).toLowerCase()))return this.plotImageUpload(projectId,fileName,buffer);
   const id='plot-'+randomUUID(),directory=await this.plotDirectory(projectId,id),rawDir=join(directory,'原始数据');await mkdir(rawDir);
   const path=join(rawDir,fileName);await writeFile(path,buffer,{flag:'wx'});
-  await this.create({id,projectId,topic:fileName.replace(/\.[^.]+$/,''),source:'plot-workspace'});
+  await this.create({id,projectId,topic:fileName.replace(/\.[^.]+$/,'')+(raw?' · 重绘':''),source:'plot-workspace'});
   await this.update(id,{workflow:{version:1,status:'failed',stage:'待识别数据',revision:0,headerRow:0,raw:{path,fileName,sha256:digest(buffer),byteLength:buffer.length}}});
   return this.plotRecommend({projectId,id,initial:true,inspectOnly});
  },

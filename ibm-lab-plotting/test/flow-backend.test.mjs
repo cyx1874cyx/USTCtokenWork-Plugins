@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const { plotWorkspaceMethods } = await import("../lib/plot-workspace.js");
+const { plotWorkspaceMethods, openPlotCopy } = await import("../lib/plot-workspace.js");
 const { plotWorkflowSchema } = await import("../src/plot/workspace.js");
 
 const column = (index, name, type) => ({
@@ -292,4 +292,68 @@ test('宽频数据初稿无需 AI 完善，参考线性轴优先，负值不能�
  assert.equal(retry.xAxis.step,200000);
  assert.equal(retry.legendX,.25);
  assert.equal(linear.xAxis.step,100000);
+});
+
+test("详情打开限定应用和文件类型，桌面程序仅接收校验文件的独立副本", async () => {
+	const { EventEmitter } = await import("node:events");
+	for (const [application, fileName] of [["Excel","实验 & 1.csv"],["Excel","实验.xlsx"],["Origin","figure.opju"]]) {
+		const buffer = Buffer.from("x,y");
+		let launched;
+		await openPlotCopy(application, { fileName, buffer }, async name => name, (exe,args,options) => {
+			launched = { exe,args,options };
+			const child = new EventEmitter();
+			child.unref = () => {};
+			queueMicrotask(() => child.emit("spawn"));
+			return child;
+		});
+		const { exe,args,options } = launched;
+		try {
+			assert.equal(exe, application);
+			assert.equal(args.length,1);
+			assert.equal(options.shell,false);
+			assert.equal(dirname(args[0]), options.cwd);
+			assert.deepEqual(await readFile(args[0]), buffer);
+		} finally {
+			await rm(options.cwd, { recursive:true, force:true });
+		}
+	}
+	await assert.rejects(openPlotCopy("Excel",{fileName:"bad.exe"}),/格式/);
+	await assert.rejects(openPlotCopy("Origin",{fileName:"data.csv"}),/格式/);
+});
+
+test("详情打开按课题和应用选择归档文件，优先已保存工程", async () => {
+	const host = { ...plotWorkspaceMethods, ctx:{ibmCore:{requireProject(){}}}, async get(){return { projectId:"p",workflow:{saved:{},draft:{}} };},
+		async plotArtifactFile(id,project,slot){throw Error("slot="+slot);} };
+	const open = (application, projectId="p") => host.plotOpen({id:"id",projectId,application});
+	await assert.rejects(open("Excel"),/slot=raw/);
+	await assert.rejects(open("Origin"),/slot=origin/);
+	await assert.rejects(open("Origin","other"),/不属于/);
+	await assert.rejects(open("cmd"),/不支持/);
+});
+
+test("AI 重绘从校验后的原件新建独立条目，重新进入数据预处理", async () => {
+	const workspace = await mkdtemp(join(tmpdir(),"plot-restart-"));
+	try {
+		const buffer = Buffer.from("x,y\n1,2\n");
+		const path = join(workspace,"test.csv");
+		await writeFile(path,buffer);
+		const original = {id:"old",projectId:"p",workflow:{raw:{path,fileName:"test.csv",byteLength:buffer.length,sha256:createHash("sha256").update(buffer).digest("hex")},saved:{},spec:{}}};
+		let created;
+		const host = { ...plotWorkspaceMethods, ctx:{ibmCore:{requireProject(){},async ensureProjectWorkspace(){return {path:workspace};}}},
+			async get(id){return id==="old"?original:created;},
+			async create(row){created=row;},async update(id,patch){assert.equal(id,created.id);Object.assign(created,patch);},
+			async plotRecommend(request){return request;} };
+		const request = {projectId:"p",sourceId:"old",inspectOnly:false,name:"wrong.csv",base64:"ignored"};
+		const result = await host.plotUpload(request);
+		assert.notEqual(result.id,original.id);
+		assert.deepEqual(result,{projectId:"p",id:created.id,initial:true,inspectOnly:true});
+		assert.notEqual(created.workflow.raw.path,path);
+		assert.deepEqual(await readFile(created.workflow.raw.path),buffer);
+		assert.equal(created.workflow.spec,undefined);
+		assert.equal(created.workflow.saved,undefined);
+		assert.deepEqual(original.workflow.saved,{});
+		await assert.rejects(host.plotUpload({...request,projectId:"other"}),/不属于/);
+		await writeFile(path,"changed");
+		await assert.rejects(host.plotUpload(request),/外部修改/);
+	} finally { await rm(workspace,{recursive:true,force:true}); }
 });

@@ -216,15 +216,19 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
  };
  const saveDraft=async row=>{const spec=row.workflow?.renderedSpec??row.workflow?.spec;if(!spec)throw Error('图稿尚未生成');await queue(row.id,spec,true);};
  const modify=row=>{if(row.workflow?.draft||row.workflow?.saved){setLayoutOnly(false);setEditId(row.id);return;}setLayoutOnly(false);setOpenId(row.id);};
+ const openFile=async(row,application)=>{
+  await call('plot_workspace_open',{request:{projectId,id:row.id,application}});
+  if(projectRef.current===projectId)setNotice('已请求 '+application+' 打开临时副本。要保留修改，请另存为。');
+ };
  const redraw=async row=>{
-  const w=row.workflow;
-  let local;
-  try{local=JSON.parse(localStorage.getItem('ibm-plot-local:'+projectId+':'+row.id)||'null');}catch{}
-  if(local?.revision===w.revision)throw Error('有尚未保存的手动修改，请先在微调中保存或放弃');
-  const result=await call('plot_workspace_compose',{request:{projectId,id:row.id,revision:w.revision,redraw:true}});
-  if(projectRef.current!==projectId)return;
-  setRows(old=>old.map(item=>item.id===row.id?result.record:item));
-  await refresh();
+  if(uploadLock.current)return;
+  uploadLock.current=true;setUploading(true);
+  try{
+   const {record}=await call('plot_workspace_upload',{request:{projectId,sourceId:row.id,inspectOnly:true}});
+   if(projectRef.current!==projectId)return;
+   setRows(old=>[record,...old.filter(item=>item.id!==record.id)]);
+   setLayoutOnly(false);setNewPlot(false);setOpenId(record.id);
+  }finally{uploadLock.current=false;setUploading(false);}
  };
  const list=[...rows,...legacy].sort((a,b)=>(b.layout?.savedAt||b.image?.savedAt||b.workflow?.savedAt||b.createdAt||'').localeCompare(a.layout?.savedAt||a.image?.savedAt||a.workflow?.savedAt||a.createdAt||''));
  const progressFor=row=>typeof progressAdapter==='function'?progressAdapter({row,projectId,call}):(row.workflow?.plotProgress??row.plotProgress??null);
@@ -251,7 +255,7 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
   error?h('div',{className:'ib-error',role:'alert'},error):null,notice?h('p',{className:'ib-plot-notice',role:'status'},notice):null,
   h('input',{ref:fileInput,type:'file',hidden:true,multiple:true,accept:'.csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif',onChange:e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(files.length)void upload(files);}}),
   loading?h('p',{className:'ib-muted'},'正在读取绘图条目…'):!list.length?h('button',{className:'ib-plot-empty','data-plot-guide':'panel-empty',onClick:()=>setNewPlot(true)},h(ChartGlyph,{kind:'line_symbol'}),h('b',null,'创建第一张科研图'),h('span',null,'拖入 CSV / Excel 或图片，也可点击选择文件')):
-   h(PlotGallery,{key:projectId,projectId,list,picked,setPicked,run,modify,progressFor,onMenu:setEntryMenu,onPreview:setPreviewId,onRedraw:redraw}),
+   h(PlotGallery,{key:projectId,projectId,list,picked,setPicked,run,modify,progressFor,onMenu:setEntryMenu,onPreview:setPreviewId,onRedraw:redraw,openFile}),
   entryMenu?h(ReadingContextMenu,{menu:entryMenu,label:'绘图条目操作',onClose:()=>setEntryMenu(null),onDelete:ids=>void remove(ids)}):null,
   drag?h('div',{className:'ib-plot-drop-hint'},'松开以导入文件并创建条目'):null,
   newPlot?createPortal(h('div',{className:'ib-plot-backdrop'},h('section',{className:'ib-plot-import',role:'dialog','aria-modal':true,'aria-label':'新建绘图'},h('header',null,h('h3',null,'新建绘图'),button('关闭',()=>setNewPlot(false),uploading)),h('ol',{className:'ib-plot-import-steps'},h('li',null,'1  导入数据或图片'),h('li',null,'2  数据选图 / 图片编辑'),h('li',null,'3  调整图片 · 保存与导出')),h('button',{className:'ib-plot-upload-zone',disabled:uploading,onClick:()=>fileInput.current?.click()},h(ChartGlyph,{kind:'line_symbol'}),h('strong',null,uploading?'正在导入文件…':'拖入数据文件，或点击选择'),h('span',null,'CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB')),error?h('p',{role:'alert',className:'ib-error'},error):null,h('p',{className:'ib-muted'},'数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。'))),document.body):null,
@@ -333,7 +337,7 @@ function PlotFolders({folders,save,active,choose,dragging,endDrag}){
    h('button',{type:'submit',className:'ib-lit-folder'},'确定'),button('取消',finish),editing.id?button('删除文件夹',remove):null,
    error?h('span',{role:'alert'},error):null):button('＋',()=>begin(),false,false,{'aria-label':'新建文件夹',title:'新建文件夹'}));
 }
-function PlotGallery({projectId,list,picked,setPicked,run,modify,progressFor,onMenu,onPreview,onRedraw}){
+function PlotGallery({projectId,list,picked,setPicked,run,modify,progressFor,onMenu,onPreview,onRedraw,openFile}){
  const [size,setSize]=useState(()=>{try{return thumbnailSize(localStorage.getItem(gallerySizeKey));}catch{return 240;}});
  const root=useRef(null),activeTile=useRef(null),dragging=useRef([]);
  const key='ibm-plot-folders:'+projectId;
@@ -388,17 +392,18 @@ function PlotGallery({projectId,list,picked,setPicked,run,modify,progressFor,onM
      h('span',{className:'ib-plot-sheet'},src?h('img',{src,alt:'',loading:'lazy',draggable:false}):h(ChartGlyph,{kind:item.workflow?.spec?.kind||'line_symbol'})),
      h('span',{className:'ib-plot-caption'},title));
    }))),
-  row?h(PlotDetails,{key:row.id,row,projectId,run,modify,progress:progressFor(row),onPreview,onRedraw,close}):
+  row?h(PlotDetails,{key:row.id,row,projectId,run,modify,progress:progressFor(row),onPreview,onRedraw,openFile,close}):
    h('aside',{className:'ib-plot-detail ib-plot-placeholder'},h('b',null,'绘图详情'),h('p',null,'选择绘图查看详情'),h('small',null,'按住 Ctrl 多选绘图进行排版')));
 }
 
-function PlotDetails({row,projectId,run,modify,progress,onPreview,onRedraw,close}){
+function PlotDetails({row,projectId,run,modify,progress,onPreview,onRedraw,openFile,close}){
  const [starting,setStarting]=useState(false),pane=useRef(null);
  useLayoutEffect(()=>{if(getComputedStyle(pane.current).position==='sticky'){pane.current.focus({preventScroll:true});pane.current.scrollIntoView({block:'nearest'});}},[]);
  const w=row.workflow,spec=w?.renderedSpec||w?.spec,src=thumbnail(row,projectId),title=row.topic||row.title||'未命名绘图';
  const processing=workflowBusy(w)||starting,ready=!!(w?.draft||w?.saved),saved=!!w?.saved;
  const legacyUrl=`/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
- const origin=()=>void run(()=>openOfficeArtifact(w?artifact(projectId,row,saved?'origin':w.draft?'draft-origin':'data-origin'):legacyUrl,'origin'));
+ const external=app=>void run(async()=>{setStarting(true);try{await openFile(row,app);}finally{setStarting(false);}});
+ const origin=()=>w?external('Origin'):void run(()=>openOfficeArtifact(legacyUrl,'origin'));
  const open=()=>row.image||row.layout?modify(row):ready?onPreview(row.id):w?modify(row):origin();
  const download=url=>void run(()=>downloadVerifiedBinary(url,{silentCancel:true}));
  const redraw=()=>void run(async()=>{setStarting(true);try{await onRedraw(row);}finally{setStarting(false);}});
@@ -422,10 +427,10 @@ function PlotDetails({row,projectId,run,modify,progress,onPreview,onRedraw,close
   ]:row.image?[
    button('原始图片',()=>download(imageArtifact(projectId,row,'raw'))),button('下载图片',()=>download(imageArtifact(projectId,row,'image-export'))),button('修改图片',()=>modify(row))
   ]:[
-   button('原始数据',()=>download(artifact(projectId,row,'raw')),!w?.raw),
-   button('Origin 工程',origin,w?!saved&&!w.draft&&!w.originData:!row.artifactPath&&!row.artifacts?.origin),
+   button('原始数据',()=>external('Excel'),!w?.raw||starting,false,{title:'用 Excel 打开原始数据副本'}),
+   button('Origin 工程',origin,starting||(w?!saved&&!w.draft&&!w.originData:!row.artifactPath&&!row.artifacts?.origin),false,{title:'用 Origin 打开工程副本'}),
    button(ready?'手动微调':'继续设置',()=>modify(row),!w||processing),
-   button('AI 重绘',redraw,!w?.draft||!w.profile||processing||!!w.pendingRefinement,true,{title:'按当前数据和图型生成草稿，确认保存后替换已存工程'})
+   button('AI 重绘',redraw,!w?.raw||processing,true,{title:'使用原始数据重新开始新建绘图流程，保留原条目'})
   ])));
 }
 
