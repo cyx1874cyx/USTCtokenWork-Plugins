@@ -1,11 +1,12 @@
 import { useCallback, useState } from "react";
 import { h, openReader, openExternalUrl } from "dsh-lab-agent/client-sdk";
 import { reviewErrorMessage, RUN_STATUS_LABELS } from "./review-api.js";
-import { citationNumberMap, chapterSources, journalCover, hasFulltext, formatWordCount } from "./review-workbench-display.js";
+import { citationNumberMap, globalNumberByPaperId, chapterSources, journalCover, hasFulltext, formatWordCount } from "./review-workbench-display.js";
 import { ChapterBody } from "./review-paper.js";
 import { ReviewReader } from "./review-reader.js";
 import { summarizeFulltextIntegration } from "./fulltext-integrate-model.js";
-import { MarkdownView } from "./markdown-view.js";
+import { ReviewLayout, ReviewDialog } from "./review-layout.js";
+import { reviewStep } from "./review-flow.js";
 
 
 import { MaterialBacklogDialog } from "./material-backlog.js";
@@ -13,7 +14,7 @@ import { CHAPTER_STAGES, buildChapterProgress } from "./chapter-progress.js";
 import { IntegrationExportDialog, SectionReviewCard } from "./fulltext-integrate.js";
 
 
-const TONES = { running: "run", waiting_material: "warn", failed: "danger", completed: "ok" };
+
 
 const ICON_PATHS = {
 	back: ["M19 12H5", "M12 19l-7-7 7-7"],
@@ -89,7 +90,7 @@ export function ReviewWorkbench({
 	const [modal, setModal] = useState(null);
 	const [busyPaper, setBusyPaper] = useState("");
 	const [retryBusy, setRetryBusy] = useState("");
-	const [sources, setSources] = useState([]);
+	const [showChapters, setShowChapters] = useState(false);
 	const chapters = snapshot.outline.sections;
 	const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
 	const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
@@ -98,13 +99,12 @@ export function ReviewWorkbench({
 		papers: snapshot.papers, download: snapshot.download, now: Date.now()
 	});
 	const papers = Object.fromEntries(snapshot.papers.map(row => [row.paperId, row]));
-	const cite = (id, numbers) => {
-		const map = citationNumberMap(submitted.get(id), bodies[id]);
-		const rows = chapterSources(map, null, papers).filter(row => numbers.includes(row.number));
-		if (!rows.length) return notify("该引用尚未关联文献");
-		setSources(rows);
-		setModal("sources");
-	};
+	const step = reviewStep({ review, written: chapterProgress.summary.submittedCount, chapters: chapters.length, integrated });
+	const status = step === "preview" ? "已完成" : review.runStatus === "running"
+		? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
+	const useIntegrated = !!integrated && !showChapters;
+	const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
+	const close = () => setModal(null);
 	const openOriginal = useCallback(async paper => {
 		const bundleId = paper.bundleId ?? paper.material?.bundleId;
 		setBusyPaper(paper.paperId);
@@ -132,37 +132,42 @@ export function ReviewWorkbench({
 	}, [api, notify, onRefresh, review, retryBusy]);
 
 	const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
-	return h("div", { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
-		h("div", { className: "ib-rw-topbar" },
-			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, h(Icon, { name: "back" }), "任务列表"),
-			h("h2", { className: "ib-rw-title", title: review.title }, review.title),
-			h("span", { className: "ib-rw-chip", "data-tone": TONES[review.runStatus] }, RUN_STATUS_LABELS[review.runStatus]),
-			button("缺失全文", () => setModal("backlog")),
-			button("统稿与导出", () => setModal("export")),
-			button("科研助手", onTalk, chatBusy)),
+	const actions = h("div", { className: "ib-flow-tools" },
 		taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
-		h("main", { className: "ib-flow-page" }, h("div", { className: "ib-flow-sheet" },
-			h("h2", null, "全文预览"),
-			!integrated && h(ChapterProgressPanel, { summary: chapterProgress.summary }),
-			h("p", { className: "ib-rw-hint" }, integrated ? "当前显示统稿。 " : "按大纲连续显示最新章节。 ", "选中文字，右键添加人工批注并返修。"),
-			integrated && h(ReviewReader, { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
-				h(MarkdownView, { text: integrated })),
-			h(integrated ? "details" : "div", null, integrated && h("summary", null, "分章原稿与修订记录"),
+		h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
+		!!integrated && button(showChapters ? "查看统稿" : "分章原稿", () => setShowChapters(!showChapters)),
+		button("撰写进度", () => setModal("progress")),
+		button("修订记录", () => setModal("history")),
+		h("div", { className: "ib-flow-group" },
+			button("文献来源", () => setModal("sources")),
+			button("缺失全文", () => setModal("backlog"))));
+	return h("div", { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
+		h(ReviewLayout, { step, status, title: review.title, documentKey: useIntegrated ? "全文预览" : "分章原稿", actions, onBack, onTalk, chatBusy },
+			useIntegrated ? h(ReviewReader, { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
+				h(ChapterBody, { body: integrated }))
+			: h("div", { className: "ib-flow-copy" }, h("h1", null, review.title),
 				sections.map(section => {
-					const row = chapterProgress.rows.find(item => item.id === section.id);
 					const id = section.id;
-					if (!row && !bodies[id]) return null;
-					return h("section", { key: id, className: "ib-flow-section" },
-						row && (!bodies[id] || row.retryable) && h("p", null, section.title, " · ", row.stage.label,
-							row.retryable && button("重试撰写", () => retryChapter(row), !!retryBusy)),
-						bodies[id] && h(ReviewReader, { review, send, notify, target: { kind: "全文", sectionId: id, title: section.title, revision: submitted.get(id)?.id } },
-							h("h2", null, section.title), h(ChapterBody, { body: bodies[id], onCiteClick: numbers => cite(id, numbers) })),
-						h("details", null, h("summary", null, "章节修订记录"),
-							h(SectionReviewCard, { review, chapter: section, revisions: snapshot.revisions, workPackage: row?.workPackage, api, notify, onRefresh })));
-				})))),
-		modal === "sources" && h("div", { className: "ib-rw-modal", role: "dialog", "aria-label": "文献来源" },
-			h("div", { className: "ib-rw-dialog" }, button("关闭", () => setModal(null)),
-				sources.map(({ number, paper }) => h(SourceCard, { key: number, number, paper, busy: busyPaper === paper.paperId, onOpenOriginal: () => openOriginal(paper) })))),
+					const row = chapterProgress.rows.find(item => item.id === id);
+					if (!bodies[id]) return row ? h("p", { key: id }, section.title, " · ", row.stage.label) : null;
+					return h(ReviewReader, { key: id, review, send, notify, target: { kind: "全文", sectionId: id, title: section.title, revision: submitted.get(id)?.id } },
+						h("h2", null, section.title), h(ChapterBody, { body: bodies[id] }));
+				}))),
+		modal === "progress" && h(ReviewDialog, { title: "撰写进度", close },
+			h(ChapterProgressPanel, { summary: chapterProgress.summary }),
+			chapterProgress.rows.map(row => h("p", { key: row.id }, row.title, " · ", row.stage.label,
+				row.retryable && button("重试撰写", () => retryChapter(row), !!retryBusy)))),
+		modal === "history" && h(ReviewDialog, { title: "修订记录", close },
+			sections.map(chapter => h("details", { key: chapter.id }, h("summary", null, chapter.title),
+				h(SectionReviewCard, { review, chapter, revisions: snapshot.revisions,
+					workPackage: chapterProgress.rows.find(row => row.id === chapter.id)?.workPackage, api, notify, onRefresh })))),
+		modal === "sources" && h(ReviewDialog, { title: "文献来源", close },
+			sections.map(section => {
+				const id = section.id;
+				const sources = chapterSources(citationNumberMap(submitted.get(id), bodies[id]), globalNumbers, papers);
+				return h("details", { key: id }, h("summary", null, section.title, ` · ${sources.length} 篇`),
+					sources.map(({ number, paper }) => h(SourceCard, { key: number, number, paper, busy: busyPaper === paper.paperId, onOpenOriginal: () => openOriginal(paper) })));
+			})),
 		modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, outlineVersion: snapshot?.outline?.outlineVersion ?? review?.outlineVersion ?? null, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
 		modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null);
 }

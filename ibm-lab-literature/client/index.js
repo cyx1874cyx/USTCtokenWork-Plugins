@@ -46575,19 +46575,67 @@ var reviewWorkbenchCss = `
 	.ib-rp-author-row{grid-template-columns:repeat(2,minmax(0,1fr)) auto}
 	.ib-rp-preview-scroll{padding:16px 16px 24px}
 }
-.ib-flow-page{min-height:0;flex:1;overflow:auto;border:1px solid var(--ib-line);border-radius:12px;background:var(--ib-panel);scrollbar-width:thin}
-.ib-flow-sheet{max-width:900px;margin:auto;padding:clamp(18px,3vw,42px);line-height:1.8}
-.ib-flow-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-.ib-flow-head h2{margin:0 auto 0 0;font-size:20px}
+
+/* 进度与操作独立滚动，正文从纸张顶部开始。 */
+.ib-review-root.ib-review-wb-root{min-height:380px;height:calc(100vh - 344px);margin-top:12px}
+.ib-flow-layout{display:grid;grid-template-columns:clamp(126px,12%,176px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.ib-flow-track,.ib-flow-actions,.ib-flow-page,.ib-flow-dialog-body{overflow:auto;scrollbar-width:thin;min-width:0}
+.ib-flow-track ol{list-style:none;padding:4px 0 0 3px;margin:0;display:flex;flex-direction:column;height:100%;max-height:560px;min-height:350px}
+.ib-flow-track li{position:relative;flex:1;display:grid;align-content:start;grid-template-columns:22px minmax(0,1fr);column-gap:9px;line-height:22px;color:var(--ib-muted)}
+.ib-flow-track li:last-child{flex:none;min-height:44px}
+.ib-flow-track li:not(:last-child)::before{content:"";position:absolute;left:10px;top:23px;bottom:1px;width:2px;background:var(--ib-hair)}
+.ib-flow-track li[data-phase=done]::before{background:var(--rw-teal)}
+.ib-flow-dot{display:grid;place-items:center;width:22px;height:22px;border:1px solid var(--ib-line);border-radius:50%;font-size:12px;font-weight:600}
+.ib-flow-track li[data-phase=done]{color:var(--ib-soft)}
+.ib-flow-track li[data-phase=done] .ib-flow-dot{background:var(--rw-teal-soft);border-color:var(--rw-teal-line);color:var(--rw-teal-ink)}
+.ib-flow-track li[data-phase=current]{color:var(--rw-teal-ink);font-weight:650}
+.ib-flow-track li[data-phase=current] .ib-flow-dot{background:var(--ib-fill,var(--rw-teal));border-color:transparent;color:var(--ib-fill-ink,#fff);box-shadow:0 0 0 3px var(--rw-teal-soft)}
+.ib-flow-track small{grid-column:2;font-size:12px;font-weight:400;line-height:1.45;color:var(--ib-soft);overflow-wrap:anywhere}
+.ib-flow-actions,.ib-flow-tools,.ib-flow-group{display:flex;flex-direction:column;gap:7px}
+.ib-flow-actions,.ib-flow-tools{gap:14px}
+.ib-flow-actions{padding:2px}
+.ib-flow-group{flex:none}
+.ib-flow-group:not(:first-child){padding-top:14px;border-top:1px solid var(--ib-hair)}
+.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{justify-content:center;width:100%;height:34px;padding:0 4px;font-size:13px;border-radius:7px}
+.ib-flow-actions .ib-rw-btn:not([data-primary]){background:transparent;border-color:transparent}
+.ib-flow-actions .ib-rw-btn:disabled{color:var(--ib-muted);border-color:var(--ib-hair);background:var(--ib-hover);opacity:.78}
+.ib-flow-actions .ib-rw-btn:hover:enabled:not([data-primary]),.ib-flow-actions .ib-rw-back:hover{color:var(--rw-teal-ink);background:var(--rw-teal-soft)}
+.ib-flow-actions .ib-rw-error{display:block;overflow-wrap:anywhere}
+.ib-flow-page{border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel)}
+.ib-flow-sheet{max-width:900px;margin:auto;padding:26px clamp(22px,3vw,44px) 50px;line-height:1.8}
+.ib-flow-dialog-body summary{cursor:pointer;color:var(--ib-soft);padding:7px 0}
 .ib-flow-section{padding:16px 0;border-top:1px solid var(--ib-hair);margin-top:12px}
-.ib-flow-sheet summary{cursor:pointer;color:var(--ib-soft);padding:5px 0}
 .ib-flow-copy,.ib-flow-copy *{user-select:text}
 .ib-flow-copy{font-size:16px;line-height:1.9;overflow-wrap:anywhere}
+.ib-flow-copy :is(h1,h2,h3,h4,h5,h6){line-height:1.55;margin:1.35em 0 .55em;font-weight:650}
+.ib-flow-copy h1{margin-top:0;font-size:1.42em}
+.ib-flow-copy h2{font-size:1.18em}
+.ib-flow-copy :is(h3,h4,h5,h6){font-size:1.04em}
+.ib-flow-copy .ib-paper-para{white-space:pre-line;color:inherit}
+.ib-flow-copy .ib-paper-list{margin:0;padding-left:1.35em}
+.ib-flow-copy .ib-paper-pre{white-space:pre-wrap}
+@container ib-literature (max-width:850px){
+	.ib-flow-layout{grid-template-columns:104px minmax(0,1fr) 100px;gap:8px}
+	.ib-flow-track li{column-gap:6px;font-size:13px}
+	.ib-flow-sheet{padding:18px 18px 36px}
+	.ib-flow-copy{font-size:15px}
+}
+@container ib-literature (max-width:620px){
+	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 90px;gap:4px}
+	.ib-flow-track ol{min-height:468px;padding-left:0}
+	.ib-flow-track li{display:flex;flex-direction:column;align-items:center;font-size:12px;line-height:18px}
+	.ib-flow-track li:not(:last-child)::before{top:42px;left:calc(50% - 1px)}
+	.ib-flow-track li[data-phase=current]::before{top:56px}
+	.ib-flow-track small{font-size:10px;text-align:center}
+	.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{font-size:12px;padding:0}
+	.ib-flow-sheet{padding:15px 12px 32px}
+	.ib-flow-copy{font-size:14px}
+}
 .ib-flow-quote{margin:0;max-height:24vh;overflow:auto;padding:10px 14px;border-left:3px solid var(--rw-teal);background:var(--rw-teal-soft);white-space:pre-wrap;overflow-wrap:anywhere}
 .ib-flow-form{display:grid;gap:16px}
 .ib-flow-form>div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
 .ib-flow-form label{display:grid;gap:5px;font-weight:500;min-width:0}
-.ib-flow-form>button{justify-self:end}
+
 `;
 
 // client/src/review/review-workbench.js
@@ -46616,7 +46664,7 @@ function joinParagraphLines(lines) {
     const prev = text[text.length - 1];
     const next = line[0];
     const cjk = (ch) => /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(ch ?? "");
-    text += cjk(prev) && cjk(next) ? "" : " ";
+    text += prev === "\n" || cjk(prev) && cjk(next) ? "" : " ";
     text += line;
   }
   return text;
@@ -46700,7 +46748,7 @@ function parsePaperBlocks(md) {
     }
     flushList();
     flushQuote();
-    paragraph.push(line.trim());
+    paragraph.push(line.trim() + (/  $/.test(line) ? "\n" : ""));
   }
   flushAll();
   return blocks;
@@ -46769,6 +46817,16 @@ function citationNumberMap(revision, body) {
   });
   return map;
 }
+function globalNumberByPaperId(revisions) {
+  const integrated = (revisions ?? []).filter((row) => row && row.sectionId == null && Array.isArray(row.bibliography)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.id).localeCompare(String(a.id)))[0];
+  const map = /* @__PURE__ */ new Map();
+  for (const entry of integrated?.bibliography ?? []) {
+    if (!entry?.paperId || !Number.isFinite(entry?.number)) continue;
+    map.set(entry.paperId, entry.number);
+    for (const alias of entry.aliasPaperIds ?? []) map.set(alias, entry.number);
+  }
+  return map;
+}
 function chapterSources(citeMap, globalNumbers, papersById) {
   const mdNumberOf = /* @__PURE__ */ new Map();
   for (const [md, paperId] of citeMap) mdNumberOf.set(paperId, md);
@@ -46823,6 +46881,11 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
     else if (token.startsWith("**") || token.startsWith("__")) nodes.push(h("strong", { key: key2 }, token.slice(2, -2)));
     else if (token[0] === "*" || token[0] === "_") nodes.push(h("em", { key: key2 }, token.slice(1, -1)));
     else if (CITE_PATTERN.test(token) && /^\[\d/.test(token)) {
+      if (!onCiteClick) {
+        nodes.push(token);
+        last = match2.index + token.length;
+        continue;
+      }
       const numbers = expandCitationNumbers(token.slice(1, -1));
       const active = numbers.some((value) => activeCites?.has(value));
       nodes.push(h("button", {
@@ -46839,7 +46902,8 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
       }, token));
     } else {
       const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-      if (link) nodes.push(h("a", {
+      if (link && !onCiteClick) nodes.push(link[1] === link[2] ? link[1] : `${link[1]}（${link[2]}）`);
+      else if (link) nodes.push(h("a", {
         key: key2,
         className: "ib-paper-link",
         href: link[2],
@@ -46857,6 +46921,7 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
 }
 function blockElement(entry, keyBase, onCiteClick, activeCites) {
   const { block, label } = entry;
+  if (!onCiteClick && block.type === "heading") return h("h" + block.level, null, renderInline(block.text, null, keyBase));
   const inline = (text, suffix) => renderInline(text, onCiteClick, `${keyBase}-${suffix}`, activeCites);
   if (block.type === "heading") {
     const tag = block.level <= 2 ? "h2" : block.level === 3 ? "h3" : "h4";
@@ -46932,6 +46997,24 @@ function formRequirements(data) {
     notes: text("notes")
   };
 }
+var REVIEW_STEPS = [
+  ["requirements", "填写需求"],
+  ["outline", "分节大纲"],
+  ["research", "文献检索"],
+  ["proposal", "综述申请书"],
+  ["materials", "补齐文献"],
+  ["writing", "全文撰写"],
+  ["preview", "全文预览"]
+];
+function reviewStep({ review, planning, sections, proposal, state: state4, remaining, written, chapters, integrated }) {
+  if (review.stage !== "proposal") {
+    return review.runStatus === "completed" && (chapters > 0 ? written === chapters : !!integrated) ? "preview" : "writing";
+  }
+  if (planning) return sections.length ? "outline" : "requirements";
+  if (state4 === "completed" && proposal) return remaining ? "materials" : "writing";
+  if (["researching", "supplementing", "supplement_pending"].includes(state4)) return "research";
+  return "proposal";
+}
 
 // client/src/review/review-reader.js
 function ReviewReader({ review, target, send, notify, children }) {
@@ -46965,7 +47048,7 @@ function ReviewReader({ review, target, send, notify, children }) {
   return h(
     "div",
     null,
-    h("article", { className: "ib-flow-copy", onContextMenu: select }, children),
+    h("article", { className: "ib-flow-copy", onContextMenu: select, "aria-description": "选中文字后右键添加人工批注并返修" }, children),
     menu && h(ReadingContextMenu2, {
       menu,
       label: "选中文本操作",
@@ -47011,9 +47094,8 @@ function ReviewReader({ review, target, send, notify, children }) {
     )
   );
 }
-function RequirementsForm({ review, api, onRefresh, send, children }) {
-  const [busy, setBusy] = (0, import_react16.useState)(false);
-  const [sent, setSent] = (0, import_react16.useState)(false);
+function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhase }) {
+  const busy = phase === "saving";
   const [error, setError] = (0, import_react16.useState)("");
   const req = withRequirementDefaults(review.requirements);
   const field = (name, label, value, options = {}) => h(
@@ -47030,29 +47112,25 @@ function RequirementsForm({ review, api, onRefresh, send, children }) {
   const submit = async (event) => {
     event.preventDefault();
     if (busy) return;
-    setBusy(true);
+    setPhase("saving");
     setError("");
     try {
       const patch = formRequirements(new FormData(event.currentTarget));
       const saved = await api.updateRequirements(review.id, patch, review.revision, "面板填写综述需求");
       if (review.title !== patch.topic) await api.rename(review.id, patch.topic, saved.revision);
       await send(planningPrompt(review.id));
-      setSent(true);
+      setPhase("sent");
     } catch (e) {
       setError(reviewErrorMessage(e));
+      setPhase("editing");
     } finally {
-      setBusy(false);
       await onRefresh();
     }
   };
-  if (sent) return h("div", { role: "status" }, "正在生成分节大纲，保存后将在这里显示。", h("button", {
-    type: "button",
-    className: "ib-rw-btn",
-    onClick: () => setSent(false)
-  }, "返回填写"));
+  if (phase === "sent") return h("p", { role: "status" }, "正在生成分节大纲，保存后将在这里显示。");
   return h(
     "form",
-    { onSubmit: submit, className: "ib-flow-form" },
+    { id: formId, onSubmit: submit, className: "ib-flow-form" },
     field("topic", "研究主题 *", req.topic === "我想新建一项文献综述，请先与我明确研究主题、目标和边界。" ? "" : req.topic, { required: true, placeholder: "想综述哪个问题？" }),
     field("purpose", "写作目的与目标读者", req.purpose),
     h(
@@ -47079,9 +47157,7 @@ function RequirementsForm({ review, api, onRefresh, send, children }) {
     ),
     field("targetJournal", "目标期刊", req.targetJournal, { maxLength: 200 }),
     h("label", null, "其他要求", h("textarea", { name: "notes", defaultValue: req.notes })),
-    children,
-    error && h("span", { role: "alert", className: "ib-rw-error" }, error),
-    h("button", { className: "ib-rw-btn", "data-primary": true, disabled: busy, type: "submit" }, busy ? "提交中…" : "生成分节大纲")
+    error && h("span", { role: "alert", className: "ib-rw-error" }, error)
   );
 }
 
@@ -47210,21 +47286,64 @@ function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted
   };
 }
 
-// client/src/review/markdown-view.js
-var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
-var MARKDOWN_LABELS = {
-  code: {
-    copyLabel: "复制",
-    copiedLabel: "复制成功",
-    toolbarLabels: { codeLabel: "代码块", wrapLabel: "自动换行", unwrapLabel: "取消自动换行" }
-  },
-  footnotes: "脚注"
-};
-function MarkdownView({ text, variant = "body", className = "ib-review-md" }) {
+// client/src/review/review-layout.js
+function ReviewLayout({ step, status, title, documentKey, actions, onBack, onTalk, chatBusy, children, editing = false }) {
+  const current = REVIEW_STEPS.findIndex(([key2]) => key2 === step);
   return h(
     "div",
-    { className },
-    h(import_dsh_client_ui_primitives.MarkdownText, { text, streaming: false, labels: MARKDOWN_LABELS, variant })
+    { className: "ib-flow-layout", "aria-label": title },
+    h(
+      "section",
+      { className: "ib-flow-track", "aria-label": "综述进度" },
+      h("ol", null, REVIEW_STEPS.map(([key2, label], index) => {
+        const done = index < current;
+        return h(
+          "li",
+          {
+            key: key2,
+            "aria-current": index === current ? "step" : void 0,
+            "data-phase": done ? "done" : index === current ? "current" : "next",
+            title: label
+          },
+          h("span", { className: "ib-flow-dot", "aria-hidden": true }, done ? "✓" : index + 1),
+          h("span", { className: "ib-flow-label" }, label),
+          index === current && status && h("small", { role: "status" }, status)
+        );
+      }))
+    ),
+    h(
+      "main",
+      { key: documentKey, className: "ib-flow-page", "aria-label": documentKey, "data-editing": editing || void 0 },
+      h("div", { className: "ib-flow-sheet" }, children)
+    ),
+    h(
+      "aside",
+      { className: "ib-flow-actions", "aria-label": "综述操作" },
+      actions,
+      h(
+        "div",
+        { className: "ib-flow-group" },
+        h("button", { type: "button", className: "ib-rw-btn", onClick: onTalk, disabled: chatBusy }, "科研助手"),
+        h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表")
+      )
+    )
+  );
+}
+function ReviewDialog({ title, close, children }) {
+  return h(
+    "div",
+    { className: "ib-rw-modal", role: "dialog", "aria-label": title, "aria-modal": true },
+    h(
+      "div",
+      { className: "ib-rw-dialog ib-rw-dialog-wide" },
+      h(
+        "div",
+        { className: "ib-rw-dialog-head" },
+        h("h3", null, title),
+        h("button", { type: "button", className: "ib-rw-btn", onClick: close }, "关闭")
+      ),
+      h("div", { className: "ib-flow-dialog-body" }, children)
+    )
   );
 }
 
@@ -47979,7 +48098,6 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
 }
 
 // client/src/review/review-workbench.js
-var TONES = { running: "run", waiting_material: "warn", failed: "danger", completed: "ok" };
 var ICON_PATHS = {
   back: ["M19 12H5", "M12 19l-7-7 7-7"],
   export: ["M12 3v12", "M8 7l4-4 4 4", "M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"],
@@ -48097,7 +48215,7 @@ function ReviewWorkbench({
   const [modal, setModal] = (0, import_react19.useState)(null);
   const [busyPaper, setBusyPaper] = (0, import_react19.useState)("");
   const [retryBusy, setRetryBusy] = (0, import_react19.useState)("");
-  const [sources, setSources] = (0, import_react19.useState)([]);
+  const [showChapters, setShowChapters] = (0, import_react19.useState)(false);
   const chapters = snapshot.outline.sections;
   const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
   const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
@@ -48111,13 +48229,11 @@ function ReviewWorkbench({
     now: Date.now()
   });
   const papers = Object.fromEntries(snapshot.papers.map((row) => [row.paperId, row]));
-  const cite = (id, numbers) => {
-    const map = citationNumberMap(submitted.get(id), bodies[id]);
-    const rows = chapterSources(map, null, papers).filter((row) => numbers.includes(row.number));
-    if (!rows.length) return notify("该引用尚未关联文献");
-    setSources(rows);
-    setModal("sources");
-  };
+  const step = reviewStep({ review, written: chapterProgress.summary.submittedCount, chapters: chapters.length, integrated });
+  const status = step === "preview" ? "已完成" : review.runStatus === "running" ? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
+  const useIntegrated = !!integrated && !showChapters;
+  const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
+  const close = () => setModal(null);
   const openOriginal = (0, import_react19.useCallback)(async (paper) => {
     const bundleId = paper.bundleId ?? paper.material?.bundleId;
     setBusyPaper(paper.paperId);
@@ -48154,75 +48270,92 @@ function ReviewWorkbench({
     }
   }, [api, notify, onRefresh, review, retryBusy]);
   const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
+  const actions = h(
+    "div",
+    { className: "ib-flow-tools" },
+    taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
+    h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
+    !!integrated && button(showChapters ? "查看统稿" : "分章原稿", () => setShowChapters(!showChapters)),
+    button("撰写进度", () => setModal("progress")),
+    button("修订记录", () => setModal("history")),
+    h(
+      "div",
+      { className: "ib-flow-group" },
+      button("文献来源", () => setModal("sources")),
+      button("缺失全文", () => setModal("backlog"))
+    )
+  );
   return h(
     "div",
     { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
     h(
-      "div",
-      { className: "ib-rw-topbar" },
-      h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, h(Icon, { name: "back" }), "任务列表"),
-      h("h2", { className: "ib-rw-title", title: review.title }, review.title),
-      h("span", { className: "ib-rw-chip", "data-tone": TONES[review.runStatus] }, RUN_STATUS_LABELS[review.runStatus]),
-      button("缺失全文", () => setModal("backlog")),
-      button("统稿与导出", () => setModal("export")),
-      button("科研助手", onTalk, chatBusy)
-    ),
-    taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
-    h("main", { className: "ib-flow-page" }, h(
-      "div",
-      { className: "ib-flow-sheet" },
-      h("h2", null, "全文预览"),
-      !integrated && h(ChapterProgressPanel, { summary: chapterProgress.summary }),
-      h("p", { className: "ib-rw-hint" }, integrated ? "当前显示统稿。 " : "按大纲连续显示最新章节。 ", "选中文字，右键添加人工批注并返修。"),
-      integrated && h(
+      ReviewLayout,
+      { step, status, title: review.title, documentKey: useIntegrated ? "全文预览" : "分章原稿", actions, onBack, onTalk, chatBusy },
+      useIntegrated ? h(
         ReviewReader,
         { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
-        h(MarkdownView, { text: integrated })
-      ),
-      h(
-        integrated ? "details" : "div",
-        null,
-        integrated && h("summary", null, "分章原稿与修订记录"),
+        h(ChapterBody, { body: integrated })
+      ) : h(
+        "div",
+        { className: "ib-flow-copy" },
+        h("h1", null, review.title),
         sections.map((section) => {
-          const row = chapterProgress.rows.find((item) => item.id === section.id);
           const id = section.id;
-          if (!row && !bodies[id]) return null;
+          const row = chapterProgress.rows.find((item) => item.id === id);
+          if (!bodies[id]) return row ? h("p", { key: id }, section.title, " · ", row.stage.label) : null;
           return h(
-            "section",
-            { key: id, className: "ib-flow-section" },
-            row && (!bodies[id] || row.retryable) && h(
-              "p",
-              null,
-              section.title,
-              " · ",
-              row.stage.label,
-              row.retryable && button("重试撰写", () => retryChapter(row), !!retryBusy)
-            ),
-            bodies[id] && h(
-              ReviewReader,
-              { review, send, notify, target: { kind: "全文", sectionId: id, title: section.title, revision: submitted.get(id)?.id } },
-              h("h2", null, section.title),
-              h(ChapterBody, { body: bodies[id], onCiteClick: (numbers) => cite(id, numbers) })
-            ),
-            h(
-              "details",
-              null,
-              h("summary", null, "章节修订记录"),
-              h(SectionReviewCard, { review, chapter: section, revisions: snapshot.revisions, workPackage: row?.workPackage, api, notify, onRefresh })
-            )
+            ReviewReader,
+            { key: id, review, send, notify, target: { kind: "全文", sectionId: id, title: section.title, revision: submitted.get(id)?.id } },
+            h("h2", null, section.title),
+            h(ChapterBody, { body: bodies[id] })
           );
         })
       )
-    )),
+    ),
+    modal === "progress" && h(
+      ReviewDialog,
+      { title: "撰写进度", close },
+      h(ChapterProgressPanel, { summary: chapterProgress.summary }),
+      chapterProgress.rows.map((row) => h(
+        "p",
+        { key: row.id },
+        row.title,
+        " · ",
+        row.stage.label,
+        row.retryable && button("重试撰写", () => retryChapter(row), !!retryBusy)
+      ))
+    ),
+    modal === "history" && h(
+      ReviewDialog,
+      { title: "修订记录", close },
+      sections.map((chapter) => h(
+        "details",
+        { key: chapter.id },
+        h("summary", null, chapter.title),
+        h(SectionReviewCard, {
+          review,
+          chapter,
+          revisions: snapshot.revisions,
+          workPackage: chapterProgress.rows.find((row) => row.id === chapter.id)?.workPackage,
+          api,
+          notify,
+          onRefresh
+        })
+      ))
+    ),
     modal === "sources" && h(
-      "div",
-      { className: "ib-rw-modal", role: "dialog", "aria-label": "文献来源" },
-      h(
-        "div",
-        { className: "ib-rw-dialog" },
-        button("关闭", () => setModal(null)),
-        sources.map(({ number, paper }) => h(SourceCard, { key: number, number, paper, busy: busyPaper === paper.paperId, onOpenOriginal: () => openOriginal(paper) }))
-      )
+      ReviewDialog,
+      { title: "文献来源", close },
+      sections.map((section) => {
+        const id = section.id;
+        const sources = chapterSources(citationNumberMap(submitted.get(id), bodies[id]), globalNumbers, papers);
+        return h(
+          "details",
+          { key: id },
+          h("summary", null, section.title, ` · ${sources.length} 篇`),
+          sources.map(({ number, paper }) => h(SourceCard, { key: number, number, paper, busy: busyPaper === paper.paperId, onOpenOriginal: () => openOriginal(paper) }))
+        );
+      })
     ),
     modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, outlineVersion: snapshot?.outline?.outlineVersion ?? review?.outlineVersion ?? null, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
     modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null
@@ -48435,6 +48568,24 @@ function outlineMarkdown(sections) {
   };
   walk(sections, 0);
   return lines.join("\n").trim();
+}
+
+// client/src/review/markdown-view.js
+var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
+var MARKDOWN_LABELS = {
+  code: {
+    copyLabel: "复制",
+    copiedLabel: "复制成功",
+    toolbarLabels: { codeLabel: "代码块", wrapLabel: "自动换行", unwrapLabel: "取消自动换行" }
+  },
+  footnotes: "脚注"
+};
+function MarkdownView({ text, variant = "body", className = "ib-review-md" }) {
+  return h(
+    "div",
+    { className },
+    h(import_dsh_client_ui_primitives.MarkdownText, { text, streaming: false, labels: MARKDOWN_LABELS, variant })
+  );
 }
 
 // client/src/review/papers-panel.js
@@ -49322,24 +49473,6 @@ function SkeletonCompareDialog({ review, sections, api, notify, onClose, onRefre
     )
   );
 }
-function SkeletonReferenceEntry({ review, sections, api, notify, onRefresh }) {
-  const [modal, setModal] = (0, import_react21.useState)(null);
-  const ref = review?.skeletonRef ?? null;
-  return h(
-    "div",
-    null,
-    h("div", { className: "ib-rp-outline-head", style: { marginTop: 4 } }, h(Icon2, { name: "list", size: 15 }), h("b", null, "骨架参考"), h("span", { className: "ib-rw-pane-sub" }, ref ? `v${ref.version}` : "未选择")),
-    h(
-      "div",
-      { style: { padding: "4px 10px 8px", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" } },
-      ref ? h("span", { style: { fontSize: 11.5, color: "var(--ib-text)", flex: "1 1 100%" }, title: ref.name }, `当前：${ref.name}`) : h("span", { style: { fontSize: 11, color: "var(--ib-muted, #8a8a84)", flex: "1 1 100%" } }, "可选：按一篇申请书/综述的章节组织方式规划大纲。"),
-      h("button", { type: "button", className: "ib-rw-mini-btn", onClick: () => setModal("picker") }, ref ? "更换" : "选择骨架"),
-      ref ? h("button", { type: "button", className: "ib-rw-mini-btn", onClick: () => setModal("compare") }, "对照大纲") : null
-    ),
-    modal === "picker" ? h(SkeletonPickerDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null,
-    modal === "compare" ? h(SkeletonCompareDialog, { review, sections, api, notify, onClose: () => setModal(null), onRefresh }) : null
-  );
-}
 function ResearchProgress({ sections, packages, reports, papers, run, busy }) {
   const byPackage = /* @__PURE__ */ new Map();
   for (const report of reports) if (!byPackage.has(report.workPackageId)) byPackage.set(report.workPackageId, report);
@@ -49380,6 +49513,8 @@ function ResearchProgress({ sections, packages, reports, papers, run, busy }) {
 function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, api, notify, onBack, onTalk, chatBusy, send, onRefresh, taskError }) {
   const [modal, setModal] = (0, import_react21.useState)(null);
   const [pending, setPending] = (0, import_react21.useState)(false);
+  const [phase, setPhase] = (0, import_react21.useState)("editing");
+  const formId = (0, import_react21.useId)();
   const proposal = proposalData?.proposal;
   const state4 = proposalData?.proposalState ?? review.proposalState;
   const packages = snapshot.outline.workPackages.filter((row) => !row.deleted);
@@ -49388,6 +49523,9 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
   const stage = proposal ? "申请书全文" : !planning ? "分节检索进度" : sections.length ? "分节大纲" : "综述需求";
   const ready = researchPlanReady(sections, packages);
   const remaining = snapshot.download.items.length;
+  const step = reviewStep({ review, planning, sections, state: state4, proposal, remaining });
+  const submitted = packages.filter((row) => reports.some((report) => report.workPackageId === row.id && report.status === "submitted")).length;
+  const status = planning ? sections.length ? ready ? "待确认" : "规划中" : phase === "sent" ? "生成大纲中" : "待填写" : step === "materials" ? `待下载 ${remaining} 篇` : step === "writing" ? "待开始" : review.proposalError ? "汇总失败" : review.runStatus === "paused" ? "已暂停" : review.runStatus === "failed" ? "检索失败" : state4 === "researching" ? `${submitted} / ${packages.length} 份报告` : PROPOSAL_STATE_LABELS[state4];
   const busy = pending || BUSY_STATES.has(state4) && !review.proposalError;
   const run = async (fn) => {
     if (pending) return;
@@ -49418,55 +49556,65 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     busy,
     run: (workPackageId) => run(() => api.retryStep(review.id, { workPackageId }))
   });
+  const actions = h(
+    "div",
+    { className: "ib-flow-tools" },
+    taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
+    review.proposalError && h("div", { className: "ib-rw-error" }, review.proposalError.message || "综合失败"),
+    planning && !sections.length && (phase === "sent" ? button("返回填写", () => setPhase("editing")) : h(
+      "button",
+      { type: "submit", form: formId, className: "ib-rw-btn", "data-primary": true, disabled: phase === "saving" },
+      phase === "saving" ? "提交中…" : "生成分节大纲"
+    )),
+    planning && !sections.length && phase !== "sent" && button(review.skeletonRef ? "更换骨架" : "选择骨架", () => setModal("skeleton")),
+    planning && sections.length > 0 && review.skeletonRef && button("对照骨架", () => setModal("compare")),
+    planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
+    planning && sections.length > 0 && !ready && button("补全计划", () => run(() => send(planningPrompt(review.id))), pending),
+    state4 === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
+    !planning && !proposal && review.runStatus === "paused" && state4 !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true),
+    proposal && h(
+      "div",
+      { className: "ib-flow-group" },
+      button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state4 !== "completed" || !!taskError, true),
+      button("上传文献", () => setModal("upload"), false, remaining > 0),
+      button(`待下载 ${remaining} 篇`, () => setModal("papers"))
+    ),
+    !planning && h(
+      "div",
+      { className: "ib-flow-group" },
+      button("分节检索进度", () => setModal("research")),
+      reports.some((row) => row.status === "submitted") && !packages.some((row) => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
+      proposal && button("编辑申请书", () => setModal("edit")),
+      proposal && button("校验申请书", () => setModal("validate")),
+      proposal && button("导出申请书", () => setModal("export"))
+    )
+  );
   return h(
     "div",
     { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
     h(
-      "div",
-      { className: "ib-rw-topbar" },
-      h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, h(Icon2, { name: "back" }), "任务列表"),
-      h("h2", { className: "ib-rw-title", title: review.title }, review.title),
-      button("科研助手", onTalk, chatBusy),
-      planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
-      proposal && button(`待下载文献 ${remaining} 篇`, () => setModal("papers")),
-      proposal && button("上传文献", () => setModal("upload")),
-      proposal && button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state4 !== "completed" || !!taskError, true)
-    ),
-    taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
-    review.proposalError && h("div", { className: "ib-rw-error" }, review.proposalError.message || "综合失败"),
-    state4 === "supplement_pending" && h(SupplementApprovalBanner, dialogs),
-    h("main", { key: stage, className: "ib-flow-page" }, h(
-      "div",
-      { className: "ib-flow-sheet" },
-      h(
+      ReviewLayout,
+      { step, status, title: review.title, documentKey: stage, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
+      planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
+      !planning && !proposal && h(
         "div",
-        { className: "ib-flow-head" },
-        h("h2", null, stage),
-        !planning && h(Chip, { tone: state4 === "completed" ? "ok" : "run" }, PROPOSAL_STATE_LABELS[state4] ?? state4),
-        !planning && reports.some((r) => r.status === "submitted") && !packages.some((row) => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
-        proposal && button("编辑", () => setModal("edit")),
-        proposal && button("校验", () => setModal("validate")),
-        proposal && button("导出申请书", () => setModal("export"))
-      ),
-      planning && !sections.length && h(
-        RequirementsForm,
-        { review, api, send, onRefresh },
-        h(SkeletonReferenceEntry, { review, sections, api, notify, onRefresh })
-      ),
-      planning && sections.length > 0 && !ready && h(
-        "div",
-        { className: "ib-rw-hint" },
-        "正在准备各节调研计划，全部就绪后即可开始。 ",
-        button("补全计划", () => run(() => send(planningPrompt(review.id))), pending)
-      ),
-      !planning && !proposal && progress,
-      !planning && !proposal && review.runStatus === "paused" && state4 !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending),
-      proposal && h("details", null, h("summary", null, "查看分节检索进度"), progress),
-      (proposal || planning && sections.length > 0) && h(
-        "p",
-        { className: "ib-rw-hint" },
-        proposal && remaining > 0 ? "全部文献上传并解析完成后可撰写全文。 " : "",
-        "选中文字，右键添加人工批注并返修。"
+        { className: "ib-flow-copy" },
+        h("h1", null, review.title),
+        sections.map((section) => {
+          const rows = packages.filter((row) => row.sectionIds?.includes(section.id));
+          return h(
+            "section",
+            { key: section.id },
+            h("h2", null, section.title),
+            !rows.length && h("p", null, "待规划"),
+            rows.map((row) => {
+              const report = reports.find((item) => item.workPackageId === row.id);
+              const label = report?.status === "submitted" ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status;
+              const count = report?.paperIds?.length ?? snapshot.papers.filter((p) => p.sectionIds?.includes(section.id)).length;
+              return h("p", { key: row.id }, `${row.title} · ${label} · ${count} 篇`);
+            })
+          );
+        })
       ),
       (planning && sections.length > 0 || proposal) && h(
         ReviewReader,
@@ -49476,9 +49624,14 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
           notify,
           target: proposal ? { kind: "申请书", id: proposal.id, revision: proposal.revision } : { kind: "分节大纲", version: snapshot.outline.outlineVersion }
         },
-        h(MarkdownView, { text: proposal ? proposalPreviewMarkdown(proposal, papers, sections) : outlineMarkdown(snapshot.outline.sections) })
+        !proposal && h("h1", null, review.title),
+        h(ChapterBody, { body: proposal ? proposalPreviewMarkdown(proposal, papers, sections) : outlineMarkdown(snapshot.outline.sections) })
       )
-    )),
+    ),
+    modal === "research" && h(ReviewDialog, { title: "分节检索进度", close: dialogs.onClose }, progress),
+    modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
+    modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),
+    modal === "supplement" && state4 === "supplement_pending" && h(ReviewDialog, { title: "处理补检", close: dialogs.onClose }, h(SupplementApprovalBanner, dialogs)),
     modal === "papers" && h(
       "div",
       { role: "dialog", className: "ib-rw-modal", "aria-label": "待下载文献" },
@@ -49497,7 +49650,7 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
 }
 
 // client/src/review/review-panel.js
-var TONES2 = { running: "run", waiting_material: "warn", failed: "danger", completed: "ok" };
+var TONES = { running: "run", waiting_material: "warn", failed: "danger", completed: "ok" };
 function readStored(key2) {
   try {
     return localStorage.getItem(key2) || "";
@@ -49750,7 +49903,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
           "div",
           { className: "ib-review-card-head" },
           h("b", { className: "ib-review-card-title" }, task.title),
-          h("span", { className: "ib-review-chip", "data-tone": TONES2[task.runStatus] ?? "muted" }, PHASE_LABELS[task.phase] ?? "需求澄清")
+          h("span", { className: "ib-review-chip", "data-tone": TONES[task.runStatus] ?? "muted" }, PHASE_LABELS[task.phase] ?? "需求澄清")
         ),
         h("div", { className: "ib-review-card-meta" }, STAGE_LABELS[task.stage] ?? "全文写作", " · ", RUN_STATUS_LABELS[task.runStatus], " · ", when(task.updatedAt)),
         h("div", { className: "ib-review-card-actions" }, h("button", { type: "button", className: "ib-review-btn", onClick: () => setActiveId(task.id) }, "查看进展"))
@@ -52414,7 +52567,10 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
             onHideChat?.();
             setActiveLitTab("search");
           } }, "检索记录 ", h("span", null, searchTaskCount)),
-          h("button", { type: "button", className: "ib-lit-tab", "data-active": litTab === "review" ? "true" : void 0, onClick: () => setActiveLitTab("review") }, "文献综述 ", h(ReviewTabCount, { projectId, call }))
+          h("button", { type: "button", className: "ib-lit-tab", "data-active": litTab === "review" ? "true" : void 0, onClick: () => {
+            onHideChat?.();
+            setActiveLitTab("review");
+          } }, "文献综述 ", h(ReviewTabCount, { projectId, call }))
         ),
         h("div", { hidden: litTab !== "search" }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onShowChat, onStartSearchChat, onOpenEntryConversation: (task) => openEntryConversation(null, { kind: "search", taskId: task.id }), onOpenReviewEntry: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }) })),
         litTab === "review" ? h(ReviewPanel, { projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenConversation, onOpenEntryConversation: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }), onOpenReadingFolder: (folderId) => {

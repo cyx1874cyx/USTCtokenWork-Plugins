@@ -24,7 +24,7 @@ function joinParagraphLines(lines) {
 		const prev = text[text.length - 1];
 		const next = line[0];
 		const cjk = ch => /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(ch ?? "");
-		text += (cjk(prev) && cjk(next)) ? "" : " ";
+		text += prev === "\n" || (cjk(prev) && cjk(next)) ? "" : " ";
 		text += line;
 	}
 	return text;
@@ -67,7 +67,7 @@ export function parsePaperBlocks(md) {
 			continue;
 		}
 		flushList(); flushQuote();
-		paragraph.push(line.trim());
+		paragraph.push(line.trim() + (/  $/.test(line) ? "\n" : ""));
 	}
 	flushAll();
 	return blocks;

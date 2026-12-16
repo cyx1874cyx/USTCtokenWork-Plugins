@@ -41,3 +41,18 @@ export function formRequirements(data) {
 		notes: text("notes")
 	};
 }
+
+export const REVIEW_STEPS = [
+	["requirements", "填写需求"], ["outline", "分节大纲"], ["research", "文献检索"],
+	["proposal", "综述申请书"], ["materials", "补齐文献"], ["writing", "全文撰写"], ["preview", "全文预览"]
+];
+
+export function reviewStep({ review, planning, sections, proposal, state, remaining, written, chapters, integrated }) {
+	if (review.stage !== "proposal") {
+		return review.runStatus === "completed" && (chapters > 0 ? written === chapters : !!integrated) ? "preview" : "writing";
+	}
+	if (planning) return sections.length ? "outline" : "requirements";
+	if (state === "completed" && proposal) return remaining ? "materials" : "writing";
+	if (["researching", "supplementing", "supplement_pending"].includes(state)) return "research";
+	return "proposal";
+}

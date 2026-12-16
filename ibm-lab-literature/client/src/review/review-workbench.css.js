@@ -351,17 +351,65 @@ export const reviewWorkbenchCss = `
 	.ib-rp-author-row{grid-template-columns:repeat(2,minmax(0,1fr)) auto}
 	.ib-rp-preview-scroll{padding:16px 16px 24px}
 }
-.ib-flow-page{min-height:0;flex:1;overflow:auto;border:1px solid var(--ib-line);border-radius:12px;background:var(--ib-panel);scrollbar-width:thin}
-.ib-flow-sheet{max-width:900px;margin:auto;padding:clamp(18px,3vw,42px);line-height:1.8}
-.ib-flow-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-.ib-flow-head h2{margin:0 auto 0 0;font-size:20px}
+
+/* 进度与操作独立滚动，正文从纸张顶部开始。 */
+.ib-review-root.ib-review-wb-root{min-height:380px;height:calc(100vh - 344px);margin-top:12px}
+.ib-flow-layout{display:grid;grid-template-columns:clamp(126px,12%,176px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.ib-flow-track,.ib-flow-actions,.ib-flow-page,.ib-flow-dialog-body{overflow:auto;scrollbar-width:thin;min-width:0}
+.ib-flow-track ol{list-style:none;padding:4px 0 0 3px;margin:0;display:flex;flex-direction:column;height:100%;max-height:560px;min-height:350px}
+.ib-flow-track li{position:relative;flex:1;display:grid;align-content:start;grid-template-columns:22px minmax(0,1fr);column-gap:9px;line-height:22px;color:var(--ib-muted)}
+.ib-flow-track li:last-child{flex:none;min-height:44px}
+.ib-flow-track li:not(:last-child)::before{content:"";position:absolute;left:10px;top:23px;bottom:1px;width:2px;background:var(--ib-hair)}
+.ib-flow-track li[data-phase=done]::before{background:var(--rw-teal)}
+.ib-flow-dot{display:grid;place-items:center;width:22px;height:22px;border:1px solid var(--ib-line);border-radius:50%;font-size:12px;font-weight:600}
+.ib-flow-track li[data-phase=done]{color:var(--ib-soft)}
+.ib-flow-track li[data-phase=done] .ib-flow-dot{background:var(--rw-teal-soft);border-color:var(--rw-teal-line);color:var(--rw-teal-ink)}
+.ib-flow-track li[data-phase=current]{color:var(--rw-teal-ink);font-weight:650}
+.ib-flow-track li[data-phase=current] .ib-flow-dot{background:var(--ib-fill,var(--rw-teal));border-color:transparent;color:var(--ib-fill-ink,#fff);box-shadow:0 0 0 3px var(--rw-teal-soft)}
+.ib-flow-track small{grid-column:2;font-size:12px;font-weight:400;line-height:1.45;color:var(--ib-soft);overflow-wrap:anywhere}
+.ib-flow-actions,.ib-flow-tools,.ib-flow-group{display:flex;flex-direction:column;gap:7px}
+.ib-flow-actions,.ib-flow-tools{gap:14px}
+.ib-flow-actions{padding:2px}
+.ib-flow-group{flex:none}
+.ib-flow-group:not(:first-child){padding-top:14px;border-top:1px solid var(--ib-hair)}
+.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{justify-content:center;width:100%;height:34px;padding:0 4px;font-size:13px;border-radius:7px}
+.ib-flow-actions .ib-rw-btn:not([data-primary]){background:transparent;border-color:transparent}
+.ib-flow-actions .ib-rw-btn:disabled{color:var(--ib-muted);border-color:var(--ib-hair);background:var(--ib-hover);opacity:.78}
+.ib-flow-actions .ib-rw-btn:hover:enabled:not([data-primary]),.ib-flow-actions .ib-rw-back:hover{color:var(--rw-teal-ink);background:var(--rw-teal-soft)}
+.ib-flow-actions .ib-rw-error{display:block;overflow-wrap:anywhere}
+.ib-flow-page{border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel)}
+.ib-flow-sheet{max-width:900px;margin:auto;padding:26px clamp(22px,3vw,44px) 50px;line-height:1.8}
+.ib-flow-dialog-body summary{cursor:pointer;color:var(--ib-soft);padding:7px 0}
 .ib-flow-section{padding:16px 0;border-top:1px solid var(--ib-hair);margin-top:12px}
-.ib-flow-sheet summary{cursor:pointer;color:var(--ib-soft);padding:5px 0}
 .ib-flow-copy,.ib-flow-copy *{user-select:text}
 .ib-flow-copy{font-size:16px;line-height:1.9;overflow-wrap:anywhere}
+.ib-flow-copy :is(h1,h2,h3,h4,h5,h6){line-height:1.55;margin:1.35em 0 .55em;font-weight:650}
+.ib-flow-copy h1{margin-top:0;font-size:1.42em}
+.ib-flow-copy h2{font-size:1.18em}
+.ib-flow-copy :is(h3,h4,h5,h6){font-size:1.04em}
+.ib-flow-copy .ib-paper-para{white-space:pre-line;color:inherit}
+.ib-flow-copy .ib-paper-list{margin:0;padding-left:1.35em}
+.ib-flow-copy .ib-paper-pre{white-space:pre-wrap}
+@container ib-literature (max-width:850px){
+	.ib-flow-layout{grid-template-columns:104px minmax(0,1fr) 100px;gap:8px}
+	.ib-flow-track li{column-gap:6px;font-size:13px}
+	.ib-flow-sheet{padding:18px 18px 36px}
+	.ib-flow-copy{font-size:15px}
+}
+@container ib-literature (max-width:620px){
+	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 90px;gap:4px}
+	.ib-flow-track ol{min-height:468px;padding-left:0}
+	.ib-flow-track li{display:flex;flex-direction:column;align-items:center;font-size:12px;line-height:18px}
+	.ib-flow-track li:not(:last-child)::before{top:42px;left:calc(50% - 1px)}
+	.ib-flow-track li[data-phase=current]::before{top:56px}
+	.ib-flow-track small{font-size:10px;text-align:center}
+	.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{font-size:12px;padding:0}
+	.ib-flow-sheet{padding:15px 12px 32px}
+	.ib-flow-copy{font-size:14px}
+}
 .ib-flow-quote{margin:0;max-height:24vh;overflow:auto;padding:10px 14px;border-left:3px solid var(--rw-teal);background:var(--rw-teal-soft);white-space:pre-wrap;overflow-wrap:anywhere}
 .ib-flow-form{display:grid;gap:16px}
 .ib-flow-form>div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
 .ib-flow-form label{display:grid;gap:5px;font-weight:500;min-width:0}
-.ib-flow-form>button{justify-self:end}
+
 `;
