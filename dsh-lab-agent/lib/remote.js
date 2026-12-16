@@ -26,7 +26,7 @@ import {MotherUpdater} from './mother-updater.js';
 
 import {labAgentRoot} from '../src/paths.js';
 import {readFile,stat} from 'node:fs/promises';
-import {extname,isAbsolute} from 'node:path';
+import {dirname,extname,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {openInMnova} from '../electron-next/mnova-open.mjs';
 
@@ -583,7 +583,20 @@ export class LabRemoteService extends TypertRemoteService {
 	async plot_layout_save(request){return cleanJson(await this.require('labPlotRecords').plotLayoutSave(request));}
 	async plot_layout_restore(request){return cleanJson(await this.require('labPlotRecords').plotLayoutRestore(request));}
 	async plot_image_save(request){return cleanJson(await this.require('labPlotRecords').plotImageSave(request));}
-	async plot_workspace_open(request){return cleanJson(await this.require('labPlotRecords').plotOpen(request));}
+	async plot_workspace_open(request){
+		const plots=this.require('labPlotRecords');
+		if(request.application!=='folder')return cleanJson(await plots.plotOpen(request));
+		const {projectId,id}=request;
+		let directory=await plots.plotFolderPath(projectId,id);
+		if(!directory){
+			const legacy=this.require('labCharacterization');
+			const row=await plots.get(id)??legacy.get(id,projectId);
+			const path=row.artifacts?.origin?.path||row.artifactPath;
+			if(row.projectId!==projectId||!path||!['.opj','.opju'].includes(extname(path).toLowerCase()))throw Error('没有可打开的绘图归档目录');
+			directory=dirname(await legacy.filePath(projectId,path));
+		}
+		return cleanJson(await openDirectoryInHost(directory));
+	}
 	async plot_workspace_upload(request){return cleanJson(await this.require('labPlotRecords').plotUpload(request));}
 	async plot_workspace_select(request){return cleanJson(await this.require('labPlotRecords').plotSelect(request));}
 	async plot_workspace_recommend(request){return cleanJson(await this.require('labPlotRecords').plotRecommend(request));}

@@ -11,7 +11,7 @@
 export const PLOTTING_PACKAGE = Object.freeze({
 	id: "plotting",
 	package: "@ibm-lab/plotting",
-	version: "0.1.15",
+	version: "0.1.16",
 	stage: "E9-auto-arrange"
 });
 

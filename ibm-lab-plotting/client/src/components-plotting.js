@@ -218,7 +218,7 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
  const modify=row=>{if(row.workflow?.draft||row.workflow?.saved){setLayoutOnly(false);setEditId(row.id);return;}setLayoutOnly(false);setOpenId(row.id);};
  const openFile=async(row,application)=>{
   await call('plot_workspace_open',{request:{projectId,id:row.id,application}});
-  if(projectRef.current===projectId)setNotice('已请求 '+application+' 打开临时副本。要保留修改，请另存为。');
+  if(application!=='folder'&&projectRef.current===projectId)setNotice('已请求 '+application+' 打开临时副本。要保留修改，请另存为。');
  };
  const redraw=async row=>{
   if(uploadLock.current)return;
@@ -414,7 +414,12 @@ function PlotDetails({row,projectId,run,modify,progress,onPreview,onRedraw,openF
   [row.layout||row.image?'修改时间':w?.savedAt?'保存时间':'创建时间',dateText(row.layout?.savedAt||row.image?.savedAt||w?.savedAt||row.createdAt)]
  ];
  return h('aside',{className:'ib-plot-detail',ref:pane,tabIndex:-1,'aria-label':'绘图详情'},
-  h('div',{className:'ib-plot-detail-head'},h('h2',null,'绘图详情'),button('×',close,false,false,{'aria-label':'关闭绘图详情'})),
+  h('div',{className:'ib-plot-detail-head'},h('h2',null,'绘图详情'),
+   h('div',{className:'ib-plot-detail-tools'},
+    button(h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+     h('path',{d:'M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l2.5-8H23l-2.5 8a1.5 1.5 0 0 1-1.5 1H4.5A1.5 1.5 0 0 1 3 18.5'})),
+     ()=>external('folder'),starting||!(w||row.image||row.layout||row.artifactPath||row.artifacts?.origin),false,{title:'打开所在文件夹','aria-label':'打开所在文件夹'}),
+    button('×',close,false,false,{'aria-label':'关闭绘图详情'}))),
   src?h('button',{type:'button',className:'ib-plot-detail-picture',onClick:open,disabled:processing,'aria-label':'预览 '+title},h('img',{src,alt:title})):null,
   h('h3',null,title),
   h('dl',null,...fields.filter(([,v])=>v).map(([key,value])=>h('div',{key},h('dt',null,key),h('dd',null,value)))),

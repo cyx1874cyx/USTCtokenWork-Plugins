@@ -23924,7 +23924,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   };
   const openFile = async (row, application) => {
     await call("plot_workspace_open", { request: { projectId, id: row.id, application } });
-    if (projectRef.current === projectId) setNotice("已请求 " + application + " 打开临时副本。要保留修改，请另存为。");
+    if (application !== "folder" && projectRef.current === projectId) setNotice("已请求 " + application + " 打开临时副本。要保留修改，请另存为。");
   };
   const redraw = async (row) => {
     if (uploadLock.current) return;
@@ -24328,7 +24328,27 @@ function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedra
   return h(
     "aside",
     { className: "ib-plot-detail", ref: pane, tabIndex: -1, "aria-label": "绘图详情" },
-    h("div", { className: "ib-plot-detail-head" }, h("h2", null, "绘图详情"), button4("×", close, false, false, { "aria-label": "关闭绘图详情" })),
+    h(
+      "div",
+      { className: "ib-plot-detail-head" },
+      h("h2", null, "绘图详情"),
+      h(
+        "div",
+        { className: "ib-plot-detail-tools" },
+        button4(
+          h(
+            "svg",
+            { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+            h("path", { d: "M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l2.5-8H23l-2.5 8a1.5 1.5 0 0 1-1.5 1H4.5A1.5 1.5 0 0 1 3 18.5" })
+          ),
+          () => external("folder"),
+          starting || !(w || row.image || row.layout || row.artifactPath || row.artifacts?.origin),
+          false,
+          { title: "打开所在文件夹", "aria-label": "打开所在文件夹" }
+        ),
+        button4("×", close, false, false, { "aria-label": "关闭绘图详情" })
+      )
+    ),
     src ? h("button", { type: "button", className: "ib-plot-detail-picture", onClick: open2, disabled: processing, "aria-label": "预览 " + title }, h("img", { src, alt: title })) : null,
     h("h3", null, title),
     h("dl", null, ...fields.filter(([, v]) => v).map(([key2, value]) => h("div", { key: key2 }, h("dt", null, key2), h("dd", null, value)))),
@@ -24912,6 +24932,7 @@ var plottingCss = `
 .ib-plot-placeholder p{margin:70px 0 8px;text-align:center}
 .ib-plot-placeholder small{display:block;text-align:center}
 .ib-plot-main-actions [data-plot-guide=panel-layout]:disabled{opacity:.45;cursor:not-allowed}
+.ib-plot-detail-tools{display:flex;align-items:center;gap:4px}
 .ib-plot-detail-head .ib-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;font:400 20px/1 system-ui;color:var(--ib-muted)}
 .ib-plot-detail-head .ib-btn:hover{background:var(--ib-panel2,#eef1f6);color:var(--ib-text)}
 .ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}
