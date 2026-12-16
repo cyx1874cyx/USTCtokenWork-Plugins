@@ -47,7 +47,7 @@ test("包身份与版本", () => {
 });
 
 test("peerDependencies 锁定母插件与宿主运行时兼容范围", () => {
-	assert.equal(pkg.peerDependencies["dsh-lab-agent"], ">=0.10.0-preview.1 <0.11.0");
+	assert.equal(pkg.peerDependencies["dsh-lab-agent"], ">=0.10.0-preview.8 <=0.10.0-rc.0");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/cordis"], "^4.0.4");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-tools"], "*");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-llm"], "*");
