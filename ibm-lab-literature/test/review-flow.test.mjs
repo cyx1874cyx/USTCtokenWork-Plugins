@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formRequirements, planningPrompt, researchPlanReady, revisionPrompt } from "../client/src/review/review-flow.js";
+import { formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
+import { parsePaperBlocks } from "../client/src/review/review-paper-parse.js";
 import { validateRequirementPatch } from "../lib/review/tasks.js";
 import { reviewOrchestratorMethods } from "../lib/review/orchestrator.js";
 import { RealWorkerAdapter, REVIEW_WORKER_TOOLS } from "../lib/review/worker-adapter.js";
@@ -76,4 +77,24 @@ test("background review workers retain scoped tools, project and cancellation on
 	await assert.rejects(writing.done, { code: "CANCELLED" });
 	assert.equal(disposed, 2);
 	assert.equal(worker.handles.size, 0);
+});
+
+test("vertical review progress distinguishes waiting for uploads, writing and a finished manuscript", () => {
+	const draft = { review: { stage: "proposal" }, sections: [], planning: true };
+	const ready = { review: draft.review, proposal: {}, state: "completed" };
+	const writing = { review: { stage: "fulltext", runStatus: "running" }, chapters: 2, written: 1 };
+	const stages = [
+		draft, { ...draft, sections: [{}] }, { review: draft.review, state: "researching" },
+		{ ...ready, state: "generating" }, { ...ready, remaining: 39 }, writing,
+		{ ...writing, written: 2, review: { stage: "fulltext", runStatus: "completed" } }
+	];
+	assert.deepEqual(stages.map(reviewStep), REVIEW_STEPS.map(([id]) => id));
+	assert.equal(reviewStep({ ...ready, remaining: 0 }), "writing");
+	assert.equal(reviewStep({ ...ready, state: "supplementing" }), "research");
+	assert.equal(reviewStep({ ...writing, integrated: true }), "writing");
+});
+
+test("text-only review keeps bibliography hard breaks and original citation numbers", () => {
+	const [entry] = parsePaperBlocks("[12] Paper  \n作者 A  \nDOI 10.1/test");
+	assert.equal(entry.text, "[12] Paper\n作者 A\nDOI 10.1/test");
 });

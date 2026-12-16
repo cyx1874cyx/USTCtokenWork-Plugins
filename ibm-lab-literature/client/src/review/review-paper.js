@@ -35,6 +35,11 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
 		else if (token.startsWith("**") || token.startsWith("__")) nodes.push(h("strong", { key }, token.slice(2, -2)));
 		else if (token[0] === "*" || token[0] === "_") nodes.push(h("em", { key }, token.slice(1, -1)));
 		else if (CITE_PATTERN.test(token) && /^\[\d/.test(token)) {
+			if (!onCiteClick) {
+				nodes.push(token);
+				last = match.index + token.length;
+				continue;
+			}
 			const numbers = expandCitationNumbers(token.slice(1, -1));
 			const active = numbers.some(value => activeCites?.has(value));
 			nodes.push(h("button", {
@@ -44,7 +49,8 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
 			}, token));
 		} else {
 			const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-			if (link) nodes.push(h("a", {
+			if (link && !onCiteClick) nodes.push(link[1] === link[2] ? link[1] : `${link[1]}（${link[2]}）`);
+			else if (link) nodes.push(h("a", {
 				key, className: "ib-paper-link", href: link[2],
 				onClick: event => { event.preventDefault(); void openExternalUrl(link[2]); }
 			}, link[1]));
@@ -58,6 +64,7 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
 
 function blockElement(entry, keyBase, onCiteClick, activeCites) {
 	const { block, label } = entry;
+	if (!onCiteClick && block.type === "heading") return h("h" + block.level, null, renderInline(block.text, null, keyBase));
 	const inline = (text, suffix) => renderInline(text, onCiteClick, `${keyBase}-${suffix}`, activeCites);
 	if (block.type === "heading") {
 		const tag = block.level <= 2 ? "h2" : block.level === 3 ? "h3" : "h4";
