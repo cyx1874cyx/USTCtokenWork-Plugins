@@ -28,7 +28,7 @@ export class LabPlotRecordsService extends Service {
 		 if(row.workflow&&['analyzing','recommending','generating','saving'].includes(row.workflow.status))await this.update(id,{workflow:{...row.workflow,status:'failed',stage:'上次操作已中断',error:'应用已重启；原始数据及上次保存的工程仍保留，请重试。'}});
 		 if(row.workflow?.autoStyle?.status==='running'){const next=(await this.get(id))?.workflow??row.workflow;await this.update(id,{workflow:{...next,autoStyle:{...next.autoStyle,status:'failed',reason:'应用已重启，AI 图稿完善未完成',at:new Date().toISOString()},stage:'Origin 最终图已生成；AI 图稿完善未完成，可继续微调'}});}
 		}
-		this.ctx.effect(()=>async()=>{this.plotClosed=true;for(const value of this.plotArrangeJobs.values())value.controller.abort(Error('绘图服务已停止'));for(const value of this.plotJobs.values())value.controller.abort(Error('绘图服务已停止'));for(const value of this.plotPreviews.values())value.controller.abort(Error('绘图服务已停止'));await Promise.allSettled([...this.plotJobs.values(),...this.plotPreviews.values()].map(value=>value.job));},'lab.plot-workspace.stop');
+		this.ctx.effect(()=>async()=>{this.plotClosed=true;for(const value of this.plotArrangeJobs.values())value.controller.abort(Error('绘图服务已停止'));for(const value of this.plotJobs.values())value.controller.abort(Error('绘图服务已停止'));for(const value of this.plotPreviews.values())value.controller.abort(Error('绘图服务已停止'));await Promise.allSettled([...this.plotJobs.values(),...this.plotPreviews.values(),...this.plotArrangeJobs.values()].map(value=>value.job));},'lab.plot-workspace.stop');
 	}
 	async list(projectId) {
 		const rows = [...this.table.keys()].map((key) => this.table.get(key));
@@ -79,7 +79,7 @@ export class LabPlotRecordsService extends Service {
 	}
 	async remove(id, projectId) {
 		if(this.plotStarting.has(id))throw Error('绘图条目正在处理，请等待完成后移除');
-		if(this.plotJobs.has(id))throw Error('绘图条目正在处理，请等待完成后移除');
+		if(this.plotJobs.has(id)||this.plotArrangeJobs?.has(id))throw Error('绘图条目正在处理，请等待完成后移除');
 		if(this.plotPreviews.get(id)?.job)throw Error('绘图预览正在更新，请等待完成后移除');
 		const existing = this.table.get(id);
 		if (existing === undefined) throw new Error(`plot record '${id}' not found`);
