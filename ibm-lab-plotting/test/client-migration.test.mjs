@@ -170,7 +170,7 @@ test("绘图向导只保留数据与图型两步，人工微调作为条目独�
 	assert.doesNotMatch(text, /微调与保存/);
 	assert.doesNotMatch(text, /step===3/);
 	assert.match(text, /function PlotManualEditor/);
-	assert.match(text, /button\(ready\?'手动微调':'继续设置'/);
+	assert.match(text, /detailAction\('adjust',ready\?'手动微调':'继续设置'/);
 	assert.match(text, /保存 Origin 工程/);
 	assert.match(text, /composing\.current/);
 	assert.match(text, /setPreviewId\(pending\.id\)/);
@@ -316,8 +316,11 @@ test("绘图库隐藏缩放控件并保留滚轮缩放，详情操作单列加�
 	const css = source("client/src/plotting.css.js");
 	assert.doesNotMatch(client, /ib-plot-sizer|放大缩略图|缩小缩略图/);
 	assert.match(client, /addEventListener\('wheel',wheel/);
-	assert.match(css, /\.ib-plot-detail-actions\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
-	assert.match(css, /\.ib-plot-detail-actions \.ib-btn\{[^}]*min-height:52px/);
+	assert.match(client, /className:'ib-lit-detail-actions ib-plot-detail-actions'/);
+	assert.match(client, /className:primary\?'ib-lit-primary':'ib-lit-secondary'/);
+	assert.match(client, /detailAction\('redraw','AI 重绘',redraw,[^,]+,true,/);
+	assert.match(client, /h\('path',\{d:detailIcons\[icon\]\}\)/);
+	assert.doesNotMatch(css, /\.ib-plot-detail-actions\s*\{[^}]*grid-template-columns/);
 });
 
 test("绘图多选保留顺序，仅允许至少两张可用图进入排版", async () => {
@@ -347,7 +350,7 @@ test("详情工具按钮保留可访问名称与独立的图标尺寸", () => {
 	const client = source("client/src/components-plotting.js");
 	const css = source("client/src/plotting.css.js");
 	assert.match(client, /detailTool\('folder','打开所在文件夹'[\s\S]*detailTool\('close','关闭绘图详情'/);
-	assert.match(client, /className:'ib-plot-detail-tool'[^}]*'aria-label':label/);
+	assert.match(client, /className:'ib-lit-mini-btn ib-plot-detail-tool'[^}]*'aria-label':label/);
 	assert.match(css, /\.ib-plot-detail-tool\{[^}]*width:42px;height:42px;padding:0/);
 	assert.match(css, /\.ib-plot-detail-tool svg\{[^}]*width:24px;height:24px/);
 });

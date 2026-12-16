@@ -396,8 +396,23 @@ function PlotGallery({projectId,list,picked,setPicked,run,modify,progressFor,onM
    h('aside',{className:'ib-plot-detail ib-plot-placeholder'},h('b',null,'绘图详情'),h('p',null,'选择绘图查看详情'),h('small',null,'按住 Ctrl 多选绘图进行排版')));
 }
 
+const detailIcons={
+ data:'M3 4h18v16H3zM3 9h18M3 14h18M9 9v11M15 9v11',
+ origin:'M3 3v18h18M6 15l5-6 4 3 6-8',
+ adjust:'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+ redraw:'M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4',
+ download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+ image:'M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 6M8 8h.1',
+ layout:'M3 4h18v16H3zM11 4v16M11 12h10'
+};
+function detailAction(icon,label,onClick,disabled=false,primary=false,title){
+ return h('button',{type:'button',className:primary?'ib-lit-primary':'ib-lit-secondary','data-done':primary?undefined:!disabled,disabled,onClick,title},
+  h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+   h('path',{d:detailIcons[icon]})),label);
+}
+
 function detailTool(icon,label,onClick,disabled=false){
- return h('button',{type:'button',className:'ib-plot-detail-tool','data-icon':icon,title:label,'aria-label':label,onClick,disabled},
+ return h('button',{type:'button',className:'ib-lit-mini-btn ib-plot-detail-tool','data-icon':icon,title:label,'aria-label':label,onClick,disabled},
   h('svg',{width:24,height:24,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
    h('path',{d:icon==='folder'?'M2 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v2M2 18l2.5-7H22l-2.4 7.4A2.3 2.3 0 0 1 17.4 20H4a2 2 0 0 1-2-2Z':'M5 5l14 14M19 5 5 19'})));
 }
@@ -430,16 +445,19 @@ function PlotDetails({row,projectId,run,modify,progress,onPreview,onRedraw,openF
   w?h('p',{className:'ib-plot-detail-status',role:'status'},w.status==='failed'?w.error:w.autoStyle?.status==='failed'&&!processing?w.autoStyle.reason:w.stage,
    unsavedPlot(w)&&!processing?' · 点击大图预览并保存草稿':''):null,
   progress&&(processing||progress.status==='running'||progress.status==='failed'||typeof progress.read==='function')?h(PlotStageProgress,{progress,compact:true}):null,
-  h('div',{className:'ib-plot-detail-actions'},...(row.layout?[
-   button('下载 PNG',()=>download(layoutArtifact(projectId,row,'layout-png'))),
-   button('下载 PDF',()=>download(layoutArtifact(projectId,row,'pdf'))),button('修改排版',()=>modify(row))
+  h('div',{className:'ib-lit-detail-actions ib-plot-detail-actions'},...(row.layout?[
+   detailAction('download','下载 PNG',()=>download(layoutArtifact(projectId,row,'layout-png'))),
+   detailAction('download','下载 PDF',()=>download(layoutArtifact(projectId,row,'pdf'))),
+   detailAction('layout','修改排版',()=>modify(row),false,true)
   ]:row.image?[
-   button('原始图片',()=>download(imageArtifact(projectId,row,'raw'))),button('下载图片',()=>download(imageArtifact(projectId,row,'image-export'))),button('修改图片',()=>modify(row))
+   detailAction('image','原始图片',()=>download(imageArtifact(projectId,row,'raw'))),
+   detailAction('download','下载图片',()=>download(imageArtifact(projectId,row,'image-export'))),
+   detailAction('adjust','修改图片',()=>modify(row),false,true)
   ]:[
-   button('原始数据',()=>external('Excel'),!w?.raw||starting,false,{title:'用 Excel 打开原始数据副本'}),
-   button('Origin 工程',origin,starting||(w?!saved&&!w.draft&&!w.originData:!row.artifactPath&&!row.artifacts?.origin),false,{title:'用 Origin 打开工程副本'}),
-   button(ready?'手动微调':'继续设置',()=>modify(row),!w||processing),
-   button('AI 重绘',redraw,!w?.raw||processing,true,{title:'使用原始数据重新开始新建绘图流程，保留原条目'})
+   detailAction('data','原始数据',()=>external('Excel'),!w?.raw||starting,false,'用 Excel 打开原始数据副本'),
+   detailAction('origin','Origin 工程',origin,starting||(w?!saved&&!w.draft&&!w.originData:!row.artifactPath&&!row.artifacts?.origin),false,'用 Origin 打开工程副本'),
+   detailAction('adjust',ready?'手动微调':'继续设置',()=>modify(row),!w||processing),
+   detailAction('redraw','AI 重绘',redraw,!w?.raw||processing,true,'使用原始数据重新开始新建绘图流程，保留原条目')
   ])));
 }
 
