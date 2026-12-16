@@ -23922,18 +23922,25 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setLayoutOnly(false);
     setOpenId(row.id);
   };
+  const openFile = async (row, application) => {
+    await call("plot_workspace_open", { request: { projectId, id: row.id, application } });
+    if (projectRef.current === projectId) setNotice("已请求 " + application + " 打开临时副本。要保留修改，请另存为。");
+  };
   const redraw = async (row) => {
-    const w = row.workflow;
-    let local;
+    if (uploadLock.current) return;
+    uploadLock.current = true;
+    setUploading(true);
     try {
-      local = JSON.parse(localStorage.getItem("ibm-plot-local:" + projectId + ":" + row.id) || "null");
-    } catch {
+      const { record: record2 } = await call("plot_workspace_upload", { request: { projectId, sourceId: row.id, inspectOnly: true } });
+      if (projectRef.current !== projectId) return;
+      setRows((old) => [record2, ...old.filter((item) => item.id !== record2.id)]);
+      setLayoutOnly(false);
+      setNewPlot(false);
+      setOpenId(record2.id);
+    } finally {
+      uploadLock.current = false;
+      setUploading(false);
     }
-    if (local?.revision === w.revision) throw Error("有尚未保存的手动修改，请先在微调中保存或放弃");
-    const result = await call("plot_workspace_compose", { request: { projectId, id: row.id, revision: w.revision, redraw: true } });
-    if (projectRef.current !== projectId) return;
-    setRows((old) => old.map((item) => item.id === row.id ? result.record : item));
-    await refresh();
   };
   const list = [...rows, ...legacy].sort((a, b) => (b.layout?.savedAt || b.image?.savedAt || b.workflow?.savedAt || b.createdAt || "").localeCompare(a.layout?.savedAt || a.image?.savedAt || a.workflow?.savedAt || a.createdAt || ""));
   const progressFor = (row) => typeof progressAdapter === "function" ? progressAdapter({ row, projectId, call }) : row.workflow?.plotProgress ?? row.plotProgress ?? null;
@@ -24016,7 +24023,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       e.target.value = "";
       if (files.length) void upload(files);
     } }),
-    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h(PlotGallery, { key: projectId, projectId, list, picked, setPicked, run, modify, progressFor, onMenu: setEntryMenu, onPreview: setPreviewId, onRedraw: redraw }),
+    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h(PlotGallery, { key: projectId, projectId, list, picked, setPicked, run, modify, progressFor, onMenu: setEntryMenu, onPreview: setPreviewId, onRedraw: redraw, openFile }),
     entryMenu ? h(ReadingContextMenu, { menu: entryMenu, label: "绘图条目操作", onClose: () => setEntryMenu(null), onDelete: (ids) => void remove(ids) }) : null,
     drag ? h("div", { className: "ib-plot-drop-hint" }, "松开以导入文件并创建条目") : null,
     newPlot ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-import", role: "dialog", "aria-modal": true, "aria-label": "新建绘图" }, h("header", null, h("h3", null, "新建绘图"), button4("关闭", () => setNewPlot(false), uploading)), h("ol", { className: "ib-plot-import-steps" }, h("li", null, "1  导入数据或图片"), h("li", null, "2  数据选图 / 图片编辑"), h("li", null, "3  调整图片 · 保存与导出")), h("button", { className: "ib-plot-upload-zone", disabled: uploading, onClick: () => fileInput.current?.click() }, h(ChartGlyph, { kind: "line_symbol" }), h("strong", null, uploading ? "正在导入文件…" : "拖入数据文件，或点击选择"), h("span", null, "CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB")), error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null, h("p", { className: "ib-muted" }, "数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。"))), document.body) : null,
@@ -24164,7 +24171,7 @@ function PlotFolders({ folders, save, active, choose, dragging, endDrag }) {
     ) : button4("＋", () => begin(), false, false, { "aria-label": "新建文件夹", title: "新建文件夹" })
   );
 }
-function PlotGallery({ projectId, list, picked, setPicked, run, modify, progressFor, onMenu, onPreview, onRedraw }) {
+function PlotGallery({ projectId, list, picked, setPicked, run, modify, progressFor, onMenu, onPreview, onRedraw, openFile }) {
   const [size, setSize2] = (0, import_react18.useState)(() => {
     try {
       return thumbnailSize(localStorage.getItem(gallerySizeKey));
@@ -24279,10 +24286,10 @@ function PlotGallery({ projectId, list, picked, setPicked, run, modify, progress
         );
       }))
     ),
-    row ? h(PlotDetails, { key: row.id, row, projectId, run, modify, progress: progressFor(row), onPreview, onRedraw, close }) : h("aside", { className: "ib-plot-detail ib-plot-placeholder" }, h("b", null, "绘图详情"), h("p", null, "选择绘图查看详情"), h("small", null, "按住 Ctrl 多选绘图进行排版"))
+    row ? h(PlotDetails, { key: row.id, row, projectId, run, modify, progress: progressFor(row), onPreview, onRedraw, openFile, close }) : h("aside", { className: "ib-plot-detail ib-plot-placeholder" }, h("b", null, "绘图详情"), h("p", null, "选择绘图查看详情"), h("small", null, "按住 Ctrl 多选绘图进行排版"))
   );
 }
-function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedraw, close }) {
+function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedraw, openFile, close }) {
   const [starting, setStarting] = (0, import_react18.useState)(false), pane = (0, import_react18.useRef)(null);
   (0, import_react18.useLayoutEffect)(() => {
     if (getComputedStyle(pane.current).position === "sticky") {
@@ -24293,7 +24300,15 @@ function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedra
   const w = row.workflow, spec = w?.renderedSpec || w?.spec, src = thumbnail(row, projectId), title = row.topic || row.title || "未命名绘图";
   const processing = workflowBusy(w) || starting, ready = !!(w?.draft || w?.saved), saved = !!w?.saved;
   const legacyUrl = `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
-  const origin = () => void run(() => openOfficeArtifact(w ? artifact(projectId, row, saved ? "origin" : w.draft ? "draft-origin" : "data-origin") : legacyUrl, "origin"));
+  const external = (app) => void run(async () => {
+    setStarting(true);
+    try {
+      await openFile(row, app);
+    } finally {
+      setStarting(false);
+    }
+  });
+  const origin = () => w ? external("Origin") : void run(() => openOfficeArtifact(legacyUrl, "origin"));
   const open2 = () => row.image || row.layout ? modify(row) : ready ? onPreview(row.id) : w ? modify(row) : origin();
   const download = (url2) => void run(() => downloadVerifiedBinary(url2, { silentCancel: true }));
   const redraw = () => void run(async () => {
@@ -24333,10 +24348,10 @@ function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedra
       button4("下载图片", () => download(imageArtifact(projectId, row, "image-export"))),
       button4("修改图片", () => modify(row))
     ] : [
-      button4("原始数据", () => download(artifact(projectId, row, "raw")), !w?.raw),
-      button4("Origin 工程", origin, w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin),
+      button4("原始数据", () => external("Excel"), !w?.raw || starting, false, { title: "用 Excel 打开原始数据副本" }),
+      button4("Origin 工程", origin, starting || (w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin), false, { title: "用 Origin 打开工程副本" }),
       button4(ready ? "手动微调" : "继续设置", () => modify(row), !w || processing),
-      button4("AI 重绘", redraw, !w?.draft || !w.profile || processing || !!w.pendingRefinement, true, { title: "按当前数据和图型生成草稿，确认保存后替换已存工程" })
+      button4("AI 重绘", redraw, !w?.raw || processing, true, { title: "使用原始数据重新开始新建绘图流程，保留原条目" })
     ])
   );
 }

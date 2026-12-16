@@ -1396,6 +1396,7 @@ var withRequest = [
   "plot_workspace_select",
   "plot_workspace_render",
   "plot_workspace_restore",
+  "plot_workspace_open",
   "plot_workspace_upload",
   "plugins_install",
   "plugins_install_status",

@@ -583,6 +583,7 @@ export class LabRemoteService extends TypertRemoteService {
 	async plot_layout_save(request){return cleanJson(await this.require('labPlotRecords').plotLayoutSave(request));}
 	async plot_layout_restore(request){return cleanJson(await this.require('labPlotRecords').plotLayoutRestore(request));}
 	async plot_image_save(request){return cleanJson(await this.require('labPlotRecords').plotImageSave(request));}
+	async plot_workspace_open(request){return cleanJson(await this.require('labPlotRecords').plotOpen(request));}
 	async plot_workspace_upload(request){return cleanJson(await this.require('labPlotRecords').plotUpload(request));}
 	async plot_workspace_select(request){return cleanJson(await this.require('labPlotRecords').plotSelect(request));}
 	async plot_workspace_recommend(request){return cleanJson(await this.require('labPlotRecords').plotRecommend(request));}
@@ -860,6 +861,7 @@ const REMOTE_INITIALIZERS = [
 	...markRemote(LabRemoteService.prototype, "plot_origin_install_bridge"),
 	...markRemote(LabRemoteService.prototype, "plot_image_save"),
  ...["plot_layout_create","plot_layout_save","plot_layout_restore"].flatMap(name=>markRemote(LabRemoteService.prototype,name)),
+	...markRemote(LabRemoteService.prototype, "plot_workspace_open"),
 	...markRemote(LabRemoteService.prototype, "plot_workspace_upload"),
 	...markRemote(LabRemoteService.prototype, "plot_workspace_select"),
 	...markRemote(LabRemoteService.prototype, "plot_workspace_recommend"),
