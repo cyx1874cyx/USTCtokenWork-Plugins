@@ -56,3 +56,19 @@ export function reviewStep({ review, planning, sections, proposal, state, remain
 	if (["researching", "supplementing", "supplement_pending"].includes(state)) return "research";
 	return "proposal";
 }
+
+/** Keep the actual target, since separate chapters can have identical headings. */
+export function headingEntries(nodes) {
+	const entries = [];
+	let section;
+	for (const node of nodes) {
+		if (/^H[1-6]$/.test(node.tagName)) {
+			const title = node.textContent.trim();
+			section = title && { node, title, level: Number(node.tagName[1]), excerpt: "" };
+			if (section) entries.push(section);
+		} else if (section && !section.excerpt) {
+			section.excerpt = node.textContent.trim().slice(0, 160);
+		}
+	}
+	return entries;
+}

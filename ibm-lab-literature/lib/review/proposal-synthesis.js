@@ -31,6 +31,7 @@ import { setTimeout, clearTimeout } from "node:timers";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createReviewProposal, ReviewError, reviewStage } from "./contracts.js";
 import { bumpRevision } from "./store.js";
+import { buildSectionTree } from "./outline.js";
 import { styleGuideFor } from "./style-guide.js";
 
 /** 综合生成单阶段超时（可按 review.config.proposalGenTimeoutMs 覆盖）；超时诚实失败待重试，不伪造。 */
@@ -116,9 +117,16 @@ function submittedReports(raw, reviewId) {
 }
 
 function activeSectionsOrdered(raw, reviewId) {
-	return Object.values(raw.sections ?? {})
-		.filter(section => section.reviewId === reviewId && !section.deleted)
-		.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
+	const active = Object.values(raw.sections ?? {}).filter(section => section.reviewId === reviewId && !section.deleted);
+	const ordered = [];
+	function visit(nodes) {
+		for (const node of nodes) {
+			ordered.push(raw.sections[node.id]);
+			visit(node.children);
+		}
+	}
+	visit(buildSectionTree(active));
+	return ordered;
 }
 
 /**
@@ -145,7 +153,7 @@ export function buildSynthesisBrief({ review, sections, reports, papers, validPa
 		topic: review?.requirements?.topic || review?.title || "",
 		requirements: review?.requirements ?? {},
 		outline: (sections ?? []).map(section => ({
-			sectionId: section.id, title: section.title, goal: section.goal ?? "", questions: section.questions ?? [],
+			sectionId: section.id, parentId: section.parentId ?? null, title: section.title, goal: section.goal ?? "", questions: section.questions ?? [],
 			organizationNote: section.organizationNote ?? ""
 		})),
 		papers: [],
@@ -723,7 +731,7 @@ export const reviewProposalSynthesisMethods = {
 			const argument = await runPhase("选题论证", argumentPrompt,
 				`上一次输出无法解析为完整 JSON（可能被截断）。请在输出预算内重新只返回一个完整、紧凑的 JSON 对象（键：${ARGUMENT_KEYS.join(", ")}）：论证段每段≤150 词、supplementRequests≤6 条。不要输出 JSON 以外文字，不要省略号或截断。`);
 			const sectionPrompt = [
-				"请基于上面的简报输出申请书详细大纲（阶段 2/2）：sections 为大纲中每个章节输出一条。",
+				"请基于上面的简报输出申请书详细大纲（阶段 2/2）：sections 按简报 outline 顺序逐项输出，保留 parentId 对应的父子结构，包括全部二级、三级小节，不合并或省略。",
 				"每章字段：sectionId（沿用简报 outline 的真实章节 id）、title、contentNote（该章将覆盖什么、如何综合各方向，≤60 词）、keyPaperIds（≤8 个，只从简报 papers 的真实 id 中选）。若 outline 含 organizationNote（用户确认的本章组织方式），contentNote 必须遵守它，不得改用未确认的范文结构。",
 				`只返回 JSON 对象，键为：${SECTION_KEYS.join(", ")}。不要输出 JSON 以外的任何文字。优先保证 JSON 完整闭合，宁可精简文字也不要截断。`
 			].join("\n\n");

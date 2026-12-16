@@ -398,7 +398,7 @@ export function serializeProposalMarkdown(document) {
 	} else {
 		for (const section of document.sections) {
 			// 模板驱动：十进制编号前缀 + 层级标题（最多三级）；无模板保持原有三级标题。
-			const headingLevel = section.numberPath ? Math.min(2 + (section.depth ?? 1), 6) : 3;
+			const headingLevel = Math.min(section.depth ?? 1, 3);
 			const title = `${section.numberPath ? `${section.numberPath} ` : ""}${section.title || labels.pending}`;
 			lines.push(`${"#".repeat(headingLevel)} ${title}`, "");
 			if (section.contentNote) lines.push(`${labels.contentNote}: ${section.contentNote}`, "");
@@ -631,8 +631,8 @@ function proposalDocxBody(document, relFor) {
 		parts.push(docxParagraph(docxRun(labels.noSections)));
 	} else {
 		for (const section of document.sections) {
-			// 模板驱动：十进制编号前缀 + 层级标题（Heading1..3）；无模板保持原有 Heading2。
-			const headingStyle = section.numberPath ? `Heading${Math.min(section.depth ?? 1, 3)}` : "Heading2";
+			// 大纲层级独立于十进制编号。
+			const headingStyle = `Heading${Math.min(section.depth ?? 1, 3)}`;
 			const title = `${section.numberPath ? `${section.numberPath} ` : ""}${section.title || labels.pending}`;
 			parts.push(docxParagraph(docxRun(title), headingStyle));
 			if (section.contentNote) parts.push(docxParagraph(`${docxRun(`${labels.contentNote}: `, { bold: true })}${docxTextRuns(section.contentNote)}`));
