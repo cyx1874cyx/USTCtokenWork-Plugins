@@ -351,4 +351,17 @@ export const reviewWorkbenchCss = `
 	.ib-rp-author-row{grid-template-columns:repeat(2,minmax(0,1fr)) auto}
 	.ib-rp-preview-scroll{padding:16px 16px 24px}
 }
+.ib-flow-page{min-height:0;flex:1;overflow:auto;border:1px solid var(--ib-line);border-radius:12px;background:var(--ib-panel);scrollbar-width:thin}
+.ib-flow-sheet{max-width:900px;margin:auto;padding:clamp(18px,3vw,42px);line-height:1.8}
+.ib-flow-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.ib-flow-head h2{margin:0 auto 0 0;font-size:20px}
+.ib-flow-section{padding:16px 0;border-top:1px solid var(--ib-hair);margin-top:12px}
+.ib-flow-sheet summary{cursor:pointer;color:var(--ib-soft);padding:5px 0}
+.ib-flow-copy,.ib-flow-copy *{user-select:text}
+.ib-flow-copy{font-size:16px;line-height:1.9;overflow-wrap:anywhere}
+.ib-flow-quote{margin:0;max-height:24vh;overflow:auto;padding:10px 14px;border-left:3px solid var(--rw-teal);background:var(--rw-teal-soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.ib-flow-form{display:grid;gap:16px}
+.ib-flow-form>div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+.ib-flow-form label{display:grid;gap:5px;font-weight:500;min-width:0}
+.ib-flow-form>button{justify-self:end}
 `;

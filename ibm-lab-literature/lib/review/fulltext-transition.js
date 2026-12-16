@@ -14,6 +14,7 @@
 
 import { createReviewWorkPackage, makeId, ReviewError, reviewStage } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
+import { downloadListRows } from "./materials.js";
 import { buildSectionTree } from "./outline.js";
 
 const CONFIG_FIELDS = Object.freeze(["targetWordCount", "languagePlan", "targetJournal", "citationFormat"]);
@@ -242,7 +243,7 @@ export const reviewFulltextTransitionMethods = {
 	 * 4) 软删除申请阶段工作包，按大纲初始化全文写作工作包；
 	 * 5) stage=fulltext、runStatus=running，事务外触发既有调度。
 	 */
-	async reviewStartFulltext({ projectId, reviewId, config, expectedRevision } = {}) {
+	async reviewStartFulltext({ projectId, reviewId, config, expectedRevision, panelConfirmed } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const preview = await this.reviewStore().snapshot(projectId);
@@ -266,6 +267,10 @@ export const reviewFulltextTransitionMethods = {
 			if (review.proposalState !== "completed") throw new ReviewError("INVALID_ARGUMENT", "申请书尚未定稿，不能进入全文写作");
 			const proposal = latestProposal(raw, reviewId);
 			if (!proposal) throw new ReviewError("INVALID_ARGUMENT", "尚无申请书，不能进入全文写作");
+			if (review.config?.panelPlanning && panelConfirmed !== true)
+				throw new ReviewError("INVALID_ARGUMENT", "请在综述面板点击全文撰写");
+			const missing = downloadListRows(raw, reviewId, { includeUnavailable: true });
+			if (missing.length) throw new ReviewError("MATERIAL_MISSING", `还有 ${missing.length} 篇文献未就绪，请上传并等待解析完成。`);
 			const sections = Object.values(raw.sections ?? {}).filter((row) => row.reviewId === reviewId && !row.deleted);
 			const reports = Object.values(raw.directionReports ?? {}).filter((row) => row.reviewId === reviewId && row.status === "submitted");
 			const existingWorkPackages = Object.values(raw.workPackages ?? {}).filter((row) => row.reviewId === reviewId && !row.deleted);

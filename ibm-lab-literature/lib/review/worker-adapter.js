@@ -1,13 +1,15 @@
 /**
  * iBM Lab 文献综述 — 真实子智能体适配器（可续聊持久子会话）。
  *
- * 经宿主 ctx.subagents.startContinuable（spawn provider）创建持久子会话：子智能体
+ * 优先经宿主 ctx.subagents.startContinuable 创建持久子会话，缺失时用独立后台会话。子智能体
  * 继承主智能体 preset 后按 REVIEW_WORKER_TOOLS 收窄工具、按 WORKER_PERSONA 覆盖人格，
  * 材料文本经 lab_review_get_context 提供，成果通过 lab_review_* 工具写回领域服务。
- * 子会话在首轮结束后不再 dispose：用户可在模块对话里继续聊、由子智能体改本模块正文。
+ * 可续聊子会话在首轮结束后不再 dispose：用户可在模块对话里继续聊、由子智能体改本模块正文。
  * done 只等待首轮收敛（whenIdle），完成仍以 submit_work_package 持久化成果为准。
  */
 
+import { randomUUID } from "node:crypto";
+import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { ReviewError } from "./contracts.js";
 import { REVIEW_STYLE_GUIDE } from "./style-guide.js";
 
@@ -42,7 +44,6 @@ export class RealWorkerAdapter {
 
 	resolveRuntime() {
 		const subagents = this.ctx.get("subagents");
-		if (!subagents || typeof subagents.startContinuable !== "function") throw new ReviewError("FEATURE_UNAVAILABLE", "可续聊子智能体服务尚未就绪，请稍后重试");
 		const agents = this.ctx.get("agents");
 		if (!agents) throw new ReviewError("FEATURE_UNAVAILABLE", "后台智能体服务尚未就绪，请稍后重试");
 		const selection = this.ctx.get("agentDefaultModel")?.currentSelection?.();
@@ -52,13 +53,16 @@ export class RealWorkerAdapter {
 
 	async start({ run, workPackage, context, signal }) {
 		const { subagents, agents, selection } = this.resolveRuntime();
+		const persona = context?.stage === "proposal" ? PROPOSAL_WORKER_PERSONA : WORKER_PERSONA;
+		const prompt = context?.prompt ?? `请执行研究工作包 ${workPackage.id}：${workPackage.objective}`;
+		if (typeof subagents?.startContinuable !== "function") {
+			return this.startBackground({ agents, selection, run, context, signal, persona, prompt });
+		}
 		const parentSessionId = context?.parentSession ?? null;
 		// startContinuable 需要精确存活的主智能体 Agent；主会话未就绪时诚实失败，可在课题对话中重试。
 		const parent = parentSessionId ? agents.get(parentSessionId) : undefined;
 		if (!parent) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "主智能体会话未就绪，请在课题对话中重新发起综述");
 
-		const prompt = context?.prompt ?? `请执行研究工作包 ${workPackage.id}：${workPackage.objective}`;
-		const persona = context?.stage === "proposal" ? PROPOSAL_WORKER_PERSONA : WORKER_PERSONA;
 		const started = await subagents.startContinuable({
 			provider: "spawn",
 			label: `综述章节 ${workPackage.id}`,
@@ -107,9 +111,50 @@ export class RealWorkerAdapter {
 		return { sessionId, done };
 	}
 
+	// 新宿主的 startActivation 不接受工具白名单。沿用精读服务的独立会话，
+	// 在首条消息前配置受限工具，任务结束时释放运行时，成果仍由领域服务验收。
+	async startBackground({ agents, selection, run, context, signal, persona, prompt }) {
+		const sessionId = `session-review-${randomUUID()}`;
+		const handle = await agents.create({
+			sessionId, signal,
+			meta: { cwd: this.ctx.ibmCore.requireProject(run.projectId).workspacePath, origin: "subagent", delegationDepth: 1, parentSession: context?.parentSession },
+			agentOptions: { ...selection, maxTokens: context?.maxTokens ?? 16000 },
+			setup: ctx => {
+				ctx.tools.restrict({ allow: [...REVIEW_WORKER_TOOLS] });
+				ctx.tools.presentAs?.("native");
+				ctx.systemPrompt.section({ name: "deployment:persona-prefix", order: ctx.systemPrompt.getSectionOrder("DEPLOYMENT_PERSONA_PREFIX"), text: persona });
+			}
+		});
+		let cancel, timer;
+		const cancelled = new Promise((_, reject) => { cancel = () => reject(new ReviewError("CANCELLED", "任务已取消")); });
+		this.handles.set(run.id, { cancel });
+		signal?.addEventListener("abort", cancel, { once: true });
+		const done = (async () => {
+			try {
+				if (signal?.aborted) throw new ReviewError("CANCELLED", "任务已取消");
+				const text = `每次调用综述工具请显式传入 projectId=${run.projectId}。\n${prompt}`;
+				handle.agent.followup(createUserMessage({ content: [{ type: "text", text }], source: { kind: "user" } }));
+				await Promise.race([handle.agent.whenIdle(), cancelled, new Promise((_, reject) => {
+					timer = setTimeout(() => reject(new ReviewError("TIMEOUT", "后台综述任务超时")), context?.timeoutMs ?? 600000);
+					timer.unref?.();
+				})]);
+				const end = handle.agent.session.snapshotEvents().filter(row => row.type === "turn/end").at(-1);
+				if (end?.data?.reason?.kind !== "completed") throw new ReviewError("DEPENDENCY_UNAVAILABLE", "后台综述任务未正常完成");
+				return { status: "succeeded", sessionId };
+			} finally {
+				clearTimeout(timer);
+				signal?.removeEventListener("abort", cancel);
+				this.handles.delete(run.id);
+				await handle.dispose();
+			}
+		})();
+		return { sessionId, done };
+	}
+
 	async cancel(runId) {
 		const handle = this.handles.get(runId);
 		if (!handle) return;
+		if (handle.cancel) return handle.cancel();
 		const subagents = this.ctx.get("subagents");
 		if (!subagents || typeof subagents.interrupt !== "function") return;
 		// 中断当前轮，保留子会话与未领取的 inbox（keepInbox）；缺席/已收敛目标是 no-op。

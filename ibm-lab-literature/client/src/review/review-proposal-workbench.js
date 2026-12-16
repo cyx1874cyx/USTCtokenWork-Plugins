@@ -1,25 +1,19 @@
-/**
- * iBM Lab 文献综述 — 第一阶段「综述申请书」工作台。
- *
- * 左：研究方向（工作包 + 报告状态）与最终大纲；中：申请书 / 方向报告预览与编辑；
- * 右：待获取文献 + 方向子智能体对话。顶栏：阶段 / 调度状态 / 报告进度 / 重新汇总 / 导出申请书。
- * 数据由 review-panel 轮询注入；本组件只管展示与交互，所有写入经 api（review_* remote）。
- * 申请阶段只读题录与摘要、无需全文 PDF；全文写作工作台（ReviewWorkbench）保持独立。
- */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { h, layoutFormOf, buildLayoutContract, layoutWordBudgetValid, ProposalLayoutFields } from "dsh-lab-agent/client-sdk";
 import {
-	STAGE_LABELS, PROPOSAL_STATE_LABELS, DIRECTION_TASK_TYPE_LABELS, DIRECTION_REPORT_STATUS_LABELS,
-	PROPOSAL_DOC_STATUS_LABELS, WORK_STATUS_LABELS, EXPORT_FORMATS, EXPORT_FORMAT_LABELS, EXPORT_MIME,
-	downloadBase64File, reviewErrorMessage, flattenSections
+	PROPOSAL_STATE_LABELS,
+	WORK_STATUS_LABELS, EXPORT_FORMATS, EXPORT_FORMAT_LABELS, EXPORT_MIME,
+	downloadBase64File, reviewErrorMessage
 } from "./review-api.js";
-import { proposalPreviewMarkdown, directionReportMarkdown } from "./review-display.js";
+import { outlineMarkdown, proposalPreviewMarkdown, directionReportMarkdown } from "./review-display.js";
 import { MarkdownView } from "./markdown-view.js";
 import { PapersPanel } from "./papers-panel.js";
 
-const BUSY_STATES = new Set(["synthesizing", "supplementing", "generating", "exporting"]);
-const STATE_TONES = { researching: "run", reports_ready: "warn", synthesizing: "run", supplement_pending: "warn", supplementing: "run", generating: "run", exporting: "run", completed: "ok" };
+import { RequirementsForm, ReviewReader } from "./review-reader.js";
+import { planningPrompt, researchPlanReady } from "./review-flow.js";
+import { MaterialBacklogDialog } from "./material-backlog.js";
 
+const BUSY_STATES = new Set(["synthesizing", "supplementing", "generating", "exporting"]);
 const ICON_PATHS = {
 	back: ["M19 12H5", "M12 19l-7-7 7-7"],
 	export: ["M12 3v12", "M8 7l4-4 4 4", "M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"],
@@ -42,17 +36,6 @@ function Icon({ name, size = 18 }) {
 }
 
 function Chip({ tone, children }) { return h("span", { className: "ib-rw-chip", "data-tone": tone }, children); }
-
-function DirectionRow({ wp, report, selected, onSelect }) {
-	const status = report ? (report.status === "submitted" ? "ok" : "warn") : (wp.status === "succeeded" ? "ok" : wp.status === "running" ? "run" : "muted");
-	const statusLabel = report ? DIRECTION_REPORT_STATUS_LABELS[report.status] : (WORK_STATUS_LABELS[wp.status] ?? wp.status);
-	return h("button", { type: "button", className: "ib-rp-direction", "data-selected": selected ? "true" : undefined, onClick: onSelect },
-		h("span", { className: "ib-rw-dot", "data-tone": status }),
-		h("span", { className: "ib-rp-direction-body" },
-			h("span", { className: "ib-rp-direction-title" }, wp.title || "未命名方向"),
-			h("span", { className: "ib-rp-direction-meta" }, DIRECTION_TASK_TYPE_LABELS[wp.taskType] ?? wp.taskType, " · ", statusLabel)),
-		report ? h("span", { className: "ib-rp-direction-count" }, `${(report.paperIds ?? []).length} 篇`) : null);
-}
 
 /** 补检建议恢复横幅：正常缺口会自动派包；仅自动派发失败回退时显示，批准/跳过走 resume withSupplements。 */
 function SupplementApprovalBanner({ review, proposal, api, notify, onRefresh }) {
@@ -445,187 +428,96 @@ export function SkeletonReferenceEntry({ review, sections, api, notify, onRefres
 		modal === "compare" ? h(SkeletonCompareDialog, { review, sections, api, notify, onClose: () => setModal(null), onRefresh }) : null);
 }
 
-/**
- * 申请书定稿 → 全文写作转场配置。
- * 目标字数/语言计划/目标期刊/引用格式写入综述状态（review-store），并展示将继承的
- * 文献、方向报告、章节与工作包数量；确认后初始化全文工作包并启动调度。
- */
-function FulltextTransitionDialog({ review, snapshot, reports, sections, api, notify, onClose, onRefresh }) {
-	const requirements = review?.requirements ?? {};
-	const initialWords = Number(requirements.targetLength?.value ?? 6000);
-	const [targetWordCount, setTargetWordCount] = useState(Number.isFinite(initialWords) ? initialWords : 6000);
-	const [draftLanguage, setDraftLanguage] = useState(requirements.languagePlan?.draft ?? "中文");
-	const [finalLanguage, setFinalLanguage] = useState(requirements.languagePlan?.final ?? "中文");
-	const [submissionLanguage, setSubmissionLanguage] = useState(requirements.languagePlan?.submission ?? "English");
-	const [targetJournal, setTargetJournal] = useState(requirements.targetJournal ?? "");
-	const [citationFormat, setCitationFormat] = useState(requirements.citationFormat ?? "numeric");
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
-	const submittedReports = (reports ?? []).filter(report => report.status === "submitted");
-	const paperCount = new Set((snapshot?.papers ?? []).map(paper => paper.paperId)).size;
-	const topSections = (sections ?? []).filter(section => !section.parentId).length;
-	const confirm = async () => {
-		if (busy) return;
-		const words = Number(targetWordCount);
-		if (!Number.isInteger(words) || words < 500 || words > 500000) { setError("目标字数必须是 500–500000 的整数"); return; }
-		setBusy(true);
-		setError("");
-		try {
-			const result = await api.startFulltext(review.id, {
-				targetWordCount: words,
-				languagePlan: {
-					draft: draftLanguage.trim() || null,
-					final: finalLanguage.trim() || null,
-					submission: submissionLanguage.trim() || null
-				},
-				targetJournal: targetJournal.trim(),
-				citationFormat: citationFormat.trim() || "numeric"
-			}, review.revision);
-			const stats = result?.stats ?? {};
-			notify(result?.scheduleError
-				? `已进入全文写作（${stats.workPackageCount ?? 0} 个工作包），但调度启动失败：${result.scheduleError}`
-				: `已进入全文写作：继承 ${stats.paperCount ?? 0} 篇文献、${stats.mappedReportCount ?? 0} 份方向报告，初始化 ${stats.workPackageCount ?? 0} 个工作包`);
-			await onRefresh?.();
-			onClose();
-		} catch (transitionError) { setError(reviewErrorMessage(transitionError)); }
-		finally { setBusy(false); }
-	};
-	const field = (label, input) => h("label", { style: { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--ib-text)" } },
-		h("span", { style: { fontWeight: 600 } }, label), input);
-	const textInput = (value, onChange, extra = {}) => h("input", {
-		value, onChange: event => onChange(event.target.value), style: {
-			width: "100%", boxSizing: "border-box", fontSize: 12, lineHeight: 1.6, padding: "6px 8px",
-			border: "1px solid var(--ib-line)", borderRadius: 6, background: "var(--ib-bg)", color: "var(--ib-text)"
-		}, ...extra
-	});
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "进入全文写作", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
-		h("div", { className: "ib-rw-dialog", style: { maxWidth: 640 } },
-			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "进入全文写作"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon, { name: "close" }))),
-			h("p", { className: "ib-rw-hint" }, `将继承当前文献池（${paperCount} 篇）、${submittedReports.length} 份已提交方向报告、${topSections} 个顶层章节与骨架参考，按大纲初始化全文写作工作包并启动写作。`),
-			h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, margin: "10px 0" } },
-				field("目标总字数", textInput(String(targetWordCount), value => setTargetWordCount(value), { type: "number", min: 500, max: 500000 })),
-				field("目标期刊", textInput(targetJournal, setTargetJournal, { placeholder: "可留空" })),
-				field("引用格式", textInput(citationFormat, setCitationFormat, { placeholder: "numeric / author-year / Vancouver" }))),
-			h("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, minmax(120px, 1fr))", gap: 10, margin: "10px 0" } },
-				field("语言计划 · 起草", textInput(draftLanguage, setDraftLanguage)),
-				field("语言计划 · 定稿", textInput(finalLanguage, setFinalLanguage)),
-				field("语言计划 · 投稿", textInput(submissionLanguage, setSubmissionLanguage))),
-			h("p", { className: "ib-rw-hint" }, "配置会持久化到综述任务并同步到写作风格；转场后仍可在科研助手中调整需求。申请书阶段工作包将归档，方向报告与文献池保留。"),
-			error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-			h("div", { className: "ib-rw-dialog-actions" },
-				h("button", { type: "button", className: "ib-rw-btn", disabled: busy, onClick: onClose }, "取消"),
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy, onClick: () => void confirm() }, busy ? "正在转场…" : "确认进入全文写作"))));
+function ResearchProgress({ sections, packages, reports, papers, run, busy }) {
+	const byPackage = new Map();
+	for (const report of reports) if (!byPackage.has(report.workPackageId)) byPackage.set(report.workPackageId, report);
+	const submitted = packages.filter(row => byPackage.get(row.id)?.status === "submitted").length;
+	return h("div", null,
+		h("p", { className: "ib-rw-hint" }, `已提交 ${submitted} / ${packages.length} 份调研报告`),
+		h("progress", { value: submitted, max: packages.length || 1, style: { width: "100%", accentColor: "var(--rw-teal)" } }),
+		sections.map(section => {
+			const rows = packages.filter(row => row.sectionIds?.includes(section.id));
+			return h("section", { key: section.id, className: "ib-flow-section" },
+				h("b", null, section.title),
+				!rows.length && h("span", { className: "ib-rw-hint" }, " · 待规划"),
+				rows.map(row => {
+					const report = byPackage.get(row.id);
+					const failed = row.status === "failed";
+					const done = report?.status === "submitted";
+					const count = report?.paperIds?.length ?? Object.values(papers).filter(p => p.sectionIds?.includes(section.id)).length;
+					return h("details", { key: row.id },
+						h("summary", null, row.title, " · ", h(Chip, { tone: failed ? "danger" : done ? "ok" : "run" },
+							failed ? "检索失败" : done ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status), ` · ${count} 篇`),
+						failed && h("button", { className: "ib-rw-btn", disabled: busy, onClick: () => run(row.id) }, "重试检索"),
+						report ? h(MarkdownView, { text: directionReportMarkdown(report, row.title, papers) }) : row.objective);
+				}));
+		}));
 }
 
-export function ProposalWorkbench({
-	review, snapshot, proposalData, reports, sections, api, projectId, notify,
-	onBack, onTalk, chatBusy, createBusy, onOpenDirectionChat, onOpenReadingFolder, onRefresh, taskError, onRetry
-}) {
-	const [mode, setMode] = useState("proposal");
-	const [selectedWpId, setSelectedWpId] = useState("");
+export function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, api, notify, onBack, onTalk, chatBusy, send, onRefresh, taskError }) {
 	const [modal, setModal] = useState(null);
-	const [busySynth, setBusySynth] = useState(false);
-	const [pane, setPane] = useState("paper");
-
-	const proposal = proposalData?.proposal ?? null;
-	const proposalState = proposalData?.proposalState ?? review?.proposalState ?? "researching";
-	const proposalError = review?.proposalError ?? null;
-	const workPackages = useMemo(() => (snapshot?.outline?.workPackages ?? []).filter(wp => !wp.deleted), [snapshot?.outline?.workPackages]);
-	const outlineSections = useMemo(() => flattenSections(snapshot?.outline?.sections ?? []), [snapshot?.outline?.sections]);
-	const papersById = useMemo(() => Object.fromEntries((snapshot?.papers ?? []).map(paper => [paper.paperId, paper])), [snapshot?.papers]);
-	const reportByWp = useMemo(() => {
-		const map = new Map();
-		for (const report of reports ?? []) if (report.workPackageId && !map.has(report.workPackageId)) map.set(report.workPackageId, report);
-		return map;
-	}, [reports]);
-	const submittedCount = proposalData?.submittedDirectionReportCount ?? (reports ?? []).filter(r => r.status === "submitted").length;
-	const totalDirections = workPackages.length;
-	const busy = BUSY_STATES.has(proposalState);
-	const selectedWp = workPackages.find(wp => wp.id === selectedWpId) ?? null;
-	const selectedReport = selectedWp ? reportByWp.get(selectedWp.id) ?? null : null;
-
-	const proposalMd = useMemo(() => proposalPreviewMarkdown(proposal, papersById, outlineSections), [proposal, papersById, outlineSections]);
-	const reportMd = useMemo(() => directionReportMarkdown(selectedReport, selectedWp?.title, papersById), [selectedReport, selectedWp, papersById]);
-
-	const selectDirection = useCallback(id => { setSelectedWpId(id); setMode("report"); setPane("paper"); }, []);
-	const synthesize = useCallback(async () => {
-		if (busySynth || busy) return;
-		setBusySynth(true);
-		try { await api.synthesizeProposal(review.id); notify("已触发跨方向综合，完成后自动导出申请书"); await onRefresh?.(); }
-		catch (error) { notify(reviewErrorMessage(error)); }
-		finally { setBusySynth(false); }
-	}, [api, review, busySynth, busy, notify, onRefresh]);
-
-	if (!snapshot) return h("div", { className: "ib-review-root ib-review-wb-root" }, h("div", { className: "ib-rw-loading", role: "status" }, "正在读取综述申请书…"));
-
-	const stateLabel = PROPOSAL_STATE_LABELS[proposalState] ?? proposalState;
-	const progressPct = totalDirections ? Math.round(submittedCount / totalDirections * 100) : 0;
-
+	const [pending, setPending] = useState(false);
+	const proposal = proposalData?.proposal;
+	const state = proposalData?.proposalState ?? review.proposalState;
+	const packages = snapshot.outline.workPackages.filter(row => !row.deleted);
+	const papers = useMemo(() => Object.fromEntries(snapshot.papers.map(p => [p.paperId, p])), [snapshot.papers]);
+	const planning = !proposal && !reports.length && ["draft", "queued"].includes(review.runStatus);
+	const stage = proposal ? "申请书全文" : !planning ? "分节检索进度" : sections.length ? "分节大纲" : "综述需求";
+	const ready = researchPlanReady(sections, packages);
+	const remaining = snapshot.download.items.length;
+	const busy = pending || (BUSY_STATES.has(state) && !review.proposalError);
+	const run = async fn => {
+		if (pending) return;
+		setPending(true);
+		try {
+			const result = await fn();
+			if (result?.scheduleError) notify(`已进入全文写作，调度启动失败：${result.scheduleError}`);
+		} catch (e) { notify(reviewErrorMessage(e)); }
+		finally { await onRefresh(); setPending(false); }
+	};
+	const button = (text, action, disabled = false, primary = false) => h("button", {
+		className: "ib-rw-btn", type: "button", disabled, "data-primary": primary || undefined, onClick: action
+	}, text);
+	const dialogs = { review, proposal, api, notify, onRefresh, onClose: () => setModal(null) };
+	const progress = h(ResearchProgress, { sections, packages, reports, papers, busy,
+		run: workPackageId => run(() => api.retryStep(review.id, { workPackageId })) });
 	return h("div", { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
 		h("div", { className: "ib-rw-topbar" },
-			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, h(Icon, { name: "back", size: 18 }), "任务列表"),
-			h("span", { className: "ib-rw-topbar-divider" }),
-			h("h2", { className: "ib-rw-title", title: review?.title }, review?.title || "正在读取…"),
-			review ? h(Chip, { tone: "run" }, STAGE_LABELS[review.stage] ?? "综述申请书") : null,
-			review ? h(Chip, { tone: STATE_TONES[proposalState] ?? "run" }, stateLabel) : null,
-			h("span", { className: "ib-rp-progress" }, `方向报告 ${submittedCount} / ${totalDirections}`),
-			h("div", { className: "ib-rw-topbar-actions" },
-				h("button", { type: "button", className: "ib-rw-btn", disabled: !review || submittedCount === 0 || busy || busySynth, title: submittedCount === 0 ? "至少一份已提交方向报告后可综合" : "跨方向综合并自动导出", onClick: () => void synthesize() }, h(Icon, { name: "sparkle", size: 16 }), busy || busySynth ? "综合中…" : "重新汇总"),
-				h("button", { type: "button", className: "ib-rw-btn", disabled: !proposal, onClick: () => setModal("validate") }, h(Icon, { name: "check", size: 16 }), "校验申请书"),
-				h("button", { type: "button", className: "ib-rw-btn", disabled: !proposal, onClick: () => setModal("export") }, h(Icon, { name: "export", size: 16 }), "导出申请书"),
-				proposalState === "completed" && proposal ? h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy || busySynth, onClick: () => setModal("fulltext") }, h(Icon, { name: "sparkle", size: 16 }), "进入全文写作") : null,
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: chatBusy || createBusy || !review, onClick: () => void onTalk() }, h(Icon, { name: "sparkle", size: 16 }), chatBusy ? "打开中…" : "科研助手"))),
-		taskError ? h("div", { className: "ib-rw-error", role: "alert" }, h("span", null, taskError), h("button", { type: "button", className: "ib-rw-btn", "data-small": true, onClick: () => void onRetry() }, "重试")) : null,
-		proposalError ? h("div", { className: "ib-rw-error", role: "alert" }, h("span", null, `申请书流程：${proposalError.message ?? proposalError.code ?? "未知错误"}`), h("button", { type: "button", className: "ib-rw-btn", "data-small": true, disabled: busy || busySynth, onClick: () => void synthesize() }, "重试综合")) : null,
-		proposalState === "supplement_pending" && review ? h(SupplementApprovalBanner, { review, proposal, api, notify, onRefresh }) : null,
-		busy ? h("div", { className: "ib-rp-busy", role: "status" }, h(Icon, { name: "sparkle", size: 15 }), `${stateLabel}…完成后自动刷新并导出申请书 DOCX。`) : null,
-		proposalState === "completed" ? h("div", { className: "ib-rp-done", role: "status", style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } }, h(Icon, { name: "check", size: 15 }), h("span", null, "申请书已定稿。可先配置目标字数、语言计划、目标期刊与引用格式，再一键进入全文写作。"), h("button", { type: "button", className: "ib-rw-btn", "data-small": true, "data-primary": true, disabled: !!busy || busySynth, onClick: () => setModal("fulltext") }, "进入全文写作")) : null,
-		h("div", { className: "ib-rw-paneswitch", role: "tablist", "aria-label": "申请书工作台视图" },
-			[["outline", "方向"], ["paper", "预览"], ["links", "文献"]].map(([id, label]) =>
-				h("button", { key: id, type: "button", role: "tab", "aria-selected": pane === id, className: "ib-rw-paneswitch-btn", "data-active": pane === id ? "true" : undefined, onClick: () => setPane(id) }, label))),
-		h("main", { className: "ib-rw-grid ib-rp-grid", "data-pane": pane },
-			h("aside", { className: "ib-rw-pane ib-rw-outline", "aria-label": "研究方向与大纲" },
-				h("div", { className: "ib-rw-pane-head" }, h("span", { className: "ib-rw-pane-title" }, h(Icon, { name: "list" }), h("b", null, "研究方向"), h("span", { className: "ib-rw-pane-sub" }, `${totalDirections} 个方向`))),
-				h("div", { className: "ib-rw-outline-scroll" },
-					h("button", { type: "button", className: "ib-rp-proposal-entry", "data-selected": mode === "proposal" ? "true" : undefined, onClick: () => { setMode("proposal"); setPane("paper"); } },
-						h(Icon, { name: "doc", size: 16 }), h("span", null, "综述申请书"),
-						proposal ? h("span", { className: "ib-rw-chip", "data-tone": proposal.status === "generated" ? "ok" : "warn" }, PROPOSAL_DOC_STATUS_LABELS[proposal.status] ?? proposal.status) : null),
-					h(SkeletonReferenceEntry, { review, sections: outlineSections, api, notify, onRefresh }),
-					totalDirections === 0 ? h("div", { className: "ib-rw-empty" }, "正在与科研助手明确需求并划分研究方向。")
-						: workPackages.map(wp => h(DirectionRow, { key: wp.id, wp, report: reportByWp.get(wp.id), selected: mode === "report" && selectedWpId === wp.id, onSelect: () => selectDirection(wp.id) })),
-					h("div", { className: "ib-rp-outline-head" }, h(Icon, { name: "list", size: 15 }), h("b", null, "最终大纲"), h("span", { className: "ib-rw-pane-sub" }, `${outlineSections.length} 节`)),
-					outlineSections.length === 0 ? h("div", { className: "ib-rw-empty" }, "大纲提交后显示在这里。")
-						: h("div", { className: "ib-rp-outline-list" }, outlineSections.map(section => h("div", { key: section.id, className: "ib-rp-outline-item", title: section.organizationNote || section.goal || "" },
-						h("span", { style: { display: "block" } }, section.title || "未命名章节"),
-						section.organizationNote ? h("span", { style: { display: "block", fontSize: 10.5, color: "var(--ib-muted, #8a8a84)", lineHeight: 1.5, marginTop: 2 } }, section.organizationNote) : null)))),
-				h("div", { className: "ib-rw-outline-foot" },
-					h("div", { className: "ib-rw-progress-label" }, h(Icon, { name: "doc", size: 15 }), h("span", null, `方向报告已提交 ${submittedCount} / ${totalDirections}`)),
-					h("div", { className: "ib-rw-progress" }, h("div", { className: "ib-rw-progress-fill", style: { width: `${progressPct}%` } })))),
-			h("section", { className: "ib-rw-pane ib-rw-paper-pane ib-rp-preview", "aria-label": mode === "proposal" ? "申请书预览" : "方向报告预览" },
-				h("div", { className: "ib-rp-preview-head" },
-					h("b", null, mode === "proposal" ? "申请书预览" : (selectedWp?.title || "方向报告")),
-					mode === "proposal" && proposal ? h("button", { type: "button", className: "ib-rw-mini-btn", onClick: () => setModal("edit") }, h(Icon, { name: "edit", size: 14 }), "编辑") : null),
-				h("div", { className: "ib-rp-preview-scroll" },
-					mode === "proposal"
-						? (proposal ? h(MarkdownView, { text: proposalMd, className: "ib-review-md" })
-							: h("div", { className: "ib-rw-empty" }, submittedCount === 0 ? "方向子智能体提交报告后，点击「重新汇总」生成申请书。" : "点击「重新汇总」跨方向综合生成申请书。"))
-						: (selectedReport ? h(MarkdownView, { text: reportMd, className: "ib-review-md" })
-							: h("div", { className: "ib-rw-empty" }, selectedWp ? "该方向尚未保存报告。子智能体检索并阅读摘要后形成方向调研报告。" : "从左侧选择一个研究方向查看报告。")))),
-			h("aside", { className: "ib-rw-pane ib-rw-links ib-rp-links", "aria-label": "文献与子智能体" },
-				h("div", { className: "ib-rw-links-head" }, h("b", null, "文献与子智能体"), h("span", { className: "ib-rw-links-sub" }, mode === "report" && selectedWp ? (selectedWp.title || "") : "待获取文献")),
-				h("div", { className: "ib-rw-links-scroll" },
-					mode === "report" && selectedWp ? h("section", { className: "ib-rw-links-section" },
-						h("h3", { className: "ib-rw-links-title" }, "方向子智能体"),
-						h("div", { className: "ib-rw-agent" },
-							h("div", { className: "ib-rw-agent-body" },
-								h("div", { className: "ib-rw-agent-head" }, h("b", null, selectedWp.title || "方向调研"), h(Chip, { tone: selectedReport?.status === "submitted" ? "ok" : "run" }, selectedReport ? DIRECTION_REPORT_STATUS_LABELS[selectedReport.status] : WORK_STATUS_LABELS[selectedWp.status])),
-								h("p", { className: "ib-rw-agent-summary" }, selectedWp.objective || "检索并阅读题录与摘要，筛选有效文献，形成方向调研报告。"),
-								h("div", { className: "ib-rw-agent-foot" },
-									h("button", { type: "button", className: "ib-rw-link-btn", disabled: !selectedReport?.workerSessionId, title: selectedReport?.workerSessionId ? "进入科研助手，与该方向子智能体继续对话" : "该方向尚未绑定子智能体对话", onClick: () => onOpenDirectionChat?.(selectedReport) }, "查看对话", h(Icon, { name: "external", size: 13 })))))) : null,
-					h("section", { className: "ib-rw-links-section ib-rp-papers" },
-						h(PapersPanel, { key: review?.id, review, api, notify, sections, onRefresh }))))),
-		modal === "export" && review ? h(ProposalExportDialog, { review, proposal, api, notify, onClose: () => setModal(null) }) : null,
-		modal === "validate" && review ? h(ProposalValidateDialog, { review, proposal, api, onClose: () => setModal(null) }) : null,
-		modal === "edit" && review ? h(ProposalEditDialog, { review, proposal, api, notify, onClose: () => setModal(null), onSaved: onRefresh }) : null,
-		modal === "fulltext" && review ? h(FulltextTransitionDialog, { review, snapshot, reports, sections: outlineSections, api, notify, onClose: () => setModal(null), onRefresh }) : null);
+			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, h(Icon, { name: "back" }), "任务列表"),
+			h("h2", { className: "ib-rw-title", title: review.title }, review.title),
+			button("科研助手", onTalk, chatBusy),
+			planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
+			proposal && button(`待下载文献 ${remaining} 篇`, () => setModal("papers")),
+			proposal && button("上传文献", () => setModal("upload")),
+			proposal && button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state !== "completed" || !!taskError, true)),
+		taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
+		review.proposalError && h("div", { className: "ib-rw-error" }, review.proposalError.message || "综合失败"),
+		state === "supplement_pending" && h(SupplementApprovalBanner, dialogs),
+		h("main", { key: stage, className: "ib-flow-page" }, h("div", { className: "ib-flow-sheet" },
+			h("div", { className: "ib-flow-head" }, h("h2", null, stage),
+				!planning && h(Chip, { tone: state === "completed" ? "ok" : "run" }, PROPOSAL_STATE_LABELS[state] ?? state),
+				!planning && reports.some(r => r.status === "submitted") && !packages.some(row => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
+				proposal && button("编辑", () => setModal("edit")),
+				proposal && button("校验", () => setModal("validate")),
+				proposal && button("导出申请书", () => setModal("export"))),
+			planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh },
+				h(SkeletonReferenceEntry, { review, sections, api, notify, onRefresh })),
+			planning && sections.length > 0 && !ready && h("div", { className: "ib-rw-hint" }, "正在准备各节调研计划，全部就绪后即可开始。 ",
+				button("补全计划", () => run(() => send(planningPrompt(review.id))), pending)),
+			!planning && !proposal && progress,
+			!planning && !proposal && review.runStatus === "paused" && state !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending),
+			proposal && h("details", null, h("summary", null, "查看分节检索进度"), progress),
+			(proposal || planning && sections.length > 0) && h("p", { className: "ib-rw-hint" },
+				proposal && remaining > 0 ? "全部文献上传并解析完成后可撰写全文。 " : "", "选中文字，右键添加人工批注并返修。"),
+			(planning && sections.length > 0 || proposal) && h(ReviewReader, { review, send, notify,
+				target: proposal ? { kind: "申请书", id: proposal.id, revision: proposal.revision } : { kind: "分节大纲", version: snapshot.outline.outlineVersion } },
+				h(MarkdownView, { text: proposal ? proposalPreviewMarkdown(proposal, papers, sections) : outlineMarkdown(snapshot.outline.sections) })))),
+		modal === "papers" && h("div", { role: "dialog", className: "ib-rw-modal", "aria-label": "待下载文献" },
+			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" }, h("div", { className: "ib-rw-dialog-head" }, h("b", null, "待下载文献"), button("关闭", dialogs.onClose)),
+				h("div", { className: "ib-rw-papers" }, h(PapersPanel, { ...dialogs, sections, downloadOnly: true, downloadSnapshot: snapshot.download })))),
+		modal === "upload" && h(MaterialBacklogDialog, dialogs),
+		modal === "export" && h(ProposalExportDialog, dialogs),
+		modal === "validate" && h(ProposalValidateDialog, dialogs),
+		modal === "edit" && h(ProposalEditDialog, { ...dialogs, onSaved: onRefresh }));
+
 }

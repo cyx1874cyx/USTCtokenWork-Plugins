@@ -1,26 +1,17 @@
-/**
- * iBM Lab 文献综述 — 三栏联动工作台（参考设计图）。
- *
- * 左大纲（章节导航 + 展开子标题 + 写作状态 + 提交进度）／中纸张预览（缩放/页码/引用标记）／
- * 右章节关联（随选中章节切换：子智能体 + 文献来源 + 待获取全文）。点击正文 [n] 高亮对应文献卡；
- * 点击「查看对话」进入科研助手模块子会话。数据由 review-panel 轮询注入，本组件只管展示与交互。
- */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { h, openReader, openExternalUrl } from "dsh-lab-agent/client-sdk";
-import { PHASE_LABELS, RUN_STATUS_LABELS, reviewErrorMessage } from "./review-api.js";
-import {
-	sectionWritingStatus, workPackageForSection, sectionSubtreeIds,
-	citationNumberMap, globalNumberByPaperId, chapterSources, countBodyWords, journalCover, downloadItemsForSections, hasFulltext, formatWordCount, sectionSubheadings
-} from "./review-workbench-display.js";
-import { outlineMarkdown } from "./review-display.js";
-import { PaperPreview } from "./review-paper.js";
+import { reviewErrorMessage, RUN_STATUS_LABELS } from "./review-api.js";
+import { citationNumberMap, chapterSources, journalCover, hasFulltext, formatWordCount } from "./review-workbench-display.js";
+import { ChapterBody } from "./review-paper.js";
+import { ReviewReader } from "./review-reader.js";
+import { summarizeFulltextIntegration } from "./fulltext-integrate-model.js";
 import { MarkdownView } from "./markdown-view.js";
-import { PapersPanel } from "./papers-panel.js";
-import { SkeletonReferenceEntry } from "./review-proposal-workbench.js";
+
+
 import { MaterialBacklogDialog } from "./material-backlog.js";
 import { CHAPTER_STAGES, buildChapterProgress } from "./chapter-progress.js";
 import { IntegrationExportDialog, SectionReviewCard } from "./fulltext-integrate.js";
-import { EntryConversationButton } from "../entry-conversation.js";
+
 
 const TONES = { running: "run", waiting_material: "warn", failed: "danger", completed: "ok" };
 
@@ -53,7 +44,7 @@ function ChapterProgressPanel({ summary }) {
 		h("div", { className: "ib-rw-overview-head" },
 			h("b", null, "章节进度"),
 			h("span", { className: "ib-rw-overview-count" }, `${summary.submittedCount}/${summary.chapterCount} 已提交`),
-			h("span", { className: "ib-rw-overview-chip", "data-tone": summary.concurrency ? "run" : "muted" }, `并发子智能体 ${summary.concurrency}`),
+			h("span", { className: "ib-rw-overview-chip", "data-tone": summary.concurrency ? "run" : "muted" }, `撰写中 ${summary.concurrency}`),
 			summary.stalledWorkPackageCount ? h("span", { className: "ib-rw-overview-chip", "data-tone": "warn" }, `疑似超时 ${summary.stalledWorkPackageCount}`) : null,
 			summary.retryableCount ? h("span", { className: "ib-rw-overview-chip", "data-tone": "danger" }, `可重试 ${summary.retryableCount}`) : null,
 			h("span", { className: "ib-rw-overview-stats" }, `已读 ${summary.readPaperCount} 篇 · ${formatWordCount(summary.wordCount)} 字 · ${summary.citationCount} 引用`)),
@@ -71,75 +62,6 @@ function JournalCover({ journal }) {
 		className: "ib-rw-cover", "aria-hidden": true,
 		style: { "--cover-hue": cover.hue }
 	}, h("div", { className: "ib-rw-cover-wave" }), h("div", { className: "ib-rw-cover-label" }, cover.words.map((word, index) => h("span", { key: index }, word))));
-}
-
-function StatusChip({ status }) {
-	return h("span", { className: "ib-rw-chip", "data-tone": status.tone }, status.label);
-}
-
-function OutlineNav({ chapters, bodies, selectedId, expanded, statusOf, progressOf, onToggle, onSelect, onSelectChild, submittedCount, onOpenArchitecture, skeletonEntry, onOpenConversation, onRetryChapter, retryBusy, notify }) {
-	return h("aside", { className: "ib-rw-pane ib-rw-outline", "aria-label": "大纲" },
-		h("div", { className: "ib-rw-pane-head" },
-			h("span", { className: "ib-rw-pane-title" }, h(Icon, { name: "list" }), h("b", null, "大纲"), h("span", { className: "ib-rw-pane-sub" }, `${chapters.length} 个章节`)),
-			h("button", { type: "button", className: "ib-rw-mini-btn", title: "查看大纲架构文档", onClick: onOpenArchitecture }, "架构")),
-		h("div", { className: "ib-rw-outline-scroll" },
-			skeletonEntry ?? null,
-			chapters.length === 0 ? h("div", { className: "ib-rw-empty" }, "正在与科研助手明确需求。大纲提交后显示在这里。")
-				: chapters.map((chapter, index) => {
-					const status = statusOf(chapter);
-					const progress = progressOf?.(chapter.id);
-					const stage = progress?.stage;
-					const isOpen = expanded.has(chapter.id);
-					const children = sectionSubheadings(bodies?.[chapter.id]);
-					return h("div", { key: chapter.id, className: "ib-rw-chapter", "data-selected": chapter.id === selectedId ? "true" : undefined },
-						h("div", { className: "ib-rw-chapter-row" },
-							h("button", {
-								type: "button", className: "ib-rw-caret", "data-open": isOpen ? "true" : undefined,
-								"data-empty": children.length ? undefined : "true", "aria-label": isOpen ? "收起子标题" : "展开子标题",
-								onClick: () => onToggle(chapter.id)
-							}, h(Icon, { name: "caret", size: 14 })),
-							h("button", { type: "button", className: "ib-rw-chapter-btn", title: chapter.organizationNote || chapter.goal || "", onClick: () => onSelect(chapter.id) },
-								h("span", { className: "ib-rw-dot", "data-tone": stage?.tone ?? status.dot }),
-								h("span", { className: "ib-rw-chapter-num" }, String(index + 1).padStart(2, "0")),
-								h("span", { className: "ib-rw-chapter-title" }, chapter.title || "未命名章节"),
-								h("span", { className: "ib-rw-chapter-status", "data-tone": stage?.tone ?? status.tone }, stage?.label ?? status.label))),
-						progress ? h("div", { className: "ib-rw-chapter-meta" },
-							h("span", null, `${progress.readCount}/${progress.paperCount} 篇`),
-							h("span", null, `${formatWordCount(progress.wordCount)} 字`),
-							h("span", null, `${progress.citationCount} 引用`),
-							progress.stage.stale ? h("span", { className: "ib-rw-chapter-flag", "data-tone": "warn" }, "待更新") : null,
-							progress.waitingCount ? h("span", { className: "ib-rw-chapter-flag", "data-tone": "warn" }, `待全文 ${progress.waitingCount}`) : null,
-							progress.stalled ? h("span", { className: "ib-rw-chapter-flag", "data-tone": "warn", title: "超过 5 分钟无进展；系统会从检查点抢救已完成成果" }, "疑似超时") : null,
-							progress.retryable ? h("button", {
-								type: "button", className: "ib-rw-mini-btn", disabled: retryBusy === chapter.id,
-								title: "重试该章节最近的失败步骤",
-								onClick: () => void onRetryChapter(progress)
-							}, retryBusy === chapter.id ? "重试中…" : "重试") : null,
-							h(EntryConversationButton, { sessionId: progress.sessionId, onOpen: () => onOpenConversation?.(chapter), notify })) : null,
-						isOpen && children.length ? h("div", { className: "ib-rw-children" }, children.map((title, childIndex) =>
-							h("button", { key: `${chapter.id}-${childIndex}`, type: "button", className: "ib-rw-child", onClick: () => onSelectChild(chapter.id, childIndex) },
-								h("span", { className: "ib-rw-child-dot" }), h("span", null, title || "未命名小节")))) : null);
-				})),
-		h("div", { className: "ib-rw-outline-foot" },
-			h("div", { className: "ib-rw-progress-label" }, h(Icon, { name: "doc", size: 15 }), h("span", null, `正文已提交 ${submittedCount} / ${chapters.length}`)),
-			h("div", { className: "ib-rw-progress" }, h("div", { className: "ib-rw-progress-fill", style: { width: `${chapters.length ? Math.round(submittedCount / chapters.length * 100) : 0}%` } }))));
-}
-
-function SubagentCard({ chapter, status, workPackage, readCount, wordCount, onOpenConversation, onOpenFolder, notify }) {
-	const summary = workPackage?.objective || chapter.goal || "已整理本章节背景与关键证据";
-	return h("div", { className: "ib-rw-agent" },
-		h("div", { className: "ib-rw-agent-avatar", "aria-hidden": true }, h("span", null)),
-		h("div", { className: "ib-rw-agent-body" },
-			h("div", { className: "ib-rw-agent-head" }, h("b", null, `${chapter.title || "章节"}撰写智能体`), h(StatusChip, { status })),
-			h("p", { className: "ib-rw-agent-summary" }, summary),
-			h("div", { className: "ib-rw-agent-foot" },
-				h("span", { className: "ib-rw-agent-meta" }, h(Icon, { name: "doc", size: 14 }), `已阅读 ${readCount} 篇 · 正文 ${formatWordCount(wordCount)} 字`),
-				h(EntryConversationButton, {
-					sessionId: chapter.workerSessionId,
-					onOpen: () => onOpenConversation(chapter),
-					notify
-				}))),
-		chapter.folderId ? h("button", { type: "button", className: "ib-rw-folder-link", onClick: onOpenFolder }, h(Icon, { name: "book", size: 14 }), "打开精读文件夹") : null);
 }
 
 function SourceCard({ number, paper, highlighted, cardRef, onOpenOriginal, busy }) {
@@ -160,133 +82,29 @@ function SourceCard({ number, paper, highlighted, cardRef, onOpenOriginal, busy 
 				h("button", { type: "button", className: "ib-rw-link-btn", disabled: busy, onClick: onOpenOriginal }, "查看原文", h(Icon, { name: "external", size: 12 })))));
 }
 
-function LinksPane({ review, revisions, api, onRefresh, chapter, chapterNum, status, workPackage, readCount, wordCount, sources, waitingCount, highlight, cardRefs, onOpenConversation, onOpenFolder, onOpenOriginal, onGetMaterials, onOpenBacklog, busyPaper, notify }) {
-	return h("aside", { className: "ib-rw-pane ib-rw-links", "aria-label": "章节关联" },
-		h("div", { className: "ib-rw-links-head" },
-			h("b", null, "章节关联"),
-			h("span", { className: "ib-rw-links-sub" }, `${String(chapterNum).padStart(2, "0")} ${chapter.title || ""}`)),
-		h("div", { className: "ib-rw-links-scroll" },
-			h("section", { className: "ib-rw-links-section" },
-				h("h3", { className: "ib-rw-links-title" }, "章节子智能体"),
-				h(SubagentCard, { chapter, status, workPackage, readCount, wordCount, onOpenConversation, onOpenFolder, notify })),
-			h(SectionReviewCard, { review, chapter, revisions, workPackage, api, notify, onRefresh }),
-			h("section", { className: "ib-rw-links-section" },
-				h("div", { className: "ib-rw-links-title-row" },
-					h("h3", { className: "ib-rw-links-title" }, "文献来源", h("span", { className: "ib-rw-count" }, sources.length)),
-					h("span", { className: "ib-rw-links-note" }, "本章节引用")),
-				sources.length === 0 ? h("div", { className: "ib-rw-empty" }, "本章节尚未引用文献。子智能体综合证据后，引用的文献会按编号列在这里。")
-					: h("div", { className: "ib-rw-sources" }, sources.map(source =>
-						h(SourceCard, {
-							key: source.paper.paperId, number: source.number, paper: source.paper,
-							highlighted: highlight?.paperIds.has(source.paper.paperId),
-							cardRef: node => { cardRefs.current[source.paper.paperId] = node; },
-							busy: busyPaper === source.paper.paperId,
-							onOpenOriginal: () => onOpenOriginal(source.paper)
-						})))),
-			waitingCount > 0 ? h("div", { className: "ib-rw-waiting" },
-				h("span", { className: "ib-rw-waiting-label" }, h(Icon, { name: "book", size: 16 }), `待获取全文 ${waitingCount} 篇`),
-				h("button", { type: "button", className: "ib-rw-btn", onClick: onGetMaterials }, "获取文献"),
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: onOpenBacklog }, "批量补全")) : null));
-}
-
 export function ReviewWorkbench({
-	review, snapshot, sections, submitted, bodies, selectedId, onSelect, onBack, onTalk,
-	chatBusy, createBusy, api, projectId, notify, onOpenConversation, onOpenReadingFolder, onRefresh, taskError, onRetry
+	review, snapshot, sections, submitted, bodies, onBack, onTalk, send,
+	chatBusy, api, projectId, notify, onRefresh, taskError
 }) {
-	const [expanded, setExpanded] = useState(() => new Set());
-	const [highlight, setHighlight] = useState(null);
 	const [modal, setModal] = useState(null);
-	const [pane, setPane] = useState("paper");
-	const [focus, setFocus] = useState({ index: null, nonce: 0 });
 	const [busyPaper, setBusyPaper] = useState("");
 	const [retryBusy, setRetryBusy] = useState("");
-	const cardRefs = useRef({});
-
-	const chapters = snapshot?.outline?.sections ?? [];
-	const selectedChapter = chapters.find(chapter => chapter.id === selectedId) || chapters[0] || null;
-	const chapterNum = selectedChapter ? chapters.indexOf(selectedChapter) + 1 : 1;
-	const revision = selectedChapter ? submitted.get(selectedChapter.id) : null;
-	const workPackage = useMemo(() => workPackageForSection(snapshot?.outline?.workPackages, selectedChapter?.id), [snapshot?.outline?.workPackages, selectedChapter?.id]);
-	const subtreeIds = useMemo(() => sectionSubtreeIds(selectedChapter), [selectedChapter]);
-	const numberMap = useMemo(() => citationNumberMap(revision, selectedChapter ? bodies[selectedChapter.id] : ""), [revision, selectedChapter, bodies]);
-	const papersById = useMemo(() => Object.fromEntries((snapshot?.papers ?? []).map(paper => [paper.paperId, paper])), [snapshot?.papers]);
-	const globalNumbers = useMemo(() => globalNumberByPaperId(snapshot?.revisions), [snapshot?.revisions]);
-	// 只列本章节实际引用的文献，编号取全文整合书目的全局编号并按编号升序（不重新从 1 起排）。
-	const sources = useMemo(() => chapterSources(numberMap, globalNumbers, papersById), [numberMap, globalNumbers, papersById]);
-	const sectionPapers = useMemo(() => {
-		const ids = new Set(subtreeIds);
-		return (snapshot?.papers ?? []).filter(paper => (paper.sectionIds ?? []).some(id => ids.has(id)));
-	}, [snapshot?.papers, subtreeIds]);
-	const readCount = sectionPapers.filter(hasFulltext).length;
-	const wordCount = countBodyWords(selectedChapter ? bodies[selectedChapter.id] : "");
-	const waitingItems = useMemo(() => downloadItemsForSections(snapshot?.download, subtreeIds), [snapshot?.download, subtreeIds]);
-	const submittedCount = chapters.filter(chapter => submitted.has(chapter.id)).length;
-	const activeCites = useMemo(() => highlight?.numbers ?? new Set(), [highlight]);
-	// 章节五阶段进度随轮询快照刷新；Date.now() 用于识别超过 5 分钟无进展的工作包。
+	const [sources, setSources] = useState([]);
+	const chapters = snapshot.outline.sections;
+	const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
+	const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
 	const chapterProgress = buildChapterProgress({
-		chapters,
-		workPackages: snapshot?.outline?.workPackages ?? [],
-		revisions: submitted,
-		bodies,
-		papers: snapshot?.papers ?? [],
-		download: snapshot?.download ?? null,
-		now: Date.now()
+		chapters, workPackages: snapshot.outline.workPackages, revisions: submitted, bodies,
+		papers: snapshot.papers, download: snapshot.download, now: Date.now()
 	});
-	const progressById = useMemo(
-		() => new Map(chapterProgress.rows.map(row => [row.id, row])),
-		[chapterProgress.rows]
-	);
-	const selectedProgress = selectedChapter ? progressById.get(selectedChapter.id) : null;
-	// 右栏与大纲保持一致：五阶段进度优先，缺失时回退旧写作状态。
-	const status = selectedProgress
-		? { key: selectedProgress.stage.key, label: selectedProgress.stage.label, tone: selectedProgress.stage.tone, dot: selectedProgress.stage.tone }
-		: sectionWritingStatus({ revision, workPackage });
-
-	// 默认展开选中章节，便于看到子标题。
-	useEffect(() => {
-		if (selectedChapter) setExpanded(old => old.has(selectedChapter.id) ? old : new Set(old).add(selectedChapter.id));
-	}, [selectedChapter?.id]);
-
-	// 高亮文献卡滚动到可视区域。
-	useEffect(() => {
-		if (!highlight) return;
-		const first = [...highlight.paperIds][0];
-		const node = cardRefs.current[first];
-		if (node) node.scrollIntoView({ block: "nearest", behavior: "auto" });
-	}, [highlight]);
-
-	const statusOf = useCallback(chapter => sectionWritingStatus({
-		revision: submitted.get(chapter.id),
-		workPackage: workPackageForSection(snapshot?.outline?.workPackages, chapter.id)
-	}), [submitted, snapshot?.outline?.workPackages]);
-
-	const selectChapter = useCallback(id => {
-		onSelect(id);
-		setHighlight(null);
-		setFocus({ index: null, nonce: 0 });
-		setPane("paper");
-	}, [onSelect]);
-
-	const selectChild = useCallback((chapterId, childIndex) => {
-		onSelect(chapterId);
-		setHighlight(null);
-		setFocus(old => ({ index: childIndex, nonce: old.nonce + 1 }));
-		setPane("paper");
-	}, [onSelect]);
-
-	const toggleExpand = useCallback(id => setExpanded(old => {
-		const next = new Set(old);
-		if (next.has(id)) next.delete(id); else next.add(id);
-		return next;
-	}), []);
-
-	const onCiteClick = useCallback(numbers => {
-		const paperIds = new Set();
-		for (const number of numbers) { const id = numberMap.get(number); if (id) paperIds.add(id); }
-		setHighlight({ numbers: new Set(numbers), paperIds });
-		setPane("links");
-	}, [numberMap]);
-
+	const papers = Object.fromEntries(snapshot.papers.map(row => [row.paperId, row]));
+	const cite = (id, numbers) => {
+		const map = citationNumberMap(submitted.get(id), bodies[id]);
+		const rows = chapterSources(map, null, papers).filter(row => numbers.includes(row.number));
+		if (!rows.length) return notify("该引用尚未关联文献");
+		setSources(rows);
+		setModal("sources");
+	};
 	const openOriginal = useCallback(async paper => {
 		const bundleId = paper.bundleId ?? paper.material?.bundleId;
 		setBusyPaper(paper.paperId);
@@ -301,17 +119,6 @@ export function ReviewWorkbench({
 		finally { setBusyPaper(""); }
 	}, [projectId, notify]);
 
-	const openChapterConversation = useCallback(async chapter => {
-		const sessionId = chapter?.workerSessionId;
-		if (!sessionId || !onOpenConversation) {
-			notify(!sessionId ? "该章节尚未绑定子智能体对话" : "科研助手入口暂不可用，请重新打开课题");
-			return;
-		}
-		// 不传综述入口身份：宿主只有 identity 为空时才把第一个参数当 openSessionId，
-		// 否则会解析回综述主会话。子智能体跳转同时隐藏对话栏，保持三栏布局。
-		await onOpenConversation(sessionId, null, { reveal: false });
-	}, [notify, onOpenConversation]);
-
 	const retryChapter = useCallback(async row => {
 		const workPackageId = row?.workPackage?.id;
 		if (!review || !workPackageId || retryBusy) return;
@@ -324,53 +131,38 @@ export function ReviewWorkbench({
 		finally { setRetryBusy(""); }
 	}, [api, notify, onRefresh, review, retryBusy]);
 
-	if (!snapshot) return h("div", { className: "ib-review-root ib-review-wb-root" }, h("div", { className: "ib-rw-loading", role: "status" }, "正在读取综述成果…"));
-
+	const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
 	return h("div", { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
 		h("div", { className: "ib-rw-topbar" },
-			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, h(Icon, { name: "back", size: 18 }), "任务列表"),
-			h("span", { className: "ib-rw-topbar-divider" }),
-			h("h2", { className: "ib-rw-title", title: review?.title }, review?.title || "正在读取…"),
-			review ? h("span", { className: "ib-rw-chip", "data-tone": TONES[review.runStatus] ?? "run" }, PHASE_LABELS[review.phase] ?? RUN_STATUS_LABELS[review.runStatus] ?? review.phase) : null,
-			h("div", { className: "ib-rw-topbar-actions" },
-				h("button", { type: "button", className: "ib-rw-btn", disabled: !review, onClick: () => setModal("backlog") }, h(Icon, { name: "book", size: 16 }), "缺失全文"),
-				h("button", { type: "button", className: "ib-rw-btn", disabled: !review, onClick: () => setModal("export") }, h(Icon, { name: "export", size: 16 }), "统稿与导出"),
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: chatBusy || createBusy || !review, onClick: () => void onTalk() }, h(Icon, { name: "sparkle", size: 16 }), chatBusy ? "打开中…" : "科研助手"))),
-		taskError ? h("div", { className: "ib-rw-error", role: "alert" }, h("span", null, taskError), h("button", { type: "button", className: "ib-rw-btn", "data-small": true, onClick: () => void onRetry() }, "重试")) : null,
-		h(ChapterProgressPanel, { summary: chapterProgress.summary }),
-		h("div", { className: "ib-rw-paneswitch", role: "tablist", "aria-label": "工作台视图" },
-			[["outline", "大纲"], ["paper", "正文"], ["links", "关联"]].map(([id, label]) =>
-				h("button", { key: id, type: "button", role: "tab", "aria-selected": pane === id, className: "ib-rw-paneswitch-btn", "data-active": pane === id ? "true" : undefined, onClick: () => setPane(id) }, label))),
-		h("main", { className: "ib-rw-grid", "data-pane": pane },
-			h(OutlineNav, {
-				chapters, bodies, selectedId: selectedChapter?.id, expanded, statusOf, submittedCount,
-				progressOf: id => progressById.get(id), onOpenConversation: openChapterConversation,
-				onRetryChapter: retryChapter, retryBusy, notify,
-				onToggle: toggleExpand, onSelect: selectChapter, onSelectChild: selectChild,
-				onOpenArchitecture: () => setModal("architecture"),
-				skeletonEntry: h(SkeletonReferenceEntry, { review, sections, api, notify, onRefresh })
-			}),
-			h("section", { className: "ib-rw-pane ib-rw-paper-pane", "aria-label": "正文预览" },
-				selectedChapter ? h(PaperPreview, {
-					reviewTitle: review?.title, chapterNum, section: selectedChapter,
-					body: bodies[selectedChapter.id] || "", onCiteClick, activeCites,
-					focusIndex: focus.index, focusNonce: focus.nonce
-				}) : h("div", { className: "ib-rw-empty" }, "大纲提交后，这里显示章节纸张预览。")),
-			selectedChapter ? h(LinksPane, {
-				review, revisions: snapshot?.revisions ?? [], api, onRefresh,
-				chapter: selectedChapter, chapterNum, status, workPackage, readCount, wordCount,
-				sources, waitingCount: waitingItems.length, highlight, cardRefs, busyPaper,
-				onOpenConversation: openChapterConversation, onOpenFolder: () => onOpenReadingFolder?.(selectedChapter.folderId),
-				onOpenOriginal: openOriginal, onGetMaterials: () => setModal("papers"), onOpenBacklog: () => setModal("backlog"), notify
-			}) : h("aside", { className: "ib-rw-pane ib-rw-links" })),
-		modal === "architecture" ? h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "大纲架构", onClick: event => { if (event.target === event.currentTarget) setModal(null); } },
-			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
-				h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "大纲架构"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: () => setModal(null) }, h(Icon, { name: "close" }))),
-				h("div", { className: "ib-rw-architecture" }, h(MarkdownView, { text: outlineMarkdown(chapters), className: "ib-review-md" })))) : null,
+			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, h(Icon, { name: "back" }), "任务列表"),
+			h("h2", { className: "ib-rw-title", title: review.title }, review.title),
+			h("span", { className: "ib-rw-chip", "data-tone": TONES[review.runStatus] }, RUN_STATUS_LABELS[review.runStatus]),
+			button("缺失全文", () => setModal("backlog")),
+			button("统稿与导出", () => setModal("export")),
+			button("科研助手", onTalk, chatBusy)),
+		taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
+		h("main", { className: "ib-flow-page" }, h("div", { className: "ib-flow-sheet" },
+			h("h2", null, "全文预览"),
+			!integrated && h(ChapterProgressPanel, { summary: chapterProgress.summary }),
+			h("p", { className: "ib-rw-hint" }, integrated ? "当前显示统稿。 " : "按大纲连续显示最新章节。 ", "选中文字，右键添加人工批注并返修。"),
+			integrated && h(ReviewReader, { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
+				h(MarkdownView, { text: integrated })),
+			h(integrated ? "details" : "div", null, integrated && h("summary", null, "分章原稿与修订记录"),
+				sections.map(section => {
+					const row = chapterProgress.rows.find(item => item.id === section.id);
+					const id = section.id;
+					if (!row && !bodies[id]) return null;
+					return h("section", { key: id, className: "ib-flow-section" },
+						row && (!bodies[id] || row.retryable) && h("p", null, section.title, " · ", row.stage.label,
+							row.retryable && button("重试撰写", () => retryChapter(row), !!retryBusy)),
+						bodies[id] && h(ReviewReader, { review, send, notify, target: { kind: "全文", sectionId: id, title: section.title, revision: submitted.get(id)?.id } },
+							h("h2", null, section.title), h(ChapterBody, { body: bodies[id], onCiteClick: numbers => cite(id, numbers) })),
+						h("details", null, h("summary", null, "章节修订记录"),
+							h(SectionReviewCard, { review, chapter: section, revisions: snapshot.revisions, workPackage: row?.workPackage, api, notify, onRefresh })));
+				})))),
+		modal === "sources" && h("div", { className: "ib-rw-modal", role: "dialog", "aria-label": "文献来源" },
+			h("div", { className: "ib-rw-dialog" }, button("关闭", () => setModal(null)),
+				sources.map(({ number, paper }) => h(SourceCard, { key: number, number, paper, busy: busyPaper === paper.paperId, onOpenOriginal: () => openOriginal(paper) })))),
 		modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, outlineVersion: snapshot?.outline?.outlineVersion ?? review?.outlineVersion ?? null, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
-		modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null,
-		modal === "papers" && review ? h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "获取文献", onClick: event => { if (event.target === event.currentTarget) setModal(null); } },
-			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
-				h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "获取文献"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: () => setModal(null) }, h(Icon, { name: "close" }))),
-				h("div", { className: "ib-rw-papers" }, h(PapersPanel, { key: review.id, review, api, notify, sections, onRefresh, downloadOnly: true, downloadSnapshot: snapshot.download })))) : null);
+		modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null);
 }

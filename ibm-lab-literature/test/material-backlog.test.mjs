@@ -55,6 +55,12 @@ function fixture() {
 	return { raw, review, other, archived, section, p1, p2, p3, p4, wp };
 }
 
+test("proposal uploads only list the explicitly requested review", () => {
+	const { raw, other, p3 } = fixture();
+	const backlog = buildMaterialBacklog(raw, PROJECT, { reviewId: other.id });
+	assert.deepEqual(backlog.items.map(item => item.paperId), [p3.id]);
+});
+
 test("buildMaterialBacklog aggregates fulltext reviews and links waiting chapters", () => {
 	const { raw, review, p1, p2, section, wp } = fixture();
 	const backlog = buildMaterialBacklog(raw, PROJECT);

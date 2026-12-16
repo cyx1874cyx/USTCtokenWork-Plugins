@@ -45,7 +45,7 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 
 	const load = useCallback(async () => {
 		try {
-			const result = await api.materialBacklog();
+			const result = await api.materialBacklog(review.stage === "proposal" ? review.id : undefined);
 			setBacklog(result);
 			setError("");
 			return result;
@@ -53,7 +53,7 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 			setError(reviewErrorMessage(loadError));
 			return null;
 		}
-	}, [api]);
+	}, [api, review.id, review.stage]);
 
 	useEffect(() => { void load(); }, [load]);
 
@@ -192,16 +192,16 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 				h("h3", null, "缺失全文批量补全"),
 				h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, "×")),
 			h("p", { className: "ib-rw-hint" },
-				`共 ${backlog?.total ?? 0} 篇待补全（当前综述 ${review.title || review.id}）；等待章节 ${backlog?.waitingWorkPackageCount ?? 0} 个。材料解析完成后章节工作包会自动置回 ready 并继续写作。`),
+				review.stage === "proposal" ? "请补齐纳入文献，解析完成后返回申请书点击「全文撰写」。" : `共 ${backlog?.total ?? 0} 篇待补全（当前综述 ${review.title || review.id}）；等待章节 ${backlog?.waitingWorkPackageCount ?? 0} 个。材料解析完成后章节工作包会自动置回 ready 并继续写作。`),
 			h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "8px 0" } },
 				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void capture() }, busy === "capture" ? "正在布防…" : "浏览器批量捕获"),
 				h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => { setUploadTarget(null); fileInput.current?.click(); } }, busy === "upload" ? "上传中…" : "选择本地 PDF"),
-				h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void skipSelected() }, busy === "skip" ? "处理中…" : "摘要降级（继续写作）"),
+				review.stage !== "proposal" && h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void skipSelected() }, busy === "skip" ? "处理中…" : "摘要降级（继续写作）"),
 				h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => void load() }, "刷新"),
 				h("button", { type: "button", className: "ib-rw-mini-btn", disabled: items.length === 0, onClick: toggleAll }, selected.size === items.length ? "取消全选" : "全选")),
 			h("input", {
 				ref: fileInput, type: "file", accept: "application/pdf,.pdf", multiple: !uploadTarget, style: { display: "none" },
-				onChange: (event) => { const files = event.target.files; const target = uploadTarget; event.target.value = ""; setUploadTarget(null); void uploadFiles(files, target); }
+				onChange: (event) => { const files = Array.from(event.target.files ?? []); const target = uploadTarget; event.target.value = ""; setUploadTarget(null); void uploadFiles(files, target); }
 			}),
 			h("div", {
 				className: "ib-rw-dropzone",
