@@ -13,8 +13,8 @@ const check=(label,value,change)=>h('label',{className:'ib-layout-check'},h('inp
 const select=(label,value,options,change)=>h('label',null,label,h('select',{value,onChange:e=>change(e.target.value)},...options.map(([key,text])=>h('option',{key,value:key},text))));
 const bounds=objects=>{if(!objects.length)return null;const x=Math.min(...objects.map(o=>o.x)),y=Math.min(...objects.map(o=>o.y));return {x,y,w:Math.max(...objects.map(o=>o.x+o.w))-x,h:Math.max(...objects.map(o=>o.y+o.h))-y};};
 
-export function LayoutPicker({rows,projectId,onClose,onChoose,adding=false,exclude}){
- const [ids,setIds]=useState([]),[name,setName]=useState('组合版面'),[busy,setBusy]=useState(false),[error,setError]=useState('');
+export function LayoutPicker({rows,projectId,onClose,onChoose,adding=false,exclude,initialIds=[]}){
+ const [ids,setIds]=useState(initialIds),[name,setName]=useState('组合版面'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const candidates=rows.filter(row=>row.id!==exclude&&layoutSource(row));
  const choose=async()=>{if(busy)return;setBusy(true);setError('');try{await onChoose(ids,name);}catch(e){setError(e.message);}finally{setBusy(false);}};
  return h('div',{className:'ib-plot-backdrop'},h('section',{className:'ib-plot-import ib-layout-picker',role:'dialog','aria-modal':true,'aria-label':adding?'添加排版图片':'选择多面板绘图'},
@@ -24,7 +24,7 @@ export function LayoutPicker({rows,projectId,onClose,onChoose,adding=false,exclu
   h('div',{className:'ib-layout-picker-actions'},button('全选',()=>setIds(candidates.map(r=>r.id)),busy),button('清空选择',()=>setIds([]),busy),h('span',null,`已选 ${ids.length} 张`)),
   h('div',{className:'ib-layout-candidates'},...candidates.map(row=>h('label',{key:row.id,className:'ib-layout-candidate','data-selected':ids.includes(row.id)},h('input',{type:'checkbox',checked:ids.includes(row.id),disabled:busy,onChange:()=>setIds(old=>old.includes(row.id)?old.filter(id=>id!==row.id):[...old,row.id])}),h('img',{src:layoutArtifact(projectId,row,layoutSource(row).preview),alt:row.topic}),h('span',null,h('b',null,row.topic),h('small',null,layoutSource(row).kind))))),
   !candidates.length?h('p',null,'尚无成图。请先导入图片，或生成 Origin 初稿。'):null,error?h('p',{role:'alert',className:'ib-error'},error):null,
-  button(busy?'正在准备版面…':adding?'保存并添加':'创建组合版面',()=>void choose(),busy||!ids.length,{'data-primary':true})));
+  button(busy?'正在准备版面…':adding?'保存并添加':'创建组合版面',()=>void choose(),busy||ids.length<(adding?1:2)||ids.length>60,{'data-primary':true})));
 }
 
 function PanelImage({object:o,asset,source}){
