@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
+import { headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
+import { proposalPreviewMarkdown } from "../client/src/review/review-display.js";
+import { buildProposalDocument } from "../lib/review/proposal-document.js";
+import { serializeProposalMarkdown } from "../lib/review/export.js";
+import { buildSynthesisBrief } from "../lib/review/proposal-synthesis.js";
 import { parsePaperBlocks } from "../client/src/review/review-paper-parse.js";
 import { validateRequirementPatch } from "../lib/review/tasks.js";
 import { reviewOrchestratorMethods } from "../lib/review/orchestrator.js";
@@ -97,4 +101,34 @@ test("vertical review progress distinguishes waiting for uploads, writing and a 
 test("text-only review keeps bibliography hard breaks and original citation numbers", () => {
 	const [entry] = parsePaperBlocks("[12] Paper  \n作者 A  \nDOI 10.1/test");
 	assert.equal(entry.text, "[12] Paper\n作者 A\nDOI 10.1/test");
+});
+
+test("heading rail preserves duplicate targets and scopes excerpts to their own headings", () => {
+	const node = (tagName, textContent) => ({ tagName, textContent });
+	const first = node("H3", "研究方法");
+	const nested = node("H5", "研究方法");
+	const entries = headingEntries([node("P", "前言"), node("H1", "综述"), first, node("P", "材料"),
+		node("P", "后续内容"), nested, node("LI", "步骤"), node("H2", " "), node("P", "结论")]);
+	assert.deepEqual(entries.map(e => [e.level, e.title, e.excerpt]), [
+		[1, "综述", ""], [3, "研究方法", "材料"], [5, "研究方法", "步骤"],
+	]);
+	assert.equal(entries[1].node, first);
+	assert.equal(entries[2].node, nested);
+	assert.deepEqual(headingEntries([node("P", "无标题")]), []);
+});
+
+test("proposal preserves three outline levels with and without decimal labels", () => {
+	const outline = [{ id: "a", title: "章" }, { id: "b", parentId: "a", title: "节" }, { id: "c", parentId: "b", title: "小节" }];
+	const brief = buildSynthesisBrief({ review: {}, sections: outline, papers: {} });
+	assert.deepEqual(JSON.parse(brief).outline.map(s => s.parentId), [null, "a", "b"]);
+	const sections = Object.fromEntries(outline.map(s => [s.id, s]));
+	for (const decimal of [false, true]) {
+		const proposal = { sections: outline.map(s => ({ sectionId: s.id, title: s.title })),
+			proposalTemplate: decimal ? { headingScheme: { style: "decimal", maxLevel: 3 } } : null };
+		const document = buildProposalDocument({ proposal, sections });
+		for (const md of [proposalPreviewMarkdown(proposal, {}, outline), serializeProposalMarkdown(document)]) {
+			const headings = md.split("\n").filter(line => /^#+ .*([章节])$/.test(line));
+			assert.deepEqual(headings, decimal ? ["# 1 章", "## 1.1 节", "### 1.1.1 小节"] : ["# 章", "## 节", "### 小节"]);
+		}
+	}
 });

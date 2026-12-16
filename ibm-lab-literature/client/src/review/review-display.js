@@ -34,8 +34,8 @@ export function proposalNumbering(proposal) {
 
 /** 十进制章节编号（镜像后端 proposal-document decimalNumbering：parentId 链 depth，封顶 maxLevel）。 */
 export function proposalSectionNumbers(sections, outlineSections, template) {
-	const maxLevel = template?.headingScheme?.style === 'decimal' ? Math.min(Math.max(Number(template.headingScheme.maxLevel) || 1, 1), 3) : 0;
-	if (!maxLevel) return new Map();
+	const decimal = template?.headingScheme?.style === 'decimal';
+	const maxLevel = [1, 2, 3].includes(template?.headingScheme?.maxLevel) ? template.headingScheme.maxLevel : 3;
 	const byId = new Map((outlineSections ?? []).map(row => [row.id, row]));
 	const depthOf = sectionId => {
 		let depth = 1;
@@ -55,7 +55,7 @@ export function proposalSectionNumbers(sections, outlineSections, template) {
 		const depth = depthOf(section?.sectionId);
 		counters[depth - 1] += 1;
 		for (let index = depth; index < counters.length; index += 1) counters[index] = 0;
-		result.set(section?.sectionId ?? null, { numberPath: counters.slice(0, depth).join('.'), depth });
+		result.set(section?.sectionId ?? null, { numberPath: decimal ? counters.slice(0, depth).join('.') : null, depth });
 	}
 	return result;
 }
@@ -102,8 +102,8 @@ export function proposalPreviewMarkdown(proposal, papersById = {}, outlineSectio
 	if (!sections.length) lines.push(labels.noSections, '');
 	else for (const section of sections) {
 		const numbering = sectionNumbers.get(section?.sectionId ?? null);
-		const level = numbering ? Math.min(2 + numbering.depth, 6) : 3;
-		const prefix = numbering ? `${numbering.numberPath} ` : '';
+		const level = numbering?.depth ?? 1;
+		const prefix = numbering?.numberPath ? `${numbering.numberPath} ` : '';
 		lines.push(`${'#'.repeat(level)} ${prefix}${sectionTitle(section)}`, '');
 		if (previewText(section.contentNote)) lines.push(`**${labels.contentNote}**：${previewText(section.contentNote)}`, '');
 		if (previewIds(section.keyPaperIds).length) lines.push(`**${labels.keyRefs}**${cites(section.keyPaperIds)}`, '');
