@@ -221,6 +221,18 @@ export const plotWorkspaceMethods={
   if(!rel||rel.startsWith('..')||isAbsolute(rel))throw Error('文件必须位于当前课题目录');
   return actual;
  },
+ async plotFolderPath(projectId,id){
+  this.ctx.ibmCore.requireProject(projectId);
+  const row=await this.get(id);
+  if(!row)return null;
+  if(row.projectId!==projectId)throw Error('绘图条目不属于当前课题');
+  if(!row.workflow&&!row.image&&!row.layout)return null;
+  if(!/^plot-[a-z0-9-]+$/i.test(id))throw Error('绘图条目标识无效');
+  const workspace=await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
+  const directory=join(workspace.path,'科研绘图',id);
+  try{return await this.plotSafePath(projectId,directory);}
+  catch(error){if(error.code==='ENOENT')throw Error('绘图条目文件夹已移动或不存在');throw error;}
+ },
  async plotOpen({projectId,id,application}){
   const {workflow:w}=await this.plotEntry(projectId,id);
   if(!['Excel','Origin'].includes(application))throw Error('不支持的绘图应用');

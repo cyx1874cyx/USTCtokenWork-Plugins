@@ -62,6 +62,7 @@ export const plottingCss=`
 .ib-plot-placeholder p{margin:70px 0 8px;text-align:center}
 .ib-plot-placeholder small{display:block;text-align:center}
 .ib-plot-main-actions [data-plot-guide=panel-layout]:disabled{opacity:.45;cursor:not-allowed}
+.ib-plot-detail-tools{display:flex;align-items:center;gap:4px}
 .ib-plot-detail-head .ib-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;font:400 20px/1 system-ui;color:var(--ib-muted)}
 .ib-plot-detail-head .ib-btn:hover{background:var(--ib-panel2,#eef1f6);color:var(--ib-text)}
 .ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}

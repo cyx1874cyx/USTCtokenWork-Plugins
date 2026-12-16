@@ -357,3 +357,22 @@ test("AI 重绘从校验后的原件新建独立条目，重新进入数据预�
 		await assert.rejects(host.plotUpload(request),/外部修改/);
 	} finally { await rm(workspace,{recursive:true,force:true}); }
 });
+
+test("详情文件夹只定位当前课题已存在的绘图、图片和组合版面目录", async () => {
+	const workspace = await mkdtemp(join(tmpdir(),"plot-folder-"));
+	try {
+		let row={projectId:"p",workflow:{}};
+		const host={...plotWorkspaceMethods,async get(){return row;},ctx:{ibmCore:{requireProject(){},async ensureProjectWorkspace(){return {path:workspace};}}}};
+		const id="plot-123";
+		await assert.rejects(host.plotFolderPath("p",id),/不存在/);
+		const directory=await host.plotDirectory("p",id);
+		for(const kind of ["workflow","image","layout"]){
+			row={projectId:"p",[kind]:{}};
+			assert.equal(await host.plotFolderPath("p",id),directory);
+		}
+		await assert.rejects(host.plotFolderPath("other",id),/不属于/);
+		await assert.rejects(host.plotFolderPath("p","plot-../.."),/标识/);
+		row={projectId:"p",artifactPath:"archive.opju"};
+		assert.equal(await host.plotFolderPath("p",id),null);
+	} finally { await rm(workspace,{recursive:true,force:true}); }
+});
