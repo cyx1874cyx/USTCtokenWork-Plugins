@@ -24289,10 +24289,31 @@ function PlotGallery({ projectId, list, picked, setPicked, run, modify, progress
     row ? h(PlotDetails, { key: row.id, row, projectId, run, modify, progress: progressFor(row), onPreview, onRedraw, openFile, close }) : h("aside", { className: "ib-plot-detail ib-plot-placeholder" }, h("b", null, "绘图详情"), h("p", null, "选择绘图查看详情"), h("small", null, "按住 Ctrl 多选绘图进行排版"))
   );
 }
+var detailIcons = {
+  data: "M3 4h18v16H3zM3 9h18M3 14h18M9 9v11M15 9v11",
+  origin: "M3 3v18h18M6 15l5-6 4 3 6-8",
+  adjust: "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  redraw: "M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4",
+  download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+  image: "M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 6M8 8h.1",
+  layout: "M3 4h18v16H3zM11 4v16M11 12h10"
+};
+function detailAction(icon, label2, onClick, disabled = false, primary = false, title) {
+  return h(
+    "button",
+    { type: "button", className: primary ? "ib-lit-primary" : "ib-lit-secondary", "data-done": primary ? void 0 : !disabled, disabled, onClick, title },
+    h(
+      "svg",
+      { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+      h("path", { d: detailIcons[icon] })
+    ),
+    label2
+  );
+}
 function detailTool(icon, label2, onClick, disabled = false) {
   return h(
     "button",
-    { type: "button", className: "ib-plot-detail-tool", "data-icon": icon, title: label2, "aria-label": label2, onClick, disabled },
+    { type: "button", className: "ib-lit-mini-btn ib-plot-detail-tool", "data-icon": icon, title: label2, "aria-label": label2, onClick, disabled },
     h(
       "svg",
       { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
@@ -24360,19 +24381,19 @@ function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedra
       unsavedPlot(w) && !processing ? " · 点击大图预览并保存草稿" : ""
     ) : null,
     progress && (processing || progress.status === "running" || progress.status === "failed" || typeof progress.read === "function") ? h(PlotStageProgress, { progress, compact: true }) : null,
-    h("div", { className: "ib-plot-detail-actions" }, ...row.layout ? [
-      button4("下载 PNG", () => download(layoutArtifact(projectId, row, "layout-png"))),
-      button4("下载 PDF", () => download(layoutArtifact(projectId, row, "pdf"))),
-      button4("修改排版", () => modify(row))
+    h("div", { className: "ib-lit-detail-actions ib-plot-detail-actions" }, ...row.layout ? [
+      detailAction("download", "下载 PNG", () => download(layoutArtifact(projectId, row, "layout-png"))),
+      detailAction("download", "下载 PDF", () => download(layoutArtifact(projectId, row, "pdf"))),
+      detailAction("layout", "修改排版", () => modify(row), false, true)
     ] : row.image ? [
-      button4("原始图片", () => download(imageArtifact(projectId, row, "raw"))),
-      button4("下载图片", () => download(imageArtifact(projectId, row, "image-export"))),
-      button4("修改图片", () => modify(row))
+      detailAction("image", "原始图片", () => download(imageArtifact(projectId, row, "raw"))),
+      detailAction("download", "下载图片", () => download(imageArtifact(projectId, row, "image-export"))),
+      detailAction("adjust", "修改图片", () => modify(row), false, true)
     ] : [
-      button4("原始数据", () => external("Excel"), !w?.raw || starting, false, { title: "用 Excel 打开原始数据副本" }),
-      button4("Origin 工程", origin, starting || (w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin), false, { title: "用 Origin 打开工程副本" }),
-      button4(ready ? "手动微调" : "继续设置", () => modify(row), !w || processing),
-      button4("AI 重绘", redraw, !w?.raw || processing, true, { title: "使用原始数据重新开始新建绘图流程，保留原条目" })
+      detailAction("data", "原始数据", () => external("Excel"), !w?.raw || starting, false, "用 Excel 打开原始数据副本"),
+      detailAction("origin", "Origin 工程", origin, starting || (w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin), false, "用 Origin 打开工程副本"),
+      detailAction("adjust", ready ? "手动微调" : "继续设置", () => modify(row), !w || processing),
+      detailAction("redraw", "AI 重绘", redraw, !w?.raw || processing, true, "使用原始数据重新开始新建绘图流程，保留原条目")
     ])
   );
 }
@@ -24934,13 +24955,9 @@ var plottingCss = `
 .ib-plot-placeholder small{display:block;text-align:center}
 .ib-plot-main-actions [data-plot-guide=panel-layout]:disabled{opacity:.45;cursor:not-allowed}
 .ib-plot-detail-tools{display:flex;align-items:center;gap:8px;flex:none}
-.ib-plot-detail-tools .ib-plot-detail-tool{appearance:none;box-sizing:border-box;display:grid;place-items:center;width:42px;height:42px;padding:0;border:0;border-radius:11px;background:color-mix(in srgb,var(--ib-text,#18263b) 6%,transparent);color:color-mix(in srgb,var(--ib-text,#18263b) 76%,var(--ib-muted,#61728a));cursor:pointer;transition:background-color .15s,color .15s}
+.ib-plot-detail-tools .ib-plot-detail-tool{box-sizing:border-box;width:42px;height:42px;padding:0}
 .ib-plot-detail-tool svg{display:block;width:24px;height:24px;pointer-events:none}
-.ib-plot-detail-tools [data-icon=folder]{color:var(--ib-accent-ink,#245dd3);background:var(--ib-accent-soft,#edf3ff)}
-.ib-plot-detail-tool:enabled:hover{background:color-mix(in srgb,var(--ib-text,#18263b) 12%,transparent);color:var(--ib-text)}
-.ib-plot-detail-tool[data-icon=folder]:enabled:hover{background:color-mix(in srgb,var(--ib-accent,#3775eb) 20%,transparent);color:var(--ib-accent-ink,#245dd3)}
-.ib-plot-detail-tool:focus-visible{outline:2px solid var(--ib-accent,#3775eb);outline-offset:2px}
-.ib-plot-detail-tool:disabled{opacity:.45;cursor:not-allowed}
+.ib-plot-detail-tool:focus-visible,.ib-plot-detail-actions button:focus-visible{outline:2px solid var(--ib-accent,#3775eb);outline-offset:2px}
 .ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}
 .ib-plot-tile,.ib-plot-detail-picture{appearance:none;box-sizing:border-box;min-width:0;margin:0;color:inherit;font:inherit;cursor:pointer;border:1px solid transparent;border-radius:12px;background:transparent}
 .ib-plot-tile{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);padding:8px 8px 10px;text-align:center}
@@ -24962,8 +24979,6 @@ var plottingCss = `
 .ib-plot-detail dt,.ib-plot-detail-status{color:var(--ib-muted)}
 .ib-plot-detail dd{margin:0;overflow-wrap:anywhere}
 .ib-plot-detail-status{line-height:1.6;font-size:13px;overflow-wrap:anywhere;margin:14px 0}
-.ib-plot-detail-actions{margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
-.ib-plot-detail .ib-plot-detail-actions .ib-btn{box-sizing:border-box;width:100%;min-height:52px;display:flex;align-items:center;justify-content:center;white-space:normal;padding:12px 16px;font-size:16px}
 @container ib-plot-panel (max-width:740px){
  .ib-plot-browser{grid-template-columns:minmax(0,1fr)}
  .ib-plot-browser .ib-plot-placeholder{display:none}
