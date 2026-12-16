@@ -396,6 +396,12 @@ function PlotGallery({projectId,list,picked,setPicked,run,modify,progressFor,onM
    h('aside',{className:'ib-plot-detail ib-plot-placeholder'},h('b',null,'绘图详情'),h('p',null,'选择绘图查看详情'),h('small',null,'按住 Ctrl 多选绘图进行排版')));
 }
 
+function detailTool(icon,label,onClick,disabled=false){
+ return h('button',{type:'button',className:'ib-plot-detail-tool','data-icon':icon,title:label,'aria-label':label,onClick,disabled},
+  h('svg',{width:24,height:24,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+   h('path',{d:icon==='folder'?'M2 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v2M2 18l2.5-7H22l-2.4 7.4A2.3 2.3 0 0 1 17.4 20H4a2 2 0 0 1-2-2Z':'M5 5l14 14M19 5 5 19'})));
+}
+
 function PlotDetails({row,projectId,run,modify,progress,onPreview,onRedraw,openFile,close}){
  const [starting,setStarting]=useState(false),pane=useRef(null);
  useLayoutEffect(()=>{if(getComputedStyle(pane.current).position==='sticky'){pane.current.focus({preventScroll:true});pane.current.scrollIntoView({block:'nearest'});}},[]);
@@ -416,10 +422,8 @@ function PlotDetails({row,projectId,run,modify,progress,onPreview,onRedraw,openF
  return h('aside',{className:'ib-plot-detail',ref:pane,tabIndex:-1,'aria-label':'绘图详情'},
   h('div',{className:'ib-plot-detail-head'},h('h2',null,'绘图详情'),
    h('div',{className:'ib-plot-detail-tools'},
-    button(h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
-     h('path',{d:'M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l2.5-8H23l-2.5 8a1.5 1.5 0 0 1-1.5 1H4.5A1.5 1.5 0 0 1 3 18.5'})),
-     ()=>external('folder'),starting||!(w||row.image||row.layout||row.artifactPath||row.artifacts?.origin),false,{title:'打开所在文件夹','aria-label':'打开所在文件夹'}),
-    button('×',close,false,false,{'aria-label':'关闭绘图详情'}))),
+    detailTool('folder','打开所在文件夹',()=>external('folder'),starting||!(w||row.image||row.layout||row.artifactPath||row.artifacts?.origin)),
+    detailTool('close','关闭绘图详情',close))),
   src?h('button',{type:'button',className:'ib-plot-detail-picture',onClick:open,disabled:processing,'aria-label':'预览 '+title},h('img',{src,alt:title})):null,
   h('h3',null,title),
   h('dl',null,...fields.filter(([,v])=>v).map(([key,value])=>h('div',{key},h('dt',null,key),h('dd',null,value)))),
