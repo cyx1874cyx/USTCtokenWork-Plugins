@@ -75,6 +75,11 @@ function blockElement(entry, keyBase, onCiteClick, activeCites) {
 	return h("p", { className: "ib-paper-para" }, inline(block.text, "p"));
 }
 
+export function ChapterBody({ body, onCiteClick }) {
+	return h("div", null, parsePaperBlocks(body).map((block, index) =>
+		h("div", { key: index }, blockElement({ block }, index, onCiteClick))));
+}
+
 export function PaperPreview({ reviewTitle, chapterNum, section, body, onCiteClick, activeCites, focusIndex, focusNonce }) {
 	const [zoom, setZoom] = useState(100);
 	const [fullscreen, setFullscreen] = useState(null); // null | "css"（整屏覆盖预览）

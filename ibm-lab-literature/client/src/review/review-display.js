@@ -193,6 +193,7 @@ export function outlineMarkdown(sections) {
 	const walk = (nodes, depth) => {
 		for (const node of Array.isArray(nodes) ? nodes : []) {
 			lines.push(`${'#'.repeat(Math.min(depth + 1, 6))} ${detailText(node.title) || '未命名部分'}`);
+			if (node.organizationNote) lines.push('', detailText(node.organizationNote));
 			const goal = detailText(node.goal);
 			if (goal) lines.push('', `**目标**：${goal}`);
 			const questions = (Array.isArray(node.questions) ? node.questions : [])

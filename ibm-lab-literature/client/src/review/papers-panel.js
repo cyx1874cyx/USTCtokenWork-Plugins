@@ -41,7 +41,7 @@ export function PapersPanel({ review, api, notify, sections = [], onRefresh, dow
 		try {
 			const [poolResult, downloadResult] = await Promise.all([
 				downloadOnly ? Promise.resolve(null) : api.listPapers(review.id, sectionFilter || undefined),
-				api.getDownloadList(review.id, false)
+				api.getDownloadList(review.id, review.stage === "proposal")
 			]);
 			if (poolResult) setPapers(poolResult.papers ?? []);
 			setDownload({
@@ -54,7 +54,7 @@ export function PapersPanel({ review, api, notify, sections = [], onRefresh, dow
 		} finally {
 			setLoading(false);
 		}
-	}, [api, review.id, sectionFilter, downloadOnly]);
+	}, [api, review.id, review.stage, sectionFilter, downloadOnly]);
 
 	useEffect(() => { void load(); }, [load, review.revision]);
 	useEffect(() => {

@@ -112,6 +112,12 @@ async function commitSection(dir, sectionId, text, message) {
 	return head.trim();
 }
 
+// 同一课题的多份综述共用 _integrated.md，须从当前综述对应提交读取。
+export async function readIntegratedCommit(dir, hash) {
+	if (!/^[0-9a-f]{40,64}$/i.test(hash)) throw new ReviewError("INVALID_ARGUMENT", "全文版本无效");
+	return execGit(await resolveGitCommand(), ["show", `${hash}:_integrated.md`], dir);
+}
+
 export async function readSection(dir, sectionId) {
 	try {
 		return await readFile(join(dir, `${sectionId}.md`), "utf8");

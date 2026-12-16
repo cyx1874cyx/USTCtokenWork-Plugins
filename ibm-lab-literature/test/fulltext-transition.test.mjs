@@ -162,7 +162,17 @@ test("reviewStartFulltext persists config, maps papers, retires proposal package
 		},
 		async reviewSchedule() { scheduled += 1; }
 	};
+	await assert.rejects(() => service.reviewStartFulltext({ projectId: PROJECT, reviewId: review.id }), /2 篇文献未就绪/);
+	assert.equal(review.stage, "proposal");
+	assert.equal(scheduled, 0);
+	paperA.material = { status: "ready" };
+	paperB.material = { status: "skipped" };
+	await assert.rejects(() => service.reviewStartFulltext({ projectId: PROJECT, reviewId: review.id }), /1 篇文献未就绪/);
+	paperB.material = { status: "ready" };
+	review.config.panelPlanning = true;
+	await assert.rejects(() => service.reviewStartFulltext({ projectId: PROJECT, reviewId: review.id }), /点击全文撰写/);
 	const result = await service.reviewStartFulltext({
+		panelConfirmed: true,
 		projectId: PROJECT,
 		reviewId: review.id,
 		config: { targetWordCount: 5000, languagePlan: { draft: "中文", final: "中文", submission: "English" }, targetJournal: "Nature", citationFormat: "numeric" }

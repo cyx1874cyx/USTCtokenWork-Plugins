@@ -206,7 +206,7 @@ function countUniquePapers(papers) {
 
 export const reviewOrchestratorMethods = {
 	/** 启动：仅 draft/queued/failed → running；requestId 幂等；触发调度。 */
-	async reviewStart({ projectId, reviewId, requestId } = {}) {
+	async reviewStart({ projectId, reviewId, requestId, expectedRevision } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const result = await this.reviewStore().mutate(projectId, raw => {
@@ -220,6 +220,15 @@ export const reviewOrchestratorMethods = {
 			}
 			if (!["draft", "queued", "failed"].includes(review.runStatus)) {
 				throw new ReviewError("INVALID_ARGUMENT", `当前状态 '${review.runStatus}' 不可启动（暂停请用继续，已完成/已取消为终态）`);
+			}
+			if (review.config?.panelPlanning && reviewStage(review) === "proposal" && ["draft", "queued"].includes(review.runStatus)) {
+				if (expectedRevision == null) throw new ReviewError("INVALID_ARGUMENT", "请在综述面板确认大纲并点击开始调研");
+				if (review.revision !== expectedRevision) throw new ReviewError("REVISION_CONFLICT", "大纲或调研计划已更新，请重新确认");
+				const packages = activeWorkPackages(raw, reviewId);
+				const sections = activeSections(raw, reviewId);
+				const covered = new Set(packages.flatMap(row => row.sectionIds));
+				if (!sections.length || sections.some(row => !covered.has(row.id)) || packages.some(row => row.status !== "ready"))
+					throw new ReviewError("INVALID_ARGUMENT", "请先完成所有章节的调研计划");
 			}
 			review.runStatus = "running";
 			review.phase = activeWorkPackages(raw, reviewId).length > 0 ? "searching" : "planning";

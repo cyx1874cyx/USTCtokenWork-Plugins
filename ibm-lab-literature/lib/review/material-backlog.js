@@ -46,7 +46,7 @@ export function buildMaterialBacklog(raw, projectId, { reviewId = null } = {}) {
 	if (!projectId) throw new ReviewError("INVALID_ARGUMENT", "缺少课题编号 projectId");
 	const reviews = Object.values(raw?.reviews ?? {})
 		.filter((row) => row && row.projectId === projectId && !row.archived)
-		.filter((row) => reviewStage(row) === "fulltext")
+		.filter((row) => (reviewId && row.id === reviewId) || reviewStage(row) === "fulltext")
 		.filter((row) => !reviewId || row.id === reviewId)
 		.sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")) || String(a.id).localeCompare(String(b.id)));
 	const items = [];
@@ -142,7 +142,7 @@ export const reviewMaterialBacklogMethods = {
 		const preview = await this.reviewStore().snapshot(projectId);
 		const targets = Object.values(preview.reviews ?? {})
 			.filter((row) => row.projectId === projectId && !row.archived)
-			.filter((row) => reviewStage(row) === "fulltext")
+			.filter((row) => (reviewId && row.id === reviewId) || reviewStage(row) === "fulltext")
 			.filter((row) => !reviewId || row.id === reviewId);
 		for (const review of targets) {
 			try { await this.reviewGetDownloadList({ projectId, reviewId: review.id, includeUnavailable: true }); }

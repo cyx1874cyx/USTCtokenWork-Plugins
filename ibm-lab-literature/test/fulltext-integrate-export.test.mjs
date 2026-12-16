@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
+import { saveSection } from "../lib/review/article-git.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -141,6 +142,11 @@ test("B6 end-to-end: integrate -> reject section preserving revisions -> re-inte
 		const integrated2 = await service.reviewIntegrate({ projectId, reviewId: review.id });
 		assert.equal(integrated2.citationIntegrity.passed, true);
 		assert.equal(integrated2.bibliographyCount, 2);
+		const read = () => service.reviewReadSectionBody({ projectId, reviewId: review.id });
+		const own = (await read()).content;
+		assert.ok(own.length > 0);
+		await saveSection(await service.reviewArticleDir(projectId), "_integrated", "另一篇综述", "other review");
+		assert.equal((await read()).content, own);
 
 		const originalRender = service._reviewRenderExport.bind(service);
 		let failBibtexOnce = true;

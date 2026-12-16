@@ -1,12 +1,11 @@
-/** Results-first workbench. All planning and writing interaction lives in the research conversation. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { h, injectStyle, when, openSubagentChat } from 'dsh-lab-agent/client-sdk';
+import { h, injectStyle, when } from 'dsh-lab-agent/client-sdk';
 import { PHASE_LABELS, RUN_STATUS_LABELS, STAGE_LABELS, createReviewApi, flattenSections, reviewErrorMessage } from './review-api.js';
 import { reviewCss } from './review.css.js';
 import { reviewWorkbenchCss } from './review-workbench.css.js';
 import { ReviewWorkbench } from './review-workbench.js';
 import { ProposalWorkbench } from './review-proposal-workbench.js';
-import { activeSectionRevisions, reviewConversationPrompt } from './review-display.js';
+import { activeSectionRevisions } from './review-display.js';
 import { ReadingContextMenu } from '../reading-context-menu.js';
 
 const TONES = { running: 'run', waiting_material: 'warn', failed: 'danger', completed: 'ok' };
@@ -28,7 +27,7 @@ export function ReviewTabCount({ projectId, call }) {
 	return count === null ? null : h('span', null, count);
 }
 
-export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenReadingFolder, onOpenEntryConversation, onOpenConversation }) {
+export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation }) {
 	const api = useMemo(() => createReviewApi(call, projectId), [call, projectId]);
 	const [tasks, setTasks] = useState([]);
 	const [listError, setListError] = useState('');
@@ -36,8 +35,8 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 	const [activeId, setActiveId] = useState('');
 	const [snapshot, setSnapshot] = useState(null);
 	const [taskError, setTaskError] = useState('');
-	const [selectedId, setSelectedId] = useState('');
 	const [bodies, setBodies] = useState({});
+	const [bodyError, setBodyError] = useState("");
 	const [chatBusy, setChatBusy] = useState(false);
 	const [createBusy, setCreateBusy] = useState(false);
 	const [cardMenu, setCardMenu] = useState(null);
@@ -75,7 +74,6 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 		setSnapshot(null); setTaskError(''); setBodies({});
 		if (!activeId) { refreshRef.current = null; return undefined; }
 		writeStored(`ib-review-active:${projectId}`, activeId);
-		setSelectedId(readStored(`ib-review-section:${projectId}:${activeId}`));
 		const refresh = () => {
 			if (disposed) return Promise.resolve();
 			if (inFlight) return inFlight;
@@ -83,17 +81,12 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 			inFlight = (async () => {
 				try {
 					const [review, outline, revisions, download, papers, proposalData, directionReports] = await Promise.all([
-						api.get(activeId), api.getOutline(activeId), api.listRevisions(activeId), api.getDownloadList(activeId), api.listPapers(activeId),
-						api.getProposal(activeId).catch(() => null), api.listDirectionReports(activeId).catch(() => ({ reports: [], submittedCount: 0 }))
+						api.get(activeId), api.getOutline(activeId), api.listRevisions(activeId), api.getDownloadList(activeId, true), api.listPapers(activeId),
+						api.getProposal(activeId), api.listDirectionReports(activeId)
 					]);
 					if (disposed || generation !== loadGeneration.current) return;
 					setSnapshot({ review, outline, revisions: revisions.revisions ?? [], download, papers: papers.papers ?? [], proposalData, reports: directionReports.reports ?? [] });
 					setTaskError('');
-					// 工作台按顶层章节联动；选中项校验为顶层章节，否则回退到第一章。
-					setSelectedId(current => {
-						const chapters = outline.sections ?? [];
-						return chapters.some(row => row.id === current) ? current : (chapters[0]?.id ?? '');
-					});
 				} catch (error) { if (!disposed) setTaskError(reviewErrorMessage(error)); }
 			})().finally(() => {
 				inFlight = null;
@@ -124,7 +117,7 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 		if (chatBusy) return;
 		setChatBusy(true);
 		try {
-			await openConversation(activeId, snapshot?.review.sessionId ? '' : reviewConversationPrompt(activeId, snapshot?.review.stage));
+			await openConversation(activeId, '');
 			await refreshRef.current?.();
 		} catch (error) { notify(reviewErrorMessage(error)); }
 		finally { setChatBusy(false); }
@@ -134,14 +127,12 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 		setCreateBusy(true);
 		try {
 			creationId.current ||= crypto.randomUUID();
-			const result = await api.create({ title: '新综述', rawRequest: '我想新建一项文献综述，请先与我明确研究主题、目标和边界。', requestId: creationId.current });
+			const result = await api.create({ title: '新综述', rawRequest: '新综述', requirements: { topic: '' }, config: { panelPlanning: true }, requestId: creationId.current });
 			creationId.current = null;
 			setActiveId(result.reviewId);
 			entryRestored.current = result.reviewId;
 			announceCount(); onChanged?.();
 			await reloadList();
-			try { await openConversation(result.reviewId, reviewConversationPrompt(result.reviewId)); }
-			catch (error) { notify(`任务已保存，科研助手未能启动：${reviewErrorMessage(error)}。可点击「科研助手」重试。`); }
 		} catch (error) { notify(reviewErrorMessage(error)); }
 		finally { setCreateBusy(false); }
 	};
@@ -160,36 +151,39 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 			notify(`已删除综述「${task.title}」${extra}`);
 		} catch (error) { notify(reviewErrorMessage(error)); }
 	};
-	const select = id => {
-		setSelectedId(id); writeStored(`ib-review-section:${projectId}:${activeId}`, id);
-	};
 	const submitted = useMemo(() => activeSectionRevisions(snapshot?.revisions ?? []), [snapshot?.revisions]);
 	const sections = useMemo(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
 	const refresh = () => refreshRef.current?.();
-	const openDirectionChat = async report => {
-		try { await openSubagentChat({ parentSessionId: snapshot?.review?.sessionId, childSessionId: report?.workerSessionId, mode: 'continuable' }); }
-		catch (error) { notify(reviewErrorMessage(error)); }
-	};
-	// 正文 md 以 git 为唯一来源；读取全部顶层章节（大纲子标题与纸张预览共用），随轮询刷新，丢弃迟到响应。
-	const chapterIds = (snapshot?.outline?.sections ?? []).map(row => row.id).join(',');
+	const send = prompt => openConversation(activeId, prompt);
+	// 仅在正文版本或章节变化时读 Git，避免轮询打断连续选区。
+	const bodyKeys = JSON.stringify(snapshot?.review.id === activeId && snapshot.review.stage === 'fulltext'
+		? [...sections.filter(row => !row.parentId || submitted.has(row.id)).map(row => [row.id, submitted.get(row.id)?.id]), ...snapshot.revisions.filter(row => row.sectionId === null).slice(0, 1).map(row => [null, row.id])]
+		: []);
 	useEffect(() => {
-		if (!activeId || !chapterIds) return undefined;
-		let disposed = false;
-		const ids = chapterIds.split(',');
-		void Promise.all(ids.map(id => api.readSectionBody(activeId, id).catch(() => '')))
-			.then(texts => { if (!disposed) setBodies(Object.fromEntries(ids.map((id, index) => [id, texts[index]]))); });
-		return () => { disposed = true; };
-	}, [api, activeId, chapterIds, snapshot]);
+		if (!activeId) return;
+		let disposed = false, timer;
+		const load = async () => {
+			const rows = await Promise.allSettled(JSON.parse(bodyKeys).map(async ([id]) =>
+				[id ?? '_integrated', await api.readSectionBody(activeId, id ?? undefined)]));
+			if (disposed) return;
+			const failure = rows.find(row => row.status === 'rejected');
+			setBodies(Object.fromEntries(rows.filter(row => row.status === 'fulfilled').map(row => row.value)));
+			setBodyError(failure ? reviewErrorMessage(failure.reason) : '');
+			if (failure) timer = setTimeout(load, 5000);
+		};
+		void load();
+		return () => { disposed = true; clearTimeout(timer); };
+	}, [api, activeId, bodyKeys]);
 
 	if (!activeId) return h('div', { className: 'ib-review-root', 'data-lit-guide': 'review-root', 'aria-label': '文献综述' },
 		h('div', { className: 'ib-review-list-head', 'data-lit-guide': 'review-head' }, h('h2', null, '文献综述'),
 			h('span', { className: 'ib-review-chip' }, `${tasks.length} 个任务`),
 			h('button', { type: 'button', className: 'ib-review-btn', disabled: listLoading, onClick: () => void reloadList() }, '刷新'),
-			h('button', { type: 'button', className: 'ib-review-btn', 'data-primary': true, 'data-lit-guide': 'review-create', disabled: createBusy, onClick: () => void createTask() }, createBusy ? '正在打开科研助手…' : '＋ 新建综述')),
+			h('button', { type: 'button', className: 'ib-review-btn', 'data-primary': true, 'data-lit-guide': 'review-create', disabled: createBusy, onClick: () => void createTask() }, createBusy ? '正在创建…' : '＋ 新建综述')),
 		listError ? h('div', { className: 'ib-review-error', role: 'alert' }, listError) : null,
 		h('div', { className: 'ib-review-list-body', 'data-lit-guide': 'review-list' },
 			listLoading ? h('div', { className: 'ib-review-empty' }, '正在读取综述任务…') : !tasks.length
-				? h('div', { className: 'ib-review-empty' }, '新建综述后，在科研助手中讨论研究主题。大纲、正文和待获取文献会在这里逐步呈现。')
+				? h('div', { className: 'ib-review-empty' }, '新建综述，填写研究需求后生成分节大纲。')
 				: h('div', { className: 'ib-review-cards' }, tasks.map(task => h('article', {
 					key: task.id, className: 'ib-review-card', title: '右键打开任务操作菜单',
 					onClick: event => { if (event.target.closest('button')) return; setActiveId(task.id); entryRestored.current = task.id; void onOpenEntryConversation?.(task.id); },
@@ -205,15 +199,17 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 			onClose: () => setCardMenu(null)
 		}) : null));
 
-	if (snapshot?.review?.stage === 'proposal') return h(ProposalWorkbench, {
+	if (!snapshot || snapshot.review.id !== activeId) return h('div', { className: 'ib-review-root' },
+		h('button', { type: 'button', className: 'ib-review-btn', onClick: back }, '返回任务列表'), taskError || '正在读取综述…');
+	if (snapshot.review.stage === 'proposal') return h(ProposalWorkbench, {
 		review: snapshot.review, snapshot, proposalData: snapshot.proposalData ?? null, reports: snapshot.reports ?? [],
-		sections, api, projectId, notify, onBack: back, onTalk: talk, chatBusy, createBusy,
-		onOpenDirectionChat: openDirectionChat, onOpenReadingFolder, onRefresh: refresh, taskError, onRetry: refresh
+		sections, api, notify, onBack: back, onTalk: talk, chatBusy,
+		key: activeId, send, onRefresh: refresh, taskError
 	});
 
 	return h(ReviewWorkbench, {
-		review: snapshot?.review ?? null, snapshot, sections, submitted, bodies, selectedId,
-		onSelect: select, onBack: back, onTalk: talk, chatBusy, createBusy, api, projectId, notify,
-		onOpenConversation, onOpenReadingFolder, onRefresh: refresh, taskError, onRetry: refresh
+		review: snapshot?.review ?? null, snapshot, sections, submitted, bodies, key: activeId, send,
+		onBack: back, onTalk: talk, chatBusy, api, projectId, notify,
+		onRefresh: refresh, taskError: taskError || bodyError
 	});
 }

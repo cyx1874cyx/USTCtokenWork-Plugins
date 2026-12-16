@@ -279,8 +279,8 @@ export function createReviewApi(call, projectId) {
 		async list(includeArchived = false) {
 			return asArray(await invoke("review_list", { includeArchived }));
 		},
-		async create({ title, rawRequest, requestId }) {
-			const result = await invoke("review_create", { title, rawRequest, requestId });
+		async create({ title, rawRequest, requestId, config, requirements }) {
+			const result = await invoke("review_create", { title, rawRequest, requestId, config, requirements });
 			return {
 				reviewId: result?.reviewId ?? result?.review?.id ?? result?.task?.id ?? result?.id,
 				revision: result?.revision, sessionId: result?.sessionId ?? null,
@@ -338,7 +338,7 @@ export function createReviewApi(call, projectId) {
 		},
 
 		/* ── M03 执行编排（orchestrator.js） ── */
-		start(reviewId, requestId) { return invoke("review_start", { reviewId, requestId }); },
+		start(reviewId, requestId, expectedRevision) { return invoke("review_start", { reviewId, requestId, expectedRevision }); },
 		pause(reviewId) { return invoke("review_pause", { reviewId }); },
 		// 仅在补检自动派发失败回退 supplement_pending 时使用：true 重试建包，false 带缺口定稿。
 		resume(reviewId, { withSupplements } = {}) { return invoke("review_resume", { reviewId, withSupplements }); },
@@ -516,7 +516,7 @@ export function createReviewApi(call, projectId) {
 		},
 		/** 申请书定稿 → 全文写作：保存写作配置、映射文献与方向报告、初始化全文工作包并启动。 */
 		startFulltext(reviewId, config, expectedRevision) {
-			return invoke("review_start_fulltext", { reviewId, config, expectedRevision });
+			return invoke("review_start_fulltext", { reviewId, config, expectedRevision, panelConfirmed: true });
 		}
 	};
 }

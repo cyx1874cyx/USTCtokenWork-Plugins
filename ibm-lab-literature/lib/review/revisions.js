@@ -13,7 +13,7 @@ import {
 	createReviewRevision, makeId, ReviewError, reviewStage, REVIEW_AUTHOR_TYPES
 } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
-import { saveSection, readSection } from "./article-git.js";
+import { saveSection, readSection, readIntegratedCommit } from "./article-git.js";
 import { effectiveSourceLevel, materialSourceVersion } from "./evidence.js";
 import { backfillBundleForPaper } from "./materials.js";
 
@@ -286,7 +286,12 @@ export const reviewRevisionMethods = {
 			if (!section || section.reviewId !== reviewId) throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在`);
 		}
 		const dir = await this.reviewArticleDir(projectId);
-		const content = await readSection(dir, sectionId ?? "_integrated");
+		if (sectionId == null) {
+			const latest = Object.values(raw.revisions ?? {}).filter(row => row.reviewId === reviewId && row.sectionId === null)
+				.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id))[0];
+			return { reviewId, sectionId: null, content: latest?.commitHash ? await readIntegratedCommit(dir, latest.commitHash) : "" };
+		}
+		const content = await readSection(dir, sectionId);
 		return { reviewId, sectionId: sectionId ?? null, content };
 	},
 
