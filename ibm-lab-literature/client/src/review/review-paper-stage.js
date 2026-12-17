@@ -120,6 +120,8 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 				button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
 				task && button("导出 RIS", () => run(true), busy || !selected.size),
 				button("刷新列表", refresh),
+				research && h("button", { type: "button", className: "ib-rw-btn ib-history-toggle",
+					"aria-haspopup": "dialog", disabled: loading, onClick: () => showHistory(true) }, "检索历史"),
 				h("span", null, (research ? "候选文献 " : "") + rows.length + " 篇"))),
 			h("div", { className: "ib-list-scroll" },
 			error && h("p", { role: "alert", className: "ib-rw-error" }, "检索记录读取失败，显示可用的文献池数据。", error),
@@ -139,8 +141,6 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 			}))),
 		h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
 			directions,
-			research && h("button", { type: "button", className: "ib-rw-btn ib-history-toggle",
-				"aria-haspopup": "dialog", disabled: loading, onClick: () => showHistory(true) }, "检索历史"),
 			actions),
 		history && h(DirectionHistory, { task, title, close: () => showHistory(false) }));
 }
