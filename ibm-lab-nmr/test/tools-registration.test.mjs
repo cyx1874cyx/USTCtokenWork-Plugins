@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { registerNmrTools } from "../lib/register-tools.js";
 import { PLANNED_TOOL_NAMES } from "../lib/tools.js";
 
-test("registerNmrTools 在 dsh-tools 0.2.x 的参数 schema 下注册 12 个工具", () => {
+test("registerNmrTools 在 dsh-tools 0.2.x 的参数 schema 下注册全部工具", () => {
 	const registered = [];
 	const ctx = {
 		tools: {

@@ -19,8 +19,8 @@ import { RemoteError } from "@deepseek-ai/dsh-typert-protocol";
 import { simulationParameters } from "../src/nmr/simulation.js";
 import { syntheticAssignmentPlan } from "../src/nmr/synthetic-assignment.js";
 import { taskSchema, taskPrompt } from "../src/task-schema.js";
-import { saveNmrDraft, nmrStructureSource, nmrOpenPath, nmrFolderPath, NMR_DATA_EXTENSIONS, assertNmrAnalysisStructure, isNmrStructureImage } from "./nmr-intake.js";
-import { createNmrSimulation, listNmrSimulations, registerSimulationMnova, simulationStructure } from "./nmr-simulation.js";
+import { saveNmrDraft, nmrStructureSource, nmrOpenPath, nmrFolderPath, NMR_DATA_EXTENSIONS, assertNmrAnalysisStructure, isNmrStructureImage, nmrStructureImageError } from "./nmr-intake.js";
+import { createNmrSimulation, listNmrSimulations, registerSimulationMnova, simulationStructure, inspectNmrStructure } from "./nmr-simulation.js";
 import { journalDataFromSimulation, normalizeJournalData } from "./journal.js";
 import { runMnova, runSyntheticNmrFid } from "./mnova-runtime.js";
 import { combineSignals } from "./abort.js";
@@ -182,10 +182,15 @@ export class LabNmrTasksService extends Service {
 					this.trackAdvance(importProgress, "copy");
 				}
 				prepared.inputPath = await this.filePath(prepared.projectId, prepared.inputPath, true);
-				if (!prepared.structurePath) throw new Error("核磁任务必须同时提供 MOL 或其他机器可读结构文件");
+				if (!prepared.structurePath) throw new Error("核磁任务必须同时提供目标结构文件或结构图片");
 				prepared.structurePath = await this.filePath(prepared.projectId, prepared.structurePath);
 				prepared.structureSha256 = hash(await readFile(prepared.structurePath));
-				assertNmrAnalysisStructure(prepared.structurePath);
+				if (isNmrStructureImage(prepared.structurePath)) {
+					prepared.structureImagePath = prepared.structureImagePath || prepared.structurePath;
+					prepared.structureImageSha256 = prepared.structureSha256;
+				} else {
+					assertNmrAnalysisStructure(prepared.structurePath);
+				}
 				prepared.inputPath = await this.materializeNmrInput(prepared.projectId, id, prepared.inputPath);
 				this.trackAdvance(importProgress, "materialize");
 				const inferred = await this.inferNmrMetadata(prepared.inputPath, prepared.structurePath);
@@ -477,6 +482,56 @@ export class LabNmrTasksService extends Service {
 		return nmrFolderPath(this, id, projectId);
 	}
 
+	async recognizeStructure(id, projectId, input = {}, options = {}) {
+		return this.serial(id, async () => {
+			const row = this.get(id, projectId);
+			if (row.kind !== "nmr") throw new Error("该任务不是核磁任务");
+			if (row.status === "completed") throw new Error("已完成任务不可替换结构");
+			if (row.sessionId && options.sessionId && row.sessionId !== options.sessionId) throw new Error("任务不属于当前分析会话");
+			const imagePath = isNmrStructureImage(row.structurePath) ? row.structurePath : row.structureImagePath;
+			if (!imagePath) throw new Error("当前任务没有结构图片，无需图片识别");
+			const checkedImage = await this.filePath(projectId, imagePath);
+			const imageHash = hash(await readFile(checkedImage));
+			if (row.structureImageSha256 && imageHash !== row.structureImageSha256) throw new Error("结构图片已改变，请重新登记");
+			const smiles = String(input.smiles ?? "").trim();
+			if (!smiles || smiles.length > 100000 || /[\r\n\x00]/.test(smiles)) throw new Error("SMILES 格式不正确");
+			const name = typeof input.name === "string" ? input.name.trim() : "";
+			if (name.length > 300 || /[\r\n\x00]/.test(name)) throw new Error("化合物名称格式不正确");
+			let parsed;
+			try {
+				parsed = await inspectNmrStructure({ source: smiles, format: "smiles" });
+			} catch (error) {
+				throw new Error(`结构识别结果无效：${error.message}`);
+			}
+			const canonical = String(parsed.smiles || "").trim();
+			if (!canonical) throw new Error("结构识别结果无效：无法生成规范 SMILES");
+			const workspace = await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
+			const directory = join(workspace.path, "nmr-inputs", id);
+			await mkdir(directory, { recursive: true });
+			await this.filePath(projectId, directory, true);
+			const structurePath = join(directory, `target-${hash(Buffer.from(canonical)).slice(0, 12)}.smi`);
+			const bytes = Buffer.from(canonical + "\n", "utf8");
+			await writeFile(structurePath, bytes);
+			const compound = {
+				...(row.compound || {}),
+				name: name || row.compound?.name || row.title,
+				smiles: canonical,
+				formula: parsed.formula
+			};
+			const next = taskSchema.parse({
+				...row,
+				structurePath,
+				structureSha256: hash(bytes),
+				structureImagePath: row.structureImagePath || checkedImage,
+				structureImageSha256: imageHash,
+				compound,
+				updatedAt: nowIso()
+			});
+			await this.requireTable().put(id, next);
+			return { task: next, formula: parsed.formula };
+		});
+	}
+
 	/** 桌面 Mnova 桥：工具层直接调用，执行逻辑在 mnova-runtime。 */
 	mnova(projectId, tool, args, options = {}) {
 		const progress = this.progressService();
@@ -484,6 +539,11 @@ export class LabNmrTasksService extends Service {
 		const spec = MNOVA_OPERATIONS[tool];
 		let operation;
 		const task = taskId ? this.requireTable().get(taskId) : undefined;
+		if (tool === "mnova_prepare_structure_1d") {
+			const requestedStructure = args?.structure_path ?? args?.structurePath;
+			if (isNmrStructureImage(requestedStructure)) throw new Error(nmrStructureImageError(requestedStructure));
+			if (task && isNmrStructureImage(task.structurePath)) throw new Error(nmrStructureImageError(task.structurePath));
+		}
 		if (task && spec) {
 			operation = this.trackBegin({
 				projectId,
@@ -529,7 +589,7 @@ export class LabNmrTasksService extends Service {
 		return this.serial(taskId, async () => {
 			const row = this.get(taskId, projectId);
 			if (row.kind !== "nmr" || !row.structurePath) throw new Error("请先提供分子结构");
-			if (isNmrStructureImage(row.structurePath) && !row.compound?.smiles?.trim()) throw new Error("结构图片仅用于记录和预览，不能直接用于结构式模拟谱；请补充结构 SMILES，或改用 MOL、SDF、SMILES 等结构文件，或点击绘制结构式");
+			const needsRecognition = isNmrStructureImage(row.structurePath) && !row.compound?.smiles?.trim();
 			if (["queued", "running"].includes(row.simulationJob?.status)) throw new Error("该条目的模拟任务正在运行");
 			const old = row.simulationJob;
 			const retried = old?.status === "failed" || old?.status === "cancelled";
@@ -549,9 +609,12 @@ export class LabNmrTasksService extends Service {
 				...(row.journalData?.source === "simulation" ? { journalData: undefined } : {}),
 				updatedAt: nowIso()
 			}));
+			const recognitionPrompt = needsRecognition
+				? `当前结构仍是图片（${row.structurePath}），请先使用 read_image 读取并识别其中的单一化学结构，再调用 lab_nmr_recognize_structure（projectId=${projectId}，taskId=${taskId}，smiles="..."）保存 SMILES；得到可解析的 structurePath 后再继续。图片模糊、截断或无法可靠识别时停止并如实报告，禁止猜测。`
+				: "";
 			return {
 				job,
-				prompt: `请执行核磁模拟任务。先调用 lab_nmr_simulation_structure（projectId=${projectId}，taskId=${taskId}，jobId=${job.id}），读取结构和可区分的原子环境。使用 nmr-analyze-simulate 技能，基于分子结构、化学位移规律、可核实的文献或用户明确提供的峰数据建立峰模型；尽可能覆盖所有符合设置的原子环境，对缺少精确数据的位点给出合理近似，并在 evidence 中说明是估计及其不确定性。不要调用旧自动预测器，不要将估计当作实测或伪造来源。每个可建模环境提供 environmentId、ppm、multiplicity（s/d/t/q/dd/quintet/sextet/septet）、jHz 和 evidence；dd 需额外提供 extraJHz，s 的 jHz 为 0。随后调用 lab_nmr_simulation_run，传入同一 projectId、taskId、jobId 和 peakModel（包含 provenance 与 peaks）。工具负责运行技能脚本生成合成 FID、在 Mnova 标峰并登记。若结构与现有实测谱相同，未经用户明确要求不得用实测峰冒充结构预测。结果标明模拟与峰模型依据；失败时如实报告。`
+				prompt: `${recognitionPrompt}请执行核磁模拟任务。先调用 lab_nmr_simulation_structure（projectId=${projectId}，taskId=${taskId}，jobId=${job.id}），读取结构和可区分的原子环境。使用 nmr-analyze-simulate 技能，基于分子结构、化学位移规律、可核实的文献或用户明确提供的峰数据建立峰模型；尽可能覆盖所有符合设置的原子环境，对缺少精确数据的位点给出合理近似，并在 evidence 中说明是估计及其不确定性。不要调用旧自动预测器，不要将估计当作实测或伪造来源。每个可建模环境提供 environmentId、ppm、multiplicity（s/d/t/q/dd/quintet/sextet/septet）、jHz 和 evidence；dd 需额外提供 extraJHz，s 的 jHz 为 0。随后调用 lab_nmr_simulation_run，传入同一 projectId、taskId、jobId 和 peakModel（包含 provenance 与 peaks）。工具负责运行技能脚本生成合成 FID、在 Mnova 标峰并登记。若结构与现有实测谱相同，未经用户明确要求不得用实测峰冒充结构预测。结果标明模拟与峰模型依据；失败时如实报告。`
 			};
 		});
 	}

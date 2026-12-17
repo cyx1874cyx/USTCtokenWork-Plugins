@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { resolveToolProjectId } from "dsh-lab-agent/project-context";
 import { cleanJson } from "dsh-lab-agent/json-boundary";
 import { probeNmrPython, pathInside } from "./preflight.js";
+import { assertNmrAnalysisReadyStructure } from "./nmr-intake.js";
 import { stagePlan } from "./progress/model.js";
 
 const string = (required = false) => ({ type: "string", ...(required ? { required: true } : {}) });
@@ -85,7 +86,7 @@ function track(fn) {
 export function registerNmrTools(ctx) {
 	ctx.tools.register(defineTool({
 		name: "lab_characterization_submit",
-		description: "用户在对话中交付 FID/ZIP 与 MOL 等结构文件时先调用：把会话附件安全导入当前课题，自动提取可用元数据并创建核磁任务。无需用户先去面板建任务。",
+		description: "用户在对话中交付 FID/ZIP 与 MOL 等结构文件或 PNG/JPG 等结构图片时先调用：把会话附件安全导入当前课题，自动提取可用元数据并创建核磁任务。结构图片会在分析前由科研助手识别为 SMILES。无需用户先去面板建任务。",
 		parameters: {
 			projectId: { type: "string" },
 			taskId: { type: "string" },
@@ -109,7 +110,7 @@ export function registerNmrTools(ctx) {
 		async execute(args, exec) {
 			try {
 				const projectId = resolveProject(ctx, args, exec);
-				if (!args.structurePath) throw new Error("核磁任务必须提供 structurePath（MOL/CDX 等）");
+				if (!args.structurePath) throw new Error("核磁任务必须提供 structurePath（MOL/CDX 等结构文件或 PNG/JPG 等结构图片）");
 				const id = args.taskId || `nmr-${randomUUID()}`;
 				const result = await service(ctx).submit({ ...args, id, projectId, kind: "nmr", importExternal: true });
 				return cleanJson({
@@ -125,6 +126,42 @@ export function registerNmrTools(ctx) {
 					deuteratedSolvent: result.task.deuteratedSolvent,
 					compound: result.task.compound,
 					prompt: result.prompt
+				});
+			} catch (error) {
+				return { ok: false, error: error.message };
+			}
+		}
+	}));
+
+	ctx.tools.register(defineTool({
+		name: "lab_nmr_recognize_structure",
+		description: "结构图片识别结果回填：科研助手必须先用 read_image 读取任务结构图片并准确识别出单一化学结构，再调用本工具。工具会校验 SMILES、生成机器可读 .smi 文件、保留原图并更新任务结构；返回 ok=true 后使用返回的 structurePath 继续 preflight 与 Mnova。无法可靠识别时不要猜测，应如实失败。",
+		parameters: {
+			projectId: { type: "string" },
+			taskId: string(true),
+			smiles: string(true),
+			name: { type: "string" }
+		},
+		output: {
+			schema: { type: "object", additionalProperties: true },
+			render(_args, value) {
+				if (!value.ok) return [{ type: "text", text: `结构识别结果保存失败：${value.error ?? "未知错误"}` }];
+				return [{ type: "text", text: `已保存从图片识别的结构：${value.compound?.name ?? value.title ?? ""}（${value.formula ?? value.compound?.smiles ?? ""}）。机器可读结构：${value.structurePath}；原图片已保留：${value.structureImagePath}。下一步调用 lab_characterization_preflight(taskId) 并使用返回的 structurePath 继续分析。` }];
+			}
+		},
+		timeoutMs: 120000,
+		async execute(args, exec) {
+			try {
+				const projectId = resolveProject(ctx, args, exec);
+				const result = await service(ctx).recognizeStructure(args.taskId, projectId, { smiles: args.smiles, name: args.name }, { sessionId: exec?.agent?.session?.id });
+				return cleanJson({
+					ok: true,
+					taskId: result.task.id,
+					structurePath: result.task.structurePath,
+					structureImagePath: result.task.structureImagePath,
+					title: result.task.title,
+					formula: result.formula,
+					compound: result.task.compound
 				});
 			} catch (error) {
 				return { ok: false, error: error.message };
@@ -152,6 +189,7 @@ export function registerNmrTools(ctx) {
 				const projectId = resolveProject(ctx, args, exec);
 				const task = service(ctx).get(args.taskId, projectId);
 				if (task.kind !== "nmr") throw new Error("该任务不是核磁任务");
+				assertNmrAnalysisReadyStructure(task.structurePath);
 				const progress = progressOf(ctx);
 				progress?.associateSession(projectId, exec?.agent?.session?.id, task.id);
 				operation = track(() => progress?.begin({

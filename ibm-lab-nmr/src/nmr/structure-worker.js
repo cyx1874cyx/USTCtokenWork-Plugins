@@ -27,7 +27,7 @@ export async function inspectStructure({source,format='smiles',parameters,peakMo
  }catch(error){throw Error('结构读取失败：请检查文件是否包含单个完整分子，或另存为 MOL / SMILES。'+String(error).slice(0,200));}
  finally{options.delete();}
  const molecule=OCL.Molecule.fromMolfile(molfile);
- if(!molecule.getAllAtoms()||molecule.getAllAtoms()>250)throw Error('模拟支持 1–250 个显式原子的单个分子');
+ if(!molecule.getAllAtoms()||molecule.getAllAtoms()>250)throw Error('结构解析支持 1–250 个显式原子的单个分子');
  const smiles=molecule.toSmiles();
  if(smiles.includes('.')||smiles.includes('*'))throw Error('请提供单个、连接完整且不含 R 基的具体分子');
  const formula=molecule.getMF().mf,molecularWeight=molecularWeightFromFormula(formula);

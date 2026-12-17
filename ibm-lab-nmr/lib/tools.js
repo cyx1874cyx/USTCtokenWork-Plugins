@@ -3,6 +3,7 @@
  *
  * 工具清单与 `register-tools.js` 的实现保持一致：
  *   - lab_characterization_submit/preflight/update/complete/recomplete
+ *   - lab_nmr_recognize_structure（图片识别 SMILES 回填）
  *   - lab_nmr_simulation_structure / lab_nmr_simulation_run（D2 补齐）
  *   - mnova_status/probe_runtime/process_1d/prepare_structure_1d/apply_assignments_1d
  *
@@ -22,6 +23,8 @@ export const PLANNED_TOOL_NAMES = Object.freeze([
 	"lab_characterization_update",
 	"lab_characterization_complete",
 	"lab_characterization_recomplete",
+	// 结构图片识别结果回填
+	"lab_nmr_recognize_structure",
 	// 模拟谱（当前母包提示词已引用，但从未注册的两个工具）
 	"lab_nmr_simulation_structure",
 	"lab_nmr_simulation_run",
