@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { simulationStructure } from "../lib/nmr-simulation.js";
 import {
 	SIMULATION_SOLVENTS,
 	simulationParameters,
@@ -82,4 +83,22 @@ test("SVG 导出包含峰标签与模拟谱声明", () => {
 	assert.ok(svg.includes("模拟谱 / SYNTHETIC"));
 	assert.ok(svg.includes(">a 3.50<"));
 	assert.ok(svg.includes("δ / ppm"));
+});
+
+test("结构图片不能直接用于模拟谱，但有 SMILES 时回退到 SMILES", async () => {
+	const service = {
+		ctx: { ibmCore: { getProject: (id) => ({ id }) } },
+		get: () => null,
+		filePath: async () => "unused.png"
+	};
+	await assert.rejects(
+		simulationStructure(service, { projectId: "proj-1", structurePath: "structure.png" }),
+		/结构图片仅用于记录和预览/
+	);
+	const result = await simulationStructure(service, {
+		projectId: "proj-1",
+		structurePath: "structure.png",
+		smiles: "CCO"
+	});
+	assert.equal(result.result.formula, "C2H6O");
 });

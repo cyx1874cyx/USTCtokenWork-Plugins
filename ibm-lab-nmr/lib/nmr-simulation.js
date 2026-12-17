@@ -3,7 +3,7 @@ import {readFile,writeFile,mkdir,readdir,stat} from 'node:fs/promises';
 import {join,extname} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {simulationParameters,simulationJcamp} from '../src/nmr/simulation.js';
-import {NMR_STRUCTURE_EXTENSIONS} from './nmr-intake.js';
+import {NMR_STRUCTURE_EXTENSIONS,isNmrStructureImage} from './nmr-intake.js';
 
 export function inspectNmrStructure(input,{timeoutMs=60000}={}){
  return new Promise((resolve,reject)=>{
@@ -24,7 +24,9 @@ export async function simulationStructure(service,request){
  if(task)request={...request,structurePath:task.structurePath,smiles:task.compound?.smiles,title:task.title};
  const parameters=simulationParameters(request.parameters);
  let source=request.smiles?.trim(),format='smiles';
- if(request.structurePath){
+ if(request.structurePath&&isNmrStructureImage(request.structurePath)){
+  if(!source)throw Error('结构图片仅用于记录和预览，不能直接用于结构式模拟谱；请补充结构 SMILES，或改用 MOL、SDF、SMILES 等结构文件，或点击绘制结构式');
+ } else if(request.structurePath){
   const path=await service.filePath(projectId,request.structurePath);
   format=extname(path).toLowerCase().slice(1);
   if(!NMR_STRUCTURE_EXTENSIONS.has('.'+format))throw Error('请选择核磁解析支持的结构文件');

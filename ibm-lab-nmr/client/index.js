@@ -2850,9 +2850,9 @@ var import_react9 = require("react");
 
 // client/src/nmr-files.js
 var NMR_DATA_ACCEPT = ".zip,.mnova,.jdx,.dx,.jcamp";
-var NMR_STRUCTURE_ACCEPT = ".mol,.sdf,.cdx,.cdxml,.mrv,.cml,.smi,.smiles,.inchi";
+var NMR_STRUCTURE_ACCEPT = ".mol,.sdf,.cdx,.cdxml,.mrv,.cml,.smi,.smiles,.inchi,.png,.jpg,.jpeg,.webp,.bmp,.gif,.svg";
 var isNmrData = (name) => /\.(zip|mnova|jdx|dx|jcamp)$/i.test(name);
-var isNmrStructure = (name) => /\.(mol|sdf|cdx|cdxml|mrv|cml|smi|smiles|inchi)$/i.test(name);
+var isNmrStructure = (name) => /\.(mol|sdf|cdx|cdxml|mrv|cml|smi|smiles|inchi|png|jpe?g|webp|bmp|gif|svg)$/i.test(name);
 function nmrDropFiles(dataTransfer) {
   const entries = Array.from(dataTransfer.items || []).map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
   if (!entries.some((entry) => entry.isDirectory)) return Promise.resolve(Array.from(dataTransfer.files || []));
@@ -2927,7 +2927,7 @@ function NmrInputZone({ kind, name, drawn, busy, onFiles, onDraw }) {
       h("svg", { width: 28, height: 28, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: structure ? "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" : "M3 4v16h18M6 15h3l2-8 3 10 2-6h4" })),
       h("b", null, label),
       h("span", { className: "ib-nmr-input-name", title: name }, name || (drawn ? "已绘制分子结构" : "拖拽到这里，或点击选择文件")),
-      h("small", null, structure ? "MOL、SDF、CDXML 等结构文件" : "FID 文件夹拖入、ZIP、Mnova、JCAMP")
+      h("small", null, structure ? "MOL、SDF、CDXML 或 PNG/JPG/WebP 等结构文件/图片" : "FID 文件夹拖入、ZIP、Mnova、JCAMP")
     ),
     h("input", { ref: picker, type: "file", hidden: true, accept: structure ? NMR_STRUCTURE_ACCEPT : NMR_DATA_ACCEPT, "aria-label": "上传" + label, disabled: busy, onChange: (event) => {
       const files = Array.from(event.target.files || []);
@@ -4268,8 +4268,12 @@ function NmrStructure({ row, projectId, call, large = false }) {
     setPreview({ loading: true });
     const work = async () => {
       const source = await call("characterization_nmr_structure", { request: { projectId, taskId: row.id } });
-      if (!source.source) {
+      if (!source.source && !source.image) {
         if (alive) setPreview({ message: source.message || "结构待补充" });
+        return;
+      }
+      if (source.image) {
+        if (alive) setPreview({ image: source.image });
         return;
       }
       const image = await ketcherRenderSmiles(source.source, { natural: true, preserveFormat: true });
@@ -4528,8 +4532,8 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged
       const files = Array.from(await filesPromise), data = files.filter((file) => isNmrData(file.name)), structures = files.filter((file) => isNmrStructure(file.name));
       if (!files.length) return;
       if (slot === "data" && (files.length !== 1 || data.length !== 1)) throw Error("核磁原始数据区域请选择一个 FID ZIP、Mnova、JCAMP 文件或拖入完整 FID 文件夹");
-      if (slot === "structure" && (files.length !== 1 || structures.length !== 1)) throw Error("分子结构式区域请选择一个 MOL、SDF、CDXML 等结构文件，或点击绘制");
-      if (data.length + structures.length !== files.length) throw Error("请拖入 FID 目录/ZIP、Mnova、JCAMP 或机器可读结构文件");
+      if (slot === "structure" && (files.length !== 1 || structures.length !== 1)) throw Error("分子结构式区域请选择一个 MOL、SDF、CDXML 等结构文件或 PNG/JPG 等结构图片，或点击绘制");
+      if (data.length + structures.length !== files.length) throw Error("请拖入 FID 目录/ZIP、Mnova、JCAMP 或结构文件/图片");
       if (data.length > 1 || structures.length > 1) throw Error("一次导入一组核磁数据与对应结构；请分别导入多组数据，避免结构配错");
       const value = target?.compoundName !== void 0 ? { ...target } : newForm(target);
       value.title ||= (data[0] || structures[0]).name.replace(/\.[^.]+$/, "");
