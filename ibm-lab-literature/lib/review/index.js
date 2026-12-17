@@ -17,6 +17,7 @@ import { RealWorkerAdapter } from "./worker-adapter.js";
 import { RealReadingAdapter } from "./reading-adapter.js";
 import { ReviewError } from "./contracts.js";
 
+import { reviewRestartMethods } from "./restart.js";
 import { reviewTaskMethods } from "./tasks.js";
 import { reviewOutlineMethods } from "./outline.js";
 import { reviewOrchestratorMethods } from "./orchestrator.js";
@@ -87,6 +88,7 @@ export const reviewBaseMethods = {
 export const reviewMethods = {
 	...reviewBaseMethods,
 	...reviewTaskMethods,
+	...reviewRestartMethods,
 	...reviewOutlineMethods,
 	...reviewOrchestratorMethods,
 	...reviewPoolMethods,

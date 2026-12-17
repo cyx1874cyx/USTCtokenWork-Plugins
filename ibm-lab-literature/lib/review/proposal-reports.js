@@ -134,6 +134,7 @@ export const reviewProposalReportMethods = {
 		const content = normalizeReportContent(raw, reviewId, report, wp);
 		return this.reviewStore().mutate(projectId, disk => {
 			const diskReview = this.requireReview(disk, reviewId);
+			if (diskReview.restartVersion !== review.restartVersion) throw new ReviewError("STALE_INPUT", "综述已重新开始");
 			expectRevision(diskReview, expectedRevision, "综述任务");
 			const existing = sortReports(Object.values(disk.directionReports ?? {}).filter(row => row.reviewId === reviewId && row.workPackageId === workPackageId))[0] ?? null;
 			let row;

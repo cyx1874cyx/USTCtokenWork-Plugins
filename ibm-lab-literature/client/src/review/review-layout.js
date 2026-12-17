@@ -1,21 +1,24 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { headingEntries, stageNavigation } from "./review-flow.js";
+import { useNodeActions } from "./review-node-actions.js";
 import { PaperStage } from "./review-paper-stage.js";
 import { StagePreview } from "./review-stage-preview.js";
 
 export function ReviewLayout({ step, status, title, documentKey, actions, onBack, children,
-	editing = false, api, notify, onRefresh, snapshot, sections, defaultView = step, writingProgress }) {
+	editing = false, send, formId, api, notify, onRefresh, snapshot, sections, defaultView = step, writingProgress }) {
 	const page = useRef(null);
 	const [selection, choose] = useState(null);
 	const stages = stageNavigation(step, snapshot);
-	const selected = selection?.step === step && stages.find(row => row.id === selection.id && row.enabled);
+	const selected = (selection?.step === step || (selection?.id === "materials" && step === "writing")) && stages.find(row => row.id === selection.id && row.enabled);
 	const view = selected ? selected.id : defaultView;
 	const preview = view !== defaultView;
 	const pageTitle = preview ? selected.label : documentKey;
 	const go = id => choose({ step, id });
 	const list = view === "research" || view === "materials";
-	const tools = actions(view, go);
+	const node = useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId });
+	const tools = h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
+	const showDocument = view === "outline" || (view === "proposal" && snapshot.proposalData?.proposal);
 	return h("div", { className: "ib-flow-layout", "data-list": list || undefined, "aria-label": title },
 		h("section", { className: "ib-flow-track", "aria-label": "综述进度" },
 			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"),
@@ -30,10 +33,10 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 		list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
 		!list && h("div", { key: pageTitle, className: "ib-flow-reader" },
 			h("main", { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || undefined },
-				h("div", { className: "ib-flow-sheet" }, preview
-					? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)),
+				h("div", { className: "ib-flow-sheet" }, preview || showDocument
+					? h(StagePreview, { view, snapshot, sections, writingProgress, notify, send: node.annotate }) : children)),
 			h(HeadingRail, { page })),
-		!list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools));
+		!list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools), node.dialog);
 }
 
 function HeadingRail({ page }) {

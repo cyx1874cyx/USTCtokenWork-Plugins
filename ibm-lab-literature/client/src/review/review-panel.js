@@ -76,7 +76,7 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 		writeStored(`ib-review-active:${projectId}`, activeId);
 		const refresh = () => {
 			if (disposed) return Promise.resolve();
-			if (inFlight) return inFlight;
+			if (inFlight) return inFlight.then(refresh);
 			clearTimeout(timer);
 			inFlight = (async () => {
 				try {
@@ -195,11 +195,11 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 	if (snapshot.review.stage === 'proposal') return h(ProposalWorkbench, {
 		review: snapshot.review, snapshot, proposalData: snapshot.proposalData ?? null, reports: snapshot.reports ?? [],
 		sections, api, notify, onBack: back,
-		key: activeId, send, onRefresh: refresh, taskError
+		key: activeId + ":" + (snapshot?.review.restartVersion ?? 0), send, onRefresh: refresh, taskError
 	});
 
 	return h(ReviewWorkbench, {
-		review: snapshot?.review ?? null, snapshot, sections, submitted, bodies, key: activeId, send,
+		review: snapshot?.review ?? null, snapshot, sections, submitted, bodies, key: activeId + ":" + (snapshot?.review.restartVersion ?? 0), send,
 		onBack: back, api, projectId, notify,
 		onRefresh: refresh, taskError: taskError || bodyError
 	});

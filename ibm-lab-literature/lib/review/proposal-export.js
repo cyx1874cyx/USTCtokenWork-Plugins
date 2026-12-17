@@ -203,7 +203,6 @@ export const reviewProposalExportMethods = {
 		requireId(reviewId, "综述任务编号 reviewId");
 		const raw = await this.reviewStore().snapshot(projectId);
 		const review = this.requireReview(raw, reviewId);
-		if (reviewStage(review) !== "proposal") throw new ReviewError("INVALID_ARGUMENT", "申请书导出仅用于申请书阶段；全文请改用 lab_review_export。");
 		const proposal = proposalId ? raw.proposals?.[proposalId] : latestProposal(raw, reviewId);
 		if (!proposal || proposal.reviewId !== reviewId) throw new ReviewError("NOT_FOUND", "尚无申请书，请先生成或编辑申请书（lab_review_synthesize_proposal / lab_review_save_proposal）");
 		const requestedFormats = (formats === undefined || formats === null) ? ["docx", "markdown"] : normalizeExportFormats(formats);
@@ -215,6 +214,7 @@ export const reviewProposalExportMethods = {
 		const records = await this.reviewStore().mutate(projectId, disk => {
 			const diskReview = this.requireReview(disk, reviewId);
 			expectRevision(diskReview, expectedRevision, "综述任务");
+			if (diskReview.restartVersion !== review.restartVersion) throw new ReviewError("STALE_INPUT", "综述已重新开始");
 			const created = requestedFormats.map(format => {
 				const record = createReviewExport(projectId, { reviewId, kind: "proposal", proposalId: proposal.id, revisionId: null, format, status: "pending" });
 				disk.exports[record.id] = record;
@@ -268,7 +268,7 @@ export const reviewProposalExportMethods = {
 		// 供用户/脚本核对版式可编程性；写入失败不阻断导出（best-effort）。
 		let contractPath = null;
 		try {
-			const validation = typeof this.reviewValidateProposal === "function"
+			const validation = reviewStage(review) === "proposal" && typeof this.reviewValidateProposal === "function"
 				? await this.reviewValidateProposal({ projectId, reviewId, proposalId: proposal.id })
 				: null;
 			const contract = {

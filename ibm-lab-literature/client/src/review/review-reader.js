@@ -23,7 +23,7 @@ export function ReviewReader({ review, target, send, notify, children }) {
 		setBusy(true);
 		setError("");
 		try {
-			await send(revisionPrompt(review.id, draft.target, draft.quote, draft.note));
+			if (await send(revisionPrompt(review.id, draft.target, draft.quote, draft.note)) === false) return;
 			setDraft(null);
 			notify("批注已提交给科研助手，返修保存后将自动刷新。");
 		} catch (e) { setError(reviewErrorMessage(e)); }
@@ -48,7 +48,7 @@ export function ReviewReader({ review, target, send, notify, children }) {
 					h("button", { type: "submit", className: "ib-rw-btn", "data-primary": true, disabled: busy || !draft.note.trim() }, busy ? "提交中…" : "提交返修")))));
 }
 
-export function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhase }) {
+export function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhase, restart }) {
 	const busy = phase === "saving";
 	const [error, setError] = useState("");
 	const req = withRequirementDefaults(review.requirements);
@@ -63,12 +63,16 @@ export function RequirementsForm({ review, api, onRefresh, send, formId, phase, 
 		setError("");
 		try {
 			const patch = formRequirements(new FormData(event.currentTarget));
+			if (restart) {
+				if (!await restart("requirements", { patch })) setPhase("editing");
+				return;
+			}
 			const saved = await api.updateRequirements(review.id, patch, review.revision, "面板填写综述需求");
 			if (review.title !== patch.topic) await api.rename(review.id, patch.topic, saved.revision);
 			await send(planningPrompt(review.id));
 			setPhase("sent");
 		} catch (e) { setError(reviewErrorMessage(e)); setPhase("editing"); }
-		finally { await onRefresh(); }
+		finally { if (!restart) await onRefresh(); }
 	};
 	if (phase === "sent") return h("p", { role: "status" }, "正在生成分节大纲，保存后将在这里显示。");
 	return h("form", { id: formId, onSubmit: submit, className: "ib-flow-form" },

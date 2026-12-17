@@ -16,7 +16,7 @@ import { setTimeout, clearTimeout } from "node:timers";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createReviewRevision, ReviewError } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
-import { saveSection, readSection } from "./article-git.js";
+import { saveSection, readRevisionBody } from "./article-git.js";
 import { styleGuideFor, STYLE_RUBRIC } from "./style-guide.js";
 
 /** 风格模型调用超时：与 M09 前言生成同量级。 */
@@ -146,7 +146,7 @@ export const reviewStyleMethods = {
 		const section = raw.sections?.[sectionId];
 		if (!section || section.reviewId !== reviewId || section.deleted) throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在或已删除`);
 		const dir = await this.reviewArticleDir(projectId);
-		const content = await readSection(dir, sectionId);
+		const content = await readRevisionBody(dir, sectionId, latestSectionRevision(raw, reviewId, sectionId), raw.reviews[reviewId]);
 		if (!String(content).trim()) throw new ReviewError("INVALID_ARGUMENT", "章节正文为空，请先完成写作再评估风格");
 		const review = raw.reviews[reviewId];
 		if (!this._reviewStyleHost()) {
@@ -199,7 +199,7 @@ export const reviewStyleMethods = {
 		const latest = latestSectionRevision(raw, reviewId, sectionId);
 		if (!latest) throw new ReviewError("INVALID_ARGUMENT", "章节尚无正文版本，请先完成写作再修订风格");
 		const dir = await this.reviewArticleDir(projectId);
-		const original = await readSection(dir, sectionId);
+		const original = await readRevisionBody(dir, sectionId, latest, review);
 		if (!String(original).trim()) throw new ReviewError("INVALID_ARGUMENT", "章节正文为空，请先完成写作再修订风格");
 		if (!this._reviewStyleHost()) throw new ReviewError("FEATURE_UNAVAILABLE", "宿主研究模型未就绪，无法修订风格；请在模型设置中配置研究模型后重试");
 
@@ -226,6 +226,7 @@ export const reviewStyleMethods = {
 		const commitHash = await saveSection(dir, sectionId, revised, commitMessage);
 		const result = await this.reviewStore().mutate(projectId, disk => {
 			const diskReview = this.requireReview(disk, reviewId);
+			if (diskReview.restartVersion !== review.restartVersion) throw new ReviewError("STALE_INPUT", "综述已重新开始");
 			expectRevision(diskReview, expectedRevision, "综述任务");
 			const freshSection = disk.sections?.[sectionId];
 			if (!freshSection || freshSection.reviewId !== reviewId || freshSection.deleted) throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在或已删除`);

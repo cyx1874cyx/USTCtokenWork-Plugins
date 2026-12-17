@@ -13,7 +13,7 @@ import {
 	createReviewRevision, makeId, ReviewError, reviewStage, REVIEW_AUTHOR_TYPES
 } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
-import { saveSection, readSection, readIntegratedCommit } from "./article-git.js";
+import { saveSection, readRevisionBody, readIntegratedCommit } from "./article-git.js";
 import { effectiveSourceLevel, materialSourceVersion } from "./evidence.js";
 import { backfillBundleForPaper } from "./materials.js";
 
@@ -244,6 +244,7 @@ export const reviewRevisionMethods = {
 		const result = await this.reviewStore().mutate(projectId, disk => {
 			const review = this.requireReview(disk, reviewId);
 			expectRevision(review, expectedRevision, "综述任务");
+			if (review.restartVersion !== raw.reviews[reviewId].restartVersion) throw new ReviewError("STALE_INPUT", "综述已重新开始，请重新读取章节");
 			const freshSection = disk.sections?.[sectionId];
 			if (!freshSection || freshSection.reviewId !== reviewId || freshSection.deleted) throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在或已删除`);
 			const latest = latestRevision(disk, reviewId, sectionId);
@@ -291,7 +292,7 @@ export const reviewRevisionMethods = {
 				.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id))[0];
 			return { reviewId, sectionId: null, content: latest?.commitHash ? await readIntegratedCommit(dir, latest.commitHash) : "" };
 		}
-		const content = await readSection(dir, sectionId);
+		const content = await readRevisionBody(dir, sectionId, latestRevision(raw, reviewId, sectionId), raw.reviews[reviewId]);
 		return { reviewId, sectionId: sectionId ?? null, content };
 	},
 

@@ -62,7 +62,7 @@ export class ReviewError extends Error {
 }
 
 export const REVIEW_EVENT_TYPES = Object.freeze([
-	"review.created", "requirements.changed", "outline.changed", "work_package.ready",
+	"review.created", "review.restarted", "requirements.changed", "outline.changed", "work_package.ready",
 	"worker.started", "worker.checkpointed", "worker.finished", "paper.linked",
 	"material.ready", "material.failed", "evidence.updated", "gap.created",
 	"section.revision_created", "review.paused", "review.resumed", "review.completed", "export.finished",

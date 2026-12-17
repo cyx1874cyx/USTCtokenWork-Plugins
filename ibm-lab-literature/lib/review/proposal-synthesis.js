@@ -298,6 +298,7 @@ export const reviewProposalSynthesisMethods = {
 		if (busy) throw new ReviewError("INVALID_ARGUMENT", "仍有方向调研工作包在进行，请待报告齐备后再汇总。");
 		await this.reviewStore().mutate(projectId, disk => {
 			const diskReview = this.requireReview(disk, reviewId);
+			if (diskReview.restartVersion !== review.restartVersion) throw new ReviewError("STALE_INPUT", "综述已重新开始");
 			diskReview.proposalPending = true;
 			diskReview.proposalError = null;
 			if (!["running", "waiting_material"].includes(diskReview.runStatus)) diskReview.runStatus = "running";
@@ -451,7 +452,7 @@ export const reviewProposalSynthesisMethods = {
 				if (userLanguage && ["zh", "en"].includes(userLanguage)) row.language = userLanguage;
 				bumpRevision(row);
 			} else {
-				row = createReviewProposal(projectId, { reviewId, proposalTemplate: diskReview.requirements?.proposalTemplate ?? null, proposalTemplateRef: diskReview.requirements?.proposalTemplateRef ?? null, ...content });
+				row = createReviewProposal(projectId, { reviewId, ...diskReview.proposalMetadata, proposalTemplate: diskReview.requirements?.proposalTemplate ?? null, proposalTemplateRef: diskReview.requirements?.proposalTemplateRef ?? null, ...content });
 				disk.proposals[row.id] = row;
 			}
 			diskReview.proposalState = "exporting";
@@ -489,7 +490,7 @@ export const reviewProposalSynthesisMethods = {
 				directionReportIds: reports.map(report => report.id), supplementRequests: requests, status: "draft"
 			};
 			if (row) { const authors = row.authors ?? []; const date = row.submissionDate ?? ""; const template = row.proposalTemplate ?? null; const templateRef = row.proposalTemplateRef ?? null; Object.assign(row, content); row.authors = authors; row.submissionDate = date; row.proposalTemplate = template ?? diskReview.requirements?.proposalTemplate ?? null; row.proposalTemplateRef = templateRef ?? diskReview.requirements?.proposalTemplateRef ?? null; bumpRevision(row); }
-			else { row = createReviewProposal(projectId, { reviewId, proposalTemplate: diskReview.requirements?.proposalTemplate ?? null, proposalTemplateRef: diskReview.requirements?.proposalTemplateRef ?? null, ...content }); disk.proposals[row.id] = row; }
+			else { row = createReviewProposal(projectId, { reviewId, ...diskReview.proposalMetadata, proposalTemplate: diskReview.requirements?.proposalTemplate ?? null, proposalTemplateRef: diskReview.requirements?.proposalTemplateRef ?? null, ...content }); disk.proposals[row.id] = row; }
 			diskReview.proposalState = "supplement_pending";
 			diskReview.proposalFrozen = true;
 			diskReview.proposalFrozenAt = new Date().toISOString();
