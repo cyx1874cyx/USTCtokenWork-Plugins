@@ -46588,17 +46588,18 @@ var reviewWorkbenchCss = `
 .ib-review-root.ib-review-wb-root{min-height:380px;height:calc(100vh - 344px);margin-top:12px}
 .ib-flow-layout{display:grid;grid-template-columns:clamp(160px,13%,192px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 .ib-flow-track,.ib-flow-actions,.ib-flow-page,.ib-flow-dialog-body{overflow:auto;scrollbar-width:thin;min-width:0}
-.ib-flow-track{--node:32px;--inset:9px;display:flex;flex-direction:column}
-.ib-flow-track ol{box-sizing:border-box;list-style:none;padding:6px 0;margin:0;display:flex;flex:1;flex-direction:column;min-height:416px}
+.ib-flow-track{--node:26px;--inset:9px;display:flex;flex-direction:column}
+.ib-flow-track>.ib-rw-back{align-self:flex-start;min-height:32px;margin:0 0 4px;white-space:nowrap}
+.ib-flow-track ol{box-sizing:border-box;list-style:none;padding:6px 0;margin:auto 0;display:flex;flex:0 0 75%;flex-direction:column;min-height:350px}
 .ib-flow-track li{position:relative;flex:1;color:var(--ib-muted)}
-.ib-flow-track li:last-child{flex:none;min-height:56px}
+.ib-flow-track li:last-child{flex:none;min-height:48px}
 .ib-flow-track li:not(:last-child)::before{content:"";position:absolute;left:calc(var(--inset) + var(--node)/2 - 1px);top:calc(var(--node) + 11px);bottom:-5px;width:2px;background:var(--ib-hair);pointer-events:none}
 .ib-flow-track li[data-phase=done]::before{background:var(--rw-teal)}
-.ib-flow-track button{box-sizing:border-box;display:grid;grid-template-columns:var(--node) minmax(0,1fr);column-gap:10px;align-items:center;width:100%;padding:7px var(--inset);border:0;border-radius:10px;color:inherit;background:transparent;font:inherit;font-size:16px;line-height:var(--node);text-align:left;cursor:pointer;outline-offset:-2px}
-.ib-flow-track button:disabled{cursor:default}
-.ib-flow-track button:enabled:hover{background:var(--ib-hover)}
-.ib-flow-track button[aria-pressed=true]{background:var(--rw-teal-soft);color:var(--rw-teal-ink);font-weight:650}
-.ib-flow-dot{box-sizing:border-box;display:grid;place-items:center;width:var(--node);height:var(--node);border:1px solid var(--ib-line);border-radius:50%;font-size:15px;font-weight:600;line-height:1}
+.ib-flow-track li button{box-sizing:border-box;display:grid;grid-template-columns:var(--node) minmax(0,1fr);column-gap:10px;align-items:center;width:100%;padding:7px var(--inset);border:0;border-radius:10px;color:inherit;background:transparent;font:inherit;font-size:14px;line-height:var(--node);text-align:left;cursor:pointer;outline-offset:-2px}
+.ib-flow-track li button:disabled{cursor:default}
+.ib-flow-track li button:enabled:hover{background:var(--ib-hover)}
+.ib-flow-track li button[aria-pressed=true]{background:var(--rw-teal-soft);color:var(--rw-teal-ink);font-weight:650}
+.ib-flow-dot{box-sizing:border-box;display:grid;place-items:center;width:var(--node);height:var(--node);border:1px solid var(--ib-line);border-radius:50%;font-size:13px;font-weight:600;line-height:1}
 .ib-flow-track li[data-phase=done]{color:var(--ib-soft)}
 .ib-flow-track li[data-phase=done] .ib-flow-dot{background:var(--rw-teal-soft);border-color:var(--rw-teal-line);color:var(--rw-teal-ink)}
 .ib-flow-track li[data-phase=current]{color:var(--rw-teal-ink);font-weight:650}
@@ -46616,15 +46617,46 @@ var reviewWorkbenchCss = `
 .ib-stage-directions button:hover{background:var(--ib-hover)}
 .ib-stage-directions button[aria-pressed=true]{background:var(--rw-teal-soft);color:var(--rw-teal-ink);font-weight:650}
 .ib-stage-directions button small{font-size:12px;opacity:.78}
-.ib-stage-papers{container:paper-list / inline-size;padding:0 12px 12px;overflow-wrap:anywhere}
-.ib-stage-papers>header{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:19px;padding:15px 4px;border-bottom:1px solid var(--ib-hair)}
+.ib-flow-page.ib-stage-papers{container:paper-list / inline-size;display:flex;flex-direction:column;min-height:0;overflow:hidden;overflow-wrap:anywhere}
+.ib-list-scroll{flex:1;min-height:0;overflow:auto;padding:0 12px 12px;scrollbar-width:thin}
+.ib-list-tools{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0}
+.ib-list-tools .ib-rw-btn{font-size:13px;height:30px;padding:0 9px;border-radius:6px}
+.ib-list-tools>span{margin-left:6px}
+.ib-stage-papers>header strong{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-flow-actions .ib-rw-btn.ib-flow-retry{height:auto;white-space:normal;padding:8px;overflow-wrap:anywhere}
+dialog.ib-direction-history{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(560px,92vw);max-height:min(70vh,600px);padding:0;border:1px solid var(--ib-line);border-radius:14px;background:var(--ib-panel);color:var(--ib-text);box-shadow:0 16px 56px #10234430;overflow:hidden}
+dialog.ib-direction-history[open]{display:flex;flex-direction:column}
+.ib-direction-history::backdrop{background:#14233642}
+.ib-direction-history header{display:flex;align-items:center;gap:12px;padding:14px 16px 14px 20px;border-bottom:1px solid var(--ib-hair)}
+.ib-direction-history h3{margin:0;font-size:17px;white-space:nowrap}
+.ib-direction-history header span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ib-muted)}
+.ib-direction-history header button{margin-left:auto;padding:0;background:none;color:var(--ib-soft);border:0;border-radius:6px;font-size:21px;cursor:pointer;flex:0 0 28px;height:28px}
+.ib-direction-history header button:hover{background:var(--ib-hover)}
+.ib-history-rounds{overflow:auto;overscroll-behavior:contain;padding:0 20px;scrollbar-width:thin;overflow-wrap:anywhere}
+.ib-direction-history article{padding:16px 0}
+.ib-direction-history article+article{border-top:1px solid var(--ib-hair)}
+.ib-direction-history article>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;color:var(--ib-muted);font-size:12px}
+.ib-direction-history article strong{font-size:14px;color:var(--ib-text)}
+.ib-direction-history article b{margin-left:auto;padding:3px 9px;border-radius:6px;background:var(--rw-teal-soft);color:var(--rw-teal-ink)}
+.ib-direction-history article b[data-status=成功]{color:#127754;background:#e7f6ef}
+.ib-direction-history article b[data-status=失败]{color:#b63628;background:#fff0ef}
+.ib-direction-history code{display:block;background:var(--ib-hover);padding:10px 12px;border-radius:7px;white-space:pre-wrap;font-size:13px;line-height:1.6;user-select:text}
+.ib-direction-history p{margin:9px 0;font-size:13px}
+.ib-direction-history small{display:block;margin-top:8px;font-size:12px;color:var(--ib-muted)}
+@container paper-list (max-width:850px){
+	.ib-stage-papers>header{flex-direction:column;align-items:stretch!important}
+	.ib-stage-papers>header strong{flex:auto}
+	.ib-list-tools{justify-content:flex-start;gap:4px}
+	.ib-list-tools .ib-rw-btn{font-size:12px;padding:0 6px;height:27px}
+	.ib-list-tools>span{margin-left:auto}
+}
+.ib-stage-papers>header{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:19px;padding:12px 14px;flex:none;border-bottom:1px solid var(--ib-hair)}
 .ib-stage-papers>header span{white-space:nowrap;font-size:13px;color:var(--ib-muted)}
 .ib-stage-papers .ib-st-paper{margin-top:9px;min-width:0}
 .ib-stage-papers .ib-st-paper .ib-st-title{font:600 20px/1.45 Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
 .ib-stage-papers .ib-st-reasons{margin-bottom:0}
 .ib-stage-papers .ib-st-paper>.ib-paper-cover{overflow:hidden}
 .ib-stage-papers .ib-st-paper>.ib-paper-cover small{font-size:10px;letter-spacing:1px}
-.ib-stage-papers .ib-st-paper .ib-st-detail{user-select:text;cursor:text}
 .ib-stage-papers .ib-st-title:hover{color:var(--rw-teal-ink)}
 .ib-stage-papers .ib-st-formula code{white-space:pre-wrap;overflow-wrap:anywhere}
 @container paper-list (max-width:820px){
@@ -46641,7 +46673,7 @@ var reviewWorkbenchCss = `
 	.ib-stage-papers .ib-st-paper>.ib-paper-cover,.ib-stage-papers .ib-st-paper .ib-st-metrics{display:none}
 	.ib-stage-papers .ib-st-paper>.ib-st-paper-side{grid-column:2}
 	.ib-stage-papers .ib-st-paper .ib-st-title{font-size:15px}
-	.ib-stage-papers>header{flex-wrap:wrap;font-size:16px}
+	.ib-stage-papers>header{font-size:16px;padding:8px}
 }
 @container ib-literature (max-width:850px){
 	.ib-flow-layout[data-list]{grid-template-columns:116px minmax(0,1fr) 134px;gap:8px}
@@ -46650,7 +46682,7 @@ var reviewWorkbenchCss = `
 @container ib-literature (max-width:620px){
 	.ib-flow-layout[data-list]{grid-template-columns:64px minmax(0,1fr) 104px;gap:4px}
 	.ib-stage-directions button{font-size:12px}
-	.ib-stage-papers{padding:0 5px 8px}
+	.ib-list-scroll{padding:0 5px 8px}
 }
 @media(max-height:1000px){
 	.ib-stage-directions button{display:none}
@@ -46683,15 +46715,16 @@ var reviewWorkbenchCss = `
 @container ib-literature (max-width:850px){
 	.ib-flow-layout{grid-template-columns:116px minmax(0,1fr) 100px;gap:8px}
 	.ib-flow-track{--node:26px;--inset:4px}
-	.ib-flow-track button{column-gap:6px;font-size:14px}
+	.ib-flow-track li button{column-gap:6px;font-size:14px}
 	.ib-flow-track li button .ib-flow-status{font-size:11px}
 	.ib-flow-sheet{padding:18px 18px 36px}
 	.ib-flow-copy{font-size:15px}
 }
 @container ib-literature (max-width:620px){
 	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 90px;gap:4px}
-	.ib-flow-track ol{min-height:540px}
-	.ib-flow-track button{display:flex;flex-direction:column;font-size:12px;line-height:18px;padding:5px 0}
+	.ib-flow-track>.ib-rw-back{white-space:normal;font-size:12px;padding:4px 0}
+	.ib-flow-track ol{min-height:508px}
+	.ib-flow-track li button{display:flex;flex-direction:column;font-size:12px;line-height:18px;padding:5px 0}
 	.ib-flow-track li:last-child{min-height:70px}
 	.ib-flow-track li:not(:last-child)::before{top:53px;left:calc(50% - 1px)}
 	.ib-flow-track li[data-phase=current]::before{top:69px}
@@ -47728,9 +47761,56 @@ function materialGroups({ download: download2, papers }) {
     { id: "all", title: "全部纳入", rows: [...missing.values(), ...included] }
   ];
 }
+var databaseNames = new Map(Object.entries({
+  open: "开放数据库",
+  openalex: "OpenAlex",
+  crossref: "Crossref",
+  pubmed: "PubMed",
+  arxiv: "arXiv",
+  scopus: "Scopus",
+  wos: "Web of Science",
+  web: "网页检索",
+  ris: "RIS 导入",
+  semantic_scholar: "Semantic Scholar",
+  europepmc: "Europe PMC"
+}));
+function databaseName(id) {
+  return databaseNames.get(String(id).toLowerCase()) || String(id || "未记录");
+}
+function searchHistory(task) {
+  return (task?.rounds ?? []).map((round, i) => {
+    const terms = [round.query, ...Array.isArray(round.queries) ? round.queries : []].filter((term) => typeof term === "string" && term.trim()).map((term) => term.trim());
+    const providers = Array.isArray(round.providers) ? round.providers.filter(Boolean) : [];
+    const failures = Array.isArray(round.failures) ? round.failures : [];
+    const status = round.status === "succeeded" && failures.length ? "部分成功" : (/* @__PURE__ */ new Map([
+      ["succeeded", "成功"],
+      ["failed", "失败"],
+      ["running", "检索中"],
+      ["pending", "等待中"],
+      ["cancelled", "已取消"]
+    ])).get(round.status) || round.status || "未记录";
+    const fetched = round.fetched ?? round.candidateIds?.length;
+    return {
+      id: round.id ?? i,
+      label: round.label || `第 ${round.index ?? i + 1} 轮`,
+      terms: [...new Set(terms)],
+      createdAt: round.createdAt,
+      status,
+      source: providers.length ? [...new Set(providers.map(databaseName))].join(" / ") : databaseName(round.source),
+      unavailable: failures.map((f) => databaseName(f.source)).join(" / "),
+      failed: round.status === "failed",
+      error: round.error,
+      stats: [
+        fetched != null && `返回 ${fetched} 篇`,
+        round.newCount != null && `新增 ${round.newCount} 篇`,
+        round.totalAfter != null && `累计 ${round.totalAfter} 篇`
+      ].filter(Boolean).join(" · ")
+    };
+  });
+}
 
 // client/src/review/review-paper-stage.js
-function PaperStage({ view, snapshot, api, notify, onRefresh, actions, footer }) {
+function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
   const research = view === "research";
   const { review } = snapshot;
   const [data, setData] = (0, import_react17.useState)(null);
@@ -47798,7 +47878,6 @@ function PaperStage({ view, snapshot, api, notify, onRefresh, actions, footer })
     directions,
     research,
     actions,
-    footer,
     api,
     notify,
     refresh,
@@ -47807,11 +47886,58 @@ function PaperStage({ view, snapshot, api, notify, onRefresh, actions, footer })
     loading: research && !data && !error
   });
 }
-function PaperList({ active, directions, research, actions, footer, api, notify, refresh, review, error, loading: loading2 }) {
+function DirectionHistory({ task, title, close }) {
+  const dialog = (0, import_react17.useRef)(null);
+  (0, import_react17.useEffect)(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  const rounds = searchHistory(task);
+  return h(
+    "dialog",
+    {
+      ref: dialog,
+      className: "ib-direction-history",
+      "aria-label": "检索历史",
+      onCancel: close,
+      onClick: (event) => {
+        if (event.target === event.currentTarget) close();
+      }
+    },
+    h(
+      "header",
+      null,
+      h("h3", null, "检索历史"),
+      h("span", { title }, title),
+      h("button", { type: "button", "aria-label": "关闭检索历史", onClick: close }, "×")
+    ),
+    h(
+      "div",
+      { className: "ib-history-rounds" },
+      !rounds.length && h("p", null, task?.query ? "检索词　" + task.query : "该方向暂无检索记录"),
+      rounds.map((round) => h(
+        "article",
+        { key: round.id },
+        h(
+          "div",
+          null,
+          h("strong", null, round.label),
+          h("time", null, Number.isFinite(Date.parse(round.createdAt)) ? new Date(round.createdAt).toLocaleString("zh-CN", { hour12: false }) : "时间未记录"),
+          h("b", { "data-status": round.status }, round.status)
+        ),
+        h("p", null, "数据库　", round.source),
+        round.unavailable && h("p", null, "未响应　", round.unavailable),
+        h("code", { "aria-label": "检索词" }, round.terms.join("\n") || "检索词未记录"),
+        round.failed && round.error ? h("p", null, String(round.error)) : round.stats && h("small", null, round.stats)
+      ))
+    )
+  );
+}
+function PaperList({ active, directions, research, actions, api, notify, refresh, review, error, loading: loading2 }) {
   const [picked, select] = (0, import_react17.useState)([]);
-  const [expanded, expand] = (0, import_react17.useState)("");
   const [original, showOriginal] = (0, import_react17.useState)(false);
-  const [strategy, showStrategy] = (0, import_react17.useState)(false);
+  const [history, showHistory] = (0, import_react17.useState)(false);
   const [busy, setBusy] = (0, import_react17.useState)(false);
   const task = active?.task;
   const rows = active?.rows ?? [];
@@ -47857,70 +47983,75 @@ function PaperList({ active, directions, research, actions, footer, api, notify,
     h(
       "main",
       { className: "ib-flow-page ib-stage-papers", "aria-label": research ? "文献检索" : "补齐文献" },
-      h("header", null, h("strong", null, title), h("span", null, (research ? "候选文献 " : "") + rows.length + " 篇")),
-      error && h("p", { role: "alert", className: "ib-rw-error" }, "检索记录读取失败，显示可用的文献池数据。", error),
-      strategy && task && h(SearchTaskDetail, { task, lastRound: task.rounds?.at(-1) }),
-      !rows.length && h("p", { className: "ib-st-empty" }, loading2 ? "正在读取检索记录…" : research ? "该方向暂无检索结果" : "当前范围暂无文献"),
-      rows.map((paper, index) => {
-        const id = keyOf(paper);
-        const checked = selected.has(id);
-        const open = expanded === id;
-        const reason = paper.selectionReason || paper.purpose || paper.summaryZh || paper.matchReason || paper.abstract;
-        const status = MATERIAL_STATUS_LABELS[paper.material?.status] ?? "待核对";
-        const detail = open && h(
+      h(
+        "header",
+        null,
+        h("strong", { title }, title),
+        h(
           "div",
-          { className: "ib-st-detail" },
-          paper.titleZh && h("b", null, original ? paper.titleZh : paper.title),
-          h("p", null, paper.summaryZh || paper.abstract || reason || "暂无摘要"),
-          paper.doi && h("span", null, "DOI " + paper.doi)
-        );
-        return h(
-          "article",
-          {
-            key: id,
-            className: "ib-st-paper",
-            "data-selected": checked,
-            onClick: (e) => {
-              if (!e.target.closest("button,input,label,.ib-paper-cover,.ib-st-detail")) toggle(id, e.shiftKey);
-            }
-          },
-          h("label", { className: "ib-st-check" }, h("input", {
-            type: "checkbox",
-            checked,
-            "aria-label": "勾选 " + (paper.titleZh || paper.title || id),
-            onChange: (e) => toggle(id, e.nativeEvent.shiftKey)
-          }), String(index + 1).padStart(2, "0")),
-          h(SearchPaperContent, {
-            paper: { ...paper, matchReason: reason },
-            call: api.call,
-            showOriginalTitle: original,
-            detail,
-            onTitle: () => expand(open ? "" : id),
-            badge: research ? void 0 : h("span", { className: "ib-st-rec", "data-kind": paper.material?.status === "ready" ? "priority" : "support" }, status)
-          })
-        );
-      })
+          { className: "ib-list-tools" },
+          button(original ? "显示中文标题" : "显示原始标题", () => showOriginal(!original), !rows.length),
+          button(selected.size && selected.size === ids.length ? "取消全选" : "全选", () => {
+            anchor.current = null;
+            select(selected.size === ids.length ? [] : ids);
+          }, !ids.length),
+          button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
+          task && button("导出 RIS", () => run(true), busy || !selected.size),
+          button("刷新列表", refresh),
+          h("span", null, (research ? "候选文献 " : "") + rows.length + " 篇")
+        )
+      ),
+      h(
+        "div",
+        { className: "ib-list-scroll" },
+        error && h("p", { role: "alert", className: "ib-rw-error" }, "检索记录读取失败，显示可用的文献池数据。", error),
+        !rows.length && h("p", { className: "ib-st-empty" }, loading2 ? "正在读取检索记录…" : research ? "该方向暂无检索结果" : "当前范围暂无文献"),
+        rows.map((paper, index) => {
+          const id = keyOf(paper);
+          const checked = selected.has(id);
+          const reason = paper.selectionReason || paper.purpose || paper.summaryZh || paper.matchReason || paper.abstract;
+          const status = MATERIAL_STATUS_LABELS[paper.material?.status] ?? "待核对";
+          return h(
+            "article",
+            {
+              key: id,
+              className: "ib-st-paper",
+              "data-selected": checked,
+              onClick: (e) => {
+                if (!e.target.closest("button,input,label,.ib-paper-cover")) toggle(id, e.shiftKey);
+              }
+            },
+            h("label", { className: "ib-st-check" }, h("input", {
+              type: "checkbox",
+              checked,
+              "aria-label": "勾选 " + (paper.titleZh || paper.title || id),
+              onChange: (e) => toggle(id, e.nativeEvent.shiftKey)
+            }), String(index + 1).padStart(2, "0")),
+            h(SearchPaperContent, {
+              paper: { ...paper, matchReason: reason },
+              call: api.call,
+              showOriginalTitle: original,
+              onTitle: () => toggle(id, false),
+              badge: research ? void 0 : h("span", { className: "ib-st-rec", "data-kind": paper.material?.status === "ready" ? "priority" : "support" }, status)
+            })
+          );
+        })
+      )
     ),
     h(
       "aside",
       { className: "ib-flow-actions", "aria-label": "综述操作" },
       directions,
-      actions,
-      h(
-        "div",
-        { className: "ib-flow-group" },
-        task && button(strategy ? "收起检索策略" : "检索策略", () => showStrategy(!strategy)),
-        button(original ? "显示中文标题" : "显示原始标题", () => showOriginal(!original), !rows.length),
-        button(selected.size && selected.size === ids.length ? "取消全选" : "全选", () => {
-          anchor.current = null;
-          select(selected.size === ids.length ? [] : ids);
-        }, !ids.length),
-        button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
-        task && button("导出 RIS", () => run(true), busy || !selected.size),
-        button("刷新列表", refresh)
-      ),
-      footer
-    )
+      research && h("button", {
+        type: "button",
+        className: "ib-rw-btn ib-history-toggle",
+        "aria-haspopup": "dialog",
+        disabled: loading2,
+        onClick: () => showHistory(true)
+      }, "检索历史"),
+      actions
+    ),
+    history && h(DirectionHistory, { task, title, close: () => showHistory(false) })
   );
 }
 
@@ -47932,8 +48063,6 @@ function ReviewLayout({
   documentKey,
   actions,
   onBack,
-  onTalk,
-  chatBusy,
   children,
   editing = false,
   api,
@@ -47954,19 +48083,13 @@ function ReviewLayout({
   const go = (id) => choose({ step, id });
   const list = view === "research" || view === "materials";
   const tools = actions(view, go);
-  const footer = h(
-    "div",
-    { className: "ib-flow-group" },
-    view !== step && h("button", { type: "button", className: "ib-rw-btn", onClick: () => go(step) }, "返回当前阶段"),
-    h("button", { type: "button", className: "ib-rw-btn", onClick: onTalk, disabled: chatBusy }, "科研助手"),
-    h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表")
-  );
   return h(
     "div",
     { className: "ib-flow-layout", "data-list": list || void 0, "aria-label": title },
     h(
       "section",
       { className: "ib-flow-track", "aria-label": "综述进度" },
+      h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"),
       h("ol", null, stages.map(({ id, label, phase, enabled }, index) => h(
         "li",
         { key: id, "aria-current": phase === "current" ? "step" : void 0, "data-phase": phase },
@@ -47985,7 +48108,7 @@ function ReviewLayout({
         )
       )))
     ),
-    list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools, footer }),
+    list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
     !list && h(
       "div",
       { key: pageTitle, className: "ib-flow-reader" },
@@ -47996,7 +48119,7 @@ function ReviewLayout({
       ),
       h(HeadingRail, { page })
     ),
-    !list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools, footer)
+    !list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools)
   );
 }
 function HeadingRail({ page }) {
@@ -48955,9 +49078,7 @@ function ReviewWorkbench({
   submitted,
   bodies,
   onBack,
-  onTalk,
   send,
-  chatBusy,
   api,
   projectId,
   notify,
@@ -49054,9 +49175,7 @@ function ReviewWorkbench({
         writingProgress: chapterProgress.rows,
         documentKey: useIntegrated ? "全文预览" : "分章原稿",
         actions: (view) => view === step ? actions : view === "materials" ? button("上传文献", () => setModal("backlog")) : view === "research" ? button("调研报告", () => setModal("reports")) : view === "writing" ? button("修订记录", () => setModal("history")) : null,
-        onBack,
-        onTalk,
-        chatBusy
+        onBack
       },
       useIntegrated ? h(
         ReviewReader,
@@ -49132,26 +49251,6 @@ function ReviewWorkbench({
 
 // client/src/review/review-proposal-workbench.js
 var import_react22 = require("react");
-
-// client/src/review/markdown-view.js
-var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
-var MARKDOWN_LABELS = {
-  code: {
-    copyLabel: "复制",
-    copiedLabel: "复制成功",
-    toolbarLabels: { codeLabel: "代码块", wrapLabel: "自动换行", unwrapLabel: "取消自动换行" }
-  },
-  footnotes: "脚注"
-};
-function MarkdownView({ text, variant = "body", className = "ib-review-md" }) {
-  return h(
-    "div",
-    { className },
-    h(import_dsh_client_ui_primitives.MarkdownText, { text, streaming: false, labels: MARKDOWN_LABELS, variant })
-  );
-}
-
-// client/src/review/review-proposal-workbench.js
 var BUSY_STATES = /* @__PURE__ */ new Set(["synthesizing", "supplementing", "generating", "exporting"]);
 var ICON_PATHS2 = {
   back: ["M19 12H5", "M12 19l-7-7 7-7"],
@@ -49776,44 +49875,7 @@ function SkeletonCompareDialog({ review, sections, api, notify, onClose, onRefre
     )
   );
 }
-function ResearchProgress({ sections, packages, reports, papers, run, busy }) {
-  const byPackage = /* @__PURE__ */ new Map();
-  for (const report of reports) if (!byPackage.has(report.workPackageId)) byPackage.set(report.workPackageId, report);
-  const submitted = packages.filter((row) => byPackage.get(row.id)?.status === "submitted").length;
-  return h(
-    "div",
-    null,
-    h("p", { className: "ib-rw-hint" }, `已提交 ${submitted} / ${packages.length} 份调研报告`),
-    h("progress", { value: submitted, max: packages.length || 1, style: { width: "100%", accentColor: "var(--rw-teal)" } }),
-    sections.map((section) => {
-      const rows = packages.filter((row) => row.sectionIds?.includes(section.id));
-      return h(
-        "section",
-        { key: section.id, className: "ib-flow-section" },
-        h("b", null, section.title),
-        !rows.length && h("span", { className: "ib-rw-hint" }, " · 待规划"),
-        rows.map((row) => {
-          const report = byPackage.get(row.id);
-          const failed = row.status === "failed";
-          const done = report?.status === "submitted";
-          const count = report?.paperIds?.length ?? Object.values(papers).filter((p) => p.sectionIds?.includes(section.id)).length;
-          return h(
-            "details",
-            { key: row.id },
-            h("summary", null, row.title, " · ", h(
-              Chip,
-              { tone: failed ? "danger" : done ? "ok" : "run" },
-              failed ? "检索失败" : done ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status
-            ), ` · ${count} 篇`),
-            failed && h("button", { className: "ib-rw-btn", disabled: busy, onClick: () => run(row.id) }, "重试检索"),
-            report ? h(MarkdownView, { text: directionReportMarkdown(report, row.title, papers) }) : row.objective
-          );
-        })
-      );
-    })
-  );
-}
-function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, api, notify, onBack, onTalk, chatBusy, send, onRefresh, taskError }) {
+function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, api, notify, onBack, send, onRefresh, taskError }) {
   const [modal, setModal] = (0, import_react22.useState)(null);
   const [pending, setPending] = (0, import_react22.useState)(false);
   const [phase, setPhase] = (0, import_react22.useState)("editing");
@@ -49851,14 +49913,6 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     onClick: action
   }, text);
   const dialogs = { review, proposal, api, notify, onRefresh, onClose: () => setModal(null) };
-  const progress = h(ResearchProgress, {
-    sections,
-    packages,
-    reports,
-    papers,
-    busy,
-    run: (workPackageId) => run(() => api.retryStep(review.id, { workPackageId }))
-  });
   const actions = (view, go) => h(
     "div",
     { className: "ib-flow-tools" },
@@ -49876,7 +49930,13 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     view === "research" && h(
       "div",
       { className: "ib-flow-group" },
-      button("分节检索进度", () => setModal("research")),
+      state4 !== "completed" && packages.filter((row) => row.status === "failed" && !reports.some((report) => report.workPackageId === row.id && report.status === "submitted")).map((row) => h("button", {
+        type: "button",
+        key: row.id,
+        className: "ib-rw-btn ib-flow-retry",
+        disabled: busy,
+        onClick: () => run(() => api.retryStep(review.id, { workPackageId: row.id }))
+      }, "重试检索 · " + row.title)),
       state4 === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
       !proposal && review.runStatus === "paused" && state4 !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true)
     ),
@@ -49897,7 +49957,7 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
     h(
       ReviewLayout,
-      { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
+      { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, editing: planning && !sections.length },
       planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
       !planning && !proposal && h(SearchSummary, { snapshot, sections }),
       (planning && sections.length > 0 || proposal) && h(
@@ -49912,7 +49972,6 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
         h(ChapterBody, { body: proposal ? proposalPreviewMarkdown(proposal, papers, sections) : outlineMarkdown(snapshot.outline.sections) })
       )
     ),
-    modal === "research" && h(ReviewDialog, { title: "分节检索进度", close: dialogs.onClose }, progress),
     modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
     modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),
     modal === "supplement" && state4 === "supplement_pending" && h(ReviewDialog, { title: "处理补检", close: dialogs.onClose }, h(SupplementApprovalBanner, dialogs)),
@@ -49970,7 +50029,6 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
   const [taskError, setTaskError] = (0, import_react23.useState)("");
   const [bodies, setBodies] = (0, import_react23.useState)({});
   const [bodyError, setBodyError] = (0, import_react23.useState)("");
-  const [chatBusy, setChatBusy] = (0, import_react23.useState)(false);
   const [createBusy, setCreateBusy] = (0, import_react23.useState)(false);
   const [cardMenu, setCardMenu] = (0, import_react23.useState)(null);
   const creationId = (0, import_react23.useRef)(null);
@@ -50063,18 +50121,6 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
     if (!onStartReviewChat) throw new Error("科研助手入口暂不可用，请重新打开课题");
     onShowChat?.();
     return onStartReviewChat(reviewId, prompt, Boolean(prompt));
-  };
-  const talk = async () => {
-    if (chatBusy) return;
-    setChatBusy(true);
-    try {
-      await openConversation(activeId, "");
-      await refreshRef.current?.();
-    } catch (error) {
-      notify(reviewErrorMessage(error));
-    } finally {
-      setChatBusy(false);
-    }
   };
   const createTask = async () => {
     if (createBusy) return;
@@ -50205,8 +50251,6 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
     api,
     notify,
     onBack: back,
-    onTalk: talk,
-    chatBusy,
     key: activeId,
     send,
     onRefresh: refresh,
@@ -50221,8 +50265,6 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
     key: activeId,
     send,
     onBack: back,
-    onTalk: talk,
-    chatBusy,
     api,
     projectId,
     notify,
@@ -62764,7 +62806,7 @@ function registerReaderTab(ctx) {
 
 // client/src/tokenworks-literature-pane.js
 var import_react32 = __toESM(require("react"), 1);
-var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 var h3 = import_react32.default.createElement;
 var ENTRY_ID = "ibm-literature";
 var READER_PREFIX = "dsh-resource://lab-reader/";
@@ -63004,7 +63046,7 @@ function LiteraturePane(props) {
         h3("strong", { style: { fontSize: 14 } }, t("literature")),
         h3("div", { style: { marginTop: 2, fontSize: 10.5, color: color.secondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: cwd }, state4.project?.name ?? (cwd || t("noWorkspace")))
       ),
-      h3(import_dsh_client_ui_primitives2.Button, { size: "sm", variant: "outline", onClick: reload, disabled: state4.loading, title: t("refresh") }, state4.loading ? t("reading") : t("refresh"))
+      h3(import_dsh_client_ui_primitives.Button, { size: "sm", variant: "outline", onClick: reload, disabled: state4.loading, title: t("refresh") }, state4.loading ? t("reading") : t("refresh"))
     ),
     notice ? h3("div", { style: { marginTop: 8, fontSize: 11, color: color.secondary } }, notice) : null,
     bridgePrompt ? h3(
@@ -63013,7 +63055,7 @@ function LiteraturePane(props) {
         style: { marginTop: 10, padding: "10px 12px", border: `1px solid ${color.line}`, borderRadius: 8, display: "grid", gap: 8 }
       },
       h3("span", { style: { fontSize: 11.5, color: color.secondary } }, t("captureBridgeHint")),
-      h3("div", null, h3(import_dsh_client_ui_primitives2.Button, {
+      h3("div", null, h3(import_dsh_client_ui_primitives.Button, {
         size: "sm",
         variant: "primary",
         disabled: capturingKey === "bridge",
@@ -63034,7 +63076,7 @@ function LiteraturePane(props) {
       h3(
         "div",
         { style: { display: "flex", justifyContent: "center" } },
-        h3(import_dsh_client_ui_primitives2.Button, { size: "sm", variant: "primary", onClick: createProject }, t("createProject"))
+        h3(import_dsh_client_ui_primitives.Button, { size: "sm", variant: "primary", onClick: createProject }, t("createProject"))
       )
     ) : null,
     state4.phase === "ready" ? h3(
@@ -63043,7 +63085,7 @@ function LiteraturePane(props) {
       h3(
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 } },
-        counts.map(([label, count]) => h3(import_dsh_client_ui_primitives2.Pill, { key: label }, `${label} ${count}`))
+        counts.map(([label, count]) => h3(import_dsh_client_ui_primitives.Pill, { key: label }, `${label} ${count}`))
       ),
       progress.tasks.length || progress.error ? h3(
         Section,
@@ -63076,12 +63118,12 @@ function LiteraturePane(props) {
           key: bundle.id,
           title: bundle.title || bundle.doi || bundle.id,
           meta: [bundle.year, bundle.doi].filter(Boolean).join(" · "),
-          tag: bundle.pdfIntake?.status === "rejected" ? h3(import_dsh_client_ui_primitives2.Tag, { tone: "danger" }, t("fileRejected")) : null,
+          tag: bundle.pdfIntake?.status === "rejected" ? h3(import_dsh_client_ui_primitives.Tag, { tone: "danger" }, t("fileRejected")) : null,
           actions: h3(
             "div",
             { style: { display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" } },
-            h3(import_dsh_client_ui_primitives2.Button, { size: "sm", variant: "outline", onClick: () => openBundle(bundle) }, t("read")),
-            captureKinds(bundle).map(({ kind }) => h3(import_dsh_client_ui_primitives2.Button, {
+            h3(import_dsh_client_ui_primitives.Button, { size: "sm", variant: "outline", onClick: () => openBundle(bundle) }, t("read")),
+            captureKinds(bundle).map(({ kind }) => h3(import_dsh_client_ui_primitives.Button, {
               key: kind,
               size: "sm",
               variant: "outline",

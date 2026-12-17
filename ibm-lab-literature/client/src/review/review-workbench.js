@@ -85,8 +85,8 @@ function SourceCard({ number, paper, highlighted, cardRef, onOpenOriginal, busy 
 }
 
 export function ReviewWorkbench({
-	review, snapshot, sections, submitted, bodies, onBack, onTalk, send,
-	chatBusy, api, projectId, notify, onRefresh, taskError
+	review, snapshot, sections, submitted, bodies, onBack, send,
+	api, projectId, notify, onRefresh, taskError
 }) {
 	const [modal, setModal] = useState(null);
 	const [busyPaper, setBusyPaper] = useState("");
@@ -146,7 +146,7 @@ export function ReviewWorkbench({
 		h(ReviewLayout, { step, status, title: review.title, snapshot, sections, api, notify, onRefresh, writingProgress: chapterProgress.rows, documentKey: useIntegrated ? "全文预览" : "分章原稿",
 			actions: view => view === step ? actions : view === "materials" ? button("上传文献", () => setModal("backlog"))
 				: view === "research" ? button("调研报告", () => setModal("reports"))
-				: view === "writing" ? button("修订记录", () => setModal("history")) : null, onBack, onTalk, chatBusy },
+				: view === "writing" ? button("修订记录", () => setModal("history")) : null, onBack },
 			useIntegrated ? h(ReviewReader, { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
 				h(ChapterBody, { body: integrated }))
 			: h("div", { className: "ib-flow-copy" }, h("h1", null, review.title),

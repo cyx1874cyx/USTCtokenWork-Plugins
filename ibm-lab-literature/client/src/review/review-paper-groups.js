@@ -42,3 +42,34 @@ export function materialGroups({ download, papers }) {
 		{ id: "all", title: "全部纳入", rows: [...missing.values(), ...included] }
 	];
 }
+
+const databaseNames = new Map(Object.entries({
+	open: "开放数据库", openalex: "OpenAlex", crossref: "Crossref", pubmed: "PubMed",
+	arxiv: "arXiv", scopus: "Scopus", wos: "Web of Science", web: "网页检索", ris: "RIS 导入",
+	semantic_scholar: "Semantic Scholar", europepmc: "Europe PMC"
+}));
+function databaseName(id) {
+	return databaseNames.get(String(id).toLowerCase()) || String(id || "未记录");
+}
+
+export function searchHistory(task) {
+	return (task?.rounds ?? []).map((round, i) => {
+		const terms = [round.query, ...(Array.isArray(round.queries) ? round.queries : [])]
+			.filter(term => typeof term === "string" && term.trim()).map(term => term.trim());
+		const providers = Array.isArray(round.providers) ? round.providers.filter(Boolean) : [];
+		const failures = Array.isArray(round.failures) ? round.failures : [];
+		const status = round.status === "succeeded" && failures.length ? "部分成功"
+			: new Map([["succeeded", "成功"], ["failed", "失败"], ["running", "检索中"], ["pending", "等待中"],
+				["cancelled", "已取消"]]).get(round.status) || round.status || "未记录";
+		const fetched = round.fetched ?? round.candidateIds?.length;
+		return {
+			id: round.id ?? i, label: round.label || `第 ${round.index ?? i + 1} 轮`,
+			terms: [...new Set(terms)], createdAt: round.createdAt, status,
+			source: providers.length ? [...new Set(providers.map(databaseName))].join(" / ") : databaseName(round.source),
+			unavailable: failures.map(f => databaseName(f.source)).join(" / "),
+			failed: round.status === "failed", error: round.error,
+			stats: [fetched != null && `返回 ${fetched} 篇`, round.newCount != null && `新增 ${round.newCount} 篇`,
+				round.totalAfter != null && `累计 ${round.totalAfter} 篇`].filter(Boolean).join(" · ")
+		};
+	});
+}

@@ -2,11 +2,10 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { h, layoutFormOf, buildLayoutContract, layoutWordBudgetValid, ProposalLayoutFields } from "dsh-lab-agent/client-sdk";
 import {
 	PROPOSAL_STATE_LABELS,
-	WORK_STATUS_LABELS, EXPORT_FORMATS, EXPORT_FORMAT_LABELS, EXPORT_MIME,
+	EXPORT_FORMATS, EXPORT_FORMAT_LABELS, EXPORT_MIME,
 	downloadBase64File, reviewErrorMessage
 } from "./review-api.js";
-import { outlineMarkdown, proposalPreviewMarkdown, directionReportMarkdown } from "./review-display.js";
-import { MarkdownView } from "./markdown-view.js";
+import { outlineMarkdown, proposalPreviewMarkdown } from "./review-display.js";
 
 import { RequirementsForm, ReviewReader } from "./review-reader.js";
 import { ReviewLayout, ReviewDialog } from "./review-layout.js";
@@ -416,33 +415,7 @@ function SkeletonCompareDialog({ review, sections, api, notify, onClose, onRefre
 				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy || nodes.length === 0 || sections.length === 0, onClick: () => void confirm() }, busy ? "写入中…" : "确认写入组织说明"))));
 }
 
-function ResearchProgress({ sections, packages, reports, papers, run, busy }) {
-	const byPackage = new Map();
-	for (const report of reports) if (!byPackage.has(report.workPackageId)) byPackage.set(report.workPackageId, report);
-	const submitted = packages.filter(row => byPackage.get(row.id)?.status === "submitted").length;
-	return h("div", null,
-		h("p", { className: "ib-rw-hint" }, `已提交 ${submitted} / ${packages.length} 份调研报告`),
-		h("progress", { value: submitted, max: packages.length || 1, style: { width: "100%", accentColor: "var(--rw-teal)" } }),
-		sections.map(section => {
-			const rows = packages.filter(row => row.sectionIds?.includes(section.id));
-			return h("section", { key: section.id, className: "ib-flow-section" },
-				h("b", null, section.title),
-				!rows.length && h("span", { className: "ib-rw-hint" }, " · 待规划"),
-				rows.map(row => {
-					const report = byPackage.get(row.id);
-					const failed = row.status === "failed";
-					const done = report?.status === "submitted";
-					const count = report?.paperIds?.length ?? Object.values(papers).filter(p => p.sectionIds?.includes(section.id)).length;
-					return h("details", { key: row.id },
-						h("summary", null, row.title, " · ", h(Chip, { tone: failed ? "danger" : done ? "ok" : "run" },
-							failed ? "检索失败" : done ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status), ` · ${count} 篇`),
-						failed && h("button", { className: "ib-rw-btn", disabled: busy, onClick: () => run(row.id) }, "重试检索"),
-						report ? h(MarkdownView, { text: directionReportMarkdown(report, row.title, papers) }) : row.objective);
-				}));
-		}));
-}
-
-export function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, api, notify, onBack, onTalk, chatBusy, send, onRefresh, taskError }) {
+export function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, api, notify, onBack, send, onRefresh, taskError }) {
 	const [modal, setModal] = useState(null);
 	const [pending, setPending] = useState(false);
 	const [phase, setPhase] = useState("editing");
@@ -475,8 +448,6 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 		className: "ib-rw-btn", type: "button", disabled, "data-primary": primary || undefined, onClick: action
 	}, text);
 	const dialogs = { review, proposal, api, notify, onRefresh, onClose: () => setModal(null) };
-	const progress = h(ResearchProgress, { sections, packages, reports, papers, busy,
-		run: workPackageId => run(() => api.retryStep(review.id, { workPackageId })) });
 	const actions = (view, go) => h("div", { className: "ib-flow-tools" },
 		taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
 		review.proposalError && h("div", { className: "ib-rw-error" }, review.proposalError.message || "综合失败"),
@@ -488,7 +459,10 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 		view === "outline" && planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
 		view === "outline" && planning && sections.length > 0 && !ready && button("补全计划", () => run(() => send(planningPrompt(review.id))), pending),
 		view === "research" && h("div", { className: "ib-flow-group" },
-			button("分节检索进度", () => setModal("research")),
+			state !== "completed" && packages.filter(row => row.status === "failed" && !reports.some(report =>
+				report.workPackageId === row.id && report.status === "submitted")).map(row =>
+				h("button", { type: "button", key: row.id, className: "ib-rw-btn ib-flow-retry", disabled: busy,
+					onClick: () => run(() => api.retryStep(review.id, { workPackageId: row.id })) }, "重试检索 · " + row.title)),
 			state === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
 			!proposal && review.runStatus === "paused" && state !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true)),
 		(view === "proposal" || view === "research" && !proposal) && reports.some(row => row.status === "submitted") &&
@@ -503,14 +477,13 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 		proposal && (view === "materials" || view === "writing" || view === "proposal" && !remaining) &&
 			button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state !== "completed" || !!taskError, true));
 	return h("div", { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
-		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
+		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, editing: planning && !sections.length },
 			planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
 			!planning && !proposal && h(SearchSummary, { snapshot, sections }),
 			(planning && sections.length > 0 || proposal) && h(ReviewReader, { review, send, notify,
 				target: proposal ? { kind: "申请书", id: proposal.id, revision: proposal.revision } : { kind: "分节大纲", version: snapshot.outline.outlineVersion } },
 				!proposal && h("h1", null, review.title),
 				h(ChapterBody, { body: proposal ? proposalPreviewMarkdown(proposal, papers, sections) : outlineMarkdown(snapshot.outline.sections) }))),
-		modal === "research" && h(ReviewDialog, { title: "分节检索进度", close: dialogs.onClose }, progress),
 		modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
 		modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),
 		modal === "supplement" && state === "supplement_pending" && h(ReviewDialog, { title: "处理补检", close: dialogs.onClose }, h(SupplementApprovalBanner, dialogs)),

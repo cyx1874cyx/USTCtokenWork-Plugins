@@ -37,7 +37,7 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 	const [taskError, setTaskError] = useState('');
 	const [bodies, setBodies] = useState({});
 	const [bodyError, setBodyError] = useState("");
-	const [chatBusy, setChatBusy] = useState(false);
+
 	const [createBusy, setCreateBusy] = useState(false);
 	const [cardMenu, setCardMenu] = useState(null);
 	const creationId = useRef(null);
@@ -112,15 +112,6 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 		if (!onStartReviewChat) throw new Error('科研助手入口暂不可用，请重新打开课题');
 		onShowChat?.();
 		return onStartReviewChat(reviewId, prompt, Boolean(prompt));
-	};
-	const talk = async () => {
-		if (chatBusy) return;
-		setChatBusy(true);
-		try {
-			await openConversation(activeId, '');
-			await refreshRef.current?.();
-		} catch (error) { notify(reviewErrorMessage(error)); }
-		finally { setChatBusy(false); }
 	};
 	const createTask = async () => {
 		if (createBusy) return;
@@ -203,13 +194,13 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 		h('button', { type: 'button', className: 'ib-review-btn', onClick: back }, '返回任务列表'), taskError || '正在读取综述…');
 	if (snapshot.review.stage === 'proposal') return h(ProposalWorkbench, {
 		review: snapshot.review, snapshot, proposalData: snapshot.proposalData ?? null, reports: snapshot.reports ?? [],
-		sections, api, notify, onBack: back, onTalk: talk, chatBusy,
+		sections, api, notify, onBack: back,
 		key: activeId, send, onRefresh: refresh, taskError
 	});
 
 	return h(ReviewWorkbench, {
 		review: snapshot?.review ?? null, snapshot, sections, submitted, bodies, key: activeId, send,
-		onBack: back, onTalk: talk, chatBusy, api, projectId, notify,
+		onBack: back, api, projectId, notify,
 		onRefresh: refresh, taskError: taskError || bodyError
 	});
 }

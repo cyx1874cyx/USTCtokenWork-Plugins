@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { materialGroups, researchDirections } from "../client/src/review/review-paper-groups.js";
+import { materialGroups, researchDirections, searchHistory } from "../client/src/review/review-paper-groups.js";
 import { stageNavigation, headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
 import { requirementRows, proposalPreviewMarkdown } from "../client/src/review/review-display.js";
 import { buildProposalDocument } from "../lib/review/proposal-document.js";
@@ -180,4 +180,35 @@ test("materials keep download order and exclude rejected papers and duplicate po
 			{ paperId: "d", selection: "excluded" }] });
 	assert.deepEqual(groups.map(g => g.rows.map(row => row.paperId)), [["b", "a"], ["c"], ["b", "a", "c"]]);
 	assert.equal(groups[0].rows[1].title, "甲");
+});
+
+test("direction history keeps individual rounds, failed searches and zero results", () => {
+	const task = { rounds: [
+		{ query: "a", queries: ["a", " b "], fetched: 12, newCount: 0, totalAfter: 20 },
+		{ query: "c", status: "failed", error: "timeout" }
+	] };
+	const [first, second] = searchHistory(task);
+	assert.deepEqual(first.terms, ["a", "b"]);
+	assert.equal(first.stats, "返回 12 篇 · 新增 0 篇 · 累计 20 篇");
+	assert.equal(second.failed, true);
+	assert.deepEqual(second.terms, ["c"]);
+	assert.equal(second.error, "timeout");
+	assert.deepEqual(searchHistory(null), []);
+});
+
+test("history displays actual providers and distinguishes partial success from missing metadata", () => {
+	const [ok, partial, failed, legacy] = searchHistory({ rounds: [
+		{ source: "wos", status: "succeeded", createdAt: "2026-12-16T04:00:00Z" },
+		{ source: "open", providers: ["pubmed", "openalex"], failures: [{ source: "crossref" }], status: "succeeded" },
+		{ source: "open", status: "failed" }, {}
+	] });
+	assert.equal(ok.source, "Web of Science");
+	assert.equal(ok.status, "成功");
+	assert.equal(ok.createdAt, "2026-12-16T04:00:00Z");
+	assert.equal(partial.source, "PubMed / OpenAlex");
+	assert.equal(partial.unavailable, "Crossref");
+	assert.equal(partial.status, "部分成功");
+	assert.equal(failed.source, "开放数据库");
+	assert.equal(failed.status, "失败");
+	assert.equal(legacy.status, "未记录");
 });
