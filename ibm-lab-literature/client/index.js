@@ -46578,20 +46578,24 @@ var reviewWorkbenchCss = `
 
 /* 进度与操作独立滚动，正文从纸张顶部开始。 */
 .ib-review-root.ib-review-wb-root{min-height:380px;height:calc(100vh - 344px);margin-top:12px}
-.ib-flow-layout{display:grid;grid-template-columns:clamp(126px,12%,176px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.ib-flow-layout{display:grid;grid-template-columns:clamp(160px,13%,192px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 .ib-flow-track,.ib-flow-actions,.ib-flow-page,.ib-flow-dialog-body{overflow:auto;scrollbar-width:thin;min-width:0}
-.ib-flow-track{display:flex;flex-direction:column}
-.ib-flow-track ol{list-style:none;padding:4px 0 0 3px;margin:auto 0;display:flex;flex:none;flex-direction:column;height:88%;max-height:560px;min-height:350px}
-.ib-flow-track li{position:relative;flex:1;display:grid;align-content:start;grid-template-columns:22px minmax(0,1fr);column-gap:9px;line-height:22px;color:var(--ib-muted)}
-.ib-flow-track li:last-child{flex:none;min-height:44px}
-.ib-flow-track li:not(:last-child)::before{content:"";position:absolute;left:10px;top:23px;bottom:1px;width:2px;background:var(--ib-hair)}
+.ib-flow-track{--node:32px;--inset:9px;display:flex;flex-direction:column}
+.ib-flow-track ol{box-sizing:border-box;list-style:none;padding:6px 0;margin:0;display:flex;flex:1;flex-direction:column;min-height:416px}
+.ib-flow-track li{position:relative;flex:1;color:var(--ib-muted)}
+.ib-flow-track li:last-child{flex:none;min-height:56px}
+.ib-flow-track li:not(:last-child)::before{content:"";position:absolute;left:calc(var(--inset) + var(--node)/2 - 1px);top:calc(var(--node) + 11px);bottom:-5px;width:2px;background:var(--ib-hair);pointer-events:none}
 .ib-flow-track li[data-phase=done]::before{background:var(--rw-teal)}
-.ib-flow-dot{display:grid;place-items:center;width:22px;height:22px;border:1px solid var(--ib-line);border-radius:50%;font-size:12px;font-weight:600}
+.ib-flow-track button{box-sizing:border-box;display:grid;grid-template-columns:var(--node) minmax(0,1fr);column-gap:10px;align-items:center;width:100%;padding:7px var(--inset);border:0;border-radius:10px;color:inherit;background:transparent;font:inherit;font-size:16px;line-height:var(--node);text-align:left;cursor:pointer;outline-offset:-2px}
+.ib-flow-track button:disabled{cursor:default}
+.ib-flow-track button:enabled:hover{background:var(--ib-hover)}
+.ib-flow-track button[aria-pressed=true]{background:var(--rw-teal-soft);color:var(--rw-teal-ink);font-weight:650}
+.ib-flow-dot{box-sizing:border-box;display:grid;place-items:center;width:var(--node);height:var(--node);border:1px solid var(--ib-line);border-radius:50%;font-size:15px;font-weight:600;line-height:1}
 .ib-flow-track li[data-phase=done]{color:var(--ib-soft)}
 .ib-flow-track li[data-phase=done] .ib-flow-dot{background:var(--rw-teal-soft);border-color:var(--rw-teal-line);color:var(--rw-teal-ink)}
 .ib-flow-track li[data-phase=current]{color:var(--rw-teal-ink);font-weight:650}
 .ib-flow-track li[data-phase=current] .ib-flow-dot{background:var(--ib-fill,var(--rw-teal));border-color:transparent;color:var(--ib-fill-ink,#fff);box-shadow:0 0 0 3px var(--rw-teal-soft)}
-.ib-flow-track small{grid-column:2;font-size:12px;font-weight:400;line-height:1.45;color:var(--ib-soft);overflow-wrap:anywhere}
+.ib-flow-track li button .ib-flow-status{grid-column:2;font-size:13px;font-weight:400;line-height:1.45;color:var(--ib-soft);overflow-wrap:anywhere}
 .ib-flow-actions,.ib-flow-tools,.ib-flow-group{display:flex;flex-direction:column;gap:7px}
 .ib-flow-actions,.ib-flow-tools{gap:14px}
 .ib-flow-actions{padding:2px}
@@ -46617,18 +46621,21 @@ var reviewWorkbenchCss = `
 .ib-flow-copy .ib-paper-list{margin:0;padding-left:1.35em}
 .ib-flow-copy .ib-paper-pre{white-space:pre-wrap}
 @container ib-literature (max-width:850px){
-	.ib-flow-layout{grid-template-columns:104px minmax(0,1fr) 100px;gap:8px}
-	.ib-flow-track li{column-gap:6px;font-size:13px}
+	.ib-flow-layout{grid-template-columns:116px minmax(0,1fr) 100px;gap:8px}
+	.ib-flow-track{--node:26px;--inset:4px}
+	.ib-flow-track button{column-gap:6px;font-size:14px}
+	.ib-flow-track li button .ib-flow-status{font-size:11px}
 	.ib-flow-sheet{padding:18px 18px 36px}
 	.ib-flow-copy{font-size:15px}
 }
 @container ib-literature (max-width:620px){
 	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 90px;gap:4px}
-	.ib-flow-track ol{min-height:468px;padding-left:0}
-	.ib-flow-track li{display:flex;flex-direction:column;align-items:center;font-size:12px;line-height:18px}
-	.ib-flow-track li:not(:last-child)::before{top:42px;left:calc(50% - 1px)}
-	.ib-flow-track li[data-phase=current]::before{top:56px}
-	.ib-flow-track small{font-size:10px;text-align:center}
+	.ib-flow-track ol{min-height:540px}
+	.ib-flow-track button{display:flex;flex-direction:column;font-size:12px;line-height:18px;padding:5px 0}
+	.ib-flow-track li:last-child{min-height:70px}
+	.ib-flow-track li:not(:last-child)::before{top:53px;left:calc(50% - 1px)}
+	.ib-flow-track li[data-phase=current]::before{top:69px}
+	.ib-flow-track li button .ib-flow-status{font-size:10px;text-align:center}
 	.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{font-size:12px;padding:0}
 	.ib-flow-sheet{padding:15px 12px 32px}
 	.ib-flow-copy{font-size:14px}
@@ -46644,6 +46651,10 @@ var reviewWorkbenchCss = `
 .ib-flow-tip>*{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;font-size:14px;line-height:20px}
 .ib-flow-tip span{margin-top:4px;-webkit-line-clamp:3;font-size:12px;line-height:19px;color:var(--ib-muted)}
 .ib-flow-quote{margin:0;max-height:24vh;overflow:auto;padding:10px 14px;border-left:3px solid var(--rw-teal);background:var(--rw-teal-soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.ib-flow-requirements>div{display:grid;grid-template-columns: minmax(130px,23%) minmax(0,1fr);gap:4px 18px;padding:11px 0;border-bottom:1px solid var(--ib-hair)}
+@container ib-literature (max-width:700px){.ib-flow-requirements>div{grid-template-columns:1fr}}
+.ib-flow-requirements dt{color:var(--ib-muted)}
+.ib-flow-requirements dd{margin:0;white-space:pre-wrap}
 .ib-flow-form{display:grid;gap:16px}
 .ib-flow-form>div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
 .ib-flow-form label{display:grid;gap:5px;font-weight:500;min-width:0}
@@ -47018,6 +47029,14 @@ var REVIEW_STEPS = [
   ["writing", "全文撰写"],
   ["preview", "全文预览"]
 ];
+function stageNavigation(step, snapshot) {
+  const current = REVIEW_STEPS.findIndex(([id]) => id === step);
+  return REVIEW_STEPS.map(([id, label], index) => {
+    const phase = index < current ? "done" : index === current ? "current" : "next";
+    const available = id === "proposal" ? !!snapshot.proposalData?.proposal : id === "outline" ? !!snapshot.outline.sections.length : true;
+    return { id, label, phase, enabled: phase === "current" || phase === "done" && available };
+  });
+}
 function reviewStep({ review, planning, sections, proposal, state: state4, remaining, written, chapters, integrated }) {
   if (review.stage !== "proposal") {
     return review.runStatus === "completed" && (chapters > 0 ? written === chapters : !!integrated) ? "preview" : "writing";
@@ -47314,45 +47333,381 @@ function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted
 
 // client/src/review/review-layout.js
 var import_react17 = require("react");
-function ReviewLayout({ step, status, title, documentKey, actions, onBack, onTalk, chatBusy, children, editing = false }) {
+
+// client/src/review/review-display.js
+var LENGTH_UNIT_LABELS = Object.fromEntries(LENGTH_UNIT_OPTIONS.map((option) => [option.value, option.label]));
+var PROPOSAL_PREVIEW_LABELS = {
+  zh: { documentTitle: "综述申请书", authors: "作者与单位", submissionDate: "拟投稿日期", importance: "一、选题为何重要（当前时机）", significance: "二、更广泛的意义", readership: "三、目标读者", existingReviews: "四、已有综述与差异化", sections: "五、详细大纲与关键文献", bibliography: "参考文献", additionalReading: "延伸阅读（方向报告有效文献，未在正文引用）", contentNote: "内容说明", keyRefs: "关键文献", pending: "待补充", authorPending: "待填写", noSections: "（综合后生成详细大纲）" },
+  en: { documentTitle: "REVIEW PROPOSAL", authors: "Authors & Affiliations", submissionDate: "Intended Submission Date", importance: "1. Why This Topic Matters Now", significance: "2. Broader Significance", readership: "3. Target Readership", existingReviews: "4. Existing Reviews & Differentiation", sections: "5. Detailed Outline & Key References", bibliography: "References", additionalReading: "Additional reading (valid papers from direction reports, not cited in text)", contentNote: "Content note", keyRefs: "Key references", pending: "to be added", authorPending: "to be filled", noSections: "(detailed outline generated after synthesis)" }
+};
+function previewText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function previewIds(value) {
+  return (Array.isArray(value) ? value : []).map((item) => String(item ?? "").trim()).filter(Boolean);
+}
+function proposalNumbering(proposal) {
+  const ordered = [];
+  const seen = /* @__PURE__ */ new Set();
+  const add = (id) => {
+    const key2 = String(id ?? "").trim();
+    if (key2 && !seen.has(key2)) {
+      seen.add(key2);
+      ordered.push(key2);
+    }
+  };
+  for (const id of previewIds(proposal?.existingReviewPaperIds)) add(id);
+  for (const section of proposal?.sections ?? []) for (const id of previewIds(section?.keyPaperIds)) add(id);
+  for (const id of previewIds(proposal?.bibliographyPaperIds)) add(id);
+  const numberByPaperId = /* @__PURE__ */ new Map();
+  ordered.forEach((id, index) => numberByPaperId.set(id, index + 1));
+  const additionalOrdered = [];
+  for (const id of previewIds(proposal?.additionalReadingPaperIds)) {
+    const key2 = String(id ?? "").trim();
+    if (key2 && !seen.has(key2)) {
+      seen.add(key2);
+      additionalOrdered.push(key2);
+      numberByPaperId.set(key2, ordered.length + additionalOrdered.length);
+    }
+  }
+  return { ordered, numberByPaperId, additionalOrdered };
+}
+function proposalSectionNumbers(sections, outlineSections, template) {
+  const decimal = template?.headingScheme?.style === "decimal";
+  const maxLevel = [1, 2, 3].includes(template?.headingScheme?.maxLevel) ? template.headingScheme.maxLevel : 3;
+  const byId = new Map((outlineSections ?? []).map((row) => [row.id, row]));
+  const depthOf = (sectionId) => {
+    let depth = 1;
+    let current = byId.get(sectionId);
+    const guard = /* @__PURE__ */ new Set();
+    while (current?.parentId && !guard.has(current.parentId)) {
+      guard.add(current.parentId);
+      current = byId.get(current.parentId);
+      if (!current) break;
+      depth += 1;
+    }
+    return Math.min(depth, maxLevel);
+  };
+  const counters = [0, 0, 0];
+  const result = /* @__PURE__ */ new Map();
+  for (const section of sections ?? []) {
+    const depth = depthOf(section?.sectionId);
+    counters[depth - 1] += 1;
+    for (let index = depth; index < counters.length; index += 1) counters[index] = 0;
+    result.set(section?.sectionId ?? null, { numberPath: decimal ? counters.slice(0, depth).join(".") : null, depth });
+  }
+  return result;
+}
+function previewBibliographyEntry(paper, number, labels) {
+  const title = previewText(paper?.title) || labels.pending;
+  const authors = (Array.isArray(paper?.authors) ? paper.authors : []).map((a) => typeof a === "string" ? a : previewText(a?.name)).filter(Boolean);
+  const meta = [previewText(paper?.journal), paper?.year ? String(paper.year) : ""].filter(Boolean).join(", ");
+  const doi = previewText(paper?.doi);
+  const lines = [`[${number}] ${title}`];
+  lines.push(authors.length ? `作者: ${authors.join(", ")}` : `作者: ${labels.pending}`);
+  if (meta) lines.push(meta);
+  lines.push(doi ? `DOI: ${doi}` : `DOI: ${labels.pending}`);
+  return lines.join("  \n");
+}
+function proposalPreviewMarkdown(proposal, papersById = {}, outlineSections = []) {
+  if (!proposal) return "";
+  const labels = PROPOSAL_PREVIEW_LABELS[proposal.language === "en" ? "en" : "zh"];
+  const { ordered, numberByPaperId, additionalOrdered } = proposalNumbering(proposal);
+  const numberOf = (id) => numberByPaperId.get(String(id ?? "").trim()) ?? null;
+  const cites = (ids) => {
+    const nums = [...new Set(previewIds(ids).map(numberOf).filter((n) => n !== null))].sort((a, b) => a - b);
+    return nums.length ? ` [${nums.join(", ")}]` : "";
+  };
+  const sectionTitle = (section) => previewText(section?.title) || previewText(outlineSections.find((row) => row.id === section?.sectionId)?.title) || labels.pending;
+  const template = proposal.proposalTemplate ?? null;
+  const sectionNumbers = proposalSectionNumbers(proposal.sections ?? [], outlineSections, template);
+  const lines = [`# ${previewText(proposal.title) || labels.documentTitle}`, "", `*${labels.documentTitle}*`, ""];
+  lines.push(`## ${labels.authors}`, "");
+  const authors = Array.isArray(proposal.authors) ? proposal.authors : [];
+  if (!authors.length) lines.push(`- ${labels.authorPending}`, "");
+  else for (const author of authors) {
+    const row = typeof author === "string" ? { name: author } : author ?? {};
+    const parts = [previewText(row.name) || labels.authorPending, previewText(row.affiliation), previewText(row.email), previewText(row.orcid) ? `ORCID: ${previewText(row.orcid)}` : "", previewText(row.homepage)].filter(Boolean);
+    lines.push(`- ${parts.join(" · ")}`);
+  }
+  if (authors.length) lines.push("");
+  lines.push(`## ${labels.submissionDate}`, "", previewText(proposal.submissionDate) || labels.pending, "");
+  for (const [field, heading] of [["importance", labels.importance], ["significance", labels.significance], ["readership", labels.readership], ["existingReviews", labels.existingReviews]]) {
+    lines.push(`## ${heading}`, "", previewText(proposal[field]) || labels.pending, "");
+    if (field === "existingReviews" && previewIds(proposal.existingReviewPaperIds).length) lines.push(`关键文献${cites(proposal.existingReviewPaperIds)}`, "");
+  }
+  lines.push(`## ${labels.sections}`, "");
+  const sections = Array.isArray(proposal.sections) ? proposal.sections : [];
+  if (!sections.length) lines.push(labels.noSections, "");
+  else for (const section of sections) {
+    const numbering = sectionNumbers.get(section?.sectionId ?? null);
+    const level = numbering?.depth ?? 1;
+    const prefix = numbering?.numberPath ? `${numbering.numberPath} ` : "";
+    lines.push(`${"#".repeat(level)} ${prefix}${sectionTitle(section)}`, "");
+    if (previewText(section.contentNote)) lines.push(`**${labels.contentNote}**：${previewText(section.contentNote)}`, "");
+    if (previewIds(section.keyPaperIds).length) lines.push(`**${labels.keyRefs}**${cites(section.keyPaperIds)}`, "");
+  }
+  lines.push(`## ${labels.bibliography}`, "");
+  if (!ordered.length) lines.push(labels.pending, "");
+  else for (const id of ordered) lines.push(previewBibliographyEntry(papersById[id], numberOf(id), labels), "");
+  if (additionalOrdered.length) {
+    lines.push(`## ${labels.additionalReading}`, "");
+    for (const id of additionalOrdered) lines.push(previewBibliographyEntry(papersById[id], numberOf(id), labels), "");
+  }
+  return lines.join("\n").trim();
+}
+function directionReportMarkdown(report, workPackageTitle = "", papersById = {}) {
+  if (!report) return "";
+  const lines = [`# ${previewText(workPackageTitle) || "方向调研报告"}`, ""];
+  const status = report.status === "submitted" ? "已提交" : "草稿";
+  lines.push(`*${status}* · 有效文献 ${previewIds(report.paperIds).length} 篇`, "");
+  if (previewText(report.summary)) lines.push("## 综合总结", "", previewText(report.summary), "");
+  if (previewText(report.advances)) lines.push("## 研究进展", "", previewText(report.advances), "");
+  const themes = (Array.isArray(report.themes) ? report.themes : []).map(previewText).filter(Boolean);
+  if (themes.length) lines.push("## 主题分类", "", ...themes.map((theme) => `- ${theme}`), "");
+  const keyPapers = Array.isArray(report.keyPapers) ? report.keyPapers : [];
+  if (keyPapers.length) {
+    lines.push("## 关键文献与用途", "");
+    for (const kp of keyPapers) {
+      const paper = papersById[String(kp?.paperId ?? "").trim()];
+      const title = previewText(paper?.title) || previewText(kp?.paperId) || "待补充";
+      lines.push(`- **${title}**${previewText(kp?.purpose) ? `：${previewText(kp.purpose)}` : ""}`);
+    }
+    lines.push("");
+  }
+  const comparison = Array.isArray(report.comparison) ? report.comparison : [];
+  if (comparison.length) {
+    lines.push("## 同类综述比较", "");
+    for (const item of comparison) lines.push(`- ${typeof item === "string" ? item : previewText(item?.summary) || previewText(item?.title) || JSON.stringify(item)}`);
+    lines.push("");
+  }
+  const suggestions = (Array.isArray(report.sectionSuggestions) ? report.sectionSuggestions : []).map((item) => typeof item === "string" ? item : previewText(item?.title) || previewText(item?.suggestion)).filter(Boolean);
+  if (suggestions.length) lines.push("## 章节建议", "", ...suggestions.map((item) => `- ${item}`), "");
+  const supplements = (Array.isArray(report.supplementQuestions) ? report.supplementQuestions : []).map((item) => typeof item === "string" ? item : previewText(item?.question) || previewText(item?.query)).filter(Boolean);
+  if (supplements.length) lines.push("## 需补检问题", "", ...supplements.map((item) => `- ${item}`), "");
+  return lines.join("\n").trim();
+}
+var REVIEW_VIEWS = Object.freeze([
+  { id: "outline", label: "综述大纲" },
+  { id: "body", label: "分部分正文" },
+  { id: "papers", label: "待获取文献" }
+]);
+function activeSectionRevisions(revisions) {
+  const result = /* @__PURE__ */ new Map();
+  const ordered = [...revisions].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.id).localeCompare(String(a.id)));
+  for (const row of ordered) {
+    if (row.sectionId && !result.has(row.sectionId)) result.set(row.sectionId, row);
+  }
+  return result;
+}
+function detailText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function detailList(value) {
+  return (Array.isArray(value) ? value : []).map(detailText).filter(Boolean);
+}
+function requirementRows(req = {}) {
+  const range = req.timeRange ?? {};
+  const language = req.languagePlan ?? {};
+  return [
+    ["研究主题", req.topic],
+    ["写作目的与目标读者", req.purpose],
+    ["起始年份", range.from ?? "不限"],
+    ["截止年份", range.to ?? "不限"],
+    ["纳入范围", req.inclusion],
+    ["排除范围", req.exclusion],
+    ["对比维度", req.comparisonDimensions],
+    ["起草语言", language.draft],
+    ["定稿语言", language.final],
+    ["投稿语言", language.submission],
+    ["目标字数", formatLength(req.targetLength)],
+    ["引用格式", CITATION_FORMAT_OPTIONS.find((row) => row.value === req.citationFormat)?.label ?? req.citationFormat],
+    ["写作语域", { general: "通用", journal: "期刊", thesis: "学位论文" }[req.styleRegister] ?? req.styleRegister],
+    ["目标期刊", req.targetJournal],
+    ["其他要求", req.notes]
+  ].map(([label, value]) => [label, (Array.isArray(value) ? value.join("；") : String(value ?? "")) || "未填写"]);
+}
+function formatLength(targetLength) {
+  if (typeof targetLength === "number") return String(targetLength);
+  const value = targetLength?.value;
+  if (value == null || value === "") return "";
+  const unit = LENGTH_UNIT_LABELS[targetLength.unit] ?? targetLength.unit;
+  return unit ? `${value} ${unit}` : String(value);
+}
+function outlineMarkdown(sections) {
+  const lines = [];
+  const walk = (nodes, depth) => {
+    for (const node of Array.isArray(nodes) ? nodes : []) {
+      lines.push(`${"#".repeat(Math.min(depth + 1, 6))} ${detailText(node.title) || "未命名部分"}`);
+      if (node.organizationNote) lines.push("", detailText(node.organizationNote));
+      const goal = detailText(node.goal);
+      if (goal) lines.push("", `**目标**：${goal}`);
+      const questions = (Array.isArray(node.questions) ? node.questions : []).map((question) => typeof question === "string" ? question.trim() : detailText(question?.text)).filter(Boolean);
+      if (questions.length) lines.push("", "**研究问题**：", ...questions.map((question) => `- ${question}`));
+      const scope = detailText(node.scope);
+      if (scope) lines.push("", `**范围**：${scope}`);
+      const dimensions = detailList(node.comparisonDimensions);
+      if (dimensions.length) lines.push("", `**比较维度**：${dimensions.join("、")}`);
+      const length = formatLength(node.targetLength);
+      if (length) lines.push("", `**目标篇幅**：${length}`);
+      const topics = detailList(node.searchTopics);
+      if (topics.length) lines.push("", `**检索主题**：${topics.join("、")}`);
+      lines.push("");
+      if (Array.isArray(node.children) && node.children.length) walk(node.children, depth + 1);
+    }
+  };
+  walk(sections, 0);
+  return lines.join("\n").trim();
+}
+
+// client/src/review/review-stage-preview.js
+function SearchSummary({ snapshot, sections }) {
+  if (snapshot.review.stage === "fulltext") {
+    const papers = Object.fromEntries(snapshot.papers.map((p) => [p.paperId, p]));
+    return h(
+      "article",
+      { className: "ib-flow-copy" },
+      h("h1", null, "分节检索进度"),
+      !snapshot.reports.length && h("p", null, "暂无保存的检索报告"),
+      snapshot.reports.map((report, i) => h(ChapterBody, {
+        key: report.id,
+        body: directionReportMarkdown(report, report.scope || `方向调研报告 ${i + 1}`, papers)
+      }))
+    );
+  }
+  const packages = snapshot.outline.workPackages.filter((row) => !row.deleted);
+  return h(
+    "article",
+    { className: "ib-flow-copy" },
+    h("h1", null, "分节检索进度"),
+    sections.map((section) => {
+      const rows = packages.filter((row) => row.sectionIds?.includes(section.id));
+      return h(
+        "section",
+        { key: section.id },
+        h("h2", null, section.title),
+        !rows.length && h("p", null, "暂无检索记录"),
+        rows.map((row) => {
+          const report = snapshot.reports.find((item) => item.workPackageId === row.id);
+          const label = report?.status === "submitted" ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status;
+          const count = report?.paperIds?.length ?? snapshot.papers.filter((p) => p.sectionIds?.includes(section.id)).length;
+          return h("p", { key: row.id }, `${row.title} · ${label} · ${count} 篇`);
+        })
+      );
+    })
+  );
+}
+function StagePreview({ view, snapshot, sections, writingProgress }) {
+  const { review, outline, papers, download: download2, proposalData } = snapshot;
+  const article = (...children) => h("article", { className: "ib-flow-copy" }, ...children);
+  const heading = (text) => h("h1", null, text);
+  switch (view) {
+    case "requirements":
+      return article(heading("综述需求"), h(
+        "dl",
+        { className: "ib-flow-requirements" },
+        requirementRows(review.requirements ?? {}).map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))
+      ));
+    case "outline":
+      return article(heading(review.title), h(ChapterBody, { body: outlineMarkdown(outline.sections) }));
+    case "research":
+      return h(SearchSummary, { snapshot, sections });
+    case "proposal":
+      return article(h(ChapterBody, { body: proposalPreviewMarkdown(
+        proposalData.proposal,
+        Object.fromEntries(papers.map((p) => [p.paperId, p])),
+        sections
+      ) }));
+    case "materials": {
+      const missing = new Set(download2.items.map((row) => row.paperId));
+      const included = papers.filter((p) => ["included", "priority"].includes(p.selection) && !missing.has(p.paperId));
+      const titles = (rows) => h("ol", null, rows.map((row) => h(
+        "li",
+        { key: row.paperId },
+        row.title || row.titleZh || row.paperId,
+        " · ",
+        MATERIAL_STATUS_LABELS[row.material?.status ?? row.materialStatus] ?? "待核对"
+      )));
+      return article(
+        heading("补齐文献"),
+        h("h2", null, `待下载 ${missing.size} 篇`),
+        titles(download2.items),
+        included.length > 0 && h("section", null, h("h2", null, "其他已纳入文献"), titles(included))
+      );
+    }
+    case "writing":
+      return article(heading("全文撰写"), writingProgress ? writingProgress.map((row) => h("p", { key: row.id }, row.title, " · ", row.stage.label)) : h("p", null, "文献已备齐，可在右侧开始全文撰写。"));
+  }
+}
+
+// client/src/review/review-layout.js
+function ReviewLayout({
+  step,
+  status,
+  title,
+  documentKey,
+  actions,
+  onBack,
+  onTalk,
+  chatBusy,
+  children,
+  editing = false,
+  snapshot,
+  sections,
+  defaultView = step,
+  writingProgress
+}) {
   const page = (0, import_react17.useRef)(null);
-  const current = REVIEW_STEPS.findIndex(([key2]) => key2 === step);
+  const [selection, choose] = (0, import_react17.useState)(null);
+  const stages = stageNavigation(step, snapshot);
+  const selected = selection?.step === step && stages.find((row) => row.id === selection.id && row.enabled);
+  const view = selected ? selected.id : defaultView;
+  const preview = view !== defaultView;
+  const pageTitle = preview ? selected.label : documentKey;
+  const history = preview && view !== step;
   return h(
     "div",
     { className: "ib-flow-layout", "aria-label": title },
     h(
       "section",
       { className: "ib-flow-track", "aria-label": "综述进度" },
-      h("ol", null, REVIEW_STEPS.map(([key2, label], index) => {
-        const done = index < current;
-        return h(
-          "li",
+      h("ol", null, stages.map(({ id, label, phase, enabled }, index) => h(
+        "li",
+        { key: id, "aria-current": phase === "current" ? "step" : void 0, "data-phase": phase },
+        h(
+          "button",
           {
-            key: key2,
-            "aria-current": index === current ? "step" : void 0,
-            "data-phase": done ? "done" : index === current ? "current" : "next",
-            title: label
+            type: "button",
+            disabled: !enabled,
+            "aria-pressed": view === id,
+            title: enabled ? label : phase === "next" ? "尚未到达此阶段" : "暂无可预览的内容",
+            onClick: () => choose({ step, id })
           },
-          h("span", { className: "ib-flow-dot", "aria-hidden": true }, done ? "✓" : index + 1),
+          h("span", { className: "ib-flow-dot", "aria-hidden": true }, phase === "done" ? "✓" : index + 1),
           h("span", { className: "ib-flow-label" }, label),
-          index === current && status && h("small", { role: "status" }, status)
-        );
-      }))
+          phase === "current" && status && h("span", { className: "ib-flow-status", role: "status" }, status)
+        )
+      )))
     ),
     h(
       "div",
-      { key: documentKey, className: "ib-flow-reader" },
+      { key: pageTitle, className: "ib-flow-reader" },
       h(
         "main",
-        { ref: page, className: "ib-flow-page", "aria-label": documentKey, "data-editing": editing || void 0 },
-        h("div", { className: "ib-flow-sheet" }, children)
+        { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || void 0 },
+        h("div", { className: "ib-flow-sheet" }, preview ? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)
       ),
       h(HeadingRail, { page })
     ),
     h(
       "aside",
       { className: "ib-flow-actions", "aria-label": "综述操作" },
-      actions,
+      history ? h("button", {
+        type: "button",
+        className: "ib-rw-btn",
+        "data-primary": true,
+        onClick: () => choose({ step, id: step })
+      }, "返回当前阶段") : actions,
       h(
         "div",
         { className: "ib-flow-group" },
@@ -48405,7 +48760,7 @@ function ReviewWorkbench({
     { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
     h(
       ReviewLayout,
-      { step, status, title: review.title, documentKey: useIntegrated ? "全文预览" : "分章原稿", actions, onBack, onTalk, chatBusy },
+      { step, status, title: review.title, snapshot, sections, writingProgress: chapterProgress.rows, documentKey: useIntegrated ? "全文预览" : "分章原稿", actions, onBack, onTalk, chatBusy },
       useIntegrated ? h(
         ReviewReader,
         { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
@@ -48479,211 +48834,6 @@ function ReviewWorkbench({
 
 // client/src/review/review-proposal-workbench.js
 var import_react22 = require("react");
-
-// client/src/review/review-display.js
-var LENGTH_UNIT_LABELS = Object.fromEntries(LENGTH_UNIT_OPTIONS.map((option) => [option.value, option.label]));
-var PROPOSAL_PREVIEW_LABELS = {
-  zh: { documentTitle: "综述申请书", authors: "作者与单位", submissionDate: "拟投稿日期", importance: "一、选题为何重要（当前时机）", significance: "二、更广泛的意义", readership: "三、目标读者", existingReviews: "四、已有综述与差异化", sections: "五、详细大纲与关键文献", bibliography: "参考文献", additionalReading: "延伸阅读（方向报告有效文献，未在正文引用）", contentNote: "内容说明", keyRefs: "关键文献", pending: "待补充", authorPending: "待填写", noSections: "（综合后生成详细大纲）" },
-  en: { documentTitle: "REVIEW PROPOSAL", authors: "Authors & Affiliations", submissionDate: "Intended Submission Date", importance: "1. Why This Topic Matters Now", significance: "2. Broader Significance", readership: "3. Target Readership", existingReviews: "4. Existing Reviews & Differentiation", sections: "5. Detailed Outline & Key References", bibliography: "References", additionalReading: "Additional reading (valid papers from direction reports, not cited in text)", contentNote: "Content note", keyRefs: "Key references", pending: "to be added", authorPending: "to be filled", noSections: "(detailed outline generated after synthesis)" }
-};
-function previewText(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-function previewIds(value) {
-  return (Array.isArray(value) ? value : []).map((item) => String(item ?? "").trim()).filter(Boolean);
-}
-function proposalNumbering(proposal) {
-  const ordered = [];
-  const seen = /* @__PURE__ */ new Set();
-  const add = (id) => {
-    const key2 = String(id ?? "").trim();
-    if (key2 && !seen.has(key2)) {
-      seen.add(key2);
-      ordered.push(key2);
-    }
-  };
-  for (const id of previewIds(proposal?.existingReviewPaperIds)) add(id);
-  for (const section of proposal?.sections ?? []) for (const id of previewIds(section?.keyPaperIds)) add(id);
-  for (const id of previewIds(proposal?.bibliographyPaperIds)) add(id);
-  const numberByPaperId = /* @__PURE__ */ new Map();
-  ordered.forEach((id, index) => numberByPaperId.set(id, index + 1));
-  const additionalOrdered = [];
-  for (const id of previewIds(proposal?.additionalReadingPaperIds)) {
-    const key2 = String(id ?? "").trim();
-    if (key2 && !seen.has(key2)) {
-      seen.add(key2);
-      additionalOrdered.push(key2);
-      numberByPaperId.set(key2, ordered.length + additionalOrdered.length);
-    }
-  }
-  return { ordered, numberByPaperId, additionalOrdered };
-}
-function proposalSectionNumbers(sections, outlineSections, template) {
-  const decimal = template?.headingScheme?.style === "decimal";
-  const maxLevel = [1, 2, 3].includes(template?.headingScheme?.maxLevel) ? template.headingScheme.maxLevel : 3;
-  const byId = new Map((outlineSections ?? []).map((row) => [row.id, row]));
-  const depthOf = (sectionId) => {
-    let depth = 1;
-    let current = byId.get(sectionId);
-    const guard = /* @__PURE__ */ new Set();
-    while (current?.parentId && !guard.has(current.parentId)) {
-      guard.add(current.parentId);
-      current = byId.get(current.parentId);
-      if (!current) break;
-      depth += 1;
-    }
-    return Math.min(depth, maxLevel);
-  };
-  const counters = [0, 0, 0];
-  const result = /* @__PURE__ */ new Map();
-  for (const section of sections ?? []) {
-    const depth = depthOf(section?.sectionId);
-    counters[depth - 1] += 1;
-    for (let index = depth; index < counters.length; index += 1) counters[index] = 0;
-    result.set(section?.sectionId ?? null, { numberPath: decimal ? counters.slice(0, depth).join(".") : null, depth });
-  }
-  return result;
-}
-function previewBibliographyEntry(paper, number, labels) {
-  const title = previewText(paper?.title) || labels.pending;
-  const authors = (Array.isArray(paper?.authors) ? paper.authors : []).map((a) => typeof a === "string" ? a : previewText(a?.name)).filter(Boolean);
-  const meta = [previewText(paper?.journal), paper?.year ? String(paper.year) : ""].filter(Boolean).join(", ");
-  const doi = previewText(paper?.doi);
-  const lines = [`[${number}] ${title}`];
-  lines.push(authors.length ? `作者: ${authors.join(", ")}` : `作者: ${labels.pending}`);
-  if (meta) lines.push(meta);
-  lines.push(doi ? `DOI: ${doi}` : `DOI: ${labels.pending}`);
-  return lines.join("  \n");
-}
-function proposalPreviewMarkdown(proposal, papersById = {}, outlineSections = []) {
-  if (!proposal) return "";
-  const labels = PROPOSAL_PREVIEW_LABELS[proposal.language === "en" ? "en" : "zh"];
-  const { ordered, numberByPaperId, additionalOrdered } = proposalNumbering(proposal);
-  const numberOf = (id) => numberByPaperId.get(String(id ?? "").trim()) ?? null;
-  const cites = (ids) => {
-    const nums = [...new Set(previewIds(ids).map(numberOf).filter((n) => n !== null))].sort((a, b) => a - b);
-    return nums.length ? ` [${nums.join(", ")}]` : "";
-  };
-  const sectionTitle = (section) => previewText(section?.title) || previewText(outlineSections.find((row) => row.id === section?.sectionId)?.title) || labels.pending;
-  const template = proposal.proposalTemplate ?? null;
-  const sectionNumbers = proposalSectionNumbers(proposal.sections ?? [], outlineSections, template);
-  const lines = [`# ${previewText(proposal.title) || labels.documentTitle}`, "", `*${labels.documentTitle}*`, ""];
-  lines.push(`## ${labels.authors}`, "");
-  const authors = Array.isArray(proposal.authors) ? proposal.authors : [];
-  if (!authors.length) lines.push(`- ${labels.authorPending}`, "");
-  else for (const author of authors) {
-    const row = typeof author === "string" ? { name: author } : author ?? {};
-    const parts = [previewText(row.name) || labels.authorPending, previewText(row.affiliation), previewText(row.email), previewText(row.orcid) ? `ORCID: ${previewText(row.orcid)}` : "", previewText(row.homepage)].filter(Boolean);
-    lines.push(`- ${parts.join(" · ")}`);
-  }
-  if (authors.length) lines.push("");
-  lines.push(`## ${labels.submissionDate}`, "", previewText(proposal.submissionDate) || labels.pending, "");
-  for (const [field, heading] of [["importance", labels.importance], ["significance", labels.significance], ["readership", labels.readership], ["existingReviews", labels.existingReviews]]) {
-    lines.push(`## ${heading}`, "", previewText(proposal[field]) || labels.pending, "");
-    if (field === "existingReviews" && previewIds(proposal.existingReviewPaperIds).length) lines.push(`关键文献${cites(proposal.existingReviewPaperIds)}`, "");
-  }
-  lines.push(`## ${labels.sections}`, "");
-  const sections = Array.isArray(proposal.sections) ? proposal.sections : [];
-  if (!sections.length) lines.push(labels.noSections, "");
-  else for (const section of sections) {
-    const numbering = sectionNumbers.get(section?.sectionId ?? null);
-    const level = numbering?.depth ?? 1;
-    const prefix = numbering?.numberPath ? `${numbering.numberPath} ` : "";
-    lines.push(`${"#".repeat(level)} ${prefix}${sectionTitle(section)}`, "");
-    if (previewText(section.contentNote)) lines.push(`**${labels.contentNote}**：${previewText(section.contentNote)}`, "");
-    if (previewIds(section.keyPaperIds).length) lines.push(`**${labels.keyRefs}**${cites(section.keyPaperIds)}`, "");
-  }
-  lines.push(`## ${labels.bibliography}`, "");
-  if (!ordered.length) lines.push(labels.pending, "");
-  else for (const id of ordered) lines.push(previewBibliographyEntry(papersById[id], numberOf(id), labels), "");
-  if (additionalOrdered.length) {
-    lines.push(`## ${labels.additionalReading}`, "");
-    for (const id of additionalOrdered) lines.push(previewBibliographyEntry(papersById[id], numberOf(id), labels), "");
-  }
-  return lines.join("\n").trim();
-}
-function directionReportMarkdown(report, workPackageTitle = "", papersById = {}) {
-  if (!report) return "";
-  const lines = [`# ${previewText(workPackageTitle) || "方向调研报告"}`, ""];
-  const status = report.status === "submitted" ? "已提交" : "草稿";
-  lines.push(`*${status}* · 有效文献 ${previewIds(report.paperIds).length} 篇`, "");
-  if (previewText(report.summary)) lines.push("## 综合总结", "", previewText(report.summary), "");
-  if (previewText(report.advances)) lines.push("## 研究进展", "", previewText(report.advances), "");
-  const themes = (Array.isArray(report.themes) ? report.themes : []).map(previewText).filter(Boolean);
-  if (themes.length) lines.push("## 主题分类", "", ...themes.map((theme) => `- ${theme}`), "");
-  const keyPapers = Array.isArray(report.keyPapers) ? report.keyPapers : [];
-  if (keyPapers.length) {
-    lines.push("## 关键文献与用途", "");
-    for (const kp of keyPapers) {
-      const paper = papersById[String(kp?.paperId ?? "").trim()];
-      const title = previewText(paper?.title) || previewText(kp?.paperId) || "待补充";
-      lines.push(`- **${title}**${previewText(kp?.purpose) ? `：${previewText(kp.purpose)}` : ""}`);
-    }
-    lines.push("");
-  }
-  const comparison = Array.isArray(report.comparison) ? report.comparison : [];
-  if (comparison.length) {
-    lines.push("## 同类综述比较", "");
-    for (const item of comparison) lines.push(`- ${typeof item === "string" ? item : previewText(item?.summary) || previewText(item?.title) || JSON.stringify(item)}`);
-    lines.push("");
-  }
-  const suggestions = (Array.isArray(report.sectionSuggestions) ? report.sectionSuggestions : []).map((item) => typeof item === "string" ? item : previewText(item?.title) || previewText(item?.suggestion)).filter(Boolean);
-  if (suggestions.length) lines.push("## 章节建议", "", ...suggestions.map((item) => `- ${item}`), "");
-  const supplements = (Array.isArray(report.supplementQuestions) ? report.supplementQuestions : []).map((item) => typeof item === "string" ? item : previewText(item?.question) || previewText(item?.query)).filter(Boolean);
-  if (supplements.length) lines.push("## 需补检问题", "", ...supplements.map((item) => `- ${item}`), "");
-  return lines.join("\n").trim();
-}
-var REVIEW_VIEWS = Object.freeze([
-  { id: "outline", label: "综述大纲" },
-  { id: "body", label: "分部分正文" },
-  { id: "papers", label: "待获取文献" }
-]);
-function activeSectionRevisions(revisions) {
-  const result = /* @__PURE__ */ new Map();
-  const ordered = [...revisions].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.id).localeCompare(String(a.id)));
-  for (const row of ordered) {
-    if (row.sectionId && !result.has(row.sectionId)) result.set(row.sectionId, row);
-  }
-  return result;
-}
-function detailText(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-function detailList(value) {
-  return (Array.isArray(value) ? value : []).map(detailText).filter(Boolean);
-}
-function formatLength(targetLength) {
-  if (typeof targetLength === "number") return String(targetLength);
-  const value = targetLength?.value;
-  if (value == null || value === "") return "";
-  const unit = LENGTH_UNIT_LABELS[targetLength.unit] ?? targetLength.unit;
-  return unit ? `${value} ${unit}` : String(value);
-}
-function outlineMarkdown(sections) {
-  const lines = [];
-  const walk = (nodes, depth) => {
-    for (const node of Array.isArray(nodes) ? nodes : []) {
-      lines.push(`${"#".repeat(Math.min(depth + 1, 6))} ${detailText(node.title) || "未命名部分"}`);
-      if (node.organizationNote) lines.push("", detailText(node.organizationNote));
-      const goal = detailText(node.goal);
-      if (goal) lines.push("", `**目标**：${goal}`);
-      const questions = (Array.isArray(node.questions) ? node.questions : []).map((question) => typeof question === "string" ? question.trim() : detailText(question?.text)).filter(Boolean);
-      if (questions.length) lines.push("", "**研究问题**：", ...questions.map((question) => `- ${question}`));
-      const scope = detailText(node.scope);
-      if (scope) lines.push("", `**范围**：${scope}`);
-      const dimensions = detailList(node.comparisonDimensions);
-      if (dimensions.length) lines.push("", `**比较维度**：${dimensions.join("、")}`);
-      const length = formatLength(node.targetLength);
-      if (length) lines.push("", `**目标篇幅**：${length}`);
-      const topics = detailList(node.searchTopics);
-      if (topics.length) lines.push("", `**检索主题**：${topics.join("、")}`);
-      lines.push("");
-      if (Array.isArray(node.children) && node.children.length) walk(node.children, depth + 1);
-    }
-  };
-  walk(sections, 0);
-  return lines.join("\n").trim();
-}
 
 // client/src/review/markdown-view.js
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -49709,28 +49859,9 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
     h(
       ReviewLayout,
-      { step, status, title: review.title, documentKey: stage, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
+      { step, status, title: review.title, documentKey: stage, snapshot, sections, defaultView: proposal ? "proposal" : step, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
       planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
-      !planning && !proposal && h(
-        "div",
-        { className: "ib-flow-copy" },
-        h("h1", null, review.title),
-        sections.map((section) => {
-          const rows = packages.filter((row) => row.sectionIds?.includes(section.id));
-          return h(
-            "section",
-            { key: section.id },
-            h("h2", null, section.title),
-            !rows.length && h("p", null, "待规划"),
-            rows.map((row) => {
-              const report = reports.find((item) => item.workPackageId === row.id);
-              const label = report?.status === "submitted" ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status;
-              const count = report?.paperIds?.length ?? snapshot.papers.filter((p) => p.sectionIds?.includes(section.id)).length;
-              return h("p", { key: row.id }, `${row.title} · ${label} · ${count} 篇`);
-            })
-          );
-        })
-      ),
+      !planning && !proposal && h(SearchSummary, { snapshot, sections }),
       (planning && sections.length > 0 || proposal) && h(
         ReviewReader,
         {

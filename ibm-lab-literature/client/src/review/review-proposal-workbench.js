@@ -11,6 +11,7 @@ import { PapersPanel } from "./papers-panel.js";
 
 import { RequirementsForm, ReviewReader } from "./review-reader.js";
 import { ReviewLayout, ReviewDialog } from "./review-layout.js";
+import { SearchSummary } from "./review-stage-preview.js";
 import { ChapterBody } from "./review-paper.js";
 import { planningPrompt, researchPlanReady, reviewStep } from "./review-flow.js";
 import { MaterialBacklogDialog } from "./material-backlog.js";
@@ -500,21 +501,9 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 			proposal && button("校验申请书", () => setModal("validate")),
 			proposal && button("导出申请书", () => setModal("export"))));
 	return h("div", { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
-		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
+		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, snapshot, sections, defaultView: proposal ? "proposal" : step, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
 			planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
-			!planning && !proposal && h("div", { className: "ib-flow-copy" },
-				h("h1", null, review.title),
-				sections.map(section => {
-					const rows = packages.filter(row => row.sectionIds?.includes(section.id));
-					return h("section", { key: section.id }, h("h2", null, section.title),
-						!rows.length && h("p", null, "待规划"),
-						rows.map(row => {
-							const report = reports.find(item => item.workPackageId === row.id);
-							const label = report?.status === "submitted" ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status;
-							const count = report?.paperIds?.length ?? snapshot.papers.filter(p => p.sectionIds?.includes(section.id)).length;
-							return h("p", { key: row.id }, `${row.title} · ${label} · ${count} 篇`);
-						}));
-				})),
+			!planning && !proposal && h(SearchSummary, { snapshot, sections }),
 			(planning && sections.length > 0 || proposal) && h(ReviewReader, { review, send, notify,
 				target: proposal ? { kind: "申请书", id: proposal.id, revision: proposal.revision } : { kind: "分节大纲", version: snapshot.outline.outlineVersion } },
 				!proposal && h("h1", null, review.title),

@@ -142,7 +142,7 @@ export function ReviewWorkbench({
 			button("文献来源", () => setModal("sources")),
 			button("缺失全文", () => setModal("backlog"))));
 	return h("div", { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
-		h(ReviewLayout, { step, status, title: review.title, documentKey: useIntegrated ? "全文预览" : "分章原稿", actions, onBack, onTalk, chatBusy },
+		h(ReviewLayout, { step, status, title: review.title, snapshot, sections, writingProgress: chapterProgress.rows, documentKey: useIntegrated ? "全文预览" : "分章原稿", actions, onBack, onTalk, chatBusy },
 			useIntegrated ? h(ReviewReader, { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
 				h(ChapterBody, { body: integrated }))
 			: h("div", { className: "ib-flow-copy" }, h("h1", null, review.title),
