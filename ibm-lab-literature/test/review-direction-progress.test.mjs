@@ -324,6 +324,21 @@ test("startup recovers orphaned synthesizing state and restarts proposal synthes
 	assert.equal(restarted, 1);
 });
 
+test("startup retries a pending reports_ready synthesis left by a previous failure", async () => {
+	const raw = seed();
+	for (const wp of Object.values(raw.workPackages)) wp.status = "succeeded";
+	raw.reviews[REVIEW].proposalState = "reports_ready";
+	raw.reviews[REVIEW].proposalPending = true;
+	raw.reviews[REVIEW].proposalError = { code: "PARSE_FAILED", message: "截断" };
+	const service = makeService(raw, new TestWorkerAdapter());
+	let restarted = 0;
+	service._reviewRunProposalPipeline = async () => { restarted += 1; };
+	await service.reviewRecoverSearches(PROJECT);
+	assert.equal(raw.reviews[REVIEW].proposalError, null);
+	assert.equal(raw.reviews[REVIEW].proposalPending, true);
+	assert.equal(restarted, 1);
+});
+
 test("startup recovers lost leases and interrupted searches without disturbing a live or paused review", async () => {
 	const raw = seed();
 	const service = makeService(raw, new TestWorkerAdapter());

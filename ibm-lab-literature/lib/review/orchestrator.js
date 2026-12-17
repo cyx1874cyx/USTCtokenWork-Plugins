@@ -270,14 +270,18 @@ export const reviewOrchestratorMethods = {
 				await this.reviewSchedule(projectId, reviewId);
 		}
 		for (const review of Object.values(snapshot.reviews).filter(recoverable)) {
-			if (review.proposalState !== "synthesizing") continue;
+			const needsRecovery = review.proposalState === "synthesizing"
+				|| (review.proposalState === "reports_ready" && review.proposalPending);
+			if (!needsRecovery) continue;
 			const reviewId = review.id;
 			if (this._reviewProposalPipelines?.has(`${projectId}:${reviewId}`)) continue;
 			const packages = activeWorkPackages(snapshot, reviewId);
 			if (packages.some(wp => ["running", "ready", "pending", "waiting_material"].includes(wp.status))) continue;
 			const recovered = await this.reviewStore().mutate(projectId, raw => {
 				const current = raw.reviews?.[reviewId];
-				if (!recoverable(current) || current.proposalState !== "synthesizing"
+				const stillPending = current?.proposalState === "synthesizing"
+					|| (current?.proposalState === "reports_ready" && current.proposalPending);
+				if (!recoverable(current) || !stillPending
 					|| this._reviewProposalPipelines?.has(`${projectId}:${reviewId}`)) return false;
 				current.proposalState = "reports_ready";
 				current.proposalPending = true;
