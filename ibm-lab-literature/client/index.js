@@ -48612,6 +48612,7 @@ function searchHistory(task) {
       failed: round.status === "failed",
       error: round.error,
       stats: [
+        ["wos", "scopus"].includes(round.source) && round.page && round.limit && Number.isFinite(round.totalAvailable) && `第 ${round.page}${round.lastPage > round.page ? "–" + round.lastPage : ""} 页 / 共 ${Math.ceil(round.totalAvailable / round.limit)} 页，命中 ${round.totalAvailable} 篇`,
         fetched != null && `返回 ${fetched} 篇`,
         round.newCount != null && `新增 ${round.newCount} 篇`,
         round.totalAfter != null && `累计 ${round.totalAfter} 篇`
@@ -49405,7 +49406,7 @@ function buildChapterProgress({ chapters = [], workPackages = [], revisions = /*
     const stage = deriveStage({ revision, workPackage, readCount: readPapers.length, waitingCount });
     const lastProgressAt = workPackage?.lastProgressAt ?? workPackage?.updatedAt ?? null;
     const age = lastProgressAt ? now - Date.parse(lastProgressAt) : null;
-    const stalled = workPackage?.status === "running" && age !== null && Number.isFinite(age) && age > stallAfterMs;
+    const stalled = workPackage?.status === "running" && workPackage.progress?.stage !== "queued" && age !== null && Number.isFinite(age) && age > stallAfterMs;
     const retryable = workPackage?.status === "failed";
     return {
       id: chapter.id,
@@ -50235,8 +50236,8 @@ function directionProgressView(wp, { now = Date.now(), stalledMs = DIRECTION_STA
   const lastProgressAt = progress.lastProgressAt ?? wp?.lastProgressAt ?? progress.updatedAt ?? null;
   const lastMs = lastProgressAt ? Date.parse(lastProgressAt) : NaN;
   const lastProgressAgoMs = Number.isFinite(lastMs) ? Math.max(0, now - lastMs) : null;
-  const stalled = running && lastProgressAgoMs != null && lastProgressAgoMs > stalledMs;
-  const startedAt = progress.startedAt ?? wp?.createdAt ?? null;
+  const stalled = running && stage !== "queued" && lastProgressAgoMs != null && lastProgressAgoMs > stalledMs;
+  const startedAt = stage === "queued" ? null : progress.startedAt ?? wp?.createdAt ?? null;
   const startedMs = startedAt ? Date.parse(startedAt) : NaN;
   const ended = ["succeeded", "failed", "blocked", "paused", "cancelled"].includes(status);
   const elapsedMs = Number.isFinite(startedMs) ? Math.max(0, (ended && lastMs ? Math.min(now, lastMs) : now) - startedMs) : null;
@@ -50255,7 +50256,7 @@ function directionProgressView(wp, { now = Date.now(), stalledMs = DIRECTION_STA
   return {
     status,
     stage,
-    statusLabel: STATUS_LABELS2[status] ?? status,
+    statusLabel: stage === "queued" ? "排队中" : STATUS_LABELS2[status] ?? status,
     stageLabel: STAGE_LABELS2[stage] ?? stage,
     label,
     activity: progress.activity ?? "",

@@ -82,7 +82,7 @@ export function recordDirectionProgress(raw, reviewId, workPackageId, patch, { r
 		target.progress = { ...(target.progress ?? {}), ...next };
 		target.lastProgressAt = at;
 		target.heartbeatAt = at;
-		if (leaseMs && activeRun) target.leaseUntil = new Date(Date.parse(at) + leaseMs).toISOString();
+		if (!target.queued && (leaseMs || target.screeningOnly)) target.leaseUntil = new Date(Date.parse(at) + (leaseMs ?? 1800000)).toISOString();
 		const targetWp = raw.workPackages?.[target.workPackageId];
 		if (targetWp && target.id !== activeRun?.id) targetWp.lastProgressAt = at;
 	}
@@ -172,7 +172,7 @@ export function buildDirectionProgress(raw, reviewId, wp, latestRun = null) {
 	let detail = persisted.detail ?? "";
 	if (report?.status === "submitted") {
 		stage = "submitted";
-		label = "已提交方向调研报告";
+		label = report.kind === "screening" ? "已提交筛选清单" : "已提交方向调研报告";
 	} else if (wp.status === "succeeded") {
 		stage = "submitted";
 		label = label || "已完成";
@@ -189,7 +189,10 @@ export function buildDirectionProgress(raw, reviewId, wp, latestRun = null) {
 		stage = "queued";
 		label = label || "等待调度";
 	} else if (wp.status === "running") {
-		if (runningRounds > 0 && latestRound?.query) {
+		if (run?.queued) {
+			stage = "queued";
+			label = "等待本章前序工作包或模型空位";
+		} else if (runningRounds > 0 && latestRound?.query) {
 			stage = persisted.stage === "reading" ? persisted.stage : "searching";
 			label = persisted.stage === "reading" ? label : `正在检索：${latestRound.query}`;
 		} else if (!persisted.stage && !report) {
@@ -201,7 +204,7 @@ export function buildDirectionProgress(raw, reviewId, wp, latestRun = null) {
 		detail = [
 			rounds.length ? `已检索 ${rounds.length} 轮` : "",
 			linkedPaperIds.size ? `入池 ${linkedPaperIds.size} 篇` : "",
-			report ? (report.status === "submitted" ? "报告已提交" : "报告草稿已保存") : ""
+			report ? (report.kind === "screening" ? "筛选已提交" : report.status === "submitted" ? "报告已提交" : "报告草稿已保存") : ""
 		].filter(Boolean).join(" · ");
 	}
 	const status = {
@@ -283,7 +286,7 @@ export const reviewDirectionProgressMethods = {
 			callerSessionId,
 			activeMap: this._reviewActiveDirections
 		});
-		if (!target?.run) return { recorded: false };
+		if (!target?.run || target.run.queued || (target.run.screeningOnly && tool === "submit_work_package")) return { recorded: false };
 		if (args?.workPackageId) this._reviewActiveDirections.set(callerSessionId, target.workPackageId);
 		const patch = directionToolProgress(tool, args, result, error);
 		if (!patch) return { recorded: false };
@@ -317,7 +320,7 @@ export const reviewDirectionProgressMethods = {
 			for (const runId of ids) {
 				const run = disk.workerRuns?.[runId];
 				if (!run || run.status !== "running") continue;
-				if (activeWorkPackageId && run.workPackageId !== activeWorkPackageId) continue;
+				if (run.queued || (activeWorkPackageId && run.workPackageId !== activeWorkPackageId)) continue;
 				const wp = disk.workPackages?.[run.workPackageId];
 				if (!wp || wp.deleted) continue;
 				const patch = activity ? { activity } : {};

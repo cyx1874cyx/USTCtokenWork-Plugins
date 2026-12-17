@@ -68,7 +68,10 @@ export function searchHistory(task) {
 			source: providers.length ? [...new Set(providers.map(databaseName))].join(" / ") : databaseName(round.source),
 			unavailable: failures.map(f => databaseName(f.source)).join(" / "),
 			failed: round.status === "failed", error: round.error,
-			stats: [fetched != null && `返回 ${fetched} 篇`, round.newCount != null && `新增 ${round.newCount} 篇`,
+			stats: [
+				["wos", "scopus"].includes(round.source) && round.page && round.limit && Number.isFinite(round.totalAvailable)
+					&& `第 ${round.page}${round.lastPage > round.page ? "–" + round.lastPage : ""} 页 / 共 ${Math.ceil(round.totalAvailable / round.limit)} 页，命中 ${round.totalAvailable} 篇`,
+				fetched != null && `返回 ${fetched} 篇`, round.newCount != null && `新增 ${round.newCount} 篇`,
 				round.totalAfter != null && `累计 ${round.totalAfter} 篇`].filter(Boolean).join(" · ")
 		};
 	});

@@ -49,8 +49,8 @@ export function directionProgressView(wp, { now = Date.now(), stalledMs = DIRECT
 	const lastProgressAt = progress.lastProgressAt ?? wp?.lastProgressAt ?? progress.updatedAt ?? null;
 	const lastMs = lastProgressAt ? Date.parse(lastProgressAt) : NaN;
 	const lastProgressAgoMs = Number.isFinite(lastMs) ? Math.max(0, now - lastMs) : null;
-	const stalled = running && lastProgressAgoMs != null && lastProgressAgoMs > stalledMs;
-	const startedAt = progress.startedAt ?? wp?.createdAt ?? null;
+	const stalled = running && stage !== "queued" && lastProgressAgoMs != null && lastProgressAgoMs > stalledMs;
+	const startedAt = stage === "queued" ? null : progress.startedAt ?? wp?.createdAt ?? null;
 	const startedMs = startedAt ? Date.parse(startedAt) : NaN;
 	const ended = ["succeeded", "failed", "blocked", "paused", "cancelled"].includes(status);
 	const elapsedMs = Number.isFinite(startedMs) ? Math.max(0, (ended && lastMs ? Math.min(now, lastMs) : now) - startedMs) : null;
@@ -69,7 +69,7 @@ export function directionProgressView(wp, { now = Date.now(), stalledMs = DIRECT
 	return {
 		status,
 		stage,
-		statusLabel: STATUS_LABELS[status] ?? status,
+		statusLabel: stage === "queued" ? "排队中" : STATUS_LABELS[status] ?? status,
 		stageLabel: STAGE_LABELS[stage] ?? stage,
 		label,
 		activity: progress.activity ?? "",

@@ -55,7 +55,7 @@ export class RealSearchAdapter {
 	/** 执行一轮检索；显式 source 走单库，缺省按 WoS → Scopus → 开放库 → 网页搜索降级。 */
 	async search(projectId, { taskId, query, source, limit = 25, page } = {}) {
 		const task = await this.createOrLinkTask(projectId, { taskId });
-		const request = { taskId: task.id, query, limit, page };
+		const request = { taskId: task.id, query, limit: Math.min(limit, 50), page: page ?? 1, screening: true };
 		try {
 			const result = source === "scopus"
 				? await runScopusSearch(this.core, projectId, request)
@@ -66,8 +66,8 @@ export class RealSearchAdapter {
 						fetchImpl: this.lab?.executor?.fetchImpl,
 						web: this.lab?.ctx?.get?.("web")
 					});
-			const fresh = await this.readTask(projectId, task.id);
-			const round = (fresh?.rounds ?? []).at(-1);
+			const fresh = result.task ?? await this.readTask(projectId, task.id);
+			const round = result.round ?? (fresh?.rounds ?? []).at(-1);
 			const papers = (fresh?.candidates ?? []).filter(row => (round?.candidateIds ?? []).includes(row.id));
 			return { searchTaskId: task.id, roundId: round?.id, papers, total: result.total, fetched: result.fetched, added: result.added, round };
 		} catch (error) {

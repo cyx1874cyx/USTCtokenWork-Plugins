@@ -1,3 +1,4 @@
+import { commitScreening, SCREENING_RULES } from "./screening.js";
 /**
  * iBM Lab 文献综述 — 持久化编排与并行子智能体（M03，批次 B）。契约见 contracts.js。
  *
@@ -39,6 +40,42 @@ function requireProject(projectId) {
 function requireId(value, label) {
 	if (!value || typeof value !== "string") throw new ReviewError("INVALID_ARGUMENT", `缺少${label}`);
 	return value;
+}
+
+function interruptRounds(raw, run) {
+	for (const link of Object.values(raw.searchLinks ?? {})) {
+		if (link.reviewId !== run.reviewId || link.workPackageId !== run.workPackageId) continue;
+		for (const round of link.rounds ?? []) {
+			if (round.status !== "running" || (round.runId && round.runId !== run.id)) continue;
+			Object.assign(round, { status: "cancelled", error: "检索会话已中断" });
+			bumpRevision(link);
+		}
+	}
+}
+
+function returnToQueue(raw, run, wp) {
+	interruptRounds(raw, run);
+	run.status = "cancelled";
+	run.error = { code: "CANCELLED", message: "会话中断，保留已有条目并重新排队", at: new Date().toISOString() };
+	bumpRevision(run);
+	const step = raw.steps[run.stepId];
+	if (step?.status === "running") { step.status = "cancelled"; bumpRevision(step); }
+	if (wp?.status === "running" && !wp.deleted) {
+		wp.status = "ready";
+		wp.progress = { stage: "queued", label: "等待重新调度" };
+		bumpRevision(wp);
+	}
+}
+
+function activateDirection(raw, run, review) {
+	run.queued = false;
+	run.startedAt = new Date().toISOString();
+	run.leaseUntil = new Date(Date.now() + (review.config?.leaseMs ?? DEFAULT_LEASE_MS)).toISOString();
+	const wp = raw.workPackages[run.workPackageId];
+	wp.progress = { stage: "starting", label: "正在筛选文献", startedAt: run.startedAt };
+	touchProgress(run, wp);
+	bumpRevision(wp);
+	bumpRevision(run);
 }
 
 function activeWorkPackages(raw, reviewId) {
@@ -125,6 +162,7 @@ function latestRunOf(raw, workPackageId) {
  * 走正常回收重试。验收：超时包库内文献数与报告 paperIds 一致且报告非空。
  */
 export function salvageProposalRun(raw, reviewId, run, wp, step) {
+	if (run.screeningOnly) return false;
 	const existing = Object.values(raw.directionReports ?? {}).find(row =>
 		row.reviewId === reviewId && row.workPackageId === wp.id && row.status === "submitted");
 	const linkedPaperIds = [...new Set(Object.values(raw.paperLinks ?? {})
@@ -208,6 +246,31 @@ function countUniquePapers(papers) {
 }
 
 export const reviewOrchestratorMethods = {
+	// Called once after the host and tool services are available. Live runs owned by
+	// this instance must not be reclaimed, even if a new review started during boot.
+	async reviewRecoverSearches(projectId) {
+		const snapshot = await this.reviewStore().snapshot(projectId);
+		const eligible = review => review?.config?.panelPlanning && !review.archived && !review.proposalFrozen
+			&& reviewStage(review) === "proposal" && review.runStatus === "running"
+			&& ["researching", "supplementing"].includes(review.proposalState ?? "researching");
+		for (const review of Object.values(snapshot.reviews).filter(eligible)) {
+			const reviewId = review.id;
+			const orphan = run => run.reviewId === reviewId && run.status === "running"
+				&& (!this._reviewLeaseOwner || run.leaseOwner !== this._reviewLeaseOwner) && !this._reviewWorkerSignals?.has(run.id);
+			if (Object.values(snapshot.workerRuns).some(orphan)) {
+				await this.reviewStore().mutate(projectId, raw => {
+					if (!eligible(raw.reviews[reviewId])) return;
+					for (const run of Object.values(raw.workerRuns).filter(orphan)) {
+						returnToQueue(raw, run, raw.workPackages[run.workPackageId]);
+						this.emitReviewEvent(raw, reviewId, "worker.recovered", { entityId: run.id, revision: run.revision });
+					}
+				});
+			}
+			if (activeWorkPackages(snapshot, reviewId).some(w => w.status === "running" || CLAIMABLE_STATUSES.has(w.status)))
+				await this.reviewSchedule(projectId, reviewId);
+		}
+	},
+
 	/** 启动：仅 draft/queued/failed → running；requestId 幂等；触发调度。 */
 	async reviewStart({ projectId, reviewId, requestId, expectedRevision } = {}) {
 		requireProject(projectId);
@@ -270,6 +333,7 @@ export const reviewOrchestratorMethods = {
 				pausedWorkPackageIds.push(wp.id);
 				for (const run of Object.values(raw.workerRuns)) {
 					if (run.workPackageId !== wp.id || run.status !== "running") continue;
+					interruptRounds(raw, run);
 					run.status = "cancelled";
 					run.error = { code: "CANCELLED", message: "用户暂停调研，继续后重新调度", at };
 					touchProgress(run, wp);
@@ -428,6 +492,7 @@ export const reviewOrchestratorMethods = {
 				for (const row of grouped) {
 					const rowRun = latestRunOf(raw, row.id);
 					if (rowRun && rowRun.status === "running") {
+						interruptRounds(raw, rowRun);
 						rowRun.status = "cancelled";
 						rowRun.error = { code: "CANCELLED", message: "用户中断并重试方向调研", at };
 						touchProgress(rowRun, row);
@@ -481,7 +546,7 @@ export const reviewOrchestratorMethods = {
 	 * inputVersion 与 run 状态，过期返回 stale 且不覆盖；取消后拒绝。accepted 时
 	 * wp.succeeded、保存 outputs/checkpointRef、发 worker.finished、触发调度与完成判定。
 	 */
-	async reviewSubmitWorkPackage({ projectId, reviewId, runId, inputVersion, outputRefs, summary, status = "succeeded" } = {}) {
+	async reviewSubmitWorkPackage({ projectId, reviewId, runId, inputVersion, outputRefs, summary, callerSessionId, status = "succeeded" } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		requireId(runId, "运行编号 runId");
@@ -501,6 +566,7 @@ export const reviewOrchestratorMethods = {
 				return { status: "stale", reason: "run-not-running", runId };
 			}
 			const currentVersion = wp?.inputVersion ?? run.inputVersion;
+			if (run.screeningOnly && (!wp || wp.deleted || wp.status !== "running" || currentVersion !== run.inputVersion)) return { status: "stale", reason: "input-version", runId };
 			if ((inputVersion !== undefined && inputVersion !== null && inputVersion !== currentVersion)
 				|| (wp && wp.status === "stale")) {
 				return { status: "stale", reason: "input-version", runId, expectedInputVersion: currentVersion, submittedInputVersion: inputVersion ?? null };
@@ -519,15 +585,20 @@ export const reviewOrchestratorMethods = {
 				if (!wp.sectionIds.every(id => written.has(id)))
 					throw new ReviewError("INVALID_ARGUMENT", "请先为工作包内每个标题分别保存正文，再提交写作任务");
 			}
-			const outputs = outputRefs ?? {};
+			let outputs = outputRefs ?? {};
 			// 申请书阶段：完成以提交方向调研报告为准，不需要全文、绝不等待材料。
 			if (reviewStage(review) === "proposal") {
 				if (status === "waiting_material") {
 					throw new ReviewError("INVALID_ARGUMENT", "申请书阶段不需要全文 PDF：请基于题录与摘要完成筛选并提交方向调研报告，不要设置 waiting_material。");
 				}
 				const reportSubmitted = Object.values(raw.directionReports ?? {}).some(row =>
-					row.reviewId === reviewId && row.workPackageId === run.workPackageId && row.status === "submitted");
-				if (!reportSubmitted) {
+					row.reviewId === reviewId && row.workPackageId === run.workPackageId && row.status === "submitted"
+					&& (!run.screeningOnly || (!row.partial && row.kind !== "screening" && (row.inputVersion ?? currentVersion) === currentVersion)));
+				if (run.screeningOnly && callerSessionId && run.sessionId && callerSessionId !== run.sessionId) throw new ReviewError("STALE_INPUT", "请在本包对应会话提交");
+				if (run.queued) throw new ReviewError("INVALID_ARGUMENT", "请先提交本章前一个工作包");
+				if (run.screeningOnly && (!reportSubmitted || outputs.screening !== undefined)) {
+					outputs = commitScreening(raw, review, wp, run, outputs);
+				} else if (!reportSubmitted) {
 					throw new ReviewError("INVALID_ARGUMENT", "申请书阶段完成以方向报告为准：请先用 lab_review_save_direction_report 保存、lab_review_submit_direction_report 提交本工作包的方向调研报告，再提交工作包。");
 				}
 			}
@@ -563,15 +634,11 @@ export const reviewOrchestratorMethods = {
 				wp.checkpointRef = outputs.checkpointRef ?? step?.id ?? wp.checkpointRef ?? null;
 				wp.progress = { ...(wp.progress ?? {}), stage: "submitted", label: "已提交工作包成果", updatedAt: new Date().toISOString() };
 				bumpRevision(wp);
-				const sessionId = run.sessionId ?? null;
-				if (sessionId && this._reviewActiveDirections?.get(sessionId) === wp.id) {
-					const groupKey = wp.directionGroup ?? directionGroupKey(raw, wp);
-					const next = activeWorkPackages(raw, reviewId)
-						.filter(row => row.status === "running" && row.id !== wp.id && (row.directionGroup ?? directionGroupKey(raw, row)) === groupKey)
-						.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id))[0];
-					if (next) this._reviewActiveDirections.set(sessionId, next.id);
-					else this._reviewActiveDirections.delete(sessionId);
-				}
+				const next = raw.workerRuns[run.nextRunId];
+				if (next?.queued && next.status === "running") {
+					activateDirection(raw, next, review);
+					if (run.sessionId) this._reviewActiveDirections?.set(run.sessionId, next.workPackageId);
+				} else if (run.sessionId) this._reviewActiveDirections?.delete(run.sessionId);
 			}
 			// 正常提交成功即清零连续超时计数（停止规则只统计连续超时）。
 			if ((review.consecutiveTimeouts ?? 0) > 0) { review.consecutiveTimeouts = 0; bumpRevision(review); }
@@ -620,7 +687,7 @@ export const reviewOrchestratorMethods = {
 				wp.error = null;
 				if (run.error?.code === "TIMEOUT") {
 					wp.downgradeRetries = (wp.downgradeRetries ?? 0) + 1;
-					if (!wp.changes) wp.retryHint = wp.unit ? "从已保存的精读或正文继续，完成当前工作包。" : "上次执行超时：本次请缩小范围（减少检索式与关键词数量、聚焦核心问题），每完成一批检索/筛选立即 lab_review_save_direction_report 保存检查点，优先提交已有成果，避免整轮重做。";
+					if (!wp.changes) wp.retryHint = run.screeningOnly ? "复用已有条目，优先提交筛选清单。" : wp.unit ? "从已保存的精读或正文继续，完成当前工作包。" : "上次执行超时：本次请缩小范围（减少检索式与关键词数量、聚焦核心问题），每完成一批检索/筛选立即 lab_review_save_direction_report 保存检查点，优先提交已有成果，避免整轮重做。";
 				}
 				touchProgress(wp);
 				bumpRevision(wp);
@@ -687,7 +754,7 @@ export const reviewOrchestratorMethods = {
 			const run = latestRunOf(raw, wp.id);
 			const progress = buildDirectionProgress(raw, reviewId, wp, run);
 			const lastActivityAt = progress.lastProgressAt ?? progress.updatedAt ?? null;
-			const stalled = Boolean(lastActivityAt && Number.isFinite(Date.parse(lastActivityAt)) && overviewNow - Date.parse(lastActivityAt) > DIRECTION_STALL_MS);
+			const stalled = !run?.queued && progress.stage !== "queued" && Boolean(lastActivityAt && Number.isFinite(Date.parse(lastActivityAt)) && overviewNow - Date.parse(lastActivityAt) > DIRECTION_STALL_MS);
 			return { id: wp.id, title: wp.title ?? "", runId: run?.id ?? null, lastProgressAt: wp.lastProgressAt ?? run?.lastProgressAt ?? null, leaseUntil: run?.leaseUntil ?? null, sessionId: run?.sessionId ?? null, progress, stalled };
 		});
 		const blockedReason = review.blockedReason ?? (failedWorkPackages.length > 0
@@ -810,7 +877,7 @@ export const reviewOrchestratorMethods = {
 			reviewId,
 			stage,
 			proposalState: stage === "proposal" ? (review.proposalState ?? "researching") : null,
-			workPackage: wp ? { id: wp.id, title: wp.title ?? "", objective: wp.objective, questions: wp.questions, scope: wp.scope, sectionIds: wp.sectionIds, taskType: wp.taskType ?? "direction", outputRequirements: wp.outputRequirements, inputVersion: wp.inputVersion, checkpointRef: wp.checkpointRef, status: wp.status } : null,
+			workPackage: wp ? { id: wp.id, title: wp.title ?? "", objective: wp.objective, questions: wp.questions, scope: wp.scope, sectionIds: wp.sectionIds, taskType: wp.taskType ?? "direction", outputRequirements: stage === "proposal" && review.config?.panelPlanning ? SCREENING_RULES : wp.outputRequirements, inputVersion: wp.inputVersion, checkpointRef: wp.checkpointRef, status: wp.status } : null,
 			requirements: review.requirements,
 			requirementsVersion: review.requirementsVersion,
 			sections,
@@ -826,7 +893,7 @@ export const reviewOrchestratorMethods = {
 			directionReports: writing ? inheritedDirectionReports.map(({ scope, summary }) => ({ scope, summary })) : inheritedDirectionReports,
 			inputVersion: currentVersion,
 			stale: inputVersion !== undefined && inputVersion !== null && inputVersion !== currentVersion,
-			conventions: workerConventions(review.requirements, stage)
+			conventions: stage === "proposal" && review.config?.panelPlanning ? SCREENING_RULES : workerConventions(review.requirements, stage)
 		};
 	},
 
@@ -841,6 +908,7 @@ export const reviewOrchestratorMethods = {
 		// M07 钩子：调度前驱动缺口补检（网络检索，无需模型槽）；M07 未填充时行为不变。
 		// 补检内部检查 runStatus/暂停/用户停止/轮次上限，并发 tick 共享同一 in-flight Promise。
 		if (typeof this.reviewSupplementGaps === "function") await this.reviewSupplementGaps(projectId, reviewId);
+		const expiredIds = [];
 		const plan = await this.reviewStore().mutate(projectId, raw => {
 			const review = this.requireReview(raw, reviewId);
 			if (!["running", "waiting_material"].includes(review.runStatus)) {
@@ -854,6 +922,15 @@ export const reviewOrchestratorMethods = {
 				if (run.reviewId !== reviewId || run.status !== "running") continue;
 				if (run.leaseUntil && new Date(run.leaseUntil).getTime() < now) {
 					const wp = raw.workPackages[run.workPackageId];
+					if (run.screeningOnly) {
+						expiredIds.push(run.id);
+						interruptRounds(raw, run);
+						let next = raw.workerRuns[run.nextRunId];
+						while (next?.queued && next.status === "running") {
+							returnToQueue(raw, next, raw.workPackages[next.workPackageId]);
+							next = raw.workerRuns[next.nextRunId];
+						}
+					}
 					const step = run.stepId ? raw.steps[run.stepId] : null;
 					review.consecutiveTimeouts = (review.consecutiveTimeouts ?? 0) + 1;
 					if (wp && wp.status === "running" && reviewStage(review) === "proposal" && salvageProposalRun(raw, reviewId, run, wp, step)) {
@@ -936,7 +1013,7 @@ export const reviewOrchestratorMethods = {
 			};
 			const chainProposal = Boolean(review.config?.panelPlanning) && reviewStage(review) === "proposal";
 			if (chainProposal) {
-				// 申请阶段按章节分组：同一顶层章节的方向工作包在同一个子智能体会话内顺序完成，避免逐包拉起子会话。
+				// 申请阶段章节预留同一正式会话。只有拿到模型槽的当前工作包开始计时。
 				const runningGroups = new Set(running.map(wp => wp.directionGroup ?? directionGroupKey(raw, wp)));
 				const slots = Math.max(0, maxParallel - runningGroups.size);
 				const grouped = new Map();
@@ -955,6 +1032,8 @@ export const reviewOrchestratorMethods = {
 					for (const wp of list) {
 						wp.directionGroup = groupKey;
 						const claim = createClaim(wp);
+						Object.assign(claim.run, { queued: true, screeningOnly: true, leaseUntil: null });
+						if (runs.length) raw.workerRuns[runs.at(-1).id].nextRunId = claim.run.id;
 						wp.progress = { ...(wp.progress ?? {}), stage: "queued", label: "已加入本章调研会话，等待处理", groupKey, updatedAt: new Date().toISOString() };
 						runs.push({ ...claim.run });
 						workPackages.push({ ...claim.workPackage });
@@ -1033,6 +1112,7 @@ export const reviewOrchestratorMethods = {
 			}
 			return { claims, transition, revision: review.revision, notify: notify && !review.config?.panelPlanning, runStatus: review.runStatus, sessionId: review.sessionId ?? null };
 		});
+		for (const id of expiredIds) this._reviewWorkerSignals?.get(id)?.abort();
 		// 锁外启动子智能体（fire-and-forget，避免 submit→schedule→slot 死锁）。
 		for (const claim of plan.claims) {
 			const start = claim.workPackages ? this._reviewStartGroup(projectId, reviewId, claim) : this._reviewStartWorker(projectId, reviewId, claim);
@@ -1174,8 +1254,17 @@ export const reviewOrchestratorMethods = {
 		const release = await this._reviewAcquireModelSlot(projectId, claim.maxModelConcurrency);
 		try {
 			if (controller.signal.aborted) return;
+			const active = await this.reviewStore().mutate(projectId, raw => {
+				const first = raw.workerRuns[runs[0].id];
+				if (first?.status !== "running" || raw.reviews[reviewId]?.runStatus !== "running") return false;
+				activateDirection(raw, first, raw.reviews[reviewId]);
+				return true;
+			});
+			if (!active || controller.signal.aborted) return;
+			runs[0].queued = false;
 			const context = await this._reviewBuildDirectionGroupContext(projectId, reviewId, runs, workPackages, claim.parentSession);
 			context.onProgress = event => this.reviewNoteHeartbeat(projectId, reviewId, runs.map(row => row.id), event).catch(() => { /* 进度心跳失败不影响执行 */ });
+			if (controller.signal.aborted) return;
 			const submitFor = async (runId, outputs) => {
 				const run = runs.find(row => row.id === runId);
 				if (!run) return null;
@@ -1190,13 +1279,22 @@ export const reviewOrchestratorMethods = {
 			if (typeof adapter.startGroup === "function") {
 				started = await adapter.startGroup({ projectId, reviewId, runs, workPackages, context, submitFor, signal: controller.signal });
 			} else {
-				const startedRows = await Promise.all(runs.map((run, index) => {
-					const wp = workPackages[index];
-					return adapter.start({ run, workPackage: wp, context, submit: outputs => submitFor(run.id, outputs), signal: controller.signal });
-				}));
+				const startOne = (run, index) => adapter.start({
+					run, workPackage: workPackages[index], context, submit: outputs => submitFor(run.id, outputs), signal: controller.signal
+				});
+				const first = await startOne(runs[0], 0);
 				started = {
-					sessionId: startedRows[0]?.sessionId ?? null,
-					done: Promise.all(startedRows.map(row => row.done)).then(() => ({ status: "succeeded" }))
+					sessionId: first.sessionId,
+					done: (async () => {
+						let outcome = await first.done;
+						for (let index = 1; index < runs.length && !controller.signal.aborted; index++) {
+							const state = await this.reviewStore().snapshot(projectId);
+							const next = state.workerRuns[runs[index].id];
+							if (next?.status !== "running" || next.queued) break;
+							outcome = await (await startOne(next, index)).done;
+						}
+						return outcome;
+					})()
 				};
 			}
 			sessionId = started.sessionId ?? null;
@@ -1213,7 +1311,7 @@ export const reviewOrchestratorMethods = {
 					touchProgress(row, wp);
 					bumpRevision(row);
 					if (wp && wp.status === "running") {
-						wp.progress = { ...(wp.progress ?? {}), stage: "queued", label: "已加入本章调研会话，等待处理", sessionId, groupKey: claim.groupKey, updatedAt: at };
+						wp.progress = { ...(wp.progress ?? {}), sessionId, groupKey: claim.groupKey, updatedAt: at };
 						bumpRevision(wp);
 					}
 					this.emitReviewEvent(raw, reviewId, "worker.started", {
@@ -1265,12 +1363,14 @@ export const reviewOrchestratorMethods = {
 		}
 		const prompt = [
 			`你将在同一个会话内按顺序完成本章 ${workPackages.length} 个方向调研工作包，不得遗漏，也不得在全部完成前结束会话。`,
-			`每完成一个工作包，必须先 lab_review_save_direction_report 保存 → lab_review_submit_direction_report 提交 → lab_review_submit_work_package(status=succeeded) 提交该工作包成果，提交成功后再开始下一个工作包。每次调用 lab_review_* 工具必须显式传入当前工作包对应的 reviewId、workPackageId、runId、inputVersion（projectId=${projectId}，reviewId=${reviewId}），不要混用上一个工作包的标识。`,
+			`每包筛选后立即提交，提交成功后再处理下一包。每次调用 lab_review_* 工具必须显式传入当前工作包对应的 reviewId、workPackageId、runId、inputVersion（projectId=${projectId}，reviewId=${reviewId}），不要混用上一个工作包的标识。`,
+			SCREENING_RULES,
 			...blocks
 		].join("\n\n");
 		return {
 			...(base ?? {}),
 			stage: "proposal",
+			screeningOnly: true,
 			prompt,
 			isolated: true,
 			parentSession: parentSession ?? undefined,
@@ -1288,6 +1388,11 @@ export const reviewOrchestratorMethods = {
 				const run = raw.workerRuns[runId];
 				if (!run || run.status !== "running") continue;
 				const wp = raw.workPackages[run.workPackageId];
+				if (run.queued && review.runStatus === "running") {
+					returnToQueue(raw, run, wp);
+					continue;
+				}
+				if (run.screeningOnly) interruptRounds(raw, run);
 				if (["completed", "cancelled"].includes(review.runStatus)) {
 					run.status = "cancelled";
 					run.error = { code: "CANCELLED", message: review.runStatus === "cancelled" ? "综述已取消" : "综述已完成", at };
@@ -1344,6 +1449,11 @@ export const reviewOrchestratorMethods = {
 				const run = raw.workerRuns[runId];
 				if (!run || run.status !== "running") continue;
 				const wp = raw.workPackages[run.workPackageId];
+				if (run.queued && review.runStatus === "running") {
+					returnToQueue(raw, run, wp);
+					continue;
+				}
+				if (run.screeningOnly) interruptRounds(raw, run);
 				if (["completed", "cancelled"].includes(review.runStatus) || review.runStatus === "paused" || code === "CANCELLED") {
 					run.status = "cancelled";
 					run.error = { code: "CANCELLED", message: review.runStatus === "paused" ? "用户暂停调研，继续后重新调度" : message, at };
@@ -1407,18 +1517,18 @@ export const reviewOrchestratorMethods = {
 				sectionText, wp.outputRequirements, wp.changes ? wp.retryHint : retryHint,
 				"所有标题完成后用 lab_review_submit_work_package 提交 status=succeeded 和 outputRefs。不要检索或统稿。"
 			].filter(Boolean).join("\n") };
-		const finishLine = isProposal
+		const finishLine = isProposal && reviewRow.config?.panelPlanning ? "" : isProposal
 			? `读取上下文用 lab_review_get_context（带 reviewId、workPackageId）。检索后实际阅读题录与摘要并筛选有效文献、记录章节用途；完成后先 lab_review_save_direction_report 保存方向调研报告、lab_review_submit_direction_report 提交，再经 lab_review_submit_work_package 提交成果引用（outputRefs），必须带 reviewId=${reviewId}、runId=${runId}、inputVersion=${wp.inputVersion}、status=succeeded。本阶段不需要全文 PDF，绝不设置 waiting_material；发现需补检问题写入报告的 supplementQuestions。完成以提交持久化方向报告为准。`
 			: `读取上下文用 lab_review_get_context（带 reviewId、workPackageId）；完成后经 lab_review_submit_work_package 提交结构化成果引用（outputRefs），必须带 reviewId=${reviewId}、runId=${runId}、inputVersion=${wp.inputVersion}；发现缺口经 lab_review_record_gap 登记（带 reviewId）。完成以提交持久化成果为准。`;
 		const prompt = [
 			isProposal
-				? `请执行申请书方向调研工作包 ${wp.id}：${wp.objective || "按章节问题检索文献、阅读题录与摘要、筛选有效文献并形成方向调研报告"}`
+				? `请执行申请书方向调研工作包 ${wp.id}：${wp.objective || "按章节问题检索文献、阅读题录与摘要、筛选有效文献"}`
 				: `请执行研究工作包 ${wp.id}：${wp.objective || "按章节问题检索、阅读并综合证据"}`,
 			`工具调用标识（每次调用 lab_review_* 工具都带上以下对应标识）：\n- reviewId: ${reviewId}\n- workPackageId: ${wp.id}\n- runId: ${runId}\n- inputVersion: ${wp.inputVersion}\nprojectId 省略时按会话绑定自动解析；reviewId 不自动注入，需显式传入。`,
 			sectionText ? `章节目标与问题：\n${sectionText}` : "",
-			wp.outputRequirements ? `输出要求：${wp.outputRequirements}` : "",
+			wp.outputRequirements && !(isProposal && reviewRow.config?.panelPlanning) ? `输出要求：${wp.outputRequirements}` : "",
 			retryHint ? `重试提示：${retryHint}` : "",
-			domain.conventions,
+			isProposal && reviewRow.config?.panelPlanning ? "" : domain.conventions,
 			finishLine
 		].filter(Boolean).join("\n\n");
 		return { ...domain, prompt, isolated: !!reviewRow?.config?.panelPlanning, parentSession: parentSession ?? undefined, maxTokens: 16000, timeoutMs: leaseMs };
@@ -1542,7 +1652,7 @@ function writingBrief(proposal, ids) {
 
 function workerConventions(requirements, stage) {
 	if (stage === "proposal") {
-		return `共同约定：${styleGuideFor(requirements)}\n成果经 lab_review_* 工具提交到领域服务，不直接编辑共享文件。\n本阶段只生成综述申请书，不撰写章节正文、不需要全文 PDF：检索后必须实际阅读题录与摘要（lab_review_list_papers view=full 或 lab_review_get_context 的 papers[].excerpt），据此筛选有效文献（included/priority/excluded）并记录章节用途；缺摘要时用 lab_review_refresh_annotations 补齐。筛选由你完成，无需用户逐篇确认。完成后先 lab_review_save_direction_report 保存、lab_review_submit_direction_report 提交方向调研报告，再 lab_review_submit_work_package（status=succeeded）；绝不设置 waiting_material。\n检索式一律用英文学术术语（中文关键词先翻译再检索；系统会拒绝含中文的检索式）。\n检查点纪律：每完成一批检索或筛选，立即 lab_review_save_direction_report 保存当前报告草稿作为检查点；超时后系统从检查点抢救成果，不会归零，但攒到最后一次性提交会丢失未保存进展。\n停止规则：连续多个工作包超时或补检预算（轮次/墙钟/失败包）触顶时，系统会冻结补检并带缺口定稿；你只需如实报告实际读到的内容与缺口（写入 supplementQuestions），不要为凑数重复检索或捏造文献。`;
+		return `共同约定：${styleGuideFor(requirements)}\n成果经 lab_review_* 工具提交到领域服务，不直接编辑共享文件。\n本阶段只生成综述申请书，不撰写章节正文、不需要全文 PDF：检索后必须实际阅读题录与摘要（lab_review_list_papers view=full 或 lab_review_get_context 的 papers[].excerpt），据此筛选有效文献（included/priority/excluded）并记录章节用途；摘要缺失时按标题与已有信息判断，不要等待或调用标注补齐。筛选由你完成，无需用户逐篇确认。完成后先 lab_review_save_direction_report 保存、lab_review_submit_direction_report 提交方向调研报告，再 lab_review_submit_work_package（status=succeeded）；绝不设置 waiting_material。\n检索式一律用英文学术术语（中文关键词先翻译再检索；系统会拒绝含中文的检索式）。\n检查点纪律：每完成一批检索或筛选，立即 lab_review_save_direction_report 保存当前报告草稿作为检查点；超时后系统从检查点抢救成果，不会归零，但攒到最后一次性提交会丢失未保存进展。\n停止规则：连续多个工作包超时或补检预算（轮次/墙钟/失败包）触顶时，系统会冻结补检并带缺口定稿；你只需如实报告实际读到的内容与缺口（写入 supplementQuestions），不要为凑数重复检索或捏造文献。`;
 	}
 	return `共同约定：${styleGuideFor(requirements)}\n成果经 lab_review_* 工具提交到领域服务，不直接编辑共享文件。\n正文提交前必须完成所引用论文的全文精读（通用精读报告完成或已提取当前版本全文级证据）；仅凭标题/摘要撰写正文会被系统拒绝。例外：用户已在待下载清单显式摘要降级（unavailable/skipped）的论文，可按摘要级证据引用，但必须如实标注证据级别，不得描述正文/方法/数据等仅全文可见的细节。\n写作配置：目标总字数 ${requirements?.targetLength?.value ?? "未指定"}，目标期刊 ${requirements?.targetJournal || "未指定"}，引用格式 ${requirements?.citationFormat || "numeric"}；语言计划见需求卡 languagePlan。\n申请书阶段已提交的方向调研报告随上下文 directionReports 提供（sectionIds 与本章交集），先复用其中的主题、进展与关键文献用途，再补充检索或全文证据，不重复已完成的方向调研。`;
 }

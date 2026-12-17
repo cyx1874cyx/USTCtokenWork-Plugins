@@ -77,33 +77,40 @@ function findPaperLink(raw, reviewId, paperId) {
 
 /** 规范化标题二元组 Dice 相似度：仅供弱匹配建议，身份判定一律走强标识。 */
 export function titleSimilarity(a, b) {
-	const left = normalizedPaperTitle(a);
-	const right = normalizedPaperTitle(b);
+	return compareTitles(titleIndex(a), titleIndex(b));
+}
+
+function compareTitles(a, b) {
+	const left = a.text;
+	const right = b.text;
 	if (!left || !right) return 0;
 	if (left === right) return 1;
 	if (left.length < 2 || right.length < 2) return 0;
-	const grams = text => {
-		const counts = new Map();
-		for (let i = 0; i < text.length - 1; i += 1) {
-			const gram = text.slice(i, i + 2);
-			counts.set(gram, (counts.get(gram) ?? 0) + 1);
-		}
-		return counts;
-	};
-	const leftGrams = grams(left);
-	const rightGrams = grams(right);
+	const leftGrams = a.grams;
+	const rightGrams = b.grams;
 	let shared = 0;
 	for (const [gram, count] of leftGrams) shared += Math.min(count, rightGrams.get(gram) ?? 0);
 	return (2 * shared) / (left.length - 1 + right.length - 1);
 }
 
+function titleIndex(title) {
+	const text = normalizedPaperTitle(title);
+	const grams = new Map();
+	for (let i = 0; i < text.length - 1; i++) {
+		const key = text.slice(i, i + 2);
+		grams.set(key, (grams.get(key) ?? 0) + 1);
+	}
+	return { text, grams };
+}
+
 /** 标题相似但 identityKey 不同 → 合并建议；不自动合并（AC04-02）。 */
-export function weakMatchSuggestions(raw, reviewId, paper) {
+export function weakMatchSuggestions(raw, reviewId, paper, candidates = reviewPapers(raw, reviewId), index = new Map()) {
+	const current = index.get(paper.id) ?? titleIndex(paper.title);
 	const suggestions = [];
 	const key = identityOf(paper);
-	for (const other of reviewPapers(raw, reviewId)) {
+	for (const other of candidates) {
 		if (other.id === paper.id || identityOf(other) === key) continue;
-		const similarity = titleSimilarity(paper.title, other.title);
+		const similarity = compareTitles(current, index.get(other.id) ?? titleIndex(other.title));
 		if (similarity < WEAK_MATCH_THRESHOLD) continue;
 		suggestions.push({
 			paperId: paper.id,
@@ -114,7 +121,11 @@ export function weakMatchSuggestions(raw, reviewId, paper) {
 			similarity: Number(similarity.toFixed(4))
 		});
 	}
-	return suggestions.sort((a, b) => b.similarity - a.similarity || a.otherPaperId.localeCompare(b.otherPaperId));
+	return suggestions.sort(orderMatches);
+}
+
+function orderMatches(a, b) {
+	return b.similarity - a.similarity || a.otherPaperId.localeCompare(b.otherPaperId);
 }
 
 /** 同一工作包/任务/目的/缺口复用一条检索关联，轮次追加；否则新建。 */
@@ -359,11 +370,26 @@ function linkPaper(raw, review, paper, created, options) {
 }
 
 /** 批末统一刷新合并建议：同批后入池的相似论文也要反映到先入池论文的建议里。 */
-function refreshMergeSuggestions(raw, reviewId) {
-	for (const paper of reviewPapers(raw, reviewId)) {
-		const link = findPaperLink(raw, reviewId, paper.id);
-		if (link) link.mergeSuggestions = weakMatchSuggestions(raw, reviewId, paper);
+function refreshMergeSuggestions(raw, reviewId, changed) {
+	if (!changed.length) return;
+	const papers = reviewPapers(raw, reviewId);
+	const index = new Map(papers.map(p => [p.id, titleIndex(p.title)]));
+	const links = new Map(Object.values(raw.paperLinks).filter(l => l.reviewId === reviewId).map(l => [l.paperId, l]));
+	const touched = new Set(changed.map(p => p.id));
+	for (const [id, link] of links) {
+		link.mergeSuggestions = touched.has(id) ? [] : (link.mergeSuggestions ?? [])
+			.filter(m => !touched.has(m.otherPaperId) && index.has(m.otherPaperId));
 	}
+	for (const paper of changed) {
+		const matches = weakMatchSuggestions(raw, reviewId, paper, papers, index);
+		const link = links.get(paper.id);
+		if (link) link.mergeSuggestions = matches;
+		for (const match of matches) {
+			if (touched.has(match.otherPaperId)) continue;
+			links.get(match.otherPaperId)?.mergeSuggestions.push({ ...match, paperId: match.otherPaperId, otherPaperId: paper.id });
+		}
+	}
+	for (const link of links.values()) link.mergeSuggestions.sort(orderMatches);
 }
 
 function validateSelection(selection) {
@@ -397,13 +423,14 @@ export function searchTaskTitle({ sectionTitles = [], objective = "", gapText = 
 
 export const reviewPoolMethods = {
 	/**
-	 * 创建/关联检索任务并执行一轮，候选经硬过滤（年份/OA）与相关度门控后去重入池。
+	 * 创建/关联检索任务并执行一轮，候选经硬过滤（年份/OA）后去重入池。
 	 * 目的归一为固定词表（SEARCH_PURPOSES）；同章节/同工作包复用既有检索任务，
 	 * 新增检索只加轮次。query 缺省时按章节 searchTopics 构造检索式。轮次恒带
 	 * idempotencyKey：显式键重试返回已记录结果；自动键回收中断的 running 轮次。
+	 * 检索主链不等待模型标注或调用子智能体，候选立即返回给检索子智能体阅读筛选。
 	 * 供应商失败抛稳定错误码并附 searchTaskId/roundId，轮次记为 failed。
 	 */
-	async reviewLinkSearch({ projectId, reviewId, workPackageId, sectionIds, query, purpose, gapId, taskId, limit, page, source, idempotencyKey } = {}) {
+	async reviewLinkSearch({ projectId, reviewId, workPackageId, sectionIds, query, purpose, gapId, taskId, limit, page, source, idempotencyKey, callerSessionId } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		if (source !== undefined && source !== null && !SEARCH_SOURCES.includes(source)) throw new ReviewError("INVALID_ARGUMENT", "source 仅支持 wos 或 scopus");
@@ -412,6 +439,16 @@ export const reviewPoolMethods = {
 		const preview = await this.reviewStore().snapshot(projectId);
 		this.requireReview(preview, reviewId);
 		const workPackage = requireWorkPackage(preview, reviewId, workPackageId);
+		const sessionRuns = Object.values(preview.workerRuns ?? {}).filter(r => r.reviewId === reviewId && r.screeningOnly && callerSessionId && r.sessionId === callerSessionId);
+		const active = Object.values(preview.workerRuns ?? {}).find(r => r.reviewId === reviewId && r.workPackageId === workPackageId && r.status === "running" && r.screeningOnly);
+		if (sessionRuns.length && !sessionRuns.some(r => r.id === active?.id)) throw new ReviewError("STALE_INPUT", "请使用本会话当前工作包");
+		if (active) {
+			page ??= 1;
+			if (!Number.isSafeInteger(page) || !Number.isSafeInteger(limit ?? 25)) throw new ReviewError("INVALID_ARGUMENT", "页码和每页数量必须为正整数");
+			limit = Math.min(limit ?? 25, 50);
+		}
+		if (active?.queued) throw new ReviewError("INVALID_ARGUMENT", "请先完成本章当前工作包");
+		const started = Date.now();
 		const sections = resolveSectionIds(preview, reviewId, sectionIds, workPackage);
 		let trimmedQuery = typeof query === "string" ? query.trim() : "";
 		if (!trimmedQuery) {
@@ -446,11 +483,12 @@ export const reviewPoolMethods = {
 		const roundId = makeId("round");
 		// 轮次恒带幂等键：显式键复用任意历史轮次；自动键只回收中断的 running 轮次，
 		// succeeded 轮次按 AC04-04 允许重检（去重合并），failed 轮次重试产生新记录。
-		const roundKey = idempotencyKey ?? `auto:${reviewId}:${task.id}:v${workPackage?.inputVersion ?? 1}:${source ?? "all"}:${limit ?? 0}:${page ?? 0}:${trimmedQuery}`;
+		const roundKey = active && idempotencyKey ? active.id + ":" + idempotencyKey : idempotencyKey ?? `auto:${reviewId}:${task.id}:v${workPackage?.inputVersion ?? 1}:${source ?? "all"}:${limit ?? 0}:${page ?? 0}:${trimmedQuery}`;
 		const requirements = this.requireReview(preview, reviewId).requirements ?? {};
 		// 事务 #1：预写检索关联与 running 轮次（网络调用前落盘，中断可确认）；幂等键命中直接返回记录。
 		const currentReview = raw => {
 			const current = this.requireReview(raw, reviewId);
+			if (active && raw.workerRuns?.[active.id]?.status !== "running") throw new ReviewError("STALE_INPUT", "工作包已结束，忽略晚到结果");
 			if (current.restartVersion !== preview.reviews[reviewId].restartVersion) throw new ReviewError("STALE_INPUT", "检索期间综述已重新开始");
 			return current;
 		};
@@ -460,7 +498,23 @@ export const reviewPoolMethods = {
 			const prior = link.rounds.find(row => row.idempotencyKey === roundKey
 				&& (idempotencyKey ? true : row.status === "running"));
 			if (prior) return { prior: { ...prior }, searchLinkId: link.id };
-			appendRound(link, { id: roundId, status: "running", query: trimmedQuery, source: source ?? null, idempotencyKey: roundKey, purposeText: String(purpose ?? "").trim(), fetched: 0, added: 0 });
+			if (active) {
+				const run = raw.workerRuns[active.id];
+				const queries = run.queries ??= [];
+				const key = trimmedQuery.replace(/\s+/g, " ").toLowerCase();
+				if (page > 1) {
+					const previous = Object.values(raw.searchLinks).filter(l => l.workPackageId === workPackageId)
+						.flatMap(l => l.rounds).find(r => r.runId === run.id && r.query === trimmedQuery && r.page === page - 1
+							&& r.limit === limit && (!source || source === r.source) && r.hasMore);
+					if (!previous) throw new ReviewError("INVALID_ARGUMENT", "请沿用上一页检索式和每页数量，仅在有下一页时翻页");
+					source = previous.source;
+				}
+				if (!queries.includes(key) && queries.length >= 3) throw new ReviewError("INVALID_ARGUMENT", "已用三种检索式，请翻页或提交筛选结果");
+				if ((run.searchCount ?? 0) >= 12) throw new ReviewError("INVALID_ARGUMENT", "达到本包 12 次请求上限，请提交筛选清单并说明未覆盖范围");
+				if (!queries.includes(key)) queries.push(key);
+				run.searchCount = (run.searchCount ?? 0) + 1;
+			}
+			appendRound(link, { id: roundId, runId: active?.id, page, limit, inputVersion: workPackage?.inputVersion, status: "running", query: trimmedQuery, source: source ?? null, idempotencyKey: roundKey, purposeText: String(purpose ?? "").trim(), fetched: 0, added: 0 });
 			bumpRevision(link);
 			if (workPackageId) {
 				recordDirectionProgress(raw, reviewId, workPackageId, {
@@ -485,16 +539,19 @@ export const reviewPoolMethods = {
 		}
 		let result = null;
 		let failure = null;
+		const dispatched = Date.now();
 		try {
 			result = await search.search(projectId, { taskId: task.id, query: trimmedQuery, source, limit, page });
 		} catch (error) {
 			failure = error instanceof ReviewError ? error : classifySearchError(error);
 		}
+		const received = Date.now();
+		const timing = () => ({ prepareMs: dispatched - started, searchMs: received - dispatched, processMs: Date.now() - received });
 		if (failure) {
 			await this.reviewStore().mutate(projectId, raw => {
 				currentReview(raw);
 				const link = ensureSearchLink(raw, reviewId, projectId, { workPackageId, sectionIds: sections, searchTaskId: task.id, purpose: normalizedPurpose, gapId });
-				updateRound(link, roundId, { status: "failed", error: failure.message, code: failure.code, fetched: 0, added: 0 });
+				updateRound(link, roundId, { timing: timing(), status: "failed", error: failure.message, code: failure.code, fetched: 0, added: 0 });
 				bumpRevision(link);
 				if (workPackageId) {
 					recordDirectionProgress(raw, reviewId, workPackageId, {
@@ -511,20 +568,15 @@ export const reviewPoolMethods = {
 		}
 		const candidates = Array.isArray(result.papers) ? result.papers : [];
 		const roundSource = result.round?.source ?? source ?? "search";
+		const paged = ["wos", "scopus"].includes(roundSource);
+		const total = paged ? result.round?.totalAvailable ?? result.total ?? null : null;
+		const hasMore = paged && total != null && page * limit < total;
+		const coverage = { source: roundSource, total, page, limit, hasMore, nextPage: hasMore ? page + 1 : null };
 		// D1：查询已内嵌 PY=/PUBYEAR 时信任服务端年份过滤，跳过客户端二次过滤；
 		// 非年份查询若年份过滤将丢弃 100% 候选，判为疑似解析/排序伪影，放行防假空白。
 		const queryHasYear = /\bPY\s*[=(]/i.test(trimmedQuery) || /\bPUBYEAR\b/i.test(trimmedQuery);
 		const yearFilterSuspect = !queryHasYear && candidates.length > 0
 			&& candidates.every(candidate => !yearInRange(candidate.year, requirements.timeRange));
-		// 入池前相关度标注（事务外，best-effort）：off 候选不入池，审计留在轮次 filtered。
-		const sectionText = sections.map(id => {
-			const section = preview.sections[id];
-			if (!section) return "";
-			return `- ${section.title}：目标 ${section.goal || "（未设）"}；问题 ${(section.questions ?? []).map(q => q.text ?? q).join("；") || "（未设）"}`;
-		}).filter(Boolean).join("\n");
-		const annotations = await this._reviewAnnotateCandidates(projectId, task.id, candidates, {
-			topic: requirements.topic ?? "", requirement: trimmedQuery, sectionText
-		}).catch(() => new Map());
 		const linked = await this.reviewStore().mutate(projectId, raw => {
 			const review = currentReview(raw);
 			const link = ensureSearchLink(raw, reviewId, projectId, { workPackageId, sectionIds: sections, searchTaskId: task.id, purpose: normalizedPurpose, gapId });
@@ -532,7 +584,6 @@ export const reviewPoolMethods = {
 			let duplicateCount = 0;
 			let filteredYear = 0;
 			let filteredOpenAccess = 0;
-			let filteredRelevance = 0;
 			const filtered = [];
 			const papers = [];
 			const seenPaperIds = new Set();
@@ -548,12 +599,6 @@ export const reviewPoolMethods = {
 					filtered.push({ candidateId, title: candidate.title ?? "", reason: "not_open_access" });
 					continue;
 				}
-				const annotation = annotations.get(String(candidateId ?? ""));
-				if (annotation?.relevance === "off") {
-					filteredRelevance += 1;
-					filtered.push({ candidateId, title: candidate.title ?? "", reason: "off_topic" });
-					continue;
-				}
 				const ref = { taskId: task.id, candidateId, roundId, workPackageId: workPackageId ?? null };
 				const { paper, created } = resolvePaper(raw, review, candidate, null);
 				const paperLink = linkPaper(raw, review, paper, created, {
@@ -561,7 +606,6 @@ export const reviewPoolMethods = {
 					candidateRefs: [ref], auto: true, resurfaceRef: ref,
 					workPackageId: workPackageId ?? null, searchLinkId: link.id
 				});
-				if (annotation?.relevance) paperLink.relevance = annotation.relevance;
 				for (const sectionId of sections) {
 					ensureSectionPaperLink(raw, reviewId, projectId, sectionId, paper.id, { workPackageId: workPackageId ?? null, searchLinkId: link.id, relevanceReason: purpose ?? "" });
 				}
@@ -580,14 +624,14 @@ export const reviewPoolMethods = {
 				});
 			}
 			updateRound(link, roundId, {
-				status: "succeeded", source: roundSource, fetched: result.fetched ?? candidates.length,
-				added, duplicateCount, filteredYear, filteredOpenAccess, filteredRelevance, filtered, yearFilterSuspect, total: result.total ?? null
+				timing: timing(), ...(active ? coverage : {}), status: "succeeded", source: roundSource, fetched: result.fetched ?? candidates.length,
+				added, duplicateCount, filteredYear, filteredOpenAccess, filteredRelevance: 0, filtered, yearFilterSuspect, total: active ? total : result.total ?? null
 			});
-			refreshMergeSuggestions(raw, reviewId);
+			refreshMergeSuggestions(raw, reviewId, papers);
 			bumpRevision(link);
 			if (workPackageId) {
 				const fetched = result.fetched ?? candidates.length;
-				const filtered = filteredYear + filteredOpenAccess + filteredRelevance;
+				const filtered = filteredYear + filteredOpenAccess;
 				recordDirectionProgress(raw, reviewId, workPackageId, {
 					stage: added > 0 ? "reading" : "searching",
 					label: added > 0 ? `检索完成：新增 ${added} 篇，继续阅读筛选` : `检索完成：命中 ${fetched} 篇，无新增`,
@@ -597,12 +641,16 @@ export const reviewPoolMethods = {
 				});
 			}
 			return {
+				...(active ? { ...coverage, remainingQueries: 3 - raw.workerRuns[active.id].queries.length, remainingRequests: 12 - raw.workerRuns[active.id].searchCount } : {}),
 				searchTaskId: task.id, roundId, added, duplicateCount,
-				filteredYear, filteredOpenAccess, filteredRelevance, filtered, yearFilterSuspect, papers, searchLinkId: link.id, idempotent: false, status: "succeeded"
+				filteredYear, filteredOpenAccess, filteredRelevance: 0, filtered, yearFilterSuspect, papers, searchLinkId: link.id, idempotent: false, status: "succeeded"
 			};
 		});
-		// 入池后写回（事务外，best-effort）：候选中文字段 + 池内中文字段/优先阅读/相关度。
-		await this._reviewWritebackAnnotations(projectId, reviewId, task.id, candidates, linked.papers, annotations).catch(() => { /* 标注写回失败不影响检索入池结果 */ });
+		if (active) {
+			linked.papers = linked.papers.map(({ id, title, year, journal, abstract }) => ({
+				id, title, year, journal, abstract: abstract?.slice(0, 900)
+			}));
+		}
 		return linked;
 	},
 
@@ -612,66 +660,11 @@ export const reviewPoolMethods = {
 	},
 
 	/**
-	 * 入池前标注（事务外）：开放库补摘要 → 后台模型按标题/摘要产出
-	 * titleZh/summaryZh/matchReason/recommendation/relevance。失败返回空 Map（不门控）。
+	 * 入池前标注已从检索主链移除：模型标注会调用子智能体并显著拖慢检索。
+	 * 保留显式补标注入口，供人工或主智能体按需调用。
 	 */
-	async _reviewAnnotateCandidates(projectId, taskId, candidates, { topic, requirement, sectionText }) {
-		if (!candidates.length) return new Map();
-		const search = this.reviewAdapters().search;
-		if (typeof search.enrichAbstracts === "function") {
-			await search.enrichAbstracts(projectId, taskId).catch(() => { /* 摘要补齐失败不阻塞标注 */ });
-		}
-		const fresh = await search.readTask(projectId, taskId).catch(() => null);
-		const freshById = new Map((fresh?.candidates ?? []).map(row => [String(row.id), row]));
-		const inputs = candidates.map(candidate => freshById.get(String(candidate.id)) ?? candidate);
-		return annotateCandidates(this.ctx, projectId, { papers: inputs, topic, requirement, sectionText });
-	},
-
-	/** 池内补标注的模型入口（可测试覆盖）：与入池标注同一分批后台会话模式。 */
 	async _reviewRefreshAnnotate(projectId, papers, { topic, sectionText }) {
 		return annotateCandidates(this.ctx, projectId, { papers, topic, requirement: "", sectionText });
-	},
-
-	/**
-	 * 标注写回（事务外）：检索任务候选补齐中文字段与相关度（检索面板展示）；
-	 * 池内论文补齐中文字段，recommendation=priority 且用户尚未筛选（pending）时
-	 * 自动设为优先选用。绝不翻转用户已做的 included/excluded 决定。
-	 */
-	async _reviewWritebackAnnotations(projectId, reviewId, taskId, candidates, papers, annotations) {
-		if (!annotations || annotations.size === 0 || !papers.length) return;
-		const search = this.reviewAdapters().search;
-		if (typeof search.updateCandidate === "function") {
-			for (const [candidateId, fields] of annotations) {
-				await search.updateCandidate(projectId, taskId, candidateId, fields).catch(() => { /* 单条写回失败不影响其余 */ });
-			}
-		}
-		await this.reviewStore().mutate(projectId, raw => {
-			const review = raw.reviews[reviewId];
-			if (!review) return;
-			let changed = false;
-			for (const paper of papers) {
-				const row = raw.papers[paper.id];
-				if (!row || row.reviewId !== reviewId) continue;
-				const ref = (row.candidateRefs ?? []).find(item => item.taskId === taskId && annotations.has(String(item.candidateId ?? "")));
-				if (!ref) continue;
-				const annotation = annotations.get(String(ref.candidateId));
-				if (annotation.titleZh && !row.titleZh) row.titleZh = annotation.titleZh;
-				if (annotation.summaryZh && !row.summaryZh) row.summaryZh = annotation.summaryZh;
-				const link = findPaperLink(raw, reviewId, row.id);
-				if (link) {
-					if (annotation.relevance) link.relevance = annotation.relevance;
-					if (annotation.recommendation === "priority" && link.selection === "pending") {
-						link.selection = "priority";
-						if (annotation.matchReason) link.selectionReason = annotation.matchReason;
-						link.resurfaceSuggestion = null;
-					}
-					bumpRevision(link);
-				}
-				bumpRevision(row);
-				changed = true;
-			}
-			if (changed) bumpRevision(review);
-		});
 	},
 
 	/**
@@ -812,7 +805,7 @@ export const reviewPoolMethods = {
 					ensureSectionPaperLink(raw, reviewId, projectId, sectionId, target.id, { workPackageId: workPackageId ?? null, relevanceReason: selectionReason ?? purpose ?? "" });
 				}
 			}
-			refreshMergeSuggestions(raw, reviewId);
+			refreshMergeSuggestions(raw, reviewId, [target]);
 			bumpRevision(review);
 			this.emitReviewEvent(raw, reviewId, "paper.linked", {
 				entityId: target.id, revision: target.revision,
@@ -1011,7 +1004,7 @@ export const reviewPoolMethods = {
 				});
 			}
 			appendRound(link, { id: roundId, status: "succeeded", query: "RIS 导入", source: "ris", fetched: candidates.length, added, duplicateCount, total: imported?.imported ?? candidates.length });
-			refreshMergeSuggestions(raw, reviewId);
+			refreshMergeSuggestions(raw, reviewId, papers);
 			bumpRevision(link);
 			bumpRevision(review);
 			return { searchTaskId, roundId, searchLinkId: link.id, imported: imported?.imported ?? candidates.length, added, duplicateCount, papers };

@@ -168,7 +168,8 @@ test("direction tool activity, session heartbeat and pause/resume persist live s
 	await new Promise(resolve => setTimeout(resolve, 20));
 	await service.reviewResume({ projectId: PROJECT, reviewId: REVIEW });
 	await waitFor(() => raw.reviews[REVIEW].runStatus === "running" && Object.values(raw.workPackages).every(wp => wp.status === "running"));
-	assert.equal(raw.workPackages.wpA.progress.stage, "queued");
+	assert.equal(raw.workPackages.wpA.progress.stage, "starting");
+	assert.equal(raw.workPackages.wpB.progress.stage, "queued");
 	await service.reviewCancel({ projectId: PROJECT, reviewId: REVIEW });
 	assert.equal(raw.reviews[REVIEW].runStatus, "cancelled");
 	assert.ok(Object.values(raw.workerRuns).every(run => run.status === "cancelled"));
@@ -284,4 +285,92 @@ test("RealWorkerAdapter.startGroup creates one background session for multiple w
 	assert.match(JSON.stringify(message), /projectId=p1/);
 	assert.match(JSON.stringify(message), /同一章节顺序任务/);
 	assert.equal(worker.handles.size, 0);
+});
+
+test("chapter workers start leases only after admission and a preceding submission", async () => {
+	const raw = seed();
+	raw.reviews[REVIEW].config.maxModelConcurrency = 1;
+	const adapter = new TestWorkerAdapter({ default: { kind: "submit", delayMs: 150 } });
+	const service = makeService(raw, adapter);
+	await service.reviewSchedule(PROJECT, REVIEW);
+	await waitFor(() => Object.values(raw.workerRuns).some(r => r.sessionId));
+	const runs = Object.values(raw.workerRuns);
+	const first = runs.find(r => r.workPackageId === "wpA");
+	const next = runs.find(r => r.workPackageId === "wpB");
+	const waiting = runs.find(r => r.workPackageId === "wpC");
+	assert.ok(first.leaseUntil);
+	assert.equal(next.leaseUntil, null);
+	assert.equal(waiting.leaseUntil, null);
+	await assert.rejects(service.reviewSubmitWorkPackage({ projectId: PROJECT, reviewId: REVIEW, runId: next.id }), /前一个工作包/);
+	await waitFor(() => first.status === "succeeded");
+	assert.ok(next.leaseUntil);
+	assert.equal(waiting.leaseUntil, null);
+	await waitFor(() => waiting.status === "succeeded");
+});
+
+test("startup recovers lost leases and interrupted searches without disturbing a live or paused review", async () => {
+	const raw = seed();
+	const service = makeService(raw, new TestWorkerAdapter());
+	let scheduled = 0;
+	service.reviewSchedule = async () => { scheduled++; };
+	service._reviewLeaseOwner = "new";
+	for (const wp of Object.values(raw.workPackages)) wp.status = "running";
+	raw.workerRuns.old = { id: "old", reviewId: REVIEW, workPackageId: "wpA", status: "running", leaseOwner: "old", leaseUntil: null };
+	raw.workerRuns.live = { id: "live", reviewId: REVIEW, workPackageId: "wpB", status: "running", leaseOwner: "new" };
+	raw.workPackages.wpC.status = "succeeded";
+	raw.searchLinks.link = { reviewId: REVIEW, workPackageId: "wpA", rounds: [{ status: "running" }, { status: "succeeded" }] };
+	raw.reviews[REVIEW].runStatus = "paused";
+	await service.reviewRecoverSearches(PROJECT);
+	assert.equal(scheduled, 0);
+	raw.reviews[REVIEW].runStatus = "running";
+	await service.reviewRecoverSearches(PROJECT);
+	assert.equal(scheduled, 1);
+	assert.equal(raw.workerRuns.old.status, "cancelled");
+	assert.equal(raw.workerRuns.live.status, "running");
+	assert.equal(raw.workPackages.wpA.status, "ready");
+	assert.equal(raw.workPackages.wpC.status, "succeeded");
+	assert.deepEqual(raw.searchLinks.link.rounds.map(r => r.status), ["cancelled", "succeeded"]);
+});
+
+test("screened papers and reasons flow into proposal synthesis without any report-writing tool", async () => {
+	const { buildSynthesisBrief } = await import("../lib/review/proposal-synthesis.js");
+	const raw = seed();
+	raw.directionReports = {};
+	const script = {};
+	for (const [id, wp] of Object.entries(raw.workPackages)) {
+		raw.papers[id] = { id, title: wp.title, reviewId: REVIEW };
+		raw.paperLinks[id] = { paperId: id, reviewId: REVIEW, workPackageIds: [id], selection: "pending" };
+		script[id] = { kind: "submit", outputs: { screening: [{ paperId: id, selection: "priority", reason: "题录匹配" }] } };
+	}
+	const adapter = new TestWorkerAdapter(script);
+	const service = makeService(raw, adapter);
+	await service.reviewSchedule(PROJECT, REVIEW);
+	await waitFor(() => raw.reviews[REVIEW].proposalState === "reports_ready");
+	const reports = Object.values(raw.directionReports);
+	assert.equal(reports.length, 3);
+	assert.ok(reports.every(r => r.kind === "screening" && !r.summary));
+	assert.ok(Object.values(raw.paperLinks).every(l => l.selection === "priority"));
+	assert.doesNotMatch(adapter.calls[0].context.prompt, /save_direction_report/);
+	const brief = JSON.parse(buildSynthesisBrief({ review: raw.reviews[REVIEW], reports, papers: raw.papers }));
+	assert.equal(brief.papers.length, 3);
+	assert.equal(brief.reports[0].keyPapers[0].usage, "题录匹配");
+	assert.equal(brief.reports[0].sectionIds.length, 1);
+});
+
+test("timeout preserves unscreened candidates and requeues siblings without a false successful report", async () => {
+	const raw = seed();
+	raw.directionReports = {};
+	const service = makeService(raw, new TestWorkerAdapter());
+	service.reviewSchedule = async () => {};
+	for (const id of ["wpA", "wpB"]) {
+		raw.workPackages[id].status = "running";
+		raw.workerRuns[id] = { id, workPackageId: id, reviewId: REVIEW, status: "running", screeningOnly: true, queued: id === "wpB" };
+	}
+	raw.papers.p = { id: "p", reviewId: REVIEW };
+	raw.paperLinks.p = { reviewId: REVIEW, paperId: "p", workPackageIds: ["wpA"], selection: "pending" };
+	await service._reviewHandleGroupError(PROJECT, REVIEW, ["wpA", "wpB"], new ReviewError("TIMEOUT", "timeout"));
+	assert.equal(raw.workPackages.wpA.status, "failed");
+	assert.equal(raw.workPackages.wpB.status, "ready");
+	assert.deepEqual(raw.directionReports, {});
+	assert.equal(raw.paperLinks.p.selection, "pending");
 });

@@ -23,7 +23,6 @@ export const REVIEW_WORKER_TOOLS = Object.freeze([
 	"lab_review_link_paper",
 	"lab_review_list_papers",
 	"lab_review_set_paper_selection",
-	"lab_review_refresh_annotations",
 	"lab_review_save_evidence",
 	"lab_review_record_gap",
 	"lab_review_submit_work_package",
@@ -37,7 +36,7 @@ export const REVIEW_WORKER_TOOLS = Object.freeze([
 const WORKER_PERSONA = "你是 iBM Lab 的文献综述章节研究助手，负责当前研究工作包这一模块：按章节问题检索、筛选、阅读并综合证据，撰写本模块正文；发现缺口就登记缺口。检索命中后先按标题与摘要筛选，把确需阅读的论文设为 included 或 priority 并记录用途，待定候选留在候选状态、不进入人工获取清单。撰写正文前必须先精读所引用论文的全文：完成通用精读或提取当前材料版本的全文级证据后才能动笔；仅凭标题或摘要不得撰写、提交正文，提交时系统会逐篇校验，未读全文的引用会被拒绝。需要用户补充全文时，调用 lab_review_submit_work_package 设置 status=waiting_material、summary 及 outputRefs.checkpoint，然后结束本轮等待材料就绪；提交了持久化成果才算完成，等待全文不等于完成。用户只在科研助手对话里沟通，页面展示已提交的大纲、正文和待获取文献。成果通过 lab_review_* 工具提交到领域服务，正文改动经工具保存；你负责本模块，跨章节协调与全文整合由主智能体统筹。" + REVIEW_STYLE_GUIDE;
 
 /** 申请书阶段方向调研人格：只读题录与摘要即可产出方向报告，不需要全文、不撰写正文。 */
-const PROPOSAL_WORKER_PERSONA = "你是 iBM Lab 的文献综述申请书方向调研助手，负责当前研究工作包这一研究方向。任务：按章节问题用 lab_review_search 检索文献（检索式一律用英文学术术语，中文关键词先翻译再检索，含中文的检索式会被系统拒绝），实际阅读命中论文的题录与摘要（lab_review_list_papers view=full 或 lab_review_get_context 的 papers[].excerpt），据此筛选有效文献（included/priority/excluded）并用 lab_review_link_paper 记录章节用途（excluded 文献不得关联章节）；缺摘要时用 lab_review_refresh_annotations 补齐。筛选由你完成，无需用户逐篇确认。本阶段只生成综述申请书，不需要全文 PDF、不撰写章节正文、绝不设置 waiting_material。检查点纪律：每完成一批检索或筛选，立即 lab_review_save_direction_report 保存当前报告草稿作为检查点，不要攒到最后一次性提交；超时后系统从检查点抢救成果。把检索式、有效文献、主题分类、方向综合总结、主要进展与趋势、关键文献及用途、章节调整建议与需补检问题整理成方向调研报告：先 lab_review_save_direction_report 保存、再 lab_review_submit_direction_report 提交，最后 lab_review_submit_work_package（status=succeeded）提交成果引用。同类综述对比工作包（taskType=comparison）重点检索已发表综述，填写报告的 comparison 字段并论证本综述的差异与空间。论断只基于实际读到的题录与摘要，不凭空捏造文献或数据。停止规则：连续超时或补检预算触顶时系统会冻结补检并带缺口定稿，你只需如实报告已读到的内容与缺口（supplementQuestions），不要为凑数重复检索。成果通过 lab_review_* 工具提交到领域服务；你负责本方向，跨方向综合与申请书生成由主智能体统筹。";
+const PROPOSAL_WORKER_PERSONA = "你是 iBM Lab 的文献综述申请书方向调研助手，负责当前研究工作包这一研究方向。任务：按章节问题用 lab_review_search 检索文献（检索式一律用英文学术术语，中文关键词先翻译再检索，含中文的检索式会被系统拒绝），实际阅读命中论文的题录与摘要（lab_review_list_papers view=full 或 lab_review_get_context 的 papers[].excerpt），据此筛选有效文献（included/priority/excluded）并用 lab_review_link_paper 记录章节用途（excluded 文献不得关联章节）；摘要缺失时按标题与已有信息判断，不要等待或调用标注补齐。筛选由你完成，无需用户逐篇确认。本阶段只生成综述申请书，不需要全文 PDF、不撰写章节正文、绝不设置 waiting_material。检查点纪律：每完成一批检索或筛选，立即 lab_review_save_direction_report 保存当前报告草稿作为检查点，不要攒到最后一次性提交；超时后系统从检查点抢救成果。把检索式、有效文献、主题分类、方向综合总结、主要进展与趋势、关键文献及用途、章节调整建议与需补检问题整理成方向调研报告：先 lab_review_save_direction_report 保存、再 lab_review_submit_direction_report 提交，最后 lab_review_submit_work_package（status=succeeded）提交成果引用。同类综述对比工作包（taskType=comparison）重点检索已发表综述，填写报告的 comparison 字段并论证本综述的差异与空间。论断只基于实际读到的题录与摘要，不凭空捏造文献或数据。停止规则：连续超时或补检预算触顶时系统会冻结补检并带缺口定稿，你只需如实报告已读到的内容与缺口（supplementQuestions），不要为凑数重复检索。成果通过 lab_review_* 工具提交到领域服务；你负责本方向，跨方向综合与申请书生成由主智能体统筹。";
 
 export class RealWorkerAdapter {
 	constructor(ctx) {
@@ -118,7 +117,7 @@ export class RealWorkerAdapter {
 	async startGroup({ projectId, runs, workPackages, context, signal }) {
 		const { agents, selection } = this.resolveRuntime();
 		const persona = "你在同一个会话内负责本章全部方向调研工作包，必须按顺序完成所有工作包后再结束。\n"
-			+ (context?.stage === "proposal" ? PROPOSAL_WORKER_PERSONA : WORKER_PERSONA);
+			+ (context?.screeningOnly ? "只负责筛选。按本轮约定批量提交筛选结果，方向分析由后续申请书会话负责。" : context?.stage === "proposal" ? PROPOSAL_WORKER_PERSONA : WORKER_PERSONA);
 		const prompt = context?.prompt ?? `请在本会话内完成本章全部方向调研工作包：${(workPackages ?? []).map(wp => wp.id).join("、")}`;
 		return this.startBackground({
 			agents, selection, projectId: projectId ?? context?.projectId,
@@ -137,7 +136,8 @@ export class RealWorkerAdapter {
 				: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent", delegationDepth: 1, parentSession: context?.parentSession },
 			agentOptions: { ...selection, maxTokens: context?.maxTokens ?? 16000 },
 			setup: ctx => {
-				const allow = !context?.isolated ? [...REVIEW_WORKER_TOOLS] : context.stage === "proposal"
+				const allow = context?.screeningOnly ? ["lab_review_get_context", "lab_review_search", "lab_review_list_papers", "lab_review_submit_work_package"]
+					: !context?.isolated ? [...REVIEW_WORKER_TOOLS] : context.stage === "proposal"
 					? REVIEW_WORKER_TOOLS.filter(t => !["lab_review_save_section_revision", "lab_review_save_evidence"].includes(t))
 					: ["lab_review_get_context", "lab_review_read_section_body", "lab_review_record_gap", "lab_review_save_section_revision", "lab_review_submit_work_package"];
 				ctx.tools.restrict({ allow });
@@ -169,7 +169,7 @@ export class RealWorkerAdapter {
 				if (signal?.aborted) throw new ReviewError("CANCELLED", "任务已取消");
 				const text = `每次调用综述工具请显式传入 projectId=${projectId}。\n${prompt}`;
 				handle.agent.followup(createUserMessage({ content: [{ type: "text", text }], source: { kind: "user" } }));
-				stopWatch = watchProgress(handle, context, signal, sessionId);
+				stopWatch = watchProgress(handle, context, signal, sessionId, () => timer?.refresh());
 				await Promise.race([handle.agent.whenIdle(), cancelled, new Promise((_, reject) => {
 					timer = setTimeout(() => reject(new ReviewError("TIMEOUT", "后台综述任务超时")), context?.timeoutMs ?? 600000);
 					timer.unref?.();
@@ -182,7 +182,9 @@ export class RealWorkerAdapter {
 				stopWatch?.();
 				signal?.removeEventListener("abort", cancel);
 				for (const id of ids) if (this.handles.get(id) === entry) this.handles.delete(id);
-				await handle.dispose();
+				if (context?.screeningOnly) {
+					void Promise.resolve().then(() => handle.dispose()).catch(error => this.ctx.logger?.warn?.(error.message));
+				} else await handle.dispose();
 			}
 		})();
 		return { sessionId, done };
@@ -212,7 +214,7 @@ function activityFromEvent(event) {
 	return "正在处理";
 }
 
-function watchProgress(handle, context, signal, sessionId = null) {
+function watchProgress(handle, context, signal, sessionId = null, renew = null) {
 	if (typeof context?.onProgress !== "function") return null;
 	if (typeof handle?.agent?.session?.snapshotEvents !== "function") return null;
 	let lastCount = -1;
@@ -229,11 +231,12 @@ function watchProgress(handle, context, signal, sessionId = null) {
 		const signature = `${last?.type ?? ""}:${last?.data?.name ?? last?.data?.toolName ?? ""}`;
 		const now = Date.now();
 		if (events.length !== lastCount || signature !== lastSignature) {
+			if (context.screeningOnly && lastCount !== -1) renew?.();
 			lastCount = events.length;
 			lastSignature = signature;
 			lastEmit = now;
 			emit({ activity: activityFromEvent(last), eventType: last?.type ?? null, sessionId, at: new Date(now).toISOString() });
-		} else if (now - lastEmit >= 15000) {
+		} else if (!context.screeningOnly && now - lastEmit >= 15000) {
 			lastEmit = now;
 			emit({ activity: activityFromEvent(last), eventType: last?.type ?? null, sessionId, at: new Date(now).toISOString() });
 		}

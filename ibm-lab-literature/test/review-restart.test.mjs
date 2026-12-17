@@ -81,7 +81,6 @@ test("an old search cannot restore a paper or search link after restart", async 
 		createOrLinkTask: async () => ({ id: "external" }),
 		search: async () => { await restart("research"); return { papers: [{ id: "late", title: "Late paper" }] }; }
 	} });
-	service._reviewAnnotateCandidates = async () => new Map();
 	await assert.rejects(service.reviewLinkSearch({ projectId: "p", reviewId: "r", query: "thrombosis",
 		workPackageId: Object.keys(raw.workPackages)[0] }), { code: "STALE_INPUT" });
 	assert.deepEqual(raw.searchLinks, {});

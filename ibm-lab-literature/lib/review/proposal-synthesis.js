@@ -158,7 +158,7 @@ export function buildSynthesisBrief({ review, sections, reports, papers, validPa
 		})),
 		papers: [],
 		reports: (reports ?? []).map(report => ({
-			reportId: report.id, workPackageId: report.workPackageId, taskType: report.taskType,
+			kind: report.kind, sectionIds: report.sectionIds, reportId: report.id, workPackageId: report.workPackageId, taskType: report.taskType,
 			scope: report.scope ?? "", summary: report.summary ?? "", advances: report.advances ?? "",
 			themes: report.themes ?? [], keyPapers: report.keyPapers ?? [], comparison: report.comparison ?? [],
 			sectionSuggestions: report.sectionSuggestions ?? [], supplementQuestions: report.supplementQuestions ?? [],
@@ -171,7 +171,7 @@ export function buildSynthesisBrief({ review, sections, reports, papers, validPa
 		if (Buffer.byteLength(text) <= 325000) return text;
 	}
 	brief.papers = brief.papers.map(({ id, title, year }) => ({ id, title, year }));
-	brief.reports = brief.reports.map(({ workPackageId, summary, paperIds }) => ({ workPackageId, summary, paperIds }));
+	brief.reports = brief.reports.map(({ workPackageId, summary, paperIds, sectionIds, keyPapers, kind }) => ({ workPackageId, summary, paperIds, sectionIds, keyPapers, kind }));
 	return JSON.stringify(brief);
 }
 
@@ -720,6 +720,7 @@ export const reviewProposalSynthesisMethods = {
 				return parsed;
 			};
 			const argumentPrompt = [
+				"对于 kind=screening 的筛选清单，依据 sectionIds 和 keyPapers.usage 归纳每个方向的证据、分歧和局限，比较同类综述。筛选理由不能代替论文证据，缺少摘要时避免推断研究结果。",
 				"请基于以下方向调研报告、大纲与文献简报，综合生成综述申请书的选题论证与全局决策（阶段 1/2，章节细节下一步单独索取）。",
 				"要求：跨方向综合提炼（避免逐方向罗列）；importance/significance/readership/existingReviews 用连贯 prose 回答；existingReviewPaperIds 选已有综述论文 id（只从简报 papers 的真实 id 中选）。",
 				"参考文献书目由系统自动聚合简报中全部有效文献，无需输出书目。核心参考文献目标至少 10 篇：若简报中有效文献不足或某方向存在明显缺口，用 supplementRequests 提出定向补检（query/reason/sectionId），不要捏造文献凑数。",

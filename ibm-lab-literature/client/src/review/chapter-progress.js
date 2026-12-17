@@ -79,7 +79,7 @@ export function buildChapterProgress({ chapters = [], workPackages = [], revisio
 		const stage = deriveStage({ revision, workPackage, readCount: readPapers.length, waitingCount });
 		const lastProgressAt = workPackage?.lastProgressAt ?? workPackage?.updatedAt ?? null;
 		const age = lastProgressAt ? now - Date.parse(lastProgressAt) : null;
-		const stalled = workPackage?.status === "running" && age !== null && Number.isFinite(age) && age > stallAfterMs;
+		const stalled = workPackage?.status === "running" && workPackage.progress?.stage !== "queued" && age !== null && Number.isFinite(age) && age > stallAfterMs;
 		// 仅 failed 有对应的失败 worker run 可重试；blocked 多为依赖未就绪，重试入口会拒绝。
 		const retryable = workPackage?.status === "failed";
 		return {
