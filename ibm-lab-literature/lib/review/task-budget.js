@@ -20,11 +20,14 @@ export function splitInput(text, size = INPUT_BYTES) {
 
 export function guardReviewTasks(ctx) {
 	const tracked = new WeakSet();
-	ctx.on?.("agent/pre-step", async ({ agent, messages }, next) => {
+	ctx.on?.("agent/pre-step", async ({ agent, signal }, next) => {
+		const decision = await next();
+		if (decision.kind === "reject" || signal?.aborted) return decision;
+		const messages = decision.messages;
 		const id = agent.session.id ?? agent.session.header?.id ?? "";
 		if (!tracked.has(agent)) {
 			if (!id.startsWith("session-review-") && !messages.some(m =>
-				Array.isArray(m.content) && m.content.some(block => block.text?.startsWith("【综述任务 ")))) return next();
+				Array.isArray(m.content) && m.content.some(block => block.text?.startsWith("【综述任务 ")))) return decision;
 			tracked.add(agent);
 		}
 		const meter = ctx.get("tokenMeter");
@@ -36,6 +39,6 @@ export function guardReviewTasks(ctx) {
 		const ceiling = capacity > RESERVE ? Math.min(TASK_LIMIT, capacity) - RESERVE : INPUT_BYTES;
 		if (occupied + extra > ceiling)
 			throw new ReviewError("INVALID_ARGUMENT", "综述任务达到当前模型上下文预算（最高 450K），请从已保存的产物开启新会话继续");
-		return next();
+		return decision;
 	}, { global: true });
 }
