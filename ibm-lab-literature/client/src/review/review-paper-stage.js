@@ -18,11 +18,11 @@ export function PaperStage({ view, snapshot, api, notify, onRefresh, actions, on
 		let disposed = false, timer;
 		async function load() {
 			try {
-				const [tasks, result] = await Promise.all([api.listSearchTasks(), api.invoke("review_grouping")]);
+				const result = await api.listReviewSearchTasks(review.id);
 				if (disposed) return;
 				const group = result.groups?.find(row => row.reviewId === review.id);
 				const ids = group?.searchTaskIds ?? [];
-				setData({ tasks: tasks.filter(t => ids.includes(t.id)), ids, directions: group?.directions });
+				setData({ tasks: result.tasks ?? [], ids, directions: group?.directions });
 				setError("");
 			} catch (e) {
 				if (!disposed) setError(reviewErrorMessage(e));
@@ -94,7 +94,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 			select(selected.has(id) ? [...selected].filter(key => key !== id) : [...selected, id]);
 		}
 	};
-	const request = { taskId: task?.id, candidateIds: [...selected] };
+	const request = { reviewId: review.id, taskId: task?.id, candidateIds: [...selected] };
 	const button = (label, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", onClick, disabled }, label);
 	async function run(exporting) {
 		if (busy || !selected.size) return;

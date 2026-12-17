@@ -800,14 +800,14 @@ export const reviewOrchestratorMethods = {
 	},
 
 	/** 检索条目/精读文件夹按综述合并的分组投影：关联只存于 review store，列表侧据此折叠。 */
-	async reviewGrouping({ projectId } = {}) {
+	async reviewGrouping({ projectId, reviewId: targetReviewId, includeSearchTasks = false } = {}) {
 		requireProject(projectId);
 		const raw = await this.reviewStore().snapshot(projectId);
 		const claimedTasks = new Set();
 		const claimedFolders = new Set();
 		const groups = [];
 		for (const review of Object.values(raw.reviews ?? {})) {
-			if (review.archived) continue;
+			if (review.archived || (targetReviewId && review.id !== targetReviewId)) continue;
 			const searchTaskIds = [];
 			for (const link of Object.values(raw.searchLinks ?? {})) {
 				if (link.reviewId !== review.id || !link.searchTaskId || claimedTasks.has(link.searchTaskId)) continue;
@@ -825,6 +825,11 @@ export const reviewOrchestratorMethods = {
 				.filter(l => l.reviewId === review.id && l.searchTaskId && l.workPackageId)
 				.map(l => [l.searchTaskId, l.workPackageId]));
 			groups.push({ reviewId: review.id, title: review.title ?? "", searchTaskIds, folderIds, directions });
+		}
+		if (targetReviewId && includeSearchTasks) {
+			const ids = groups[0]?.searchTaskIds ?? [];
+			const { tasks } = ids.length ? await this.reviewAdapters().search.listTasks(projectId, ids) : { tasks: [] };
+			return { groups, tasks: tasks.filter(task => ids.includes(task.id)) };
 		}
 		return { groups };
 	},

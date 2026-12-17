@@ -125,7 +125,24 @@ async function recordSearchChain(core, projectId, taskId, state) {
 	await markTaskProgress(core, projectId, taskId, { meta: { searchChain } }).catch(() => {});
 }
 function safeText(value) { return String(value ?? "").replace(/\s+/g, " ").trim(); }
-function projectStorePath(workspace) { return join(workspace, "search-tasks.json"); }
+// Review searches share the project's credentials and provider implementations, but
+// never project ordinary registrations or change the ordinary panel's active task.
+const reviewStore = Symbol("reviewSearch");
+export function reviewSearchCore(core) {
+	return {
+		[reviewStore]: true,
+		ensureProjectWorkspace: id => core.ensureProjectWorkspace(id),
+		get projectsRoot() { return core.projectsRoot; },
+		get projectUpdates() { return core.projectUpdates; },
+		get ctx() { return core.ctx; }
+	};
+}
+function projectStorePath(workspace, core) {
+	return join(workspace, core[reviewStore] ? "review-search-tasks.json" : "search-tasks.json");
+}
+function newSearchId(core) {
+	return core[reviewStore] ? "review-search-" + randomUUID() : "search-" + Date.now().toString(36);
+}
 function scopusConfigPath(workspace) { return join(workspace, "search-tasks.config.json"); }
 
 // API key 是机器级凭据，所有课题共用，切换课题不得清空。旧版本按课题存放
@@ -187,15 +204,23 @@ async function writeJson(path, value) {
 
 async function readStoreRaw(core, projectId) {
 	const workspace = (await core.ensureProjectWorkspace(projectId)).path;
-	const store = await readJson(projectStorePath(workspace), { version: 1, activeTaskId: "", tasks: [] });
+	const store = await readJson(projectStorePath(workspace, core), { version: 1, activeTaskId: "", tasks: [] });
 	if (!Array.isArray(store.tasks)) store.tasks = [];
 	return store;
+}
+
+// Read only linked legacy rows. No ordinary registration or active-task change.
+export function readLegacySearches(core, projectId, ids) {
+	return withStoreLock(projectId, async () => {
+		const store = await readStoreRaw(core, projectId);
+		return store.tasks.filter(task => ids.has(task.id));
+	});
 }
 
 export async function readSearchTaskStore(core, projectId) {
 	return withStoreLock(projectId, async () => {
 		const store = await readStoreRaw(core, projectId);
-		if (projectRegisteredSearches(core, projectId, store)) await saveSearchTaskStore(core, projectId, store);
+		if (!core[reviewStore] && projectRegisteredSearches(core, projectId, store)) await saveSearchTaskStore(core, projectId, store);
 		return store;
 	});
 }
@@ -206,7 +231,7 @@ export async function readSearchTaskStore(core, projectId) {
 export async function mutateSearchTaskStore(core, projectId, fn) {
 	return withStoreLock(projectId, async () => {
 		const store = await readStoreRaw(core, projectId);
-		projectRegisteredSearches(core, projectId, store);
+		if (!core[reviewStore]) projectRegisteredSearches(core, projectId, store);
 		const result = await fn(store);
 		await saveSearchTaskStore(core, projectId, store);
 		return result;
@@ -216,7 +241,7 @@ export async function mutateSearchTaskStore(core, projectId, fn) {
 export async function saveSearchTaskStore(core, projectId, store) {
 	const workspace = (await core.ensureProjectWorkspace(projectId)).path;
 	store.updatedAt = now();
-	await writeJson(projectStorePath(workspace), store);
+	await writeJson(projectStorePath(workspace, core), store);
 	core.projectUpdates?.publish(projectId);
 	return store;
 }
@@ -1153,7 +1178,7 @@ export async function importRisTask(core, projectId, request = {}) {
 	return mutateSearchTaskStore(core, projectId, (store) => {
 		let task = request.taskId ? store.tasks.find((row) => row.id === request.taskId) : null;
 		if (!task) {
-			task = { id: `search-${Date.now().toString(36)}`, title: safeText(request.title || request.fileName || "RIS 导入"), requirement: "", rounds: [], candidates: [], messages: [], createdAt: now(), updatedAt: now(), status: "ready" };
+			task = { id: newSearchId(core), title: safeText(request.title || request.fileName || "RIS 导入"), requirement: "", rounds: [], candidates: [], messages: [], createdAt: now(), updatedAt: now(), status: "ready" };
 			store.tasks.unshift(task);
 		}
 		const round = { id: `round-${Date.now().toString(36)}`, index: (task.rounds?.length || 0) + 1, label: `第${(task.rounds?.length || 0) + 1}轮`, query: "RIS 导入", queries: [], source: "ris", createdAt: now(), status: "succeeded", fetched: parsed.length, candidateIds: [], totalAvailable: parsed.length };
@@ -1259,7 +1284,7 @@ export async function upsertSearchTask(core, projectId, task) {
 			...task,
 			taskProgress: task.taskProgress ?? existing?.taskProgress,
 			sessionId: task.sessionId ?? existing?.sessionId ?? null,
-			id: task.id || `search-${Date.now().toString(36)}`,
+			id: task.id || newSearchId(core),
 			createdAt: task.createdAt || now(),
 			updatedAt: now()
 		};

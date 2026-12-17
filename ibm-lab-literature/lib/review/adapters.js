@@ -10,7 +10,7 @@
  */
 
 import {
-	readSearchTaskStore, listSearchTasks, upsertSearchTask, importRisTask,
+	readSearchTaskStore, reviewSearchCore, readLegacySearches, mutateSearchTaskStore, upsertSearchTask, importRisTask,
 	runScopusSearch, runWosSearch, runSearchTaskWithFallback, taskRis, enrichTaskAbstracts, patchTaskCandidate, deleteSearchTask
 } from "../search-tasks-core.js";
 import { ReviewError, paperIdentityKey } from "./contracts.js";
@@ -27,22 +27,44 @@ export function classifySearchError(error) {
 
 export class RealSearchAdapter {
 	constructor(core, lab) {
-		this.core = core;
+		this.projectCore = core;
+		this.core = reviewSearchCore(core);
 		this.lab = lab;
 	}
 
-	async listTasks(projectId) {
-		return listSearchTasks(this.core, projectId);
+	async listTasks(projectId, taskIds) {
+		const store = await readSearchTaskStore(this.core, projectId);
+		if (!taskIds) return store;
+		const missing = new Set(taskIds);
+		const tasks = store.tasks.filter(row => missing.delete(row.id));
+		if (missing.size) tasks.push(...await readLegacySearches(this.projectCore, projectId, missing));
+		return { tasks };
 	}
 
 	async readTask(projectId, taskId) {
+		return (await this.listTasks(projectId, [taskId])).tasks[0] ?? null;
+	}
+
+	// Copy-on-write keeps older review links usable without updating the original
+	// search record. Recheck under the store lock in case another worker copied it.
+	async ensurePrivateTask(projectId, taskId) {
+		if (!taskId) return null;
 		const store = await readSearchTaskStore(this.core, projectId);
-		return store.tasks.find(row => row.id === taskId) ?? null;
+		const existing = store.tasks.find(row => row.id === taskId);
+		if (existing) return existing;
+		const [legacy] = await readLegacySearches(this.projectCore, projectId, new Set([taskId]));
+		if (!legacy) return null;
+		return mutateSearchTaskStore(this.core, projectId, disk => {
+			const current = disk.tasks.find(row => row.id === taskId);
+			if (current) return current;
+			disk.tasks.unshift(legacy);
+			return legacy;
+		});
 	}
 
 	async createOrLinkTask(projectId, { taskId, title, requirement } = {}) {
 		if (taskId) {
-			const existing = await this.readTask(projectId, taskId);
+			const existing = await this.ensurePrivateTask(projectId, taskId);
 			if (existing) return existing;
 		}
 		const task = await upsertSearchTask(this.core, projectId, {
@@ -76,6 +98,7 @@ export class RealSearchAdapter {
 	}
 
 	async importRis(projectId, { text, title, taskId } = {}) {
+		await this.ensurePrivateTask(projectId, taskId);
 		return importRisTask(this.core, projectId, { text, title, taskId });
 	}
 
@@ -89,11 +112,13 @@ export class RealSearchAdapter {
 
 	/** 开放库补齐摘要（OpenAlex → Europe PMC → Semantic Scholar → Crossref），与检索面板同一实现。 */
 	async enrichAbstracts(projectId, taskId) {
+		await this.ensurePrivateTask(projectId, taskId);
 		return enrichTaskAbstracts(this.core, projectId, { taskId });
 	}
 
 	/** 候选标注写回检索任务：中文标题/摘要简述/匹配理由/优先阅读建议。 */
 	async updateCandidate(projectId, taskId, candidateId, patch) {
+		await this.ensurePrivateTask(projectId, taskId);
 		return patchTaskCandidate(this.core, projectId, { taskId, candidateId, patch });
 	}
 

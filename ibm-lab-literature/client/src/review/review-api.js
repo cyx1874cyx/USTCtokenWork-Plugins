@@ -372,9 +372,8 @@ export function createReviewApi(call, projectId) {
 			return invoke("review_set_paper_selection", { reviewId, paperId, selection, selectionReason, expectedRevision });
 		},
 		linkPaper(reviewId, payload) { return invoke("review_link_paper", { reviewId, ...payload }); },
-		async listSearchTasks() {
-			const result = await invoke("search_tasks_list");
-			return asArray(result?.tasks);
+		listReviewSearchTasks(reviewId) {
+			return invoke("review_grouping", { reviewId, includeSearchTasks: true });
 		},
 
 		/* ── M05 人工材料（materials.js，绝不自动下载） ── */
