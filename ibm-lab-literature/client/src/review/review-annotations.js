@@ -142,7 +142,7 @@ export function RevisionTools({ documentId, page, review, send, notify, checkRes
 		setSubmitting(true);
 		report("");
 		try {
-			if (await send(batchRevisionPrompt(review.id, items)) === false) return report("未提交，修改意见已保留。");
+			if (await send(batchRevisionPrompt(review.id, items), items) === false) return report("未提交，修改意见已保留。");
 			update([]);
 			toggle(false);
 			notify("已一次提交 " + items.length + " 条修改意见，返修保存后将自动刷新。");

@@ -238,7 +238,7 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 			button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state !== "completed" || !!taskError, true));
 	return h("div", { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
 		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, send, formId, editing: planning && !sections.length },
-			planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
+			planning && !sections.length && h(RequirementsForm, { key: review.requirementsVersion, review, api, send, onRefresh, formId, phase, setPhase }),
 			!planning && !proposal && h(SearchSummary, { snapshot, sections })),
 		modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
 		modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),

@@ -47249,6 +47249,9 @@ function researchPlanReady(sections, packages) {
   const covered = new Set(packages.flatMap((row) => row.sectionIds ?? []));
   return sections.length > 0 && sections.every((row) => covered.has(row.id)) && packages.every((row) => row.status === "ready");
 }
+function requirementsPrompt(reviewId) {
+  return "任务 0 · 明确需求。用 lab_review_get 读取综述 " + reviewId + " 的需求表，针对缺失或要修改的信息与用户分轮对话，每轮只问相关问题，等待真实回复。核对主题、目的、读者、时间范围、纳排标准、对比维度、篇幅、语言和期刊。用户确认后仅调用 lab_review_update_requirements（带最新 expectedRevision）保存结构化需求表，提示用户在面板确认并生成大纲。不要生成大纲、检索或启动后续任务。";
+}
 function planningPrompt(reviewId) {
   return [
     `请读取已有综述 ${reviewId}（lab_review_get）。用户已在面板填写需求。本轮只生成分节大纲和调研计划，未填项采用合理默认值。`,
@@ -47263,7 +47266,7 @@ function batchRevisionPrompt(reviewId, items) {
     throw new Error("请选择同一份文档的有效修改意见");
   const instruction = {
     "分节大纲": "用 lab_review_get_outline 核对并用 lab_review_update_outline 修订。同步修订调研计划，删除失效包并重新规划，确保覆盖所有章节。不要开始检索。",
-    "申请书": "用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改。不要重新检索或启动全文写作。",
+    "申请书": "读取当前需求和模板、lab_review_list_direction_reports 中已提交的报告和相关文献条目，用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改。不要重新检索或启动全文写作。",
     "全文": "用 lab_review_read_section_body 读取对应章节，保留证据和引用锚点，用 lab_review_save_section_revision 保存修改。如果已有统稿，请用 lab_review_integrate 重新整合。"
   }[kind];
   if (!instruction) throw new Error("未知的预览文档");
@@ -47717,10 +47720,20 @@ function documentJob(document2, action = "生成") {
   return { document: document2, action, label: "Agent 正在" + action + labels[document2] };
 }
 function generationState(snapshot, job) {
-  if (job) return job;
   const { review, proposalData } = snapshot;
+  if (review.editingLabel) return { ...documentJob("writing", "统稿"), label: review.editingLabel };
+  if (job) return job;
   if (review.stage === "fulltext") {
-    if (["running", "queued"].includes(review.runStatus)) return documentJob("writing");
+    if (["running", "queued"].includes(review.runStatus)) {
+      const packages = snapshot.outline?.workPackages ?? [];
+      if (packages.some((w) => w.changes?.length)) return documentJob("writing", "返修");
+      for (const [unit, name] of [["read", "精读文献"], ["write", "分节撰写"]]) {
+        const rows = packages.filter((w) => w.unit === unit);
+        const done = rows.filter((w) => w.status === "succeeded").length;
+        if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length };
+      }
+      return documentJob("writing");
+    }
     return null;
   }
   const state4 = proposalData?.proposalState ?? review.proposalState;
@@ -47943,7 +47956,7 @@ var impact = {
   materials: "保留申请书和文献，舍弃已撰写的全文",
   writing: "保留申请书和文献，舍弃原章节与统稿并重新撰写"
 };
-function useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId }) {
+function useNodeActions({ direction, view, step, snapshot, api, notify, send, onRefresh, formId }) {
   const { review, outline, proposalData } = snapshot;
   const proposal = proposalData?.proposal;
   const [dialogState, setDialogState] = (0, import_react19.useState)(null);
@@ -47977,10 +47990,12 @@ function useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, fo
   }
   const revise = (prompt) => send(prompt, view === "preview" ? "writing" : view, "返修");
   async function restart(node, options, prompt) {
-    if (!window.confirm("确定" + impact[node] + "？\n此操作无法撤销。已上传的原始文件和精读库会保留。")) return false;
+    const impactText = options?.discuss ? "保留需求表并将后续产物移入历史，开始对话修改需求" : options?.workPackageId ? "仅重检当前方向并重新生成申请书，原全文将失效" : impact[node];
+    if (!window.confirm("确定" + impactText + "？\n此操作无法撤销。已上传的原始文件和精读库会保留。")) return false;
     return execute(async () => {
       const { revision } = await api.restart(review.id, node, dialogState?.revision ?? review.revision, options);
-      if (prompt) {
+      if (options?.discuss) await send(requirementsPrompt(review.id), "requirements");
+      else if (prompt) {
         if (await revise(prompt) === false) throw new Error("修改意见未发出，已保留待提交意见。");
       } else if (node === "requirements" || node === "outline") {
         await send(planningPrompt(review.id));
@@ -47993,7 +48008,16 @@ function useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, fo
       }
     }, !!prompt);
   }
-  const annotate = (prompt) => {
+  const annotate = (prompt, items) => {
+    if (items?.length && fulltext && items[0].target.kind === "全文" && outline.workPackages.some((w) => w.unit === "write")) {
+      const changes = items.map(({ target, quote, note }) => {
+        const source = snapshot.revisions.find((r) => r.id === target.revision);
+        const ids = new Set(source?.blocks?.filter((b) => b.text?.includes(quote)).map((b) => b.sectionId));
+        return { revision: target.revision, quote, note, sectionId: target.sectionId || ids.size === 1 && [...ids][0] };
+      });
+      if (changes.every((c) => c.sectionId))
+        return execute(() => api.restart(review.id, "reviseSections", review.revision, { changes }), true);
+    }
     if (view === "outline" && step !== "outline") return restart("reviseOutline", {}, prompt);
     if (view === "proposal" && fulltext) return restart("materials", {}, prompt);
     return revise(prompt);
@@ -48018,8 +48042,10 @@ function useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, fo
   switch (view) {
     case "requirements":
       actions = group(
+        step === view && button("对话完善需求", () => execute(() => send(requirementsPrompt(review.id), "requirements"))),
         button("导出需求文档", () => download2(view)),
-        step !== view && button("修改需求", () => open(view))
+        step !== view && button("修改需求", () => open(view)),
+        step !== view && button("对话修改需求", () => restart("requirements", { discuss: true, patch: { topic: review.requirements.topic } }))
       );
       break;
     case "outline":
@@ -48047,8 +48073,55 @@ function useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, fo
       actions = button("重新统稿", () => execute(() => api.integrate(review.id, review.revision)));
       break;
   }
-  const dialog = modal === "export" ? h(ProposalExportDialog, { review, proposal, api, notify, onClose: close }) : modal && h(RestartDialog, { node: modal, review, proposal, api, send, onRefresh, restart, close, busy });
+  if (review.history?.length && view === "requirements") actions = group(actions, button("历史产物", () => open("versions")));
+  const dialog = modal === "versions" ? h(History, { review, api, close }) : modal === "export" ? h(ProposalExportDialog, { review, proposal, api, notify, onClose: close }) : modal && h(RestartDialog, { direction, node: modal, review, proposal, api, send, onRefresh, restart, close, busy });
   return { actions, dialog, annotate };
+}
+function History({ review, api, close }) {
+  const [version3, choose] = (0, import_react19.useState)(review.history.at(-1).version);
+  const [past, show] = (0, import_react19.useState)(null);
+  const [error, fail] = (0, import_react19.useState)("");
+  (0, import_react19.useEffect)(() => {
+    let active = true;
+    show(null);
+    fail("");
+    api.invoke("review_get", { reviewId: review.id, historyVersion: version3 }).then((result) => {
+      if (active) show(result.previous);
+    }).catch((e) => {
+      if (active) fail(reviewErrorMessage(e));
+    });
+    return () => {
+      active = false;
+    };
+  }, [version3, api, review.id]);
+  return h(ReviewModal, { close, "aria-label": "历史产物" }, h(
+    "div",
+    { className: "ib-rw-dialog ib-flow-restart" },
+    h(
+      "div",
+      { className: "ib-rw-dialog-head" },
+      h("h3", null, "历史产物"),
+      h("button", { className: "ib-rw-btn", onClick: close }, "关闭")
+    ),
+    h(
+      "select",
+      { value: version3, className: "ib-rp-select", onChange: (e) => choose(Number(e.target.value)) },
+      [...review.history].reverse().map((row) => h("option", { key: row.version, value: row.version }, "v" + row.version + " · " + new Date(row.at).toLocaleString()))
+    ),
+    past ? h(
+      "div",
+      { style: { overflow: "auto", maxHeight: "55vh", whiteSpace: "pre-wrap", overflowWrap: "anywhere" } },
+      h("h4", null, past.requirements.topic),
+      [
+        ["需求表", reviewDocument("requirements", "", past.requirements)],
+        ["大纲", past.outline.map((s) => s.title).join("\n")],
+        ["检索摘要", past.reports.map((r) => r.summary).join("\n")],
+        ["申请书", past.proposals.map((p) => [p.title, p.importance, p.significance, ...(p.sections ?? []).map((s) => s.title + " " + s.contentNote)].join("\n")).join("\n")],
+        ["全文", past.text]
+      ].map(([name, value]) => value && h("details", { key: name }, h("summary", null, name), value)),
+      h("button", { className: "ib-rw-btn", onClick: () => downloadBlob2("综述-v" + version3 + ".json", new Blob([JSON.stringify(past, null, 2)], { type: "application/json" })) }, "导出历史产物")
+    ) : error || "正在读取…"
+  ));
 }
 function templateDetails(contract) {
   return [
@@ -48060,9 +48133,10 @@ function templateDetails(contract) {
     ["禁用表述", contract?.forbiddenLabels?.join("、") || "默认规则"]
   ];
 }
-function RestartDialog({ node, review, proposal, api, send, onRefresh, restart, close, busy }) {
+function RestartDialog({ direction, node, review, proposal, api, send, onRefresh, restart, close, busy }) {
   const formId = (0, import_react19.useId)();
   const [phase, setPhase] = (0, import_react19.useState)("editing");
+  const [onlyCurrent, setOnlyCurrent] = (0, import_react19.useState)(!!direction);
   const [note, setNote] = (0, import_react19.useState)("");
   const [templates, setTemplates] = (0, import_react19.useState)([]);
   const [choice, setChoice] = (0, import_react19.useState)("current");
@@ -48104,7 +48178,7 @@ function RestartDialog({ node, review, proposal, api, send, onRefresh, restart, 
   const ref = outline ? review.skeletonRef : proposal?.proposalTemplateRef;
   const details = outline ? (source?.nodes ?? []).map((n, i) => [n.title || "章节 " + (i + 1), n.organizationNote || "—"]) : templateDetails(source);
   const submit = () => {
-    if (!template) return restart(node, { note: note.trim() });
+    if (!template) return restart(node, { note: note.trim(), workPackageId: onlyCurrent && direction ? direction : void 0 });
     const reference = selected && { id: selected.id, version: String(selected.version) };
     if (outline) return restart(node, choice === "current" ? {} : { skeleton: reference });
     return restart(node, { patch: { proposalTemplate: source ?? null, proposalTemplateRef: choice === "current" ? ref ?? null : reference } });
@@ -48124,12 +48198,13 @@ function RestartDialog({ node, review, proposal, api, send, onRefresh, restart, 
         h("button", { type: "button", className: "ib-rw-btn", disabled: busy, onClick: close }, "关闭")
       ),
       node === "requirements" && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase, restart }),
+      node === "research" && direction && h("label", null, h("input", { type: "checkbox", checked: onlyCurrent, onChange: (e) => setOnlyCurrent(e.target.checked) }), " 仅重新检索当前方向"),
       node === "research" && h("textarea", {
         className: "ib-rp-textarea",
         autoFocus: true,
         value: note,
         "aria-label": "检索说明",
-        placeholder: "补充所有方向的检索要求，例如关键词、数据库、年份或排除条件",
+        placeholder: "补充检索要求，例如关键词、数据库、年份或排除条件",
         onChange: (e) => setNote(e.target.value)
       }),
       template && h(
@@ -48361,7 +48436,7 @@ function RevisionTools({ documentId, page, review, send, notify, checkRestart, c
     setSubmitting(true);
     report("");
     try {
-      if (await send(batchRevisionPrompt(review.id, items)) === false) return report("未提交，修改意见已保留。");
+      if (await send(batchRevisionPrompt(review.id, items), items) === false) return report("未提交，修改意见已保留。");
       update([]);
       toggle(false);
       notify("已一次提交 " + items.length + " 条修改意见，返修保存后将自动刷新。");
@@ -48519,7 +48594,7 @@ function searchHistory(task) {
 }
 
 // client/src/review/review-paper-stage.js
-function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
+function PaperStage({ view, snapshot, api, notify, onRefresh, actions, onDirection }) {
   const research = view === "research";
   const { review } = snapshot;
   const [data, setData] = (0, import_react21.useState)(null);
@@ -48538,8 +48613,9 @@ function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
       try {
         const [tasks, result] = await Promise.all([api.listSearchTasks(), api.invoke("review_grouping")]);
         if (disposed) return;
-        const ids = result.groups?.find((group) => group.reviewId === review.id)?.searchTaskIds ?? [];
-        setData({ tasks: tasks.filter((t) => ids.includes(t.id)), ids });
+        const group = result.groups?.find((row) => row.reviewId === review.id);
+        const ids = group?.searchTaskIds ?? [];
+        setData({ tasks: tasks.filter((t) => ids.includes(t.id)), ids, directions: group?.directions });
         setError("");
       } catch (e) {
         if (!disposed) setError(reviewErrorMessage(e));
@@ -48555,6 +48631,11 @@ function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
   }, [research, api, review.id, version3, live]);
   const groups = research && !data && !error ? [] : research ? researchDirections(snapshot, data?.tasks ?? [], data?.ids ?? []) : materialGroups(snapshot);
   const active = groups.find((group) => group.id === choice) ?? groups.find((group) => group.rows.length) ?? groups[0];
+  const directionId = active?.task ? data?.directions?.[active.task.id] : active?.id.startsWith("work:") ? active.id.slice(5) : null;
+  (0, import_react21.useEffect)(() => {
+    onDirection(directionId || null);
+    return () => onDirection(null);
+  }, [directionId, onDirection]);
   const directions = h(
     "div",
     { className: "ib-flow-group ib-stage-directions" },
@@ -48802,7 +48883,8 @@ function ReviewLayout({
   const go = (id) => choose({ step, id, job: job?.label });
   const waiting = showsGeneration(job, view) ? job.label : snapshot.loadingBodies && !preview && snapshot.review.stage === "fulltext" ? "正在加载最新全文" : "";
   const list = view === "research" || view === "materials";
-  const node = useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId });
+  const [direction, setDirection] = (0, import_react22.useState)(null);
+  const node = useNodeActions({ direction, view, step, snapshot, api, notify, send, onRefresh, formId });
   const tools = !waiting && h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
   const showDocument = view === "outline" || view === "proposal" && snapshot.proposalData?.proposal;
   const canRevise = showDocument || snapshot.review.stage === "fulltext" && !preview;
@@ -48832,7 +48914,7 @@ function ReviewLayout({
         )
       )))
     ),
-    list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
+    list && h(PaperStage, { onDirection: setDirection, key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
     waiting && h(
       "main",
       { className: "ib-flow-page ib-flow-wait", "aria-label": waiting, "aria-busy": true },
@@ -49837,12 +49919,12 @@ function ReviewWorkbench({
   const [busyPaper, setBusyPaper] = (0, import_react25.useState)("");
   const [retryBusy, setRetryBusy] = (0, import_react25.useState)("");
   const [showChapters, setShowChapters] = (0, import_react25.useState)(false);
-  const chapters = snapshot.outline.sections;
+  const chapters = review.fulltextTransition && snapshot.outline.workPackages.some((w) => w.unit === "write") ? sections : snapshot.outline.sections;
   const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
   const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
   const chapterProgress = buildChapterProgress({
     chapters,
-    workPackages: snapshot.outline.workPackages,
+    workPackages: snapshot.outline.workPackages.filter((w) => w.unit !== "read"),
     revisions: submitted,
     bodies,
     papers: snapshot.papers,
@@ -49853,6 +49935,7 @@ function ReviewWorkbench({
   const step = reviewStep({ review, written: chapterProgress.summary.submittedCount, chapters: chapters.length, integrated });
   const status = step === "preview" ? "已完成" : review.runStatus === "running" ? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
   const useIntegrated = !!integrated && !showChapters;
+  const audit = snapshot.revisions.find((row) => row.id === integration.revisionId)?.audit;
   const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
   const close = () => setModal(null);
   const openOriginal = (0, import_react25.useCallback)(async (paper) => {
@@ -49894,11 +49977,13 @@ function ReviewWorkbench({
   const actions = h(
     "div",
     { className: "ib-flow-tools" },
+    review.editingError && h("div", { role: "alert", className: "ib-rw-error" }, "统稿未完成 · " + review.editingError),
     taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
     h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
     !!integrated && button(showChapters ? "查看统稿" : "分章原稿", () => setShowChapters(!showChapters)),
     button("撰写进度", () => setModal("progress")),
     button("修订记录", () => setModal("history")),
+    audit?.length > 0 && button("审校报告", () => setModal("audit")),
     h(
       "div",
       { className: "ib-flow-group" },
@@ -49948,10 +50033,27 @@ function ReviewWorkbench({
       )
     ),
     modal === "reports" && h(ReviewDialog, { title: "调研报告", close }, h(SearchSummary, { snapshot, sections })),
+    modal === "audit" && h(
+      ReviewDialog,
+      { title: "审校报告", close },
+      audit.map((report, i) => h(
+        "details",
+        { key: i },
+        h("summary", null, report.chapter),
+        report.checks.map((check) => h(
+          "div",
+          { key: check.focus },
+          h("strong", null, check.focus),
+          h("p", null, check.issues.length ? check.issues.map(String).join("；") : "未发现问题")
+        )),
+        [...report.changes ?? [], ...report.corrections ?? []].map((edit, j) => h("p", { key: j }, edit.applied ? "已应用 · " : "待核对 · ", String(edit.reason ?? ""), " ", String(edit.before ?? ""), " → ", String(edit.after ?? "")))
+      ))
+    ),
     modal === "progress" && h(
       ReviewDialog,
       { title: "撰写进度", close },
       h(ChapterProgressPanel, { summary: chapterProgress.summary }),
+      snapshot.outline.workPackages.filter((w) => w.unit === "read" && w.status === "failed").map((w) => h("p", { key: w.id }, w.title, " · ", w.error?.message, button("重试精读", () => retryChapter({ ...w, workPackage: w }), !!retryBusy))),
       chapterProgress.rows.map((row) => h(
         "p",
         { key: row.id },
@@ -50382,7 +50484,7 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     h(
       ReviewLayout,
       { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, send, formId, editing: planning && !sections.length },
-      planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
+      planning && !sections.length && h(RequirementsForm, { key: review.requirementsVersion, review, api, send, onRefresh, formId, phase, setPhase }),
       !planning && !proposal && h(SearchSummary, { snapshot, sections })
     ),
     modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
@@ -50530,7 +50632,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
   const openConversation = async (reviewId, prompt = "") => {
     if (!onStartReviewChat) throw new Error("科研助手入口暂不可用，请重新打开课题");
     onShowChat?.();
-    return onStartReviewChat(reviewId, prompt, Boolean(prompt));
+    return onStartReviewChat(reviewId, prompt ? "【综述任务 " + reviewId + "】仅执行本次交付，按需读取产物，接近 450K 前保存进度并停止。\n" + prompt : "", Boolean(prompt));
   };
   const createTask = async () => {
     if (createBusy) return;
@@ -50544,6 +50646,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
       announceCount();
       onChanged?.();
       await reloadList();
+      await openConversation(result.reviewId, requirementsPrompt(result.reviewId));
     } catch (error) {
       notify(reviewErrorMessage(error));
     } finally {
@@ -50580,7 +50683,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
   const sections = (0, import_react28.useMemo)(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
   const refresh = () => refreshRef.current?.();
   const { job, track } = useReviewGeneration(projectId, activeId, sessionList, refreshRef, notify);
-  const send = (prompt, document2 = "outline", action = "生成") => track(document2, action, () => openConversation(activeId, prompt), true);
+  const send = (prompt, document2 = "outline", action = "生成") => document2 === "requirements" ? openConversation(activeId, prompt) : track(document2, action, () => openConversation(activeId, prompt), true);
   const workbenchApi = (0, import_react28.useMemo)(() => ({
     ...api,
     synthesizeProposal: (...args) => track("proposal", "生成", () => api.synthesizeProposal(...args)),

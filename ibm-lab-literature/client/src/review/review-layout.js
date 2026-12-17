@@ -27,7 +27,8 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 	const waiting = showsGeneration(job, view) ? job.label :
 		snapshot.loadingBodies && !preview && snapshot.review.stage === "fulltext" ? "正在加载最新全文" : "";
 	const list = view === "research" || view === "materials";
-	const node = useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId });
+	const [direction, setDirection] = useState(null);
+	const node = useNodeActions({ direction, view, step, snapshot, api, notify, send, onRefresh, formId });
 	const tools = !waiting && h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
 	const showDocument = view === "outline" || (view === "proposal" && snapshot.proposalData?.proposal);
 	const canRevise = showDocument || (snapshot.review.stage === "fulltext" && !preview);
@@ -43,7 +44,7 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 						h("span", { className: "ib-flow-dot", "aria-hidden": true }, phase === "done" ? "✓" : index + 1),
 						h("span", { className: "ib-flow-label" }, label),
 						phase === "current" && status && h("span", { className: "ib-flow-status", role: "status" }, status)))))),
-		list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
+		list && h(PaperStage, { onDirection: setDirection, key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
 		waiting && h("main", { className: "ib-flow-page ib-flow-wait", "aria-label": waiting, "aria-busy": true },
 			h("div", { role: "status" }, h("span", { "aria-hidden": true }), h("strong", null, waiting),
 				h("p", null, "完成后将自动显示最新文档"))),

@@ -4,7 +4,7 @@ import { SearchPaperContent, downloadSearchRis } from "../search-tasks-panel.js"
 import { MATERIAL_STATUS_LABELS, reviewErrorMessage } from "./review-api.js";
 import { materialGroups, researchDirections, searchHistory } from "./review-paper-groups.js";
 
-export function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
+export function PaperStage({ view, snapshot, api, notify, onRefresh, actions, onDirection }) {
 	const research = view === "research";
 	const { review } = snapshot;
 	const [data, setData] = useState(null);
@@ -20,8 +20,9 @@ export function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) 
 			try {
 				const [tasks, result] = await Promise.all([api.listSearchTasks(), api.invoke("review_grouping")]);
 				if (disposed) return;
-				const ids = result.groups?.find(group => group.reviewId === review.id)?.searchTaskIds ?? [];
-				setData({ tasks: tasks.filter(t => ids.includes(t.id)), ids });
+				const group = result.groups?.find(row => row.reviewId === review.id);
+				const ids = group?.searchTaskIds ?? [];
+				setData({ tasks: tasks.filter(t => ids.includes(t.id)), ids, directions: group?.directions });
 				setError("");
 			} catch (e) {
 				if (!disposed) setError(reviewErrorMessage(e));
@@ -34,6 +35,8 @@ export function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) 
 	}, [research, api, review.id, version, live]);
 	const groups = research && !data && !error ? [] : research ? researchDirections(snapshot, data?.tasks ?? [], data?.ids ?? []) : materialGroups(snapshot);
 	const active = groups.find(group => group.id === choice) ?? groups.find(group => group.rows.length) ?? groups[0];
+	const directionId = active?.task ? data?.directions?.[active.task.id] : active?.id.startsWith("work:") ? active.id.slice(5) : null;
+	useEffect(() => { onDirection(directionId || null); return () => onDirection(null); }, [directionId, onDirection]);
 	const directions = h("div", { className: "ib-flow-group ib-stage-directions" },
 		h("strong", null, research ? "检索方向" : "文献范围"),
 		groups.length > 0 && h("select", { "aria-label": research ? "检索方向" : "文献范围",

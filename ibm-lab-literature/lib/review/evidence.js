@@ -185,7 +185,9 @@ export const reviewEvidenceMethods = {
 		}
 		const wp = wpId ? raw.workPackages?.[wpId] : null;
 		const sectionIds = wp?.sectionIds ?? workPackage?.sectionIds ?? [];
-		const papers = associatedPapers(raw, reviewId, sectionIds, wpId);
+		const single = wp?.unit === "read";
+		const papers = single ? [raw.papers[wp.paperId]].filter(Boolean) : associatedPapers(raw, reviewId, sectionIds, wpId);
+		if (single && !papers.length) throw new ReviewError("NOT_FOUND", "精读论文不存在");
 		const empty = { reviewId, workPackageId: wpId, prepared: 0, evidenceIds: [], added: 0, reused: 0, staleEvidenceIds: [] };
 		if (papers.length === 0) return empty;
 		const reading = this.reviewAdapters().reading;
@@ -222,7 +224,27 @@ export const reviewEvidenceMethods = {
 			}
 			// 章节定向提取：只对该论文明确关联的章节按问题提取（事务外，失败抛 ReviewError 交 M03）。
 			const rows = [];
-			if (extractLevel) {
+			if (single) {
+				if (!hasFulltextMd || level === "abstract") throw new ReviewError("MATERIAL_MISSING", "精读需要已解析的论文全文");
+				const existing = Object.values(raw.evidence).filter(e => e.reviewId === reviewId && e.paperId === paper.id
+					&& !e.deprecated && !e.needsReview && e.sourceLevel !== "abstract" && e.sourceVersion === sourceVersion);
+				if (sourceVersion && existing.length && reused && paper.reading?.cardVersion === review.outlineVersion) {
+					return { ...empty, evidenceIds: existing.map(e => e.id), reused: 1 };
+				}
+				const questions = sectionIds.flatMap(id => {
+					const section = raw.sections[id];
+					return [{ text: [section.title, section.goal].filter(Boolean).join(" · ") }, ...(section.questions ?? [])];
+				});
+				questions.unshift({ text: "研究目的、样本、方法、定量结果、结论和局限。只记录可核对的原文证据。" });
+				const extracted = await reading.extractEvidence(projectId, { paper, paperId: paper.id,
+					sectionId: null, questions, sourceLevel: extractLevel, material });
+				for (const item of extracted ?? []) {
+					const fields = buildEvidenceFields({ ...item, sectionId: null }, { paper, material, sourceVersion, readingResultId });
+					if (fields?.sourceLevel !== "abstract" && fields?.sourceExcerpt.trim()) rows.push(fields);
+				}
+				if (!rows.length) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "未提取到带原文摘录的全文证据");
+				if (readingState) readingState.cardVersion = review.outlineVersion;
+			} else if (extractLevel) {
 				for (const sectionId of sectionIds) {
 					const section = raw.sections?.[sectionId];
 					if (!section || section.reviewId !== reviewId || section.deleted) continue;
@@ -248,6 +270,9 @@ export const reviewEvidenceMethods = {
 		if (!hasWork) return { ...empty, reused: plans.filter(plan => plan.reused).length };
 		return this.reviewStore().mutate(projectId, disk => {
 			const rev = this.requireReview(disk, reviewId);
+			if (single && (rev.requirementsVersion !== review.requirementsVersion || rev.restartVersion !== review.restartVersion || rev.outlineVersion !== review.outlineVersion ||
+				disk.workPackages[wpId]?.status !== "running" || disk.papers[wp.paperId]?.material?.materialHash !== raw.papers[wp.paperId]?.material?.materialHash))
+				throw new ReviewError("STALE_INPUT", "文献或大纲已变更，请重新精读");
 			const evidenceIds = [];
 			const staleEvidenceIds = [];
 			const affectedSectionIds = new Set();
@@ -261,7 +286,7 @@ export const reviewEvidenceMethods = {
 					const prior = paper.reading;
 					const next = plan.readingState;
 					const readingChanged = !prior || prior.readingResultId !== next.readingResultId || prior.bundleId !== next.bundleId
-						|| prior.materialHash !== next.materialHash || prior.requirementsVersion !== next.requirementsVersion || prior.stale !== next.stale;
+						|| prior.materialHash !== next.materialHash || prior.requirementsVersion !== next.requirementsVersion || prior.stale !== next.stale || prior.cardVersion !== next.cardVersion;
 					if (readingChanged) { paper.reading = { ...next }; bumpRevision(paper); changed = true; }
 					if (plan.reused) reusedCount += 1;
 				}
@@ -309,7 +334,10 @@ export const reviewEvidenceMethods = {
 		requireId(reviewId, "综述任务编号 reviewId");
 		const raw = await this.reviewStore().snapshot(projectId);
 		const review = this.requireReview(raw, reviewId);
-		const papers = associatedPapers(raw, reviewId, sectionIds ?? [], workPackageId ?? null);
+		const wp = raw.workPackages?.[workPackageId];
+		const isolatedSearch = wp && review.config?.panelPlanning && reviewStage(review) === "proposal";
+		const papers = wp?.unit === "write" ? wp.paperIds.map(id => raw.papers[id]).filter(Boolean)
+			: associatedPapers(raw, reviewId, isolatedSearch ? [] : sectionIds ?? [], workPackageId ?? null);
 		const requirementsVersion = review.requirementsVersion ?? 1;
 		const rows = [];
 		for (const paper of papers) {
@@ -323,10 +351,10 @@ export const reviewEvidenceMethods = {
 			// 材料文本摘录（只读、best-effort、限长）：无全文 Markdown 时回退摘要，绝不伪造全文。
 			let excerpt = null;
 			const mdPath = material?.mdPath ?? null;
-			if (mdPath) {
+			if (mdPath && !isolatedSearch && wp?.unit !== "write") {
 				try { excerpt = (await readFile(mdPath, "utf8")).slice(0, READING_EXCERPT_LIMIT); } catch { excerpt = null; }
 			}
-			if (!excerpt && paper.abstract) excerpt = String(paper.abstract).slice(0, READING_EXCERPT_LIMIT);
+			if (!excerpt && wp?.unit !== "write" && paper.abstract) excerpt = String(paper.abstract).slice(0, READING_EXCERPT_LIMIT);
 			rows.push({
 				paperId: paper.id,
 				title: paper.title ?? "",

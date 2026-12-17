@@ -32,10 +32,51 @@ function researchPlan(review, sections, directions, note) {
 	return packages;
 }
 
+export function queueRevisions(raw, review, changes) {
+	requireInput(Array.isArray(changes) && changes.length, "缺少返修意见");
+	const writers = Object.values(raw.workPackages).filter(w => w.reviewId === review.id && !w.deleted && w.unit === "write");
+	const revisions = Object.values(raw.revisions).filter(r => r.reviewId === review.id)
+		.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
+	const tasks = new Map();
+	for (const { sectionId, revision, quote, note } of changes) {
+		const writer = writers.find(w => w.sectionIds.includes(sectionId));
+		const source = revisions.find(r => r.id === revision);
+		const current = revisions.find(r => r.sectionId === sectionId);
+		requireInput(writer && current && source && source === revisions.find(r => r.sectionId === source.sectionId)
+			&& (source === current || (source.sectionId === null && source.inputVersions?.sectionRevisionIds?.includes(current.id)))
+			&& typeof quote === "string" && quote.trim() && typeof note === "string" && note.trim(), "返修位置或版本已变化，请重新核对");
+		if (!tasks.has(writer)) tasks.set(writer, []);
+		tasks.get(writer).push({ sectionId, previous: current.id, quote, note });
+	}
+	for (const [wp, items] of tasks) {
+		wp.changes = items;
+		wp.retryHint = "返修任务。仅修订以下标题，先用 lab_review_read_section_body 读取对应原文。按节合并意见，保留未涉及的内容和引用，分别保存新版。" + JSON.stringify(items);
+		wp.inputVersion++;
+		wp.status = "ready";
+		wp.error = null;
+		bumpRevision(wp);
+	}
+	review.runStatus = "running";
+	review.phase = "writing";
+	bumpRevision(review);
+	return { reviewId: review.id, revision: review.revision, tasks: tasks.size };
+}
+
 export const reviewRestartMethods = {
-	async reviewRestart({ projectId, reviewId, node, expectedRevision, panelConfirmed, patch, note, skeleton, checkOnly } = {}) {
+	async reviewRestart({ projectId, reviewId, node, expectedRevision, panelConfirmed, patch, note, skeleton, workPackageId, changes, checkOnly } = {}) {
 		if (checkOnly === true) return { available: true };
 		requireInput(projectId && reviewId && panelConfirmed === true && Number.isInteger(expectedRevision), "请在面板确认重启范围");
+		if (node === "reviseSections") {
+			const result = await this.reviewStore().mutate(projectId, raw => {
+				const review = this.requireReview(raw, reviewId);
+				expectRevision(review, expectedRevision, "综述任务");
+				requireInput(reviewStage(review) === "fulltext" && review.runStatus === "completed"
+					&& !this._reviewEditing?.has(JSON.stringify([projectId, reviewId])), "请等待本轮写作完成");
+				return queueRevisions(raw, review, changes);
+			});
+			await this.reviewSchedule(projectId, reviewId);
+			return result;
+		}
 		requireInput(["requirements", "outline", "reviseOutline", "research", "proposal", "materials", "writing"].includes(node), "未知综述节点");
 		const change = patch ?? {};
 		requireInput(change && typeof change === "object" && !Array.isArray(change), "无效的需求变更");
@@ -47,6 +88,7 @@ export const reviewRestartMethods = {
 		const result = await this.reviewStore().mutate(projectId, raw => {
 			const old = this.requireReview(raw, reviewId);
 			expectRevision(old, expectedRevision, "综述任务");
+			requireInput(!this._reviewEditing?.has(JSON.stringify([projectId, reviewId])), "正在统稿或审校，请在完成后重试");
 			requireInput(!this._reviewProposalPipelines?.has(projectId + ":" + reviewId), "申请书正在汇总，请在完成后重试");
 			const rows = name => Object.values(raw[name]).filter(row => row.reviewId === reviewId);
 			const discard = (name, keep = () => false) => {
@@ -58,7 +100,13 @@ export const reviewRestartMethods = {
 			const directionIds = new Set(directions.map(w => w.id));
 			const sections = rows("sections").filter(s => !s.deleted);
 			const keepOutline = !["requirements", "outline"].includes(node);
-			const keepResearch = ["proposal", "materials", "writing"].includes(node);
+			const target = node === "research" && workPackageId ? directions.find(w => w.id === workPackageId) : null;
+			if (workPackageId) {
+				requireInput(target && !directions.some(w => w.status === "running"), "方向不存在或仍在检索，请稍后刷新");
+				requireInput(directions.every(w => w === target || w.status === "succeeded" || rows("directionReports")
+					.some(r => r.status === "submitted" && r.workPackageId === w.id)), "其他方向尚未完成，请先完成调研或选择全部方向");
+			}
+			const keepResearch = !!target || ["proposal", "materials", "writing"].includes(node);
 			const keepProposal = ["materials", "writing"].includes(node);
 			if (keepOutline) requireInput(sections.length, "请先生成分节大纲");
 			if (node === "proposal") {
@@ -90,6 +138,11 @@ export const reviewRestartMethods = {
 					changedFields: Object.keys(change), planImpact: !keepResearch, changedAt: new Date().toISOString(), note: "从面板重新生成" });
 				review.requirementsVersion++;
 			}
+			raw.reviewHistory ??= {};
+			const history = raw.reviewHistory[reviewId] ??= [];
+			history.push(structuredClone({ node, at: new Date().toISOString(), version: old.revision,
+				requirements: old.requirements, outline: sections, packages: directions, reports: rows("directionReports"),
+				proposals: rows("proposals"), revisions: rows("revisions"), evidence: rows("evidence"), search: rows("searchLinks") }));
 			const cancel = rows("workerRuns").filter(r => r.status === "running").map(r => r.id);
 			for (const name of ["revisions", "evidence", "gaps", "workerRuns", "steps"]) discard(name);
 			discard("exports", row => keepProposal && row.kind === "proposal");
@@ -111,6 +164,24 @@ export const reviewRestartMethods = {
 				for (const link of [...rows("paperLinks"), ...rows("sectionPaperLinks")]) {
 					link.workPackageIds = (link.workPackageIds ?? []).filter(id => directionIds.has(id));
 					link.searchLinkIds = (link.searchLinkIds ?? []).filter(id => raw.searchLinks[id]);
+				}
+				if (target) {
+					const previous = rows("directionReports").filter(r => r.workPackageId === target.id);
+					const candidates = new Set(previous.flatMap(r => r.paperIds ?? []));
+					discard("directionReports", r => r.workPackageId !== target.id);
+					const retained = new Set(rows("directionReports").flatMap(r => r.paperIds ?? []));
+					for (const link of rows("paperLinks")) {
+						const owners = link.workPackageIds ?? [];
+						if ((owners.includes(target.id) || candidates.has(link.paperId)) &&
+							!retained.has(link.paperId) && !owners.some(id => id !== target.id)) link.selection = "pending";
+					}
+					for (const w of directions) if (w !== target) w.status = "succeeded";
+					target.originalObjective ??= target.objective;
+					target.objective = [target.originalObjective, note && "本轮检索要求：" + String(note).trim()].filter(Boolean).join("\n");
+					target.inputVersion = (target.inputVersion ?? 1) + 1;
+					target.status = "ready";
+					target.error = target.checkpointRef = target.retryHint = null;
+					review.repeatDirection = target.id;
 				}
 				review.runStatus = keepProposal ? "completed" : "draft";
 				review.proposalState = keepProposal ? "completed" : "researching";

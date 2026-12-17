@@ -25,14 +25,14 @@ export function createEntryOperationQueue(){
  };
 }
 
-export async function resolveEntryConversation(ctx,call,{projectId,workspaceId,entry}){
+export async function resolveEntryConversation(ctx,call,{projectId,workspaceId,entry,freshReview=false}){
  let state;
  if(entry.kind==='reading')state=await call('tasks_reading_conversation',{request:{projectId,reportId:entry.reportId,bundleId:entry.bundleId}});
  else if(entry.kind==='review'){
   const result=await call('review_get',{request:{projectId,reviewId:entry.reviewId}});
   const row=result?.review??result?.task??result;
   if(!row||row.projectId!==projectId)throw Error('综述任务不存在或不属于当前课题');
-  state={sessionId:row.sessionId||null};
+  state={sessionId:freshReview?null:row.sessionId||null};
  }
  else if(entry.kind==='plot'){
   const result=await call('plot_records_list',{request:{projectId}}),row=result.records?.find(row=>row.id===entry.recordId&&row.projectId===projectId&&row.workflow);

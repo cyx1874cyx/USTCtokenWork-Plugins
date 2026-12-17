@@ -5,6 +5,7 @@ import { reviewCss } from './review.css.js';
 import { reviewWorkbenchCss } from './review-workbench.css.js';
 import { ReviewWorkbench } from './review-workbench.js';
 import { draftKey, saveDrafts } from "./review-drafts.js";
+import { requirementsPrompt } from "./review-flow.js";
 import { generationState } from './review-generation.js';
 import { useReviewGeneration } from './use-review-generation.js';
 import { RevisionProvider } from './review-annotations.js';
@@ -115,7 +116,7 @@ export function ReviewPanel({ projectId, call, sessionList, notify, onStartRevie
 	const openConversation = async (reviewId, prompt = '') => {
 		if (!onStartReviewChat) throw new Error('科研助手入口暂不可用，请重新打开课题');
 		onShowChat?.();
-		return onStartReviewChat(reviewId, prompt, Boolean(prompt));
+		return onStartReviewChat(reviewId, prompt ? "【综述任务 " + reviewId + "】仅执行本次交付，按需读取产物，接近 450K 前保存进度并停止。\n" + prompt : "", Boolean(prompt));
 	};
 	const createTask = async () => {
 		if (createBusy) return;
@@ -128,6 +129,7 @@ export function ReviewPanel({ projectId, call, sessionList, notify, onStartRevie
 			entryRestored.current = result.reviewId;
 			announceCount(); onChanged?.();
 			await reloadList();
+			await openConversation(result.reviewId, requirementsPrompt(result.reviewId));
 		} catch (error) { notify(reviewErrorMessage(error)); }
 		finally { setCreateBusy(false); }
 	};
@@ -152,7 +154,7 @@ export function ReviewPanel({ projectId, call, sessionList, notify, onStartRevie
 	const refresh = () => refreshRef.current?.();
 	const { job, track } = useReviewGeneration(projectId, activeId, sessionList, refreshRef, notify);
 	const send = (prompt, document = "outline", action = "生成") =>
-		track(document, action, () => openConversation(activeId, prompt), true);
+		document === "requirements" ? openConversation(activeId, prompt) : track(document, action, () => openConversation(activeId, prompt), true);
 	const workbenchApi = useMemo(() => ({
 		...api,
 		synthesizeProposal: (...args) => track("proposal", "生成", () => api.synthesizeProposal(...args)),

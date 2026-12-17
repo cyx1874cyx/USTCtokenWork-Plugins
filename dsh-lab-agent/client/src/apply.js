@@ -197,7 +197,7 @@ export function applyUi(ctx) {
 		const currentId = currentDesktopSessionId(ctx.sessions);
 		const currentWorkspace = (wsSnapshot.items ?? []).find(item => item.workspaceId === workspaceId);
 		const fresh = Boolean(opts.freshSession || opts.prompt || opts.autoSubmit);
-		const entryConversation=entry?await resolveEntryConversation(ctx,call,{projectId:project.id,workspaceId,entry}):null;
+		const entryConversation=entry?await resolveEntryConversation(ctx,call,{projectId:project.id,workspaceId,entry,freshReview:entry.kind==="review" && !!opts.autoSubmit}):null;
 		const canReuse = entryConversation?!entryConversation.created:!fresh && opts.reuseCurrent && currentId && ((currentWorkspace?.sessionIds ?? []).includes(currentId) || (bound?.sessionIds ?? []).includes(currentId));
 		sessionId = entryConversation?.sessionId??await projectSessionId(ctx,{workspaceId,reuseSessionId:canReuse?currentId:undefined,fresh});
 		openedNew = entryConversation?entryConversation.created:!canReuse;

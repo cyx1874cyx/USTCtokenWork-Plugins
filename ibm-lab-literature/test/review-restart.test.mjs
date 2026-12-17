@@ -167,3 +167,17 @@ test("migrate session annotations and restore after a restart, isolated by revie
 	saveDrafts(key, { outline: [] });
 	assert.deepEqual(loadDrafts(key), {});
 });
+
+test("repeating a direction retains its search history and other directions", async () => {
+	const { raw, service, restart } = fixture();
+	raw.directionReports.other = { id: "other", reviewId: "r", workPackageId: "b", status: "submitted" };
+	const { revision } = await restart("research", { workPackageId: "a", note: "近五年" });
+	assert.equal(raw.workPackages.a.status, "ready");
+	assert.equal(raw.workPackages.b.status, "succeeded");
+	assert.match(raw.workPackages.a.objective, /近五年/);
+	assert.equal(raw.searchLinks.search.searchTaskId, "original");
+	assert.deepEqual(Object.keys(raw.directionReports), ["other"]);
+	assert.equal(raw.reviewHistory.r[0].reports.length, 2);
+	await service.reviewStart({ projectId: "p", reviewId: "r", expectedRevision: revision });
+	assert.equal(raw.reviews.r.runStatus, "running");
+});

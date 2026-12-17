@@ -29,6 +29,7 @@ import { provenanceMethods } from "./tasks/provenance.js";
 import { stagingMethods } from "./tasks/staging.js";
 import { entryAdminMethods } from "./tasks/entry-admin.js";
 import { reviewMethods } from "./tasks/reviews.js";
+import { guardReviewTasks } from "./review/task-budget.js";
 import { reviewMethods as literatureReviewMethods } from "./review/index.js";
 import { organizationMethods } from './tasks/organization.js';
 import {readerMethods} from './tasks/reader.js';
@@ -88,6 +89,7 @@ export class LabLiteratureTasksService extends Service {
 	async [Service.init]() {
 		this.tables = this.ctx.ibmCore.repositories.scope("literature");
 		this.executor = this.ctx.ibmRuntime.createExecutor(this.config);
+		guardReviewTasks(this.ctx);
 		await this.migrateLegacyReviewGates();
 		for(const id of this.ctx.ibmCore.table('projects').keys())await this.reconcileDuplicateReadingEntries(id);
 		await this.reconcileReadingEntries();

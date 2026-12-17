@@ -188,10 +188,14 @@ test("reviewStartFulltext persists config, maps papers, retires proposal package
 	assert.equal(review.fulltextConfig.targetWordCount, 5000);
 	assert.equal(review.fulltextTransition.stats.reportCount, 1);
 	assert.equal(review.fulltextTransition.stats.paperCount, 2);
-	assert.equal(review.fulltextTransition.stats.workPackageCount, 1);
+	assert.equal(review.fulltextTransition.stats.workPackageCount, 3);
 	assert.equal(raw.workPackages[proposalWp.id].deleted, true);
 	const created = Object.values(raw.workPackages).filter((wp) => wp.reviewId === review.id && !wp.deleted);
-	assert.equal(created.length, 1);
+	assert.equal(created.length, 3);
+	const readers = created.filter(w => w.unit === "read");
+	assert.deepEqual(new Set(readers.map(w => w.paperId)), new Set([paperA.id, paperB.id]));
+	assert.equal(created[0].unit, "write");
+	assert.deepEqual(created[0].dependencies, readers.map(w => w.id));
 	assert.deepEqual(created[0].sectionIds, [root.id, child.id]);
 	assert.equal(created[0].status, "ready");
 	const links = Object.values(raw.sectionPaperLinks).filter((link) => link.reviewId === review.id);

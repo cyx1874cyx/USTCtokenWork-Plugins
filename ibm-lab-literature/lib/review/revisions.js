@@ -277,6 +277,10 @@ export const reviewRevisionMethods = {
 	},
 
 	/** 读取章节当前正文 md（git 工作区文件，唯一正文来源）。 */
+	async readHistoricalDocument(projectId, hash) {
+		return readIntegratedCommit(await this.reviewArticleDir(projectId), hash);
+	},
+
 	async reviewReadSectionBody({ projectId, reviewId, sectionId } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
@@ -356,7 +360,7 @@ export const reviewRevisionMethods = {
 				throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在或已删除`);
 			}
 			const wp = Object.values(disk.workPackages ?? {})
-				.filter(row => row.reviewId === reviewId && !row.deleted && (row.sectionIds ?? []).includes(sectionId))
+				.filter(row => row.reviewId === reviewId && !row.deleted && row.unit !== "read" && (row.sectionIds ?? []).includes(sectionId))
 				.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id))[0];
 			if (!wp) {
 				throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 未关联活跃写作工作包，无法退回重写`);

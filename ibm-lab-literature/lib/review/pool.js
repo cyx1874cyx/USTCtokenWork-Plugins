@@ -433,6 +433,7 @@ export const reviewPoolMethods = {
 		// 其次同 (工作包, 缺口, 归一目的)；自由文本目的只进轮次 purposeText，不再各自建任务。
 		const normalizedPurpose = normalizeSearchPurpose(purpose, gapId);
 		const linkMatches = link => link.reviewId === reviewId
+			&& (!preview.reviews[reviewId]?.config?.panelPlanning || !workPackageId || link.workPackageId === workPackageId)
 			&& (link.gapId ?? null) === (gapId ?? null)
 			&& (link.purpose ?? "") === normalizedPurpose
 			&& link.searchTaskId;

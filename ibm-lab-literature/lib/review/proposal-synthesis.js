@@ -168,10 +168,11 @@ export function buildSynthesisBrief({ review, sections, reports, papers, validPa
 	for (const limit of [400, 200, 0]) {
 		brief.papers = paperRows(limit);
 		const text = JSON.stringify(brief, null, 1);
-		if (text.length <= 60000) return text;
+		if (Buffer.byteLength(text) <= 325000) return text;
 	}
-	const text = JSON.stringify(brief, null, 1);
-	return `${text.slice(0, 60000)}\n…（简报过长已截断）`;
+	brief.papers = brief.papers.map(({ id, title, year }) => ({ id, title, year }));
+	brief.reports = brief.reports.map(({ workPackageId, summary, paperIds }) => ({ workPackageId, summary, paperIds }));
+	return JSON.stringify(brief);
 }
 
 /**
@@ -376,7 +377,7 @@ export const reviewProposalSynthesisMethods = {
 				bumpRevision(diskReview);
 				this.emitReviewEvent(disk, reviewId, "proposal.state_changed", { entityId: reviewId, revision: diskReview.revision, payload: { proposalState: "reports_ready", error: code } });
 			});
-			this._reviewNotifyMain(review.sessionId ?? null, `综述申请书综合失败（${code}），已保留待汇总状态，可重试：${message}`);
+			if (!review.config?.panelPlanning) this._reviewNotifyMain(review.sessionId ?? null, `综述申请书综合失败（${code}），已保留待汇总状态，可重试：${message}`);
 			return { reviewId, status: "synthesis_failed", error: { code, message } };
 		}
 
@@ -398,7 +399,7 @@ export const reviewProposalSynthesisMethods = {
 				return await this._reviewApproveSupplements(projectId, reviewId, { auto: true });
 			} catch (error) {
 				this.ctx?.logger?.warn?.(`综述补检自动派发失败 ${reviewId}: ${error?.message ?? error}`);
-				this._reviewNotifyMain(review.sessionId ?? null, `自动补检派发失败（${error?.message ?? error}），已保留补检建议；可用 lab_review_resume（withSupplements=true）重试或 withSupplements=false 带缺口定稿。`);
+				if (!review.config?.panelPlanning) this._reviewNotifyMain(review.sessionId ?? null, `自动补检派发失败（${error?.message ?? error}），已保留补检建议；可用 lab_review_resume（withSupplements=true）重试或 withSupplements=false 带缺口定稿。`);
 				return pending;
 			}
 		}
@@ -407,7 +408,7 @@ export const reviewProposalSynthesisMethods = {
 			: [];
 
 		// 大纲调整 best-effort：失败仅告警，不阻断申请书落盘（保留各方向报告与文献关联）。
-		if (normalized.outlineAdjustments.length > 0 && typeof this.reviewUpdateOutline === "function") {
+		if (!review.config?.panelPlanning && normalized.outlineAdjustments.length > 0 && typeof this.reviewUpdateOutline === "function") {
 			try {
 				await this.reviewUpdateOutline({ projectId, reviewId, operations: normalized.outlineAdjustments });
 			} catch (error) {
@@ -501,7 +502,7 @@ export const reviewProposalSynthesisMethods = {
 			this.emitReviewEvent(disk, reviewId, "proposal.state_changed", { entityId: reviewId, revision: diskReview.revision, payload: { proposalState: "supplement_pending", supplementCount: requests.length, budget } });
 		});
 		if (!auto) {
-			this._reviewNotifyMain(review.sessionId ?? null, `综述申请书综合完成，提出 ${requests.length} 项定向补检建议（自动派发未完成）。请审阅建议清单后决定：批准补检用 lab_review_resume（withSupplements=true），跳过补检直接定稿用 lab_review_resume（withSupplements=false）；也可先用 lab_review_save_proposal 裁剪建议。补检预算：轮次 ${budget.roundsUsed}/${budget.maxRounds}、墙钟 ${Math.round(budget.wallClockElapsedMs / 60000)}/${Math.round(budget.wallClockLimitMs / 60000)} 分钟。`);
+			if (!review.config?.panelPlanning) this._reviewNotifyMain(review.sessionId ?? null, `综述申请书综合完成，提出 ${requests.length} 项定向补检建议（自动派发未完成）。请审阅建议清单后决定：批准补检用 lab_review_resume（withSupplements=true），跳过补检直接定稿用 lab_review_resume（withSupplements=false）；也可先用 lab_review_save_proposal 裁剪建议。补检预算：轮次 ${budget.roundsUsed}/${budget.maxRounds}、墙钟 ${Math.round(budget.wallClockElapsedMs / 60000)}/${Math.round(budget.wallClockLimitMs / 60000)} 分钟。`);
 		}
 		return { reviewId, status: "supplement_pending", supplementCount: requests.length, frozen: true, budget };
 	},
@@ -553,7 +554,7 @@ export const reviewProposalSynthesisMethods = {
 			}
 		}
 		await this.reviewSchedule(projectId, reviewId);
-		this._reviewNotifyMain(review.sessionId ?? null, auto
+		if (!review.config?.panelPlanning) this._reviewNotifyMain(review.sessionId ?? null, auto
 			? `综合发现 ${requests.length} 项缺口，已自动派出定向补检（第 ${rounds + 1} 轮，全局上限 ${budget.maxRounds} 轮）；报告齐备后自动继续汇总。`
 			: `已批准 ${requests.length} 项定向补检（第 ${rounds + 1} 轮，全局上限 ${budget.maxRounds} 轮），补检方向子智能体已派出；报告齐备后自动继续汇总。`);
 		return { reviewId, status: "supplementing", supplementApproved: true, round: rounds + 1, supplementCount: requests.length, proposalState: "supplementing", budget };
@@ -722,7 +723,7 @@ export const reviewProposalSynthesisMethods = {
 				"请基于以下方向调研报告、大纲与文献简报，综合生成综述申请书的选题论证与全局决策（阶段 1/2，章节细节下一步单独索取）。",
 				"要求：跨方向综合提炼（避免逐方向罗列）；importance/significance/readership/existingReviews 用连贯 prose 回答；existingReviewPaperIds 选已有综述论文 id（只从简报 papers 的真实 id 中选）。",
 				"参考文献书目由系统自动聚合简报中全部有效文献，无需输出书目。核心参考文献目标至少 10 篇：若简报中有效文献不足或某方向存在明显缺口，用 supplementRequests 提出定向补检（query/reason/sectionId），不要捏造文献凑数。",
-				"如跨方向综合建议调整大纲，用 outlineAdjustments 给大纲操作（op: add/update/merge/move/delete，沿用既有 sectionId）；否则留空数组。",
+				review.config?.panelPlanning ? "遵守用户确认的大纲，outlineAdjustments 留空。" : "如跨方向综合建议调整大纲，用 outlineAdjustments 给大纲操作（op: add/update/merge/move/delete，沿用既有 sectionId）；否则留空数组。",
 				`输出语言 language 取用户设定（zh 或 en，缺省 ${fallbackLanguage}）。`,
 				`只返回 JSON 对象，键为：${ARGUMENT_KEYS.join(", ")}。不要输出 JSON 以外的任何文字。`,
 				"输出预算（务必遵守以避免截断）：importance/significance/readership/existingReviews 每段≤150 词；supplementRequests≤6 条。优先保证 JSON 完整闭合，宁可精简文字也不要截断。",

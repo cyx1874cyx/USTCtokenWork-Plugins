@@ -8,6 +8,7 @@
 
 /* global setTimeout, clearTimeout */
 
+import { splitInput, INPUT_BYTES } from "./task-budget.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -68,11 +69,20 @@ export class RealReadingAdapter {
 			}
 			throw new ReviewError("MATERIAL_MISSING", "缺少可阅读的材料文本");
 		}
-		const markdown = (await readFile(mdPath, "utf8")).slice(0, 60000);
+		const text = await readFile(mdPath, "utf8");
+		const overhead = Buffer.byteLength(evidencePrompt({ markdown: "", questions, sourceLevel, paper }));
+		const results = [];
+		for (const markdown of splitInput(text, INPUT_BYTES - overhead - 2048)) {
+			results.push(...await this.extractChunk(projectId, { paper, sectionId, questions, sourceLevel, markdown }));
+		}
+		return results;
+	}
+
+	async extractChunk(projectId, { paper, sectionId, questions, sourceLevel, markdown }) {
 		const agents = this.ctx.get("agents");
 		const selection = this.ctx.get("agentDefaultModel")?.currentSelection?.();
 		if (!agents || !selection?.provider || !selection?.model) throw new ReviewError("FEATURE_UNAVAILABLE", "后台阅读服务尚未就绪");
-		const sessionId = `session-${randomUUID()}`;
+		const sessionId = `session-review-read-${randomUUID()}`;
 		const handle = await agents.create({
 			sessionId,
 			meta: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent" },
@@ -108,7 +118,7 @@ export class RealReadingAdapter {
 		const agents = this.ctx.get("agents");
 		const selection = this.ctx.get("agentDefaultModel")?.currentSelection?.();
 		if (!agents || !selection?.provider || !selection?.model) throw new ReviewError("FEATURE_UNAVAILABLE", "后台阅读服务尚未就绪");
-		const sessionId = `session-${randomUUID()}`;
+		const sessionId = `session-review-read-${randomUUID()}`;
 		const handle = await agents.create({
 			sessionId, meta: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent" },
 			agentOptions: { ...selection, maxTokens: 8000 },

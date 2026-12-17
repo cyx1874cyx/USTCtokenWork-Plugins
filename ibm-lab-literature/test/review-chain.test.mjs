@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { guardReviewTasks, splitInput, INPUT_BYTES } from "../lib/review/task-budget.js";
+import { selectReadyWorkPackages, reviewOrchestratorMethods } from "../lib/review/orchestrator.js";
+import { applyEdits, editChapters, auditChapters } from "../lib/review/editorial.js";
+import { queueRevisions } from "../lib/review/restart.js";
+import { buildFulltextWorkPackageSpecs } from "../lib/review/fulltext-transition.js";
+import { reviewEvidenceMethods } from "../lib/review/evidence.js";
+import { generationState } from "../client/src/review/review-generation.js";
+
+test("450k guard includes history and next message, unrelated conversations unaffected", async () => {
+	let hook;
+	guardReviewTasks({ on: (_, fn) => { hook = fn; }, get: () => ({ measure: () => ({ totalTokens: INPUT_BYTES }), estimateMessage: () => 1 }) });
+	const agent = { session: { header: { id: "regular" } } };
+	const messages = [{ content: [{ text: "普通任务" }] }];
+	assert.equal(await hook({ agent, messages }, () => "ok"), "ok");
+	messages[0].content[0].text = "【综述任务 r】";
+	await assert.rejects(hook({ agent, messages }, () => {}), /450K/);
+	const text = "a文献🚀".repeat(30);
+	assert.equal(splitInput(text, 7).join(""), text);
+});
+
+test("second-level writers partition headings, wait for evidence and retry independently", () => {
+	const sections = [{ id: "a" }, { id: "b", parentId: "a" }, { id: "c", parentId: "a" }, { id: "d", parentId: "c" }];
+	const specs = buildFulltextWorkPackageSpecs({ sections, splitSections: true, config: { targetWordCount: 6000 } });
+	assert.deepEqual(specs.map(w => w.sectionIds), [["a","b"],["c","d"]]);
+	const reader = { id: "read", unit: "read", status: "failed" };
+	const writer = { id: "write", unit: "write", dependencies: ["read"], status: "ready" };
+	const rows = [reader, writer];
+	assert.deepEqual(selectReadyWorkPackages(rows), []);
+	reader.status = "ready";
+	assert.deepEqual(selectReadyWorkPackages(rows), [reader]);
+	reader.status = "succeeded";
+	assert.deepEqual(selectReadyWorkPackages(rows), [writer]);
+	assert.match(generationState({ review: { stage: "fulltext", runStatus: "running" }, outline: { workPackages: rows } }).label, /分节撰写/);
+});
+
+test("one read feeds multiple sections with only scoped evidence", async () => {
+	const w = { id: "w", reviewId: "r", unit: "read", paperId: "p", sectionIds: ["a","b"], status: "running" };
+	const material = { status: "ready", sourceLevel: "fulltext", mdPath: "paper.md", materialHash: "hash", bundleId: "bundle" };
+	const raw = { reviews: { r: { stage: "fulltext", outlineVersion: 1 } }, papers: { p: { id: "p", material } },
+		workPackages: { w }, sections: { a: { id: "a", reviewId: "r", title: "A" }, b: { id: "b", reviewId: "r", title: "B" } },
+		evidence: {}, gaps: {}, revisions: {} };
+	let calls = 0;
+	const reading = { getMaterial: async () => material, ensureGeneralReading: async () => ({ readingResultId: "entry" }),
+		extractEvidence: async (_, { questions }) => {
+			calls++;
+			assert.equal(questions.length, 3);
+			return [{ claim: "C", sourceExcerpt: "extract", sourceLocator: { page: 1 } }];
+		} };
+	const service = { ...reviewEvidenceMethods, ...reviewOrchestratorMethods, reviewAdapters: () => ({ reading }),
+		reviewStore: () => ({ snapshot: async () => structuredClone(raw), mutate: async (_, fn) => fn(raw) }),
+		requireReview: db => db.reviews.r, emitReviewEvent() {} };
+	await service.reviewPrepareReading("proj", "r", w);
+	await service.reviewPrepareReading("proj", "r", w);
+	assert.equal(calls, 1);
+	raw.evidence.extra = { reviewId: "r", paperId: "other", sourceLevel: "fulltext" };
+	raw.workPackages.x = { id: "x", reviewId: "r", unit: "write", sectionIds: ["b"], paperIds: ["p"] };
+	const ctx = await service.reviewGetSectionContext({ projectId: "proj", reviewId: "r", workPackageId: "x" });
+	assert.deepEqual(ctx.evidence.map(e => e.claim), ["C"]);
+	assert.equal(ctx.papers[0].excerpt, null);
+});
+
+test("batch revisions are atomic, target writers only and reject stale annotations", () => {
+	const review = { id: "r" };
+	const raw = { workPackages: { w: { reviewId: "r", unit: "write", sectionIds: ["a"], inputVersion: 1 },
+		other: { reviewId: "r", unit: "write", sectionIds: ["b"], status: "succeeded" } },
+		revisions: { rev: { id: "v", sectionId: "a", reviewId: "r" } } };
+	const note = { sectionId: "a", revision: "v", quote: "text", note: "revise" };
+	assert.throws(() => queueRevisions(raw, review, [note, { ...note, revision: "old" }]));
+	assert.equal(raw.workPackages.w.inputVersion, 1);
+	assert.equal(queueRevisions(raw, review, [note, note]).tasks, 1);
+	assert.equal(raw.workPackages.w.changes.length, 2);
+	assert.equal(raw.workPackages.other.status, "succeeded");
+});
+
+test("chapter edit and three independent audits preserve data and citations", async () => {
+	const inputs = [{ revisionId: "r", sectionId: "a", title: "A", content: "sample 15 [1]", blocks: [{}], citationRefs: [] }];
+	const calls = [];
+	const run = async (_, __, task) => {
+		calls.push(task);
+		return task.includes("只审查") ? { issues: ["wording"] } : { edits: [{ id: "a", before: "sample", after: "study" }] };
+	};
+	const raw = { sections: { a: {} }, evidence: {} };
+	const reports = await editChapters({}, {}, raw, inputs, {}, run);
+	const audit = await auditChapters({}, {}, raw, reports, {}, run);
+	assert.equal(calls.length, 5);
+	assert.equal(audit[0].checks.length, 3);
+	assert.equal(applyEdits(inputs, [{ id: "a", before: "15 [1]", after: "14 [2]" }])[0].applied, false);
+	assert.equal(inputs[0].content, "study 15 [1]");
+});
