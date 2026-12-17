@@ -824,7 +824,7 @@ export const reviewPoolMethods = {
 	 * view=full 含摘要/命中轮次/合并建议（面板用）；支持 limit/offset 分页与
 	 * sort=created|priority|year。数量按唯一 paperId，total 为过滤后总数。
 	 */
-	async reviewListPapers({ projectId, reviewId, sectionId, view = "full", limit, offset = 0, sort } = {}) {
+	async reviewListPapers({ projectId, reviewId, sectionId, workPackageId, view = "full", limit, offset = 0, sort, callerSessionId } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		if (!["full", "compact"].includes(view)) throw new ReviewError("INVALID_ARGUMENT", "view 仅支持 full 或 compact");
@@ -837,14 +837,23 @@ export const reviewPoolMethods = {
 			const section = raw.sections[sectionId];
 			if (!section || section.reviewId !== reviewId) throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在`);
 		}
+		const activeScreening = callerSessionId
+			? Object.values(raw.workerRuns ?? {}).find(run => run.reviewId === reviewId && run.status === "running" && !run.queued && run.screeningOnly && run.sessionId === callerSessionId)
+			: null;
+		const scopedWorkPackageId = activeScreening?.workPackageId ?? workPackageId ?? null;
+		if (scopedWorkPackageId) {
+			const wp = raw.workPackages?.[scopedWorkPackageId];
+			if (!wp || wp.reviewId !== reviewId || wp.deleted) throw new ReviewError("NOT_FOUND", `工作包 '${scopedWorkPackageId}' 不存在`);
+		}
 		const links = Object.values(raw.paperLinks).filter(link => link.reviewId === reviewId);
+		const linkByPaper = new Map(links.map(link => [link.paperId, link]));
 		const sectionLinks = Object.values(raw.sectionPaperLinks).filter(link => link.reviewId === reviewId);
 		const ordered = reviewPapers(raw, reviewId).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
 		// 入池路径已保证身份唯一；此处再按 identityKey 防御性去重，数量只认唯一 paperId。
 		const byIdentity = new Map();
 		for (const paper of ordered) if (!byIdentity.has(identityOf(paper))) byIdentity.set(identityOf(paper), paper);
 		let papers = [...byIdentity.values()].map(paper => {
-			const link = links.find(row => row.paperId === paper.id) ?? null;
+			const link = linkByPaper.get(paper.id) ?? null;
 			const paperSectionIds = [...new Set(sectionLinks.filter(row => row.paperId === paper.id).map(row => row.sectionId))];
 			const candidateRefs = [...(paper.candidateRefs ?? [])];
 			for (const ref of link?.candidateRefs ?? []) if (!candidateRefs.some(row => refKey(row) === refKey(ref))) candidateRefs.push(ref);
@@ -864,6 +873,7 @@ export const reviewPoolMethods = {
 			};
 		});
 		if (sectionId !== undefined && sectionId !== null) papers = papers.filter(paper => paper.sectionIds.includes(sectionId));
+		if (scopedWorkPackageId) papers = papers.filter(paper => linkByPaper.get(paper.id)?.workPackageIds?.includes(scopedWorkPackageId));
 		const total = papers.length;
 		if (sort === "priority") {
 			const rank = { priority: 0, included: 1, pending: 2, excluded: 3 };

@@ -134,21 +134,25 @@ function activeSectionsOrdered(raw, reviewId) {
  * 只读派生，供只读综合子智能体 grounding。validPaperIds 保证池内已筛文献即使未被报告引用也可见。
  * 摘要按预算递减（400→200→0）适配总量封顶；papers 排在 reports 之前，极端截断不丢文献清单。
  */
-export function buildSynthesisBrief({ review, sections, reports, papers, validPaperIds }) {
+export function buildSynthesisBrief({ review, sections, reports, papers, validPaperIds, supplementInfo }) {
 	const referencedIds = new Set((validPaperIds ?? []).map(id => String(id ?? "").trim()).filter(Boolean));
 	for (const report of reports ?? []) {
 		for (const id of report.paperIds ?? []) referencedIds.add(id);
 		for (const kp of report.keyPapers ?? []) if (kp?.paperId) referencedIds.add(kp.paperId);
 		for (const item of report.comparison ?? []) if (item?.paperId) referencedIds.add(item.paperId);
 	}
-	const paperRows = limit => [...referencedIds]
+		const paperRows = limit => [...referencedIds]
 		.map(id => papers?.[id])
 		.filter(isPlainObject)
-		.map(paper => ({
-			id: paper.id, title: paper.title ?? "", authors: (paper.authors ?? []).slice(0, 12),
-			year: paper.year ?? null, journal: paper.journal ?? "", doi: paper.doi ?? "",
-			abstract: String(paper.abstract ?? "").slice(0, limit)
-		}));
+		.map(paper => {
+			const row = {
+				id: paper.id, title: paper.title ?? "",
+				year: paper.year ?? null, journal: paper.journal ?? "", doi: paper.doi ?? ""
+			};
+			const abstract = String(paper.abstract ?? "").slice(0, limit);
+			if (abstract) row.abstract = abstract;
+			return row;
+		});
 	const brief = {
 		topic: review?.requirements?.topic || review?.title || "",
 		requirements: review?.requirements ?? {},
@@ -157,21 +161,27 @@ export function buildSynthesisBrief({ review, sections, reports, papers, validPa
 			organizationNote: section.organizationNote ?? ""
 		})),
 		papers: [],
-		reports: (reports ?? []).map(report => ({
-			kind: report.kind, sectionIds: report.sectionIds, reportId: report.id, workPackageId: report.workPackageId, taskType: report.taskType,
-			scope: report.scope ?? "", summary: report.summary ?? "", advances: report.advances ?? "",
-			themes: report.themes ?? [], keyPapers: report.keyPapers ?? [], comparison: report.comparison ?? [],
-			sectionSuggestions: report.sectionSuggestions ?? [], supplementQuestions: report.supplementQuestions ?? [],
-			paperIds: report.paperIds ?? []
-		}))
+		reports: (reports ?? []).map(report => {
+			const keyPapers = report.keyPapers ?? [];
+			const listed = new Set(keyPapers.map(item => item?.paperId).filter(Boolean));
+			const extraPaperIds = (report.paperIds ?? []).filter(id => !listed.has(id));
+			return {
+				kind: report.kind, sectionIds: report.sectionIds, workPackageId: report.workPackageId, taskType: report.taskType,
+				scope: report.scope ?? "", summary: report.summary ?? "", advances: report.advances ?? "",
+				themes: report.themes ?? [], keyPapers, comparison: report.comparison ?? [],
+				sectionSuggestions: report.sectionSuggestions ?? [], supplementQuestions: report.supplementQuestions ?? [],
+				...(extraPaperIds.length ? { paperIds: extraPaperIds } : {})
+			};
+		})
 	};
+	if (supplementInfo) brief.supplement = supplementInfo;
 	for (const limit of [400, 200, 0]) {
 		brief.papers = paperRows(limit);
-		const text = JSON.stringify(brief, null, 1);
-		if (Buffer.byteLength(text) <= 325000) return text;
+		const text = JSON.stringify(brief);
+		if (Buffer.byteLength(text) <= 225000) return text;
 	}
 	brief.papers = brief.papers.map(({ id, title, year }) => ({ id, title, year }));
-	brief.reports = brief.reports.map(({ workPackageId, summary, paperIds, sectionIds, keyPapers, kind }) => ({ workPackageId, summary, paperIds, sectionIds, keyPapers, kind }));
+	brief.reports = brief.reports.map(({ workPackageId, kind, scope, keyPapers, paperIds, sectionIds }) => ({ workPackageId, kind, scope, keyPapers, paperIds, sectionIds }));
 	return JSON.stringify(brief);
 }
 
@@ -316,11 +326,49 @@ export const reviewProposalSynthesisMethods = {
 		if (!this._reviewProposalPipelines) this._reviewProposalPipelines = new Map();
 		const key = `${projectId}:${reviewId}`;
 		if (this._reviewProposalPipelines.has(key)) return { skipped: "in_flight" };
-		const promise = this._reviewProposalPipelineRun(projectId, reviewId).finally(() => {
-			this._reviewProposalPipelines.delete(key);
-		});
+		const promise = this._reviewProposalPipelineRun(projectId, reviewId)
+			.catch(async error => {
+				this.ctx?.logger?.warn?.(`综述申请书汇总失败 ${reviewId}: ${error?.message ?? error}`);
+				const code = error?.code && typeof error.code === "string" ? error.code : "DEPENDENCY_UNAVAILABLE";
+				const message = error?.message ?? String(error);
+				try {
+					await this.reviewStore().mutate(projectId, disk => {
+						const diskReview = this.requireReview(disk, reviewId);
+						if (reviewStage(diskReview) !== "proposal" || diskReview.proposalState === "completed") return;
+						if (diskReview.proposalState === "reports_ready" && diskReview.proposalError) return;
+						diskReview.proposalState = "reports_ready";
+						diskReview.proposalPending = true;
+						diskReview.proposalError = { code, message, at: new Date().toISOString() };
+						diskReview.proposalProgress = null;
+						bumpRevision(diskReview);
+						this.emitReviewEvent(disk, reviewId, "proposal.state_changed", { entityId: reviewId, revision: diskReview.revision, payload: { proposalState: "reports_ready", error: code } });
+					});
+				} catch (persistError) {
+					this.ctx?.logger?.warn?.(`综述申请书失败状态落盘失败 ${reviewId}: ${persistError?.message ?? persistError}`);
+				}
+				return { reviewId, status: "synthesis_failed", error: { code, message } };
+			})
+			.finally(() => {
+				this._reviewProposalPipelines.delete(key);
+			});
 		this._reviewProposalPipelines.set(key, promise);
 		return promise;
+	},
+
+	/** 综合阶段进度持久化：仅在前端轮询可见的 review.proposalProgress，不改变状态机。 */
+	async _reviewSetProposalProgress(projectId, reviewId, progress) {
+		try {
+			await this.reviewStore().mutate(projectId, disk => {
+				const diskReview = this.requireReview(disk, reviewId);
+				if (reviewStage(diskReview) !== "proposal" || diskReview.proposalState !== "synthesizing") return;
+				const at = new Date().toISOString();
+				diskReview.proposalProgress = { ...progress, startedAt: diskReview.proposalProgress?.startedAt ?? at, updatedAt: at };
+				bumpRevision(diskReview);
+				this.emitReviewEvent(disk, reviewId, "proposal.progress", { entityId: reviewId, revision: diskReview.revision, payload: diskReview.proposalProgress });
+			});
+		} catch (error) {
+			this.ctx?.logger?.warn?.(`综述申请书进度落盘失败 ${reviewId}: ${error?.message ?? error}`);
+		}
 	},
 
 	/** 综合流水线主体：恢复导出 → 综合生成 → 补检/大纲调整/落盘 → 导出收尾。 */
@@ -338,32 +386,57 @@ export const reviewProposalSynthesisMethods = {
 		const reports = submittedReports(raw, reviewId);
 		if (reports.length === 0) return { skipped: "no_reports" };
 		const sections = activeSectionsOrdered(raw, reviewId);
+		const budgetBefore = supplementBudgetStatus(review, raw);
+		const previousQueries = [];
+		for (const wp of Object.values(raw.workPackages ?? {})) {
+			if (wp.reviewId !== reviewId || wp.deleted || !/^定向补检/.test(wp.title ?? "")) continue;
+			const queries = Array.isArray(wp.questions) && wp.questions.length > 0
+				? wp.questions : [String(wp.title ?? "").replace(/^定向补检\s*\d+-\d+：/, "")];
+			for (const query of queries) {
+				const text = String(query ?? "").trim();
+				if (text && !previousQueries.includes(text)) previousQueries.push(text);
+			}
+		}
+		for (const item of existing?.supplementRequests ?? []) {
+			const text = String(item?.query ?? "").trim();
+			if (text && !previousQueries.includes(text)) previousQueries.push(text);
+		}
+		const supplementInfo = {
+			roundsUsed: budgetBefore.roundsUsed, maxRounds: budgetBefore.maxRounds,
+			remainingRounds: Math.max(0, budgetBefore.maxRounds - budgetBefore.roundsUsed),
+			canSupplement: budgetBefore.canSupplement,
+			previousQueries: previousQueries.slice(0, 30)
+		};
 
 		// 进入综合（持久化状态，清待办；runStatus 保持 running 以便补检调度与恢复）。
 		await this.reviewStore().mutate(projectId, disk => {
 			const diskReview = this.requireReview(disk, reviewId);
+			const at = new Date().toISOString();
 			diskReview.proposalState = "synthesizing";
 			diskReview.proposalPending = false;
 			diskReview.proposalError = null;
+			diskReview.proposalProgress = { phase: "prepare", label: "正在整理方向筛选清单与文献简报", startedAt: at, updatedAt: at };
 			diskReview.runStatus = "running";
 			diskReview.blockedReason = null;
 			bumpRevision(diskReview);
-			this.emitReviewEvent(disk, reviewId, "proposal.state_changed", { entityId: reviewId, revision: diskReview.revision, payload: { proposalState: "synthesizing" } });
+			this.emitReviewEvent(disk, reviewId, "proposal.state_changed", { entityId: reviewId, revision: diskReview.revision, payload: { proposalState: "synthesizing", progress: diskReview.proposalProgress } });
 		});
 
 		// 模型槽内调用只读综合子智能体（生成器不再取槽）；结束即释放，后续调度/导出在槽外。
 		// 书目=章节关键文献并集（I1）；其余有效文献进显式延伸阅读 additionalReadingPaperIds。
 		const validPaperIds = collectValidPaperIds({ raw, reviewId, reports });
-		const brief = buildSynthesisBrief({ review, sections, reports, papers: raw.papers ?? {}, validPaperIds });
+		const brief = buildSynthesisBrief({ review, sections, reports, papers: raw.papers ?? {}, validPaperIds, supplementInfo });
 		let generated = null;
 		let genError = null;
 		const release = await this._reviewAcquireModelSlot(projectId, review.config?.maxModelConcurrency);
 		try {
-			generated = await this._reviewGenerateProposal(projectId, review, brief, existing?.language ?? "zh");
+			generated = await this._reviewGenerateProposal(projectId, review, brief, existing?.language ?? "zh", supplementInfo);
 		} catch (error) {
 			genError = error;
 		} finally {
-			release();
+			try { release(); } catch (releaseError) {
+				this.ctx?.logger?.warn?.(`综述模型槽释放失败 ${reviewId}: ${releaseError?.message ?? releaseError}`);
+			}
 		}
 
 		if (!generated) {
@@ -374,6 +447,7 @@ export const reviewProposalSynthesisMethods = {
 				diskReview.proposalState = "reports_ready";
 				diskReview.proposalPending = true;
 				diskReview.proposalError = { code, message, at: new Date().toISOString() };
+				diskReview.proposalProgress = null;
 				bumpRevision(diskReview);
 				this.emitReviewEvent(disk, reviewId, "proposal.state_changed", { entityId: reviewId, revision: diskReview.revision, payload: { proposalState: "reports_ready", error: code } });
 			});
@@ -459,6 +533,7 @@ export const reviewProposalSynthesisMethods = {
 			diskReview.proposalState = "exporting";
 			diskReview.proposalPending = false;
 			diskReview.proposalError = null;
+			diskReview.proposalProgress = null;
 			// 定稿即冻结：后续编辑/重试走显式入口，不再自动派发补检。
 			diskReview.proposalFrozen = true;
 			diskReview.proposalFrozenAt = new Date().toISOString();
@@ -497,6 +572,7 @@ export const reviewProposalSynthesisMethods = {
 			diskReview.proposalFrozenAt = new Date().toISOString();
 			diskReview.proposalPending = false;
 			diskReview.proposalError = null;
+			diskReview.proposalProgress = null;
 			diskReview.runStatus = "running";
 			bumpRevision(diskReview);
 			this.emitReviewEvent(disk, reviewId, "proposal.state_changed", { entityId: reviewId, revision: diskReview.revision, payload: { proposalState: "supplement_pending", supplementCount: requests.length, budget } });
@@ -583,6 +659,7 @@ export const reviewProposalSynthesisMethods = {
 			diskReview.proposalFrozenAt = new Date().toISOString();
 			diskReview.proposalPending = false;
 			diskReview.proposalError = null;
+			diskReview.proposalProgress = null;
 			diskReview.supplementGaps = gaps;
 			diskReview.runStatus = "running";
 			bumpRevision(diskReview);
@@ -611,6 +688,7 @@ export const reviewProposalSynthesisMethods = {
 				diskReview.proposalState = "completed";
 				diskReview.proposalPending = false;
 				diskReview.proposalError = null;
+				diskReview.proposalProgress = null;
 				diskReview.runStatus = "completed";
 				diskReview.phase = "completed";
 				diskReview.blockedReason = null;
@@ -646,6 +724,7 @@ export const reviewProposalSynthesisMethods = {
 			diskReview.proposalState = "exporting";
 			diskReview.proposalPending = true;
 			diskReview.proposalError = { code, message, at: new Date().toISOString() };
+			diskReview.proposalProgress = null;
 			bumpRevision(diskReview);
 			this.emitReviewEvent(disk, reviewId, "proposal.state_changed", { entityId: reviewId, revision: diskReview.revision, payload: { proposalState: "exporting", error: code } });
 		});
@@ -666,7 +745,7 @@ export const reviewProposalSynthesisMethods = {
 	 * 超时/解析失败抛 ReviewError（真实原因透传 proposalError）；每阶段解析失败一次紧凑重试。
 	 * lite 无 agents → null。测试可注入此 seam 返回固定 JSON 验证流水线。
 	 */
-	async _reviewGenerateProposal(projectId, review, brief, fallbackLanguage = "zh") {
+	async _reviewGenerateProposal(projectId, review, brief, fallbackLanguage = "zh", supplementInfo = {}) {
 		const agents = this.ctx?.get?.("agents");
 		const selection = this.ctx?.get?.("agentDefaultModel")?.currentSelection?.();
 		if (!agents || typeof agents.create !== "function" || !selection?.provider || !selection?.model) return null;
@@ -707,40 +786,65 @@ export const reviewProposalSynthesisMethods = {
 					if (timeout) clearTimeout(timeout);
 				}
 			};
-			const runPhase = async (phaseName, prompt, compactPrompt) => {
+			const runPhase = async ({ key, label, name, prompt, compactPrompt }) => {
+				await this._reviewSetProposalProgress?.(projectId, review.id, { phase: key, label });
 				handle.agent.followup(createUserMessage({ content: [{ type: "text", text: prompt }], source: { kind: "user" } }));
-				await waitTurn(phaseName);
+				await waitTurn(name);
 				let parsed = parseProposalJson(extractText());
 				if (!parsed) {
+					await this._reviewSetProposalProgress?.(projectId, review.id, { phase: `${key}-retry`, label: `${label}（紧凑重试）` });
 					handle.agent.followup(createUserMessage({ content: [{ type: "text", text: compactPrompt }], source: { kind: "user" } }));
-					await waitTurn(phaseName);
+					await waitTurn(name);
 					parsed = parseProposalJson(extractText());
 				}
-				if (!isPlainObject(parsed)) throw new ReviewError("PARSE_FAILED", `申请书综合输出无法解析为完整 JSON（${phaseName}，紧凑重试后仍失败）`);
+				if (!isPlainObject(parsed)) throw new ReviewError("PARSE_FAILED", `申请书综合输出无法解析为完整 JSON（${name}，紧凑重试后仍失败）`);
 				return parsed;
 			};
+			const supplementRule = supplementInfo.canSupplement === false
+				? "补检预算已触顶：supplementRequests 必须返回空数组，直接基于现有文献完成申请书，未覆盖缺口由系统记录。"
+				: `参考文献书目由系统自动聚合简报中全部有效文献，无需输出书目。核心参考文献目标至少 10 篇：仅当简报中完全没有某方向证据或关键结论无任何文献支持时，才用 supplementRequests 提出定向补检（query/reason/sectionId），每轮最多 3 条，不得重复 previousQueries 已检索过的缺口（当前补检已用 ${supplementInfo.roundsUsed ?? 0}/${supplementInfo.maxRounds ?? 0} 轮，剩余 ${supplementInfo.remainingRounds ?? 0} 轮）；若报告与文献已覆盖该主题或有效文献≥30 篇，supplementRequests 返回空数组。不要捏造文献凑数。`;
 			const argumentPrompt = [
 				"对于 kind=screening 的筛选清单，依据 sectionIds 和 keyPapers.usage 归纳每个方向的证据、分歧和局限，比较同类综述。筛选理由不能代替论文证据，缺少摘要时避免推断研究结果。",
 				"请基于以下方向调研报告、大纲与文献简报，综合生成综述申请书的选题论证与全局决策（阶段 1/2，章节细节下一步单独索取）。",
 				"要求：跨方向综合提炼（避免逐方向罗列）；importance/significance/readership/existingReviews 用连贯 prose 回答；existingReviewPaperIds 选已有综述论文 id（只从简报 papers 的真实 id 中选）。",
-				"参考文献书目由系统自动聚合简报中全部有效文献，无需输出书目。核心参考文献目标至少 10 篇：若简报中有效文献不足或某方向存在明显缺口，用 supplementRequests 提出定向补检（query/reason/sectionId），不要捏造文献凑数。",
+				supplementRule,
 				review.config?.panelPlanning ? "遵守用户确认的大纲，outlineAdjustments 留空。" : "如跨方向综合建议调整大纲，用 outlineAdjustments 给大纲操作（op: add/update/merge/move/delete，沿用既有 sectionId）；否则留空数组。",
 				`输出语言 language 取用户设定（zh 或 en，缺省 ${fallbackLanguage}）。`,
 				`只返回 JSON 对象，键为：${ARGUMENT_KEYS.join(", ")}。不要输出 JSON 以外的任何文字。`,
-				"输出预算（务必遵守以避免截断）：importance/significance/readership/existingReviews 每段≤150 词；supplementRequests≤6 条。优先保证 JSON 完整闭合，宁可精简文字也不要截断。",
+				"输出预算（务必遵守以避免截断）：importance/significance/readership/existingReviews 每段≤150 词；supplementRequests≤3 条。优先保证 JSON 完整闭合，宁可精简文字也不要截断。",
 				"简报：",
 				brief
 			].join("\n\n");
-			const argument = await runPhase("选题论证", argumentPrompt,
-				`上一次输出无法解析为完整 JSON（可能被截断）。请在输出预算内重新只返回一个完整、紧凑的 JSON 对象（键：${ARGUMENT_KEYS.join(", ")}）：论证段每段≤150 词、supplementRequests≤6 条。不要输出 JSON 以外文字，不要省略号或截断。`);
-			const sectionPrompt = [
-				"请基于上面的简报输出申请书详细大纲（阶段 2/2）：sections 按简报 outline 顺序逐项输出，保留 parentId 对应的父子结构，包括全部二级、三级小节，不合并或省略。",
-				"每章字段：sectionId（沿用简报 outline 的真实章节 id）、title、contentNote（该章将覆盖什么、如何综合各方向，≤60 词）、keyPaperIds（≤8 个，只从简报 papers 的真实 id 中选）。若 outline 含 organizationNote（用户确认的本章组织方式），contentNote 必须遵守它，不得改用未确认的范文结构。",
-				`只返回 JSON 对象，键为：${SECTION_KEYS.join(", ")}。不要输出 JSON 以外的任何文字。优先保证 JSON 完整闭合，宁可精简文字也不要截断。`
-			].join("\n\n");
-			const detail = await runPhase("详细大纲", sectionPrompt,
-				"上一次输出无法解析为完整 JSON（可能被截断）。请重新只返回一个完整、紧凑的 JSON 对象（键：sections）：每章 contentNote≤60 词、keyPaperIds≤8 个。不要输出 JSON 以外文字，不要省略号或截断。");
-			return { ...argument, sections: Array.isArray(detail.sections) ? detail.sections : [] };
+			const argument = await runPhase({
+				key: "argument", label: "阶段 1/2：生成选题论证", name: "选题论证", prompt: argumentPrompt,
+				compactPrompt: `上一次输出无法解析为完整 JSON（可能被截断）。请在输出预算内重新只返回一个完整、紧凑的 JSON 对象（键：${ARGUMENT_KEYS.join(", ")}）：论证段每段≤150 词、supplementRequests≤3 条。不要输出 JSON 以外文字，不要省略号或截断。`
+			});
+			let outline = [];
+			try { outline = JSON.parse(brief).outline ?? []; } catch { outline = []; }
+			const batchSize = 20;
+			const batches = [];
+			for (let index = 0; index < outline.length; index += batchSize) batches.push(outline.slice(index, index + batchSize));
+			const sections = [];
+			for (let index = 0; index < batches.length; index += 1) {
+				const batch = batches[index];
+				const sectionPrompt = [
+					`请基于上面的简报输出申请书详细大纲（阶段 2/2，第 ${index + 1}/${batches.length} 批，共 ${batch.length} 章）。`,
+					"只输出下面列出的章节，按给定顺序逐项输出，不得增删、合并或改写 sectionId。",
+					"章节列表（sectionId/title/organizationNote）：",
+					JSON.stringify(batch.map(section => ({ sectionId: section.sectionId, title: section.title, organizationNote: section.organizationNote || "" }))),
+					"每章字段：sectionId、title、contentNote（该章将覆盖什么、如何综合各方向，≤60 词）、keyPaperIds（≤8 个，只从简报 papers 的真实 id 中选）。若提供 organizationNote，contentNote 必须遵守它，不得改用未确认的范文结构。",
+					`只返回 JSON 对象，键为：${SECTION_KEYS.join(", ")}。每章只含 sectionId/title/contentNote/keyPaperIds 四个字段，不要输出 parentId；不要输出 JSON 以外的任何文字。优先保证 JSON 完整闭合。`
+				].join("\n\n");
+				const detail = await runPhase({
+					key: `sections-${index + 1}`,
+					label: `阶段 2/2：生成详细大纲（${index + 1}/${batches.length}）`,
+					name: `详细大纲（第 ${index + 1}/${batches.length} 批）`,
+					prompt: sectionPrompt,
+					compactPrompt: `上一次输出无法解析为完整 JSON（可能被截断）。请只针对以下章节重新返回完整、紧凑的 JSON 对象（键：sections），每章仅含 sectionId/title/contentNote/keyPaperIds（contentNote≤60 词，keyPaperIds≤8 个）：${batch.map(section => section.sectionId).join(", ")}。不要输出 JSON 以外文字，不要省略号或截断。`
+				});
+				sections.push(...(Array.isArray(detail.sections) ? detail.sections : []));
+			}
+			return { ...argument, sections };
 		} catch (error) {
 			this.ctx?.logger?.warn?.(`综述申请书综合生成失败：${error?.message ?? error}`);
 			throw error instanceof ReviewError ? error : new ReviewError("DEPENDENCY_UNAVAILABLE", `申请书综合生成失败：${error?.message ?? error}`);

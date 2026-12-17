@@ -136,3 +136,32 @@ test("screening rejects unrelated papers, preserves exclusions and records uncov
 	assert.match(raw.directionReports[screeningId].supplementQuestions[0], /1\/4 页/);
 	assert.equal(raw.paperLinks.l.selection, "included");
 });
+
+test("screening list_papers only exposes the current work package and search can re-link shared papers", async () => {
+	const f = fixture({
+		search: { papers: [{ id: "c-shared", title: "Shared paper", doi: "10.1/shared" }], round: { source: "wos" } }
+	});
+	f.raw.workPackages.wp2 = { id: "wp2", reviewId: "r", title: "旧方向", objective: "旧", sectionIds: ["s"], deleted: false, status: "succeeded", inputVersion: 1 };
+	f.raw.papers.shared = { id: "shared", reviewId: "r", title: "Shared paper", doi: "10.1/shared" };
+	f.raw.papers.other = { id: "other", reviewId: "r", title: "Other paper", doi: "10.1/other" };
+	f.raw.paperLinks.shared = { id: "ps", reviewId: "r", paperId: "shared", workPackageIds: ["wp2"], selection: "pending", searchLinkIds: [], candidateRefs: [] };
+	f.raw.paperLinks.other = { id: "po", reviewId: "r", paperId: "other", workPackageIds: ["wp2"], selection: "pending", searchLinkIds: [], candidateRefs: [] };
+	for (const [paperId, linkId] of [["shared", "ps"], ["other", "po"]])
+		f.raw.sectionPaperLinks[linkId] = { reviewId: "r", paperId, sectionId: "s", workPackageIds: ["wp2"], searchLinkIds: [], role: "candidate" };
+	const run = f.raw.workerRuns.run = {
+		id: "run", reviewId: "r", workPackageId: "wp", status: "running", screeningOnly: true, queued: false, sessionId: "sess" };
+	const listed = await f.service.reviewListPapers({ projectId: "p", reviewId: "r", sectionId: "s", view: "compact", callerSessionId: "sess" });
+	assert.deepEqual(listed.papers, []);
+	const explicit = await f.service.reviewListPapers({ projectId: "p", reviewId: "r", sectionId: "s", workPackageId: "wp2", view: "compact" });
+	assert.deepEqual(explicit.papers.map(row => row.id).sort(), ["other", "shared"]);
+	await f.service.reviewLinkSearch({ projectId: "p", reviewId: "r", workPackageId: "wp", query: "shared", callerSessionId: "sess" });
+	assert.ok(f.raw.paperLinks.shared.workPackageIds.includes("wp"));
+	const afterSearch = await f.service.reviewListPapers({ projectId: "p", reviewId: "r", sectionId: "s", view: "compact", callerSessionId: "sess" });
+	assert.deepEqual(afterSearch.papers.map(row => row.id), ["shared"]);
+	const { commitScreening } = await import("../lib/review/screening.js");
+	const { screeningId } = commitScreening(f.raw, f.raw.reviews.r, f.raw.workPackages.wp, run, {
+		screening: [{ paperId: "shared", selection: "priority", reason: "共享论文经本包检索命中" }], gap: ""
+	});
+	assert.ok(screeningId);
+	assert.equal(f.raw.paperLinks.shared.selection, "priority");
+});

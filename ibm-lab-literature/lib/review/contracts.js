@@ -149,6 +149,7 @@ export function createReviewTask(projectId, { title, rawRequest, requirements, s
 		proposalPending: false,
 		proposalRounds: 0,
 		proposalError: null,
+		proposalProgress: null,
 		// 补检自动派发与三级预算：发现缺口且预算允许即自动建包；预算触顶带缺口定稿。
 		proposalFrozen: false,
 		proposalFrozenAt: null,

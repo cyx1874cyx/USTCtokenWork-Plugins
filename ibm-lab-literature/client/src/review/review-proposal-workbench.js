@@ -199,7 +199,7 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 	const status = planning ? (sections.length ? (ready ? "待确认" : "规划中") : (phase === "sent" ? "生成大纲中" : "待填写"))
 		: step === "materials" ? `待下载 ${remaining} 篇` : step === "writing" ? "待开始"
 		: review.proposalError ? "汇总失败" : review.runStatus === "paused" ? "已暂停" : review.runStatus === "failed" ? "检索失败"
-		: state === "researching" ? `${submitted} / ${packages.length} 份报告` : PROPOSAL_STATE_LABELS[state];
+		: state === "researching" ? `${submitted} / ${packages.length} 份报告` : (state === "synthesizing" && review.proposalProgress?.label) || PROPOSAL_STATE_LABELS[state];
 	const busy = pending || (BUSY_STATES.has(state) && !review.proposalError);
 	const run = async fn => {
 		if (pending) return;

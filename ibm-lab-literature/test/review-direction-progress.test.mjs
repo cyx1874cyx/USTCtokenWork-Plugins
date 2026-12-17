@@ -355,6 +355,96 @@ test("screened papers and reasons flow into proposal synthesis without any repor
 	assert.equal(brief.papers.length, 3);
 	assert.equal(brief.reports[0].keyPapers[0].usage, "题录匹配");
 	assert.equal(brief.reports[0].sectionIds.length, 1);
+	assert.equal(brief.reports[0].paperIds, undefined);
+});
+
+test("synthesis brief keeps extra report paperIds and carries supplement budget context", async () => {
+	const { buildSynthesisBrief } = await import("../lib/review/proposal-synthesis.js");
+	const reports = [
+		{ id: "rep", kind: "screening", sectionIds: ["s1"], paperIds: ["p1"], keyPapers: [{ paperId: "p1", usage: "匹配" }] },
+		{ id: "legacy", kind: "report", sectionIds: ["s1"], paperIds: ["p1", "p2"], keyPapers: [{ paperId: "p1", usage: "核心" }] }
+	];
+	const brief = JSON.parse(buildSynthesisBrief({
+		review: { requirements: { topic: "主题" } }, sections: [], papers: { p1: { id: "p1", title: "A" }, p2: { id: "p2", title: "B" } },
+		reports, validPaperIds: ["p1", "p2"],
+		supplementInfo: { roundsUsed: 2, maxRounds: 3, remainingRounds: 1, canSupplement: true, previousQueries: ["旧补检"] }
+	}));
+	assert.equal(brief.reports[0].paperIds, undefined);
+	assert.equal(brief.reports[1].paperIds[0], "p2");
+	assert.deepEqual(brief.supplement.previousQueries, ["旧补检"]);
+	assert.equal(brief.supplement.remainingRounds, 1);
+});
+
+test("unexpected proposal pipeline failure returns to retryable reports_ready instead of hanging", async () => {
+	const { reviewProposalSynthesisMethods } = await import("../lib/review/proposal-synthesis.js");
+	const raw = seed();
+	raw.reviews[REVIEW].proposalState = "synthesizing";
+	raw.reviews[REVIEW].proposalPending = false;
+	const store = {
+		async snapshot() { return structuredClone(raw); },
+		async mutate(_projectId, fn) { return fn(raw); }
+	};
+	const service = {
+		...reviewProposalSynthesisMethods,
+		ctx: { logger: { warn: () => {} } },
+		reviewStore: () => store,
+		requireReview(base, reviewId) { return base.reviews[reviewId]; },
+		emitReviewEvent() {},
+		async _reviewProposalPipelineRun() { throw new Error("boom"); }
+	};
+	const result = await service._reviewRunProposalPipeline(PROJECT, REVIEW);
+	assert.equal(result.status, "synthesis_failed");
+	assert.equal(raw.reviews[REVIEW].proposalState, "reports_ready");
+	assert.equal(raw.reviews[REVIEW].proposalPending, true);
+	assert.equal(raw.reviews[REVIEW].proposalError.message, "boom");
+});
+
+test("proposal section generation is batched so large outlines do not hit the output token limit", async () => {
+	const { reviewProposalSynthesisMethods } = await import("../lib/review/proposal-synthesis.js");
+	const outline = Array.from({ length: 45 }, (_, index) => ({ sectionId: `sec-${index + 1}`, title: `章节 ${index + 1}`, parentId: null }));
+	const prompts = [];
+	const agent = {
+		session: { snapshotEvents: () => events },
+		followup(message) {
+			const text = message.content.map(part => part.text ?? "").join("");
+			prompts.push(text);
+			let answer;
+			if (text.includes("阶段 1/2")) {
+				answer = JSON.stringify({ title: "T", importance: "I", significance: "S", readership: "R", existingReviews: "E", existingReviewPaperIds: [], outlineAdjustments: [], supplementRequests: [], language: "zh" });
+			} else {
+				const ids = [...text.matchAll(/"sectionId":"(sec-[^"]+)"/g)].map(match => match[1]);
+				answer = JSON.stringify({ sections: ids.map(sectionId => ({ sectionId, title: sectionId, contentNote: "说明", keyPaperIds: [] })) });
+			}
+			events.push({ type: "assistant/message", data: { message: { content: [{ type: "text", text: answer }] } } });
+			events.push({ type: "turn/end", data: { reason: { kind: "completed" } } });
+		},
+		whenIdle: async () => {}
+	};
+	const events = [];
+	const service = {
+		...reviewProposalSynthesisMethods,
+		ctx: {
+			logger: { warn: () => {} },
+			get(key) {
+				if (key === "agents") return { create: async () => ({ agent, dispose: async () => {} }) };
+				if (key === "agentDefaultModel") return { currentSelection: () => ({ provider: "p", model: "m" }) };
+				return undefined;
+			},
+			ibmCore: { requireProject: () => ({ workspacePath: process.cwd() }) }
+		},
+		async _reviewSetProposalProgress() {}
+	};
+	const review = { id: REVIEW, sessionId: "root", requirements: {}, config: { proposalGenTimeoutMs: 5000 } };
+	const brief = JSON.stringify({ outline, papers: [], reports: [] });
+	const generated = await service._reviewGenerateProposal(PROJECT, review, brief, "zh", { canSupplement: true, roundsUsed: 1, maxRounds: 3, remainingRounds: 2 });
+	assert.equal(generated.sections.length, 45);
+	assert.deepEqual(generated.sections.map(row => row.sectionId), outline.map(row => row.sectionId));
+	const sectionPrompts = prompts.filter(text => text.includes("阶段 2/2"));
+	assert.equal(sectionPrompts.length, 3);
+	for (const text of sectionPrompts) {
+		const count = [...text.matchAll(/"sectionId":"sec-/g)].length;
+		assert.ok(count > 0 && count <= 20, `每批章节数应不超过 20，实际 ${count}`);
+	}
 });
 
 test("timeout preserves unscreened candidates and requeues siblings without a false successful report", async () => {

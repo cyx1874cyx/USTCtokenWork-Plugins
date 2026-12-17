@@ -23,8 +23,10 @@ export function generationState(snapshot, job) {
 	}
 	const state = proposalData?.proposalState ?? review.proposalState;
 	if (!review.proposalError && !["failed", "paused", "cancelled"].includes(review.runStatus)
-		&& (review.proposalPending || ["synthesizing", "generating", "exporting"].includes(state)))
-		return documentJob("proposal");
+		&& (review.proposalPending || ["synthesizing", "generating", "exporting"].includes(state))) {
+		const progressLabel = state === "synthesizing" && review.proposalProgress?.label;
+		return progressLabel ? { ...documentJob("proposal"), label: "Agent 正在" + progressLabel } : documentJob("proposal");
+	}
 	return null;
 }
 

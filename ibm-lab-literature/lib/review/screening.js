@@ -1,7 +1,7 @@
 import { ReviewError, createDirectionReport } from "./contracts.js";
 
 export const SCREENING_RULES = [
-	"本轮只检索和筛选。先查看本包已有条目，使用英文检索式，通常两轮，证据不足时第三轮。已有充分结果可提前结束。不要逐篇调用工具，不补标注、不写方向报告或申请书。",
+	"本轮只检索和筛选。先查看本包已有条目（lab_review_get_context 或 lab_review_list_papers 已自动限定当前工作包，不读取其他工作包条目），使用英文检索式，通常两轮，证据不足时第三轮。已有充分结果可提前结束。不要逐篇调用工具，不补标注、不写方向报告或申请书。",
 	"先看首批，有 hasMore 时沿用 query、limit 和 source 逐页请求 nextPage。仍有相关条目时继续翻页，也要关注较新研究。最多三种检索式，翻页不消耗新检索式；每包至多12次请求。未覆盖全部结果时在 gap 说明范围，不能宣称穷尽。",
 	"按标题和可用摘要判断，每包一次调用 lab_review_submit_work_package，status=succeeded，outputRefs 示例为 " +
 	'{"screening":[{"paperId":"真实池内ID","selection":"priority","reason":"与本节相关的具体依据"}],"gap":"尚缺的证据"}。',
@@ -21,7 +21,7 @@ export function commitScreening(raw, review, wp, run, outputs) {
 	const decisions = outputs.screening.map(item => {
 		const { paperId, selection = "included", reason } = item ?? {};
 		const link = links.get(paperId);
-		if (!link || !raw.papers?.[paperId] || seen.has(paperId)) fail("条目必须属于当前工作包且不可重复：" + paperId);
+		if (!link || !raw.papers?.[paperId] || seen.has(paperId)) fail("条目必须属于当前工作包且不可重复（只提交本包检索返回并纳入的 paperId）：" + paperId);
 		if (link.selection === "excluded") fail("已排除的文献不可纳入：" + paperId);
 		if (!["priority", "included"].includes(selection) || typeof reason !== "string" || !reason.trim())
 			fail("请提供有效纳入级别与筛选理由");

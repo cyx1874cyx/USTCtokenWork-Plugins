@@ -161,6 +161,7 @@ export const reviewTaskMethods = {
 			.map(row => ({
 				id: row.id, title: row.title, runStatus: row.runStatus, phase: row.phase,
 				stage: reviewStage(row), proposalState: row.proposalState ?? null,
+				proposalProgress: row.proposalProgress ?? null,
 				updatedAt: row.updatedAt, requirementsVersion: row.requirementsVersion,
 				outlineVersion: row.outlineVersion, archived: !!row.archived
 			}))

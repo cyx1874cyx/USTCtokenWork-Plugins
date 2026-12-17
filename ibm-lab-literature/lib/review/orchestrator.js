@@ -771,6 +771,7 @@ export const reviewOrchestratorMethods = {
 			proposalState: stage === "proposal" ? (review.proposalState ?? "researching") : null,
 			proposalPending: stage === "proposal" ? Boolean(review.proposalPending) : false,
 			proposalError: review.proposalError ?? null,
+			proposalProgress: stage === "proposal" ? (review.proposalProgress ?? null) : null,
 			proposalFrozen: stage === "proposal" ? Boolean(review.proposalFrozen) : false,
 			supplementBudget: stage === "proposal" ? supplementBudgetStatus(review, raw) : null,
 			pendingSupplementRequests: stage === "proposal" && review.proposalState === "supplement_pending" ? (latestProposal?.supplementRequests ?? []) : [],

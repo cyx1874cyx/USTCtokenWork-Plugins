@@ -47763,8 +47763,10 @@ function generationState(snapshot, job) {
     return null;
   }
   const state4 = proposalData?.proposalState ?? review.proposalState;
-  if (!review.proposalError && !["failed", "paused", "cancelled"].includes(review.runStatus) && (review.proposalPending || ["synthesizing", "generating", "exporting"].includes(state4)))
-    return documentJob("proposal");
+  if (!review.proposalError && !["failed", "paused", "cancelled"].includes(review.runStatus) && (review.proposalPending || ["synthesizing", "generating", "exporting"].includes(state4))) {
+    const progressLabel = state4 === "synthesizing" && review.proposalProgress?.label;
+    return progressLabel ? { ...documentJob("proposal"), label: "Agent 正在" + progressLabel } : documentJob("proposal");
+  }
   return null;
 }
 function showsGeneration(job, view) {
@@ -50699,7 +50701,7 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
   const remaining = snapshot.download.items.length;
   const step = reviewStep({ review, planning, sections, state: state4, proposal, remaining });
   const submitted = packages.filter((row) => reports.some((report) => report.workPackageId === row.id && report.status === "submitted")).length;
-  const status = planning ? sections.length ? ready ? "待确认" : "规划中" : phase === "sent" ? "生成大纲中" : "待填写" : step === "materials" ? `待下载 ${remaining} 篇` : step === "writing" ? "待开始" : review.proposalError ? "汇总失败" : review.runStatus === "paused" ? "已暂停" : review.runStatus === "failed" ? "检索失败" : state4 === "researching" ? `${submitted} / ${packages.length} 份报告` : PROPOSAL_STATE_LABELS[state4];
+  const status = planning ? sections.length ? ready ? "待确认" : "规划中" : phase === "sent" ? "生成大纲中" : "待填写" : step === "materials" ? `待下载 ${remaining} 篇` : step === "writing" ? "待开始" : review.proposalError ? "汇总失败" : review.runStatus === "paused" ? "已暂停" : review.runStatus === "failed" ? "检索失败" : state4 === "researching" ? `${submitted} / ${packages.length} 份报告` : state4 === "synthesizing" && review.proposalProgress?.label || PROPOSAL_STATE_LABELS[state4];
   const busy = pending || BUSY_STATES.has(state4) && !review.proposalError;
   const run = async (fn) => {
     if (pending) return;
