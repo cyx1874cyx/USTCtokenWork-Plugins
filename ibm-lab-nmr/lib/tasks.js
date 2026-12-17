@@ -507,6 +507,10 @@ export class LabNmrTasksService extends Service {
 			}
 			const canonical = String(parsed.smiles || "").trim();
 			if (!canonical) throw new Error("结构识别结果无效：无法生成规范 SMILES");
+			const structureChanged = String(row.compound?.smiles || "").trim() !== canonical;
+			if (structureChanged && ["queued", "running"].includes(row.simulationJob?.status)) {
+				throw new Error("模拟任务正在运行，暂不可替换结构");
+			}
 			const workspace = await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
 			const directory = join(workspace.path, "nmr-inputs", id);
 			await mkdir(directory, { recursive: true });
@@ -527,6 +531,12 @@ export class LabNmrTasksService extends Service {
 				structureImagePath: checkedImage,
 				structureImageSha256: imageHash,
 				compound,
+				...(structureChanged ? {
+					simulationArtifact: undefined,
+					simulationId: undefined,
+					simulationJob: undefined,
+					...(row.journalData?.source === "simulation" ? { journalData: undefined } : {})
+				} : {}),
 				updatedAt: nowIso()
 			});
 			await this.requireTable().put(id, next);

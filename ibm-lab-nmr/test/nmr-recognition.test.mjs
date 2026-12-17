@@ -132,6 +132,66 @@ test("识别结果保存为机器可读 .smi 并保留原图，可重复识别�
 	assert.equal(updated.compound.formula, "C2H4O2");
 });
 
+function simulationRow(overrides = {}) {
+	return imageRow({
+		compound: { name: "乙醇", smiles: "CCO", formula: "C2H6O" },
+		structureImagePath: imagePath,
+		structureImageSha256: hash(imageBuffer),
+		simulationArtifact: { path: join(root, "synthetic.mnova"), fileName: "synthetic.mnova", sha256: "a".repeat(64), byteLength: 12 },
+		simulationId: "synthetic-abc",
+		simulationJob: { id: "job-1", status: "completed", attempt: 1, parameters: { nucleus: "1H" }, assignmentSummary: { assigned: 1, unresolved: 0, unmatched: 0 } },
+		journalData: { nucleus: "1H", solvent: "CDCl3", frequencyMHz: 400, peaks: [{ shiftPpm: 3.5, multiplicity: "s", integral: 3 }], source: "simulation", updatedAt: "2026-12-17T00:00:00.000Z" },
+		...overrides
+	});
+}
+
+async function smiSimulationRow(overrides = {}) {
+	const smiPath = join(root, `target-${Date.now()}-${Math.random().toString(16).slice(2)}.smi`);
+	await writeFile(smiPath, "CCO\n");
+	return simulationRow({
+		structurePath: smiPath,
+		structureSha256: hash(await readFile(smiPath)),
+		...overrides
+	});
+}
+
+test("模拟任务运行时拒绝替换已识别的结构", async () => {
+	const service = fakeService(simulationRow({
+		structurePath: imagePath,
+		structureSha256: hash(imageBuffer),
+		simulationJob: { id: "job-1", status: "running", attempt: 1, parameters: { nucleus: "1H" } }
+	}));
+	await assert.rejects(
+		LabNmrTasksService.prototype.recognizeStructure.call(service, "task-1", "proj-1", { smiles: "CC(=O)O" }),
+		/模拟任务正在运行/
+	);
+	assert.equal(service.current().structurePath, imagePath);
+	assert.equal(service.current().compound.smiles, "CCO");
+});
+
+test("识别修正结构后清除旧模拟产物和模拟峰表", async () => {
+	const service = fakeService(await smiSimulationRow());
+	const result = await LabNmrTasksService.prototype.recognizeStructure.call(service, "task-1", "proj-1", { smiles: "CC(=O)O", name: "乙酸" });
+	assert.equal(result.formula, "C2H4O2");
+	const task = service.current();
+	assert.equal(task.compound.smiles, "CC(=O)O");
+	assert.equal(task.simulationArtifact, undefined);
+	assert.equal(task.simulationId, undefined);
+	assert.equal(task.simulationJob, undefined);
+	assert.equal(task.journalData, undefined);
+});
+
+test("识别结果未改变结构时保留模拟结果", async () => {
+	const service = fakeService(await smiSimulationRow());
+	await LabNmrTasksService.prototype.recognizeStructure.call(service, "task-1", "proj-1", { smiles: "CCO" });
+	const task = service.current();
+	assert.equal(task.compound.smiles, "CCO");
+	assert.equal(task.simulationId, "synthetic-abc");
+	assert.equal(task.simulationJob.status, "completed");
+	assert.equal(task.simulationArtifact.fileName, "synthetic.mnova");
+	assert.equal(task.journalData.source, "simulation");
+});
+
 test("识别结果校验非法 SMILES、图片变更、会话归属与任务状态", async () => {
 	const service = fakeService(imageRow());
 	await assert.rejects(
