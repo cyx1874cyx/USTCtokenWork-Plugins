@@ -195,3 +195,20 @@ test("direction history keeps individual rounds, failed searches and zero result
 	assert.equal(second.error, "timeout");
 	assert.deepEqual(searchHistory(null), []);
 });
+
+test("history displays actual providers and distinguishes partial success from missing metadata", () => {
+	const [ok, partial, failed, legacy] = searchHistory({ rounds: [
+		{ source: "wos", status: "succeeded", createdAt: "2026-12-16T04:00:00Z" },
+		{ source: "open", providers: ["pubmed", "openalex"], failures: [{ source: "crossref" }], status: "succeeded" },
+		{ source: "open", status: "failed" }, {}
+	] });
+	assert.equal(ok.source, "Web of Science");
+	assert.equal(ok.status, "成功");
+	assert.equal(ok.createdAt, "2026-12-16T04:00:00Z");
+	assert.equal(partial.source, "PubMed / OpenAlex");
+	assert.equal(partial.unavailable, "Crossref");
+	assert.equal(partial.status, "部分成功");
+	assert.equal(failed.source, "开放数据库");
+	assert.equal(failed.status, "失败");
+	assert.equal(legacy.status, "未记录");
+});

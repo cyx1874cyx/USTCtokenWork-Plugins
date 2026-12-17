@@ -46623,17 +46623,26 @@ var reviewWorkbenchCss = `
 .ib-list-tools .ib-rw-btn{font-size:13px;height:30px;padding:0 9px;border-radius:6px}
 .ib-list-tools>span{margin-left:6px}
 .ib-stage-papers>header strong{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ib-flow-actions .ib-history-toggle[aria-expanded=true]{background:var(--rw-teal-soft);color:var(--rw-teal-ink)}
 .ib-flow-actions .ib-rw-btn.ib-flow-retry{height:auto;white-space:normal;padding:8px;overflow-wrap:anywhere}
-.ib-direction-history{padding:12px 6px 0}
-.ib-direction-history h3{margin:0;font-size:16px}
-.ib-direction-history article{padding:14px 0;border-bottom:1px solid var(--ib-hair)}
+dialog.ib-direction-history{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(560px,92vw);max-height:min(70vh,600px);padding:0;border:1px solid var(--ib-line);border-radius:14px;background:var(--ib-panel);color:var(--ib-text);box-shadow:0 16px 56px #10234430;overflow:hidden}
+dialog.ib-direction-history[open]{display:flex;flex-direction:column}
+.ib-direction-history::backdrop{background:#14233642}
+.ib-direction-history header{display:flex;align-items:center;gap:12px;padding:14px 16px 14px 20px;border-bottom:1px solid var(--ib-hair)}
+.ib-direction-history h3{margin:0;font-size:17px;white-space:nowrap}
+.ib-direction-history header span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ib-muted)}
+.ib-direction-history header button{margin-left:auto;padding:0;background:none;color:var(--ib-soft);border:0;border-radius:6px;font-size:21px;cursor:pointer;flex:0 0 28px;height:28px}
+.ib-direction-history header button:hover{background:var(--ib-hover)}
+.ib-history-rounds{overflow:auto;overscroll-behavior:contain;padding:0 20px;scrollbar-width:thin;overflow-wrap:anywhere}
+.ib-direction-history article{padding:16px 0}
+.ib-direction-history article+article{border-top:1px solid var(--ib-hair)}
 .ib-direction-history article>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;color:var(--ib-muted);font-size:12px}
 .ib-direction-history article strong{font-size:14px;color:var(--ib-text)}
-.ib-direction-history article b{color:#bd4534}
-.ib-direction-history article div>:last-child{margin-left:auto}
-.ib-direction-history code{display:block;background:var(--ib-hover);padding:8px 12px;margin-top:8px;border-radius:6px;white-space:pre-wrap;font-size:13px;line-height:1.6;user-select:text}
-.ib-direction-history p{margin:8px 0;font-size:13px;color:var(--ib-muted)}
+.ib-direction-history article b{margin-left:auto;padding:3px 9px;border-radius:6px;background:var(--rw-teal-soft);color:var(--rw-teal-ink)}
+.ib-direction-history article b[data-status=成功]{color:#127754;background:#e7f6ef}
+.ib-direction-history article b[data-status=失败]{color:#b63628;background:#fff0ef}
+.ib-direction-history code{display:block;background:var(--ib-hover);padding:10px 12px;border-radius:7px;white-space:pre-wrap;font-size:13px;line-height:1.6;user-select:text}
+.ib-direction-history p{margin:9px 0;font-size:13px}
+.ib-direction-history small{display:block;margin-top:8px;font-size:12px;color:var(--ib-muted)}
 @container paper-list (max-width:850px){
 	.ib-stage-papers>header{flex-direction:column;align-items:stretch!important}
 	.ib-stage-papers>header strong{flex:auto}
@@ -46648,7 +46657,6 @@ var reviewWorkbenchCss = `
 .ib-stage-papers .ib-st-reasons{margin-bottom:0}
 .ib-stage-papers .ib-st-paper>.ib-paper-cover{overflow:hidden}
 .ib-stage-papers .ib-st-paper>.ib-paper-cover small{font-size:10px;letter-spacing:1px}
-.ib-stage-papers .ib-st-paper .ib-st-detail{user-select:text;cursor:text}
 .ib-stage-papers .ib-st-title:hover{color:var(--rw-teal-ink)}
 .ib-stage-papers .ib-st-formula code{white-space:pre-wrap;overflow-wrap:anywhere}
 @container paper-list (max-width:820px){
@@ -47753,16 +47761,43 @@ function materialGroups({ download: download2, papers }) {
     { id: "all", title: "全部纳入", rows: [...missing.values(), ...included] }
   ];
 }
+var databaseNames = new Map(Object.entries({
+  open: "开放数据库",
+  openalex: "OpenAlex",
+  crossref: "Crossref",
+  pubmed: "PubMed",
+  arxiv: "arXiv",
+  scopus: "Scopus",
+  wos: "Web of Science",
+  web: "网页检索",
+  ris: "RIS 导入",
+  semantic_scholar: "Semantic Scholar",
+  europepmc: "Europe PMC"
+}));
+function databaseName(id) {
+  return databaseNames.get(String(id).toLowerCase()) || String(id || "未记录");
+}
 function searchHistory(task) {
   return (task?.rounds ?? []).map((round, i) => {
     const terms = [round.query, ...Array.isArray(round.queries) ? round.queries : []].filter((term) => typeof term === "string" && term.trim()).map((term) => term.trim());
+    const providers = Array.isArray(round.providers) ? round.providers.filter(Boolean) : [];
+    const failures = Array.isArray(round.failures) ? round.failures : [];
+    const status = round.status === "succeeded" && failures.length ? "部分成功" : (/* @__PURE__ */ new Map([
+      ["succeeded", "成功"],
+      ["failed", "失败"],
+      ["running", "检索中"],
+      ["pending", "等待中"],
+      ["cancelled", "已取消"]
+    ])).get(round.status) || round.status || "未记录";
     const fetched = round.fetched ?? round.candidateIds?.length;
     return {
       id: round.id ?? i,
       label: round.label || `第 ${round.index ?? i + 1} 轮`,
       terms: [...new Set(terms)],
-      source: round.source,
       createdAt: round.createdAt,
+      status,
+      source: providers.length ? [...new Set(providers.map(databaseName))].join(" / ") : databaseName(round.source),
+      unavailable: failures.map((f) => databaseName(f.source)).join(" / "),
       failed: round.status === "failed",
       error: round.error,
       stats: [
@@ -47851,35 +47886,58 @@ function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
     loading: research && !data && !error
   });
 }
-function DirectionHistory({ task }) {
+function DirectionHistory({ task, title, close }) {
+  const dialog = (0, import_react17.useRef)(null);
+  (0, import_react17.useEffect)(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
   const rounds = searchHistory(task);
   return h(
-    "section",
-    { className: "ib-direction-history", "aria-label": "检索历史" },
-    h("h3", null, "检索历史"),
-    !rounds.length && h("p", null, task?.query || task?.requirement || "该方向暂无检索记录"),
-    rounds.map((round) => h(
-      "article",
-      { key: round.id },
-      h(
-        "div",
-        null,
-        h("strong", null, round.label),
-        round.source && h("span", null, round.source),
-        Number.isFinite(Date.parse(round.createdAt)) && h("time", null, new Date(round.createdAt).toLocaleString("zh-CN")),
-        round.failed ? h("b", null, "检索失败") : h("span", null, round.stats)
-      ),
-      round.terms.map((term) => h("code", { key: term }, term)),
-      round.failed && round.error && h("p", null, String(round.error))
-    ))
+    "dialog",
+    {
+      ref: dialog,
+      className: "ib-direction-history",
+      "aria-label": "检索历史",
+      onCancel: close,
+      onClick: (event) => {
+        if (event.target === event.currentTarget) close();
+      }
+    },
+    h(
+      "header",
+      null,
+      h("h3", null, "检索历史"),
+      h("span", { title }, title),
+      h("button", { type: "button", "aria-label": "关闭检索历史", onClick: close }, "×")
+    ),
+    h(
+      "div",
+      { className: "ib-history-rounds" },
+      !rounds.length && h("p", null, task?.query ? "检索词　" + task.query : "该方向暂无检索记录"),
+      rounds.map((round) => h(
+        "article",
+        { key: round.id },
+        h(
+          "div",
+          null,
+          h("strong", null, round.label),
+          h("time", null, Number.isFinite(Date.parse(round.createdAt)) ? new Date(round.createdAt).toLocaleString("zh-CN", { hour12: false }) : "时间未记录"),
+          h("b", { "data-status": round.status }, round.status)
+        ),
+        h("p", null, "数据库　", round.source),
+        round.unavailable && h("p", null, "未响应　", round.unavailable),
+        h("code", { "aria-label": "检索词" }, round.terms.join("\n") || "检索词未记录"),
+        round.failed && round.error ? h("p", null, String(round.error)) : round.stats && h("small", null, round.stats)
+      ))
+    )
   );
 }
 function PaperList({ active, directions, research, actions, api, notify, refresh, review, error, loading: loading2 }) {
   const [picked, select] = (0, import_react17.useState)([]);
-  const [expanded, expand] = (0, import_react17.useState)("");
   const [original, showOriginal] = (0, import_react17.useState)(false);
   const [history, showHistory] = (0, import_react17.useState)(false);
-  const scroller = (0, import_react17.useRef)(null);
   const [busy, setBusy] = (0, import_react17.useState)(false);
   const task = active?.task;
   const rows = active?.rows ?? [];
@@ -47945,23 +48003,14 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
       ),
       h(
         "div",
-        { className: "ib-list-scroll", ref: scroller },
+        { className: "ib-list-scroll" },
         error && h("p", { role: "alert", className: "ib-rw-error" }, "检索记录读取失败，显示可用的文献池数据。", error),
-        history && h(DirectionHistory, { task }),
         !rows.length && h("p", { className: "ib-st-empty" }, loading2 ? "正在读取检索记录…" : research ? "该方向暂无检索结果" : "当前范围暂无文献"),
         rows.map((paper, index) => {
           const id = keyOf(paper);
           const checked = selected.has(id);
-          const open = expanded === id;
           const reason = paper.selectionReason || paper.purpose || paper.summaryZh || paper.matchReason || paper.abstract;
           const status = MATERIAL_STATUS_LABELS[paper.material?.status] ?? "待核对";
-          const detail = open && h(
-            "div",
-            { className: "ib-st-detail" },
-            paper.titleZh && h("b", null, original ? paper.titleZh : paper.title),
-            h("p", null, paper.summaryZh || paper.abstract || reason || "暂无摘要"),
-            paper.doi && h("span", null, "DOI " + paper.doi)
-          );
           return h(
             "article",
             {
@@ -47969,7 +48018,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
               className: "ib-st-paper",
               "data-selected": checked,
               onClick: (e) => {
-                if (!e.target.closest("button,input,label,.ib-paper-cover,.ib-st-detail")) toggle(id, e.shiftKey);
+                if (!e.target.closest("button,input,label,.ib-paper-cover")) toggle(id, e.shiftKey);
               }
             },
             h("label", { className: "ib-st-check" }, h("input", {
@@ -47982,8 +48031,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
               paper: { ...paper, matchReason: reason },
               call: api.call,
               showOriginalTitle: original,
-              detail,
-              onTitle: () => expand(open ? "" : id),
+              onTitle: () => toggle(id, false),
               badge: research ? void 0 : h("span", { className: "ib-st-rec", "data-kind": paper.material?.status === "ready" ? "priority" : "support" }, status)
             })
           );
@@ -47997,15 +48045,13 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
       research && h("button", {
         type: "button",
         className: "ib-rw-btn ib-history-toggle",
-        "aria-expanded": history,
+        "aria-haspopup": "dialog",
         disabled: loading2,
-        onClick: () => {
-          showHistory(!history);
-          scroller.current.scrollTop = 0;
-        }
-      }, history ? "收起检索历史" : "检索历史"),
+        onClick: () => showHistory(true)
+      }, "检索历史"),
       actions
-    )
+    ),
+    history && h(DirectionHistory, { task, title, close: () => showHistory(false) })
   );
 }
 
