@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import { after, before, test } from "node:test";
-import { saveNmrDraft, nmrStructureSource } from "../lib/nmr-intake.js";
+import { saveNmrDraft, nmrStructureSource, assertNmrAnalysisStructure, isNmrStructureImage } from "../lib/nmr-intake.js";
 import { todayLocal } from "../src/dates.js";
 
 let root;
@@ -139,4 +139,46 @@ test("结构读取校验哈希并在 CDX 时回退到 SMILES", async () => {
 	await writeFile(join(root, "x.cdx"), "cdx");
 	const fallback = await nmrStructureSource(service, "task-6", "proj-1");
 	assert.deepEqual(fallback, { source: "CCO", format: "smiles", message: "CDX 结构将在 Mnova 读取后回填预览；也可使用 MOL 或 CDXML" });
+});
+
+test("结构图片可作为分子结构式登记并返回图片预览", async () => {
+	const service = fakeService();
+	const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	await writeFile(join(root, "target.png"), png);
+	const { task } = await saveNmrDraft(service, {
+		taskId: "task-7",
+		projectId: "proj-1",
+		structurePath: "target.png"
+	});
+	assert.equal(task.structurePath, join(root, "target.png"));
+	assert.equal(task.compound.name, "target");
+	assert.equal(isNmrStructureImage(task.structurePath), true);
+	const source = await nmrStructureSource(service, "task-7", "proj-1");
+	assert.equal(source.source, null);
+	assert.equal(source.format, "png");
+	assert.equal(source.image, "data:image/png;base64," + png.toString("base64"));
+
+	const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+	await writeFile(join(root, "photo.JPG"), jpeg);
+	const uppercase = await saveNmrDraft(service, {
+		taskId: "task-8",
+		projectId: "proj-1",
+		structurePath: "photo.JPG"
+	});
+	assert.equal(isNmrStructureImage(uppercase.task.structurePath), true);
+	const jpegSource = await nmrStructureSource(service, "task-8", "proj-1");
+	assert.match(jpegSource.image, /^data:image\/jpeg;base64,/);
+});
+
+test("拒绝不支持的结构文件并禁止图片直接进入 Mnova 分析", async () => {
+	const service = fakeService();
+	await writeFile(join(root, "structure.txt"), "x");
+	await assert.rejects(
+		saveNmrDraft(service, { taskId: "task-9", projectId: "proj-1", structurePath: "structure.txt" }),
+		/不支持该结构文件格式/
+	);
+	assert.throws(() => assertNmrAnalysisStructure("structure.png"), /结构图片仅用于记录和预览/);
+	assert.throws(() => assertNmrAnalysisStructure("structure.svg"), /结构图片仅用于记录和预览/);
+	assert.throws(() => assertNmrAnalysisStructure("structure.txt"), /结构文件格式不支持/);
+	assert.doesNotThrow(() => assertNmrAnalysisStructure("structure.mol"));
 });

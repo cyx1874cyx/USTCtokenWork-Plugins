@@ -1,7 +1,7 @@
 export const NMR_DATA_ACCEPT='.zip,.mnova,.jdx,.dx,.jcamp';
-export const NMR_STRUCTURE_ACCEPT='.mol,.sdf,.cdx,.cdxml,.mrv,.cml,.smi,.smiles,.inchi';
+export const NMR_STRUCTURE_ACCEPT='.mol,.sdf,.cdx,.cdxml,.mrv,.cml,.smi,.smiles,.inchi,.png,.jpg,.jpeg,.webp,.bmp,.gif,.svg';
 export const isNmrData=name=>/\.(zip|mnova|jdx|dx|jcamp)$/i.test(name);
-export const isNmrStructure=name=>/\.(mol|sdf|cdx|cdxml|mrv|cml|smi|smiles|inchi)$/i.test(name);
+export const isNmrStructure=name=>/\.(mol|sdf|cdx|cdxml|mrv|cml|smi|smiles|inchi|png|jpe?g|webp|bmp|gif|svg)$/i.test(name);
 
 /** Read drop entries while the drag store is available; retain the entire vendor directory. */
 export function nmrDropFiles(dataTransfer){

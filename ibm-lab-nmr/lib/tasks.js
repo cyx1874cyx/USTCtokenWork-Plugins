@@ -19,7 +19,7 @@ import { RemoteError } from "@deepseek-ai/dsh-typert-protocol";
 import { simulationParameters } from "../src/nmr/simulation.js";
 import { syntheticAssignmentPlan } from "../src/nmr/synthetic-assignment.js";
 import { taskSchema, taskPrompt } from "../src/task-schema.js";
-import { saveNmrDraft, nmrStructureSource, nmrOpenPath, nmrFolderPath, NMR_STRUCTURE_EXTENSIONS, NMR_DATA_EXTENSIONS } from "./nmr-intake.js";
+import { saveNmrDraft, nmrStructureSource, nmrOpenPath, nmrFolderPath, NMR_DATA_EXTENSIONS, assertNmrAnalysisStructure, isNmrStructureImage } from "./nmr-intake.js";
 import { createNmrSimulation, listNmrSimulations, registerSimulationMnova, simulationStructure } from "./nmr-simulation.js";
 import { journalDataFromSimulation, normalizeJournalData } from "./journal.js";
 import { runMnova, runSyntheticNmrFid } from "./mnova-runtime.js";
@@ -185,9 +185,7 @@ export class LabNmrTasksService extends Service {
 				if (!prepared.structurePath) throw new Error("核磁任务必须同时提供 MOL 或其他机器可读结构文件");
 				prepared.structurePath = await this.filePath(prepared.projectId, prepared.structurePath);
 				prepared.structureSha256 = hash(await readFile(prepared.structurePath));
-				if (!NMR_STRUCTURE_EXTENSIONS.has(extname(prepared.structurePath).toLowerCase())) {
-					throw new Error("结构文件格式不支持，请使用 MOL、SDF、CDX、CDXML、MRV、CML、SMI 或 InChI");
-				}
+				assertNmrAnalysisStructure(prepared.structurePath);
 				prepared.inputPath = await this.materializeNmrInput(prepared.projectId, id, prepared.inputPath);
 				this.trackAdvance(importProgress, "materialize");
 				const inferred = await this.inferNmrMetadata(prepared.inputPath, prepared.structurePath);
@@ -403,10 +401,12 @@ export class LabNmrTasksService extends Service {
 			} catch { /* metadata stays optional */ }
 		}
 		let name;
-		try {
-			const firstLine = (await readFile(structurePath, "utf8")).split(/\r?\n/, 1)[0]?.trim();
-			if (firstLine) name = firstLine;
-		} catch { /* binary structure formats need Mnova */ }
+		if (!isNmrStructureImage(structurePath)) {
+			try {
+				const firstLine = (await readFile(structurePath, "utf8")).split(/\r?\n/, 1)[0]?.trim();
+				if (firstLine) name = firstLine;
+			} catch { /* binary structure formats need Mnova */ }
+		}
 		return { name, nucleus, deuteratedSolvent, date };
 	}
 
@@ -529,6 +529,7 @@ export class LabNmrTasksService extends Service {
 		return this.serial(taskId, async () => {
 			const row = this.get(taskId, projectId);
 			if (row.kind !== "nmr" || !row.structurePath) throw new Error("请先提供分子结构");
+			if (isNmrStructureImage(row.structurePath) && !row.compound?.smiles?.trim()) throw new Error("结构图片仅用于记录和预览，不能直接用于结构式模拟谱；请补充结构 SMILES，或改用 MOL、SDF、SMILES 等结构文件，或点击绘制结构式");
 			if (["queued", "running"].includes(row.simulationJob?.status)) throw new Error("该条目的模拟任务正在运行");
 			const old = row.simulationJob;
 			const retried = old?.status === "failed" || old?.status === "cancelled";

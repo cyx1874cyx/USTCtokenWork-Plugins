@@ -6,8 +6,17 @@ import {todayLocal} from '../src/dates.js';
 import {PROFILE_ID_RE} from '../src/ids.js';
 
 export const NMR_STRUCTURE_EXTENSIONS=new Set(['.mol','.sdf','.cdx','.cdxml','.mrv','.cml','.smi','.smiles','.inchi']);
+export const NMR_STRUCTURE_IMAGE_TYPES=new Map([['.png','image/png'],['.jpg','image/jpeg'],['.jpeg','image/jpeg'],['.webp','image/webp'],['.bmp','image/bmp'],['.gif','image/gif'],['.svg','image/svg+xml']]);
+export const NMR_STRUCTURE_IMAGE_EXTENSIONS=new Set(NMR_STRUCTURE_IMAGE_TYPES.keys());
 export const NMR_DATA_EXTENSIONS=new Set(['.zip','.mnova','.jdx','.dx','.jcamp']);
 const hash=buffer=>createHash('sha256').update(buffer).digest('hex');
+export const isNmrStructureImage=path=>NMR_STRUCTURE_IMAGE_EXTENSIONS.has(extname(String(path||'')).toLowerCase());
+export function assertNmrAnalysisStructure(path){
+ const extension=extname(String(path||'')).toLowerCase();
+ if(NMR_STRUCTURE_EXTENSIONS.has(extension))return;
+ if(NMR_STRUCTURE_IMAGE_EXTENSIONS.has(extension))throw Error('结构图片仅用于记录和预览，不能直接用于 Mnova 分析；请补充结构 SMILES，或改用 MOL、SDF、CDXML、SMILES 等结构文件，或点击绘制结构式');
+ throw Error('结构文件格式不支持，请使用 MOL、SDF、CDX、CDXML、MRV、CML、SMI 或 InChI');
+}
 
 /** Drafts bind one dataset and one target structure; analysis never guesses which pair was intended. */
 export async function saveNmrDraft(service,fields){
@@ -27,7 +36,8 @@ export async function saveNmrDraft(service,fields){
   }
   if(fields.structurePath){
    structurePath=await service.filePath(fields.projectId,fields.structurePath);
-   if(!NMR_STRUCTURE_EXTENSIONS.has(extname(structurePath).toLowerCase()))throw Error('不支持该结构文件格式');
+   const extension=extname(structurePath).toLowerCase();
+   if(!NMR_STRUCTURE_EXTENSIONS.has(extension)&&!NMR_STRUCTURE_IMAGE_EXTENSIONS.has(extension))throw Error('不支持该结构文件格式');
   }
   const compound={...(old?.compound||{}),...(fields.compound||{})};
   if(fields.structurePath&&fields.structurePath!==old?.structurePath&&!fields.compound?.smiles)delete compound.smiles;
@@ -72,8 +82,10 @@ export async function nmrStructureSource(service,id,projectId){
  const buffer=await readFile(path);
  if(row.structureSha256&&hash(buffer)!==row.structureSha256)throw Error('输入结构已改变，请重新登记');
  if(buffer.length>5*1024*1024)throw Error('结构文件过大');
- if(extname(path).toLowerCase()==='.cdx')return {source:row.compound?.smiles||null,format:'smiles',message:'CDX 结构将在 Mnova 读取后回填预览；也可使用 MOL 或 CDXML'};
- return {source:buffer.toString('utf8'),format:extname(path).slice(1)};
+ const extension=extname(path).toLowerCase();
+ if(NMR_STRUCTURE_IMAGE_TYPES.has(extension))return {source:null,format:extension.slice(1),image:`data:${NMR_STRUCTURE_IMAGE_TYPES.get(extension)};base64,${buffer.toString('base64')}`};
+ if(extension==='.cdx')return {source:row.compound?.smiles||null,format:'smiles',message:'CDX 结构将在 Mnova 读取后回填预览；也可使用 MOL 或 CDXML'};
+ return {source:buffer.toString('utf8'),format:extension.slice(1)};
 }
 
 export async function nmrOpenPath(service,id,projectId,slot){

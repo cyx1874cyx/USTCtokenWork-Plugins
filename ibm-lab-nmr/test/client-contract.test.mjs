@@ -60,6 +60,14 @@ test("会话入口保持 open-only，不做身份跳转", () => {
 	assert.match(progressView, /h\(EntryConversationButton, \{ sessionId, onOpen: onOpenConversation \}\)/);
 });
 
+test("分子结构式输入区域支持图片预览并展示图片格式提示", () => {
+	const zone = readFileSync(join(clientRoot, "nmr-input-zone.js"), "utf8");
+	const components = readFileSync(join(clientRoot, "components-nmr.js"), "utf8");
+	assert.match(zone, /PNG\/JPG\/WebP/);
+	assert.match(components, /source\.image/);
+	assert.match(components, /结构图片/);
+});
+
 test("客户端 bundle 包含面板注册与样式注入", () => {
 	const bundle = readFileSync(join(packageRoot, "client", "index.js"), "utf8");
 	assert.ok(bundle.includes(`window.__ModuleLoader__.load({ id: "@ibm-lab/nmr"`));
