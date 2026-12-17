@@ -47,6 +47,16 @@ export const REVIEW_STEPS = [
 	["proposal", "综述申请书"], ["materials", "补齐文献"], ["writing", "全文撰写"], ["preview", "全文预览"]
 ];
 
+export function stageNavigation(step, snapshot) {
+	const current = REVIEW_STEPS.findIndex(([id]) => id === step);
+	return REVIEW_STEPS.map(([id, label], index) => {
+		const phase = index < current ? "done" : index === current ? "current" : "next";
+		const available = id === "proposal" ? !!snapshot.proposalData?.proposal
+			: id === "outline" ? !!snapshot.outline.sections.length : true;
+		return { id, label, phase, enabled: phase === "current" || (phase === "done" && available) };
+	});
+}
+
 export function reviewStep({ review, planning, sections, proposal, state, remaining, written, chapters, integrated }) {
 	if (review.stage !== "proposal") {
 		return review.runStatus === "completed" && (chapters > 0 ? written === chapters : !!integrated) ? "preview" : "writing";

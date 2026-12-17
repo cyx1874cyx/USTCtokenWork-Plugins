@@ -1,26 +1,36 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
-import { headingEntries, REVIEW_STEPS } from "./review-flow.js";
+import { headingEntries, stageNavigation } from "./review-flow.js";
+import { StagePreview } from "./review-stage-preview.js";
 
-export function ReviewLayout({ step, status, title, documentKey, actions, onBack, onTalk, chatBusy, children, editing = false }) {
+export function ReviewLayout({ step, status, title, documentKey, actions, onBack, onTalk, chatBusy, children,
+	editing = false, snapshot, sections, defaultView = step, writingProgress }) {
 	const page = useRef(null);
-	const current = REVIEW_STEPS.findIndex(([key]) => key === step);
+	const [selection, choose] = useState(null);
+	const stages = stageNavigation(step, snapshot);
+	const selected = selection?.step === step && stages.find(row => row.id === selection.id && row.enabled);
+	const view = selected ? selected.id : defaultView;
+	const preview = view !== defaultView;
+	const pageTitle = preview ? selected.label : documentKey;
+	const history = preview && view !== step;
 	return h("div", { className: "ib-flow-layout", "aria-label": title },
 		h("section", { className: "ib-flow-track", "aria-label": "综述进度" },
-			h("ol", null, REVIEW_STEPS.map(([key, label], index) => {
-				const done = index < current;
-				return h("li", { key, "aria-current": index === current ? "step" : undefined,
-					"data-phase": done ? "done" : index === current ? "current" : "next", title: label },
-					h("span", { className: "ib-flow-dot", "aria-hidden": true }, done ? "✓" : index + 1),
-					h("span", { className: "ib-flow-label" }, label),
-					index === current && status && h("small", { role: "status" }, status));
-			}))),
-		h("div", { key: documentKey, className: "ib-flow-reader" },
-			h("main", { ref: page, className: "ib-flow-page", "aria-label": documentKey, "data-editing": editing || undefined },
-				h("div", { className: "ib-flow-sheet" }, children)),
+			h("ol", null, stages.map(({ id, label, phase, enabled }, index) =>
+				h("li", { key: id, "aria-current": phase === "current" ? "step" : undefined, "data-phase": phase },
+					h("button", { type: "button", disabled: !enabled, "aria-pressed": view === id,
+						title: enabled ? label : phase === "next" ? "尚未到达此阶段" : "暂无可预览的内容",
+						onClick: () => choose({ step, id }) },
+						h("span", { className: "ib-flow-dot", "aria-hidden": true }, phase === "done" ? "✓" : index + 1),
+						h("span", { className: "ib-flow-label" }, label),
+						phase === "current" && status && h("span", { className: "ib-flow-status", role: "status" }, status)))))),
+		h("div", { key: pageTitle, className: "ib-flow-reader" },
+			h("main", { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || undefined },
+				h("div", { className: "ib-flow-sheet" }, preview
+					? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)),
 			h(HeadingRail, { page })),
 		h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
-			actions,
+			history ? h("button", { type: "button", className: "ib-rw-btn", "data-primary": true,
+				onClick: () => choose({ step, id: step }) }, "返回当前阶段") : actions,
 			h("div", { className: "ib-flow-group" },
 				h("button", { type: "button", className: "ib-rw-btn", onClick: onTalk, disabled: chatBusy }, "科研助手"),
 				h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"))));

@@ -354,20 +354,24 @@ export const reviewWorkbenchCss = `
 
 /* 进度与操作独立滚动，正文从纸张顶部开始。 */
 .ib-review-root.ib-review-wb-root{min-height:380px;height:calc(100vh - 344px);margin-top:12px}
-.ib-flow-layout{display:grid;grid-template-columns:clamp(126px,12%,176px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.ib-flow-layout{display:grid;grid-template-columns:clamp(160px,13%,192px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 .ib-flow-track,.ib-flow-actions,.ib-flow-page,.ib-flow-dialog-body{overflow:auto;scrollbar-width:thin;min-width:0}
-.ib-flow-track{display:flex;flex-direction:column}
-.ib-flow-track ol{list-style:none;padding:4px 0 0 3px;margin:auto 0;display:flex;flex:none;flex-direction:column;height:88%;max-height:560px;min-height:350px}
-.ib-flow-track li{position:relative;flex:1;display:grid;align-content:start;grid-template-columns:22px minmax(0,1fr);column-gap:9px;line-height:22px;color:var(--ib-muted)}
-.ib-flow-track li:last-child{flex:none;min-height:44px}
-.ib-flow-track li:not(:last-child)::before{content:"";position:absolute;left:10px;top:23px;bottom:1px;width:2px;background:var(--ib-hair)}
+.ib-flow-track{--node:32px;--inset:9px;display:flex;flex-direction:column}
+.ib-flow-track ol{box-sizing:border-box;list-style:none;padding:6px 0;margin:0;display:flex;flex:1;flex-direction:column;min-height:416px}
+.ib-flow-track li{position:relative;flex:1;color:var(--ib-muted)}
+.ib-flow-track li:last-child{flex:none;min-height:56px}
+.ib-flow-track li:not(:last-child)::before{content:"";position:absolute;left:calc(var(--inset) + var(--node)/2 - 1px);top:calc(var(--node) + 11px);bottom:-5px;width:2px;background:var(--ib-hair);pointer-events:none}
 .ib-flow-track li[data-phase=done]::before{background:var(--rw-teal)}
-.ib-flow-dot{display:grid;place-items:center;width:22px;height:22px;border:1px solid var(--ib-line);border-radius:50%;font-size:12px;font-weight:600}
+.ib-flow-track button{box-sizing:border-box;display:grid;grid-template-columns:var(--node) minmax(0,1fr);column-gap:10px;align-items:center;width:100%;padding:7px var(--inset);border:0;border-radius:10px;color:inherit;background:transparent;font:inherit;font-size:16px;line-height:var(--node);text-align:left;cursor:pointer;outline-offset:-2px}
+.ib-flow-track button:disabled{cursor:default}
+.ib-flow-track button:enabled:hover{background:var(--ib-hover)}
+.ib-flow-track button[aria-pressed=true]{background:var(--rw-teal-soft);color:var(--rw-teal-ink);font-weight:650}
+.ib-flow-dot{box-sizing:border-box;display:grid;place-items:center;width:var(--node);height:var(--node);border:1px solid var(--ib-line);border-radius:50%;font-size:15px;font-weight:600;line-height:1}
 .ib-flow-track li[data-phase=done]{color:var(--ib-soft)}
 .ib-flow-track li[data-phase=done] .ib-flow-dot{background:var(--rw-teal-soft);border-color:var(--rw-teal-line);color:var(--rw-teal-ink)}
 .ib-flow-track li[data-phase=current]{color:var(--rw-teal-ink);font-weight:650}
 .ib-flow-track li[data-phase=current] .ib-flow-dot{background:var(--ib-fill,var(--rw-teal));border-color:transparent;color:var(--ib-fill-ink,#fff);box-shadow:0 0 0 3px var(--rw-teal-soft)}
-.ib-flow-track small{grid-column:2;font-size:12px;font-weight:400;line-height:1.45;color:var(--ib-soft);overflow-wrap:anywhere}
+.ib-flow-track li button .ib-flow-status{grid-column:2;font-size:13px;font-weight:400;line-height:1.45;color:var(--ib-soft);overflow-wrap:anywhere}
 .ib-flow-actions,.ib-flow-tools,.ib-flow-group{display:flex;flex-direction:column;gap:7px}
 .ib-flow-actions,.ib-flow-tools{gap:14px}
 .ib-flow-actions{padding:2px}
@@ -393,18 +397,21 @@ export const reviewWorkbenchCss = `
 .ib-flow-copy .ib-paper-list{margin:0;padding-left:1.35em}
 .ib-flow-copy .ib-paper-pre{white-space:pre-wrap}
 @container ib-literature (max-width:850px){
-	.ib-flow-layout{grid-template-columns:104px minmax(0,1fr) 100px;gap:8px}
-	.ib-flow-track li{column-gap:6px;font-size:13px}
+	.ib-flow-layout{grid-template-columns:116px minmax(0,1fr) 100px;gap:8px}
+	.ib-flow-track{--node:26px;--inset:4px}
+	.ib-flow-track button{column-gap:6px;font-size:14px}
+	.ib-flow-track li button .ib-flow-status{font-size:11px}
 	.ib-flow-sheet{padding:18px 18px 36px}
 	.ib-flow-copy{font-size:15px}
 }
 @container ib-literature (max-width:620px){
 	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 90px;gap:4px}
-	.ib-flow-track ol{min-height:468px;padding-left:0}
-	.ib-flow-track li{display:flex;flex-direction:column;align-items:center;font-size:12px;line-height:18px}
-	.ib-flow-track li:not(:last-child)::before{top:42px;left:calc(50% - 1px)}
-	.ib-flow-track li[data-phase=current]::before{top:56px}
-	.ib-flow-track small{font-size:10px;text-align:center}
+	.ib-flow-track ol{min-height:540px}
+	.ib-flow-track button{display:flex;flex-direction:column;font-size:12px;line-height:18px;padding:5px 0}
+	.ib-flow-track li:last-child{min-height:70px}
+	.ib-flow-track li:not(:last-child)::before{top:53px;left:calc(50% - 1px)}
+	.ib-flow-track li[data-phase=current]::before{top:69px}
+	.ib-flow-track li button .ib-flow-status{font-size:10px;text-align:center}
 	.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{font-size:12px;padding:0}
 	.ib-flow-sheet{padding:15px 12px 32px}
 	.ib-flow-copy{font-size:14px}
@@ -420,6 +427,10 @@ export const reviewWorkbenchCss = `
 .ib-flow-tip>*{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;font-size:14px;line-height:20px}
 .ib-flow-tip span{margin-top:4px;-webkit-line-clamp:3;font-size:12px;line-height:19px;color:var(--ib-muted)}
 .ib-flow-quote{margin:0;max-height:24vh;overflow:auto;padding:10px 14px;border-left:3px solid var(--rw-teal);background:var(--rw-teal-soft);white-space:pre-wrap;overflow-wrap:anywhere}
+.ib-flow-requirements>div{display:grid;grid-template-columns: minmax(130px,23%) minmax(0,1fr);gap:4px 18px;padding:11px 0;border-bottom:1px solid var(--ib-hair)}
+@container ib-literature (max-width:700px){.ib-flow-requirements>div{grid-template-columns:1fr}}
+.ib-flow-requirements dt{color:var(--ib-muted)}
+.ib-flow-requirements dd{margin:0;white-space:pre-wrap}
 .ib-flow-form{display:grid;gap:16px}
 .ib-flow-form>div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
 .ib-flow-form label{display:grid;gap:5px;font-weight:500;min-width:0}

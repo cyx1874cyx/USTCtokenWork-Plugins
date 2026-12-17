@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
-import { proposalPreviewMarkdown } from "../client/src/review/review-display.js";
+import { stageNavigation, headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
+import { requirementRows, proposalPreviewMarkdown } from "../client/src/review/review-display.js";
 import { buildProposalDocument } from "../lib/review/proposal-document.js";
 import { serializeProposalMarkdown } from "../lib/review/export.js";
 import { buildSynthesisBrief } from "../lib/review/proposal-synthesis.js";
@@ -131,4 +131,27 @@ test("proposal preserves three outline levels with and without decimal labels", 
 			assert.deepEqual(headings, decimal ? ["# 1 章", "## 1.1 节", "### 1.1.1 小节"] : ["# 章", "## 节", "### 小节"]);
 		}
 	}
+});
+
+test("stage navigation distinguishes saved previews, the running step and future steps", () => {
+	const snapshot = { outline: { sections: [{ id: "a" }] }, proposalData: { proposal: { id: "p" } } };
+	const stages = stageNavigation("materials", snapshot);
+	assert.deepEqual(stages.map(row => row.enabled), [true, true, true, true, true, false, false]);
+	assert.deepEqual(stages.filter(row => row.phase === "current").map(row => row.id), ["materials"]);
+	assert.ok(stageNavigation("preview", snapshot).every(row => row.enabled));
+	assert.equal(stageNavigation("writing", { outline: snapshot.outline }).find(row => row.id === "proposal").enabled, false);
+	assert.equal(stageNavigation("requirements", snapshot).filter(row => row.enabled).length, 1);
+});
+
+test("requirements preview mirrors saved fields without inventing values or parsing Markdown", () => {
+	const req = { topic: "研究主题", purpose: "目标读者", inclusion: ["甲", "乙"], timeRange: { from: 2019 },
+		languagePlan: { submission: "English" }, citationFormat: "gb-t-7714", notes: "# 原文" };
+	const rows = Object.fromEntries(requirementRows(req));
+	assert.equal(rows["写作目的与目标读者"], "目标读者");
+	assert.equal(rows["截止年份"], "不限");
+	assert.equal(rows["纳入范围"], "甲；乙");
+	assert.equal(rows["投稿语言"], "English");
+	assert.equal(rows["引用格式"], "GB/T 7714");
+	assert.equal(rows["其他要求"], "# 原文");
+	assert.equal(rows["目标期刊"], "未填写");
 });
