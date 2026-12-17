@@ -134,35 +134,43 @@ export async function auditChapters(service, review, raw, reports, progress, run
 		const cards = Object.values(raw.evidence).filter(e => e.reviewId === review.id && !e.deprecated &&
 			!e.needsReview && e.sourceLevel === "fulltext" && papers.has(e.paperId))
 			.map(({ id, paperId, claim, sourceExcerpt, sourceLocator, conditions }) => ({ id, paperId, claim, sourceExcerpt, sourceLocator, conditions }));
-		const sections = body();
-		const room = INPUT_BYTES - 8192 - inputSize({ sections, cards: [], checks: [] });
-		const batches = cardBatches(cards, Math.floor(room / 2));
-		const audit = async (focus, subset) => {
+		const baseSections = body();
+		const initialRoom = INPUT_BYTES - 8192 - inputSize({ sections: baseSections, cards: [], checks: [] });
+		const batches = cardBatches(cards, Math.floor(initialRoom / 2));
+		const audit = async (focus, subset, snapshot = baseSections) => {
 			const result = await run(service, review, "任务 8 · 只审查" + focus +
 				'。仅核对本批证据，其他批次未展示不代表缺失。按节定位，禁止捏造。只返回 {"issues":["问题与建议"]}，无问题用空数组。',
-				{ sections, cards: subset });
+				{ sections: snapshot, cards: subset });
 			if (!Array.isArray(result.issues)) throw new Error("审校报告缺少问题清单");
 			return { focus, sessionId: result.sessionId, issues: result.issues };
 		};
-		const [first, ...general] = await Promise.all([audit("证据与引用", batches[0]), audit("学术逻辑与局限"), audit("语言与术语")]);
+		const [first, ...general] = await Promise.all([
+			audit("证据与引用", batches[0], baseSections),
+			audit("学术逻辑与局限", undefined, baseSections),
+			audit("语言与术语", undefined, baseSections)
+		]);
 		const checks = [first, ...general];
 		const report = { ...entry, checks, corrections: [], revisionSessionIds: [] };
+		const roomFor = snapshot => INPUT_BYTES - 8192 - inputSize({ sections: snapshot, cards: [], checks: [] });
+		const fits = (findings, snapshot, subset) => inputSize(findings) + inputSize(subset) <= roomFor(snapshot);
+		const task = "任务 8 · 合并本批审校意见，证据不足的修改保留待人工核对。" + patchSpec;
+		const correct = async (findings, snapshot, subset) => {
+			const revision = await run(service, review, task, { sections: snapshot, checks: findings, cards: subset });
+			report.corrections.push(...applyEdits(part, revision.edits));
+			report.revisionSessionIds.push(revision.sessionId);
+		};
 		for (const [index, subset] of batches.entries()) {
-			const check = index ? await audit("证据与引用 · " + (index + 1), subset) : first;
+			const check = index ? await audit("证据与引用 · " + (index + 1), subset, body()) : first;
 			if (index) checks.push(check);
 			const local = index ? [check] : [check, ...general];
 			if (!local.some(c => c.issues.length)) continue;
-			const task = "任务 8 · 合并本批审校意见，证据不足的修改保留待人工核对。" + patchSpec;
-			const correct = async findings => {
-				const revision = await run(service, review, task, { sections, checks: findings, cards: subset });
-				report.corrections.push(...applyEdits(part, revision.edits));
-				report.revisionSessionIds.push(revision.sessionId);
-			};
-			if (inputSize(local) + inputSize(subset) <= room) await correct(local);
+			const localSections = body();
+			if (fits(local, localSections, subset)) await correct(local, localSections, subset);
 			else {
 				for (const finding of local) for (const issue of finding.issues) {
 					const one = [{ ...finding, issues: [issue] }];
-					if (inputSize(one) + inputSize(subset) <= room) await correct(one);
+					const oneSections = body();
+					if (fits(one, oneSections, subset)) await correct(one, oneSections, subset);
 					else report.corrections.push({ applied: false, reason: "单条审校意见过长，请人工核对：" + String(issue) });
 				}
 			}

@@ -114,3 +114,37 @@ test("large evidence and correction requests remain bounded without dropping exc
 	assert.equal(seen.audit, text);
 	assert.equal(seen.correction, text);
 });
+
+test("batch audits rebuild section text between sequential corrections", async () => {
+	const card = (id, paperId) => ({
+		id, reviewId: "r", paperId, claim: "c", sourceExcerpt: "x".repeat(150000),
+		sourceLocator: { page: 1 }, conditions: "", deprecated: false, needsReview: false, sourceLevel: "fulltext"
+	});
+	const raw = { evidence: { e1: card("e1", "p1"), e2: card("e2", "p2") } };
+	const part = [{ sectionId: "s1", title: "章", content: "alpha beta gamma", citationRefs: [{ paperId: "p1" }, { paperId: "p2" }], blocks: [{ text: "alpha beta gamma" }] }];
+	const entry = {
+		chapter: "章", summary: "", changes: [], sessionId: "s", part,
+		body: () => part.map(row => ({ id: row.sectionId, title: row.title, text: row.content, refs: row.citationRefs }))
+	};
+	const seen = [];
+	const run = async (_, __, task, input) => {
+		if (task.includes("只审查")) {
+			const ids = (input.cards ?? []).map(row => row.id);
+			if (ids.includes("e1")) return { issues: ["修正A"], sessionId: "a1" };
+			if (ids.includes("e2")) return { issues: ["修正B"], sessionId: "a2" };
+			return { issues: [], sessionId: "g" };
+		}
+		const issue = input.checks[0].issues[0];
+		const text = input.sections[0].text;
+		seen.push({ issue, text });
+		if (issue === "修正A") return { edits: [{ id: "s1", before: "alpha beta", after: "alpha BETA" }], sessionId: "c1" };
+		if (text.includes("alpha BETA gamma")) return { edits: [{ id: "s1", before: "BETA gamma", after: "BETA GAMMA" }], sessionId: "c2" };
+		return { edits: [{ id: "s1", before: "beta gamma", after: "BETA GAMMA" }], sessionId: "c2" };
+	};
+	const [report] = await auditChapters({}, { id: "r" }, raw, [entry], { label: "" }, run);
+	assert.deepEqual(seen.map(row => row.issue), ["修正A", "修正B"]);
+	assert.match(seen[1].text, /alpha BETA gamma/);
+	assert.equal(part[0].content, "alpha BETA GAMMA");
+	assert.equal(report.corrections.length, 2);
+	assert.ok(report.corrections.every(row => row.applied));
+});
