@@ -7,6 +7,7 @@ import { ReviewLayout, ReviewDialog } from "./review-layout.js";
 import { SearchSummary } from "./review-stage-preview.js";
 import { planningPrompt, researchPlanReady, reviewStep } from "./review-flow.js";
 import { MaterialBacklogDialog } from "./material-backlog.js";
+import { DirectionProgressPanel } from "./review-direction-progress.js";
 
 const BUSY_STATES = new Set(["synthesizing", "supplementing", "generating", "exporting"]);
 const ICON_PATHS = {
@@ -209,9 +210,19 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 		} catch (e) { notify(reviewErrorMessage(e)); }
 		finally { await onRefresh(); setPending(false); }
 	};
-	const button = (text, action, disabled = false, primary = false) => h("button", {
-		className: "ib-rw-btn", type: "button", disabled, "data-primary": primary || undefined, onClick: action
+	const button = (text, action, disabled = false, primary = false, danger = false) => h("button", {
+		className: "ib-rw-btn" + (danger ? " ib-rw-btn-danger" : ""), type: "button", disabled, "data-primary": primary || undefined, onClick: action
 	}, text);
+	const restartResearch = () => {
+		if (pending) return;
+		if (!window.confirm("确定重新调研？\n将删除当前全部检索结果、方向调研报告、申请书及后续全文结果，并按现有大纲重新开始文献检索。\n此操作无法撤销。")) return;
+		void run(async () => {
+			const result = await api.restart(review.id, "research", review.revision);
+			await api.start(review.id, crypto.randomUUID(), result?.revision ?? review.revision);
+			notify("已删除后续结果并重新开始文献检索");
+			return result;
+		});
+	};
 	const dialogs = { review, proposal, api, notify, onRefresh, onClose: () => setModal(null) };
 	const actions = view => h("div", { className: "ib-flow-tools" },
 		taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
@@ -223,7 +234,13 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 		view === "outline" && planning && sections.length > 0 && review.skeletonRef && button("对照骨架", () => setModal("compare")),
 		view === "outline" && planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
 		view === "outline" && planning && sections.length > 0 && !ready && button("补全计划", () => run(() => send(planningPrompt(review.id))), pending),
+		view === "outline" && !planning && sections.length > 0 && button("重新调研", restartResearch, pending, false, true),
 		view === "research" && h("div", { className: "ib-flow-group" },
+			button("分方向调研进度", () => setModal("directions"), false),
+			state !== "completed" && ["running", "waiting_material"].includes(review.runStatus) &&
+				button("暂停调研", () => run(() => api.pause(review.id)), pending),
+			state !== "completed" && ["running", "waiting_material", "paused"].includes(review.runStatus) &&
+				button("取消调研", () => { if (window.confirm("确定取消本次综述任务？已提交的成果会保留，未完成的方向将停止。")) void run(() => api.cancel(review.id)); }, pending),
 			state !== "completed" && packages.filter(row => row.status === "failed" && !reports.some(report =>
 				report.workPackageId === row.id && report.status === "submitted")).map(row =>
 				h("button", { type: "button", key: row.id, className: "ib-rw-btn ib-flow-retry", disabled: busy,
@@ -242,6 +259,8 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 			!planning && !proposal && h(SearchSummary, { snapshot, sections })),
 		modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
 		modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),
+		modal === "directions" && h(ReviewDialog, { title: "分方向调研进度", close: dialogs.onClose },
+			h(DirectionProgressPanel, { packages, review, api, notify, onRefresh, inDialog: true })),
 		modal === "supplement" && state === "supplement_pending" && h(ReviewDialog, { title: "处理补检", close: dialogs.onClose }, h(SupplementApprovalBanner, dialogs)),
 		modal === "upload" && h(MaterialBacklogDialog, dialogs));
 }

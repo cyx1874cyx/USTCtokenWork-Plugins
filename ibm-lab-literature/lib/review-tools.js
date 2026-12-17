@@ -94,7 +94,17 @@ export function registerReviewTools(ctx) {
 				if (resolved.error) throw new Error(resolved.error);
 				const callerSessionId = exec?.agent?.session?.id ?? undefined;
 				const callArgs = suffix === "list_papers" && args.view === undefined ? { ...args, view: "compact" } : args;
-				const invoke = payload => reviewService(ctx)[method]({ ...payload, projectId: resolved.projectId, callerSessionId });
+				const service = reviewService(ctx);
+				const invoke = payload => service[method]({ ...payload, projectId: resolved.projectId, callerSessionId });
+				const track = async (outcome, failure) => {
+					try {
+						await service.reviewNoteToolActivity?.({
+							projectId: resolved.projectId, callerSessionId, tool: suffix,
+							args: callArgs, result: failure ? undefined : outcome,
+							error: failure ? { code: failure?.code, message: failure?.message ?? String(failure) } : undefined
+						});
+					} catch { /* 进度记录失败不影响工具结果 */ }
+				};
 				let value;
 				try {
 					value = await invoke(callArgs);
@@ -104,11 +114,14 @@ export function registerReviewTools(ctx) {
 					if (error?.code === "REVISION_CONFLICT" && callArgs.expectedRevision !== undefined && callArgs.expectedRevision !== null) {
 						const refreshed = { ...callArgs };
 						delete refreshed.expectedRevision;
-						value = await invoke(refreshed);
+						try { value = await invoke(refreshed); }
+						catch (retryError) { await track(undefined, retryError); throw retryError; }
 					} else {
+						await track(undefined, error);
 						throw error;
 					}
 				}
+				await track(value);
 				value = lossless(value);
 				// DSH 工具输出必须对象根：数组/空值包信封，否则回传校验失败而写入已落盘，诱发重试重复。
 				return value !== null && typeof value === "object" && !Array.isArray(value) ? value : { result: value };

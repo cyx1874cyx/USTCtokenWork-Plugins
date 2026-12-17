@@ -180,6 +180,15 @@ export class TestReadingAdapter {
 	}
 }
 
+function waitDelay(ms, signal) {
+	return new Promise((resolve, reject) => {
+		if (signal?.aborted) { reject(new ReviewError("CANCELLED", "已取消")); return; }
+		const timer = setTimeout(() => { signal?.removeEventListener?.("abort", onAbort); resolve(); }, ms);
+		const onAbort = () => { clearTimeout(timer); reject(new ReviewError("CANCELLED", "已取消")); };
+		signal?.addEventListener?.("abort", onAbort, { once: true });
+	});
+}
+
 /** 确定性子智能体替身：按工作包脚本提交成果，可模拟等待/失败/晚到。 */
 export class TestWorkerAdapter {
 	constructor(script = {}) {
@@ -194,7 +203,7 @@ export class TestWorkerAdapter {
 		const execute = async () => {
 			if (behavior.kind === "wait_material") { this.runs.get(run.id).status = "waiting_material"; return { status: "waiting_material" }; }
 			if (behavior.kind === "fail") { this.runs.get(run.id).status = "failed"; throw new ReviewError(behavior.code || "DEPENDENCY_UNAVAILABLE", behavior.message || "测试失败"); }
-			if (behavior.delayMs) await new Promise(resolve => setTimeout(resolve, behavior.delayMs));
+			if (behavior.delayMs) await waitDelay(behavior.delayMs, signal);
 			if (signal?.aborted) throw new ReviewError("CANCELLED", "已取消");
 			const outputs = behavior.outputs ?? { evidence: [], gaps: [], summary: "测试成果" };
 			if (submit) await submit(outputs);
@@ -204,6 +213,29 @@ export class TestWorkerAdapter {
 		const done = execute();
 		this.runs.get(run.id).done = done;
 		return { sessionId: `session-test-${run.id}`, done };
+	}
+	async startGroup({ runs = [], workPackages = [], context, submitFor, signal }) {
+		this.calls.push({ kind: "startGroup", runIds: runs.map(run => run.id), workPackageIds: workPackages.map(wp => wp.id), context });
+		const sessionId = `session-test-group-${runs[0]?.id ?? "none"}`;
+		for (const run of runs) this.runs.set(run.id, { status: "running", workPackageId: run.workPackageId });
+		const execute = async () => {
+			for (let index = 0; index < runs.length; index += 1) {
+				const run = runs[index];
+				const workPackage = workPackages[index] ?? workPackages.find(wp => wp.id === run.workPackageId);
+				const behavior = this.script[workPackage?.id] ?? this.script.default ?? { kind: "submit" };
+				if (behavior.kind === "wait_material") { this.runs.get(run.id).status = "waiting_material"; continue; }
+				if (behavior.kind === "fail") { this.runs.get(run.id).status = "failed"; continue; }
+				if (behavior.delayMs) await waitDelay(behavior.delayMs, signal);
+				if (signal?.aborted) throw new ReviewError("CANCELLED", "已取消");
+				const outputs = behavior.outputs ?? { summary: "测试成果" };
+				if (submitFor) await submitFor(run.id, outputs);
+				this.runs.get(run.id).status = "succeeded";
+			}
+			return { status: "succeeded" };
+		};
+		const done = execute();
+		for (const run of runs) this.runs.get(run.id).done = done;
+		return { sessionId, done };
 	}
 	async cancel(runId) {
 		this.calls.push({ kind: "cancel", runId });

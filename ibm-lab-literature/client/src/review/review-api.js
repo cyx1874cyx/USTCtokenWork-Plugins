@@ -350,7 +350,7 @@ export function createReviewApi(call, projectId) {
 		// 仅在补检自动派发失败回退 supplement_pending 时使用：true 重试建包，false 带缺口定稿。
 		resume(reviewId, { withSupplements } = {}) { return invoke("review_resume", { reviewId, withSupplements }); },
 		cancel(reviewId) { return invoke("review_cancel", { reviewId }); },
-		retryStep(reviewId, { stepId, workPackageId } = {}) { return invoke("review_retry_step", { reviewId, stepId, workPackageId }); },
+		retryStep(reviewId, { stepId, workPackageId, force } = {}) { return invoke("review_retry_step", { reviewId, stepId, workPackageId, force }); },
 		async events(reviewId, afterSequence = 0) {
 			const result = await invoke("review_events", { reviewId, afterSequence });
 			return { events: asArray(result?.events), latestSequence: result?.latestSequence ?? 0 };

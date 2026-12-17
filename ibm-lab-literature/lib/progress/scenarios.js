@@ -8,6 +8,8 @@
 
 const FINAL_STATUSES = new Set(["succeeded", "failed", "cancelled"]);
 
+import { DIRECTION_STALL_MS, buildDirectionProgress } from "../review/direction-progress.js";
+
 function numberOrUndefined(value) {
 	const number = Number(value);
 	return Number.isFinite(number) ? number : undefined;
@@ -185,7 +187,7 @@ function valuesOf(map) {
  * 综述并发子智能体：每个工作包取最新一次 worker run，再取其最新 step。
  * 只返回仍在运行或失败的代理，避免历史记录挤占进度面板。
  */
-export function subagentsFromReview(raw, reviewId, { limit = 6 } = {}) {
+export function subagentsFromReview(raw, reviewId, { limit = 6, now = Date.now() } = {}) {
 	if (!reviewId) return [];
 	const runs = valuesOf(raw?.workerRuns).filter((run) => run?.reviewId === reviewId && run?.workPackageId);
 	const latestByPackage = new Map();
@@ -213,6 +215,9 @@ export function subagentsFromReview(raw, reviewId, { limit = 6 } = {}) {
 		.map((run) => {
 			const step = latestStep.get(run.workPackageId);
 			const workPackage = packages.get(run.workPackageId);
+			const progress = workPackage ? buildDirectionProgress(raw, reviewId, workPackage, run) : null;
+			const lastActivity = progress?.lastProgressAt ?? progress?.updatedAt ?? null;
+			const lastMs = lastActivity ? Date.parse(lastActivity) : NaN;
 			return {
 				id: run.id,
 				workPackageId: run.workPackageId,
@@ -222,9 +227,16 @@ export function subagentsFromReview(raw, reviewId, { limit = 6 } = {}) {
 				stepKind: step?.kind,
 				stepLabel: STEP_KIND_LABELS[step?.kind] ?? step?.kind,
 				stepStatus: STEP_STATUS_LABELS[step?.status] ?? step?.status,
-				sessionId: run.sessionId ?? undefined,
-				lastProgressAt: run.lastProgressAt ?? run.updatedAt,
-				error: run.error?.message ?? undefined
+				sessionId: run.sessionId ?? progress?.sessionId ?? undefined,
+				lastProgressAt: progress?.lastProgressAt ?? run.lastProgressAt ?? run.updatedAt,
+				error: run.error?.message ?? undefined,
+				stage: progress?.stage ?? null,
+				progressLabel: progress?.label ?? "",
+				activity: progress?.activity ?? "",
+				searches: progress?.searches ?? 0,
+				papers: progress?.papers ?? 0,
+				stalled: run.status === "running" && Number.isFinite(lastMs) && now - lastMs > DIRECTION_STALL_MS,
+				progress
 			};
 		});
 }

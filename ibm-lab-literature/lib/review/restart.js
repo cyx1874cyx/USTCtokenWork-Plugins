@@ -181,6 +181,8 @@ export const reviewRestartMethods = {
 					target.inputVersion = (target.inputVersion ?? 1) + 1;
 					target.status = "ready";
 					target.error = target.checkpointRef = target.retryHint = null;
+					target.progress = null;
+					target.directionGroup = null;
 					review.repeatDirection = target.id;
 				}
 				review.runStatus = keepProposal ? "completed" : "draft";

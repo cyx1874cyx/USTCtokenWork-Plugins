@@ -14,6 +14,7 @@ import {
 } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
 import { classifySearchError } from "./adapters.js";
+import { recordDirectionProgress } from "./direction-progress.js";
 import { annotateCandidates } from "./annotate.js";
 
 const SEARCH_SOURCES = Object.freeze(["wos", "scopus"]);
@@ -461,6 +462,15 @@ export const reviewPoolMethods = {
 			if (prior) return { prior: { ...prior }, searchLinkId: link.id };
 			appendRound(link, { id: roundId, status: "running", query: trimmedQuery, source: source ?? null, idempotencyKey: roundKey, purposeText: String(purpose ?? "").trim(), fetched: 0, added: 0 });
 			bumpRevision(link);
+			if (workPackageId) {
+				recordDirectionProgress(raw, reviewId, workPackageId, {
+					stage: "searching",
+					label: `正在检索：${trimmedQuery}`,
+					detail: `来源：${source ?? "自动降级"} · 等待检索结果`,
+					query: trimmedQuery,
+					search: { query: trimmedQuery, roundId, status: "running", fetched: null, added: null }
+				});
+			}
 			return { prior: null, searchLinkId: link.id };
 		});
 		if (prelude.prior) {
@@ -486,6 +496,15 @@ export const reviewPoolMethods = {
 				const link = ensureSearchLink(raw, reviewId, projectId, { workPackageId, sectionIds: sections, searchTaskId: task.id, purpose: normalizedPurpose, gapId });
 				updateRound(link, roundId, { status: "failed", error: failure.message, code: failure.code, fetched: 0, added: 0 });
 				bumpRevision(link);
+				if (workPackageId) {
+					recordDirectionProgress(raw, reviewId, workPackageId, {
+						stage: "searching",
+						label: `检索失败：${failure.message}`,
+						detail: `检索式：${trimmedQuery}`,
+						query: trimmedQuery,
+						search: { query: trimmedQuery, roundId, status: "failed", fetched: 0, added: 0 }
+					});
+				}
 			});
 			failure.detail = { ...(failure.detail ?? {}), searchTaskId: task.id, roundId };
 			throw failure;
@@ -566,6 +585,17 @@ export const reviewPoolMethods = {
 			});
 			refreshMergeSuggestions(raw, reviewId);
 			bumpRevision(link);
+			if (workPackageId) {
+				const fetched = result.fetched ?? candidates.length;
+				const filtered = filteredYear + filteredOpenAccess + filteredRelevance;
+				recordDirectionProgress(raw, reviewId, workPackageId, {
+					stage: added > 0 ? "reading" : "searching",
+					label: added > 0 ? `检索完成：新增 ${added} 篇，继续阅读筛选` : `检索完成：命中 ${fetched} 篇，无新增`,
+					detail: [`检索式：${trimmedQuery}`, `返回 ${fetched} 篇`, filtered ? `过滤 ${filtered} 篇` : "", added ? `入池 ${added} 篇` : ""].filter(Boolean).join(" · "),
+					query: trimmedQuery,
+					search: { query: trimmedQuery, roundId, status: "succeeded", fetched, added, filtered }
+				});
+			}
 			return {
 				searchTaskId: task.id, roundId, added, duplicateCount,
 				filteredYear, filteredOpenAccess, filteredRelevance, filtered, yearFilterSuspect, papers, searchLinkId: link.id, idempotent: false, status: "succeeded"

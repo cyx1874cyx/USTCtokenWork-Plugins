@@ -36,6 +36,7 @@ import { reviewProposalValidateMethods } from "./proposal-validate.js";
 import { reviewSkeletonMethods } from "./skeleton.js";
 import { reviewFulltextTransitionMethods } from "./fulltext-transition.js";
 import { reviewMaterialBacklogMethods } from "./material-backlog.js";
+import { reviewDirectionProgressMethods } from "./direction-progress.js";
 
 export const reviewBaseMethods = {
 	/** 懒加载每课题存储；测试可经 reviewUseTestAdapters 注入替身。 */
@@ -105,7 +106,8 @@ export const reviewMethods = {
 	...reviewProposalValidateMethods,
 	...reviewSkeletonMethods,
 	...reviewFulltextTransitionMethods,
-	...reviewMaterialBacklogMethods
+	...reviewMaterialBacklogMethods,
+	...reviewDirectionProgressMethods
 };
 
 export { ReviewStore } from "./store.js";
@@ -122,4 +124,5 @@ export { assertWorkPackageGranularity } from "./outline.js";
 export { normalizeFulltextConfig, buildFulltextWorkPackageSpecs, planFulltextMapping, languagePlanLabel, FULLTEXT_TRANSITION_STEPS } from "./fulltext-transition.js";
 export { verifyCitationIntegrity } from "./integrate.js";
 export { buildMaterialBacklog } from "./material-backlog.js";
+export { buildDirectionProgress, directionGroupKey, directionToolProgress, DIRECTION_STALL_MS } from "./direction-progress.js";
 export { serializeProposalMarkdown, formatProposalBibliographyEntry, proposalLabels, PROPOSAL_LABELS } from "./export.js";

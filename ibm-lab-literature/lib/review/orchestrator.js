@@ -18,6 +18,9 @@ import {
 import { bumpRevision } from "./store.js";
 import { styleGuideFor } from "./style-guide.js";
 import { supplementBudgetStatus } from "./proposal-synthesis.js";
+import {
+	DIRECTION_STALL_MS, buildDirectionProgress, directionGroupKey, recordDirectionProgress
+} from "./direction-progress.js";
 
 const DEFAULT_MAX_PARALLEL = 3;
 const DEFAULT_MAX_MODEL = 4;
@@ -247,26 +250,45 @@ export const reviewOrchestratorMethods = {
 	async reviewPause({ projectId, reviewId } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
-		return this.reviewStore().mutate(projectId, raw => {
+		const result = await this.reviewStore().mutate(projectId, raw => {
 			const review = this.requireReview(raw, reviewId);
-			if (review.runStatus === "paused") return { reviewId, runStatus: "paused", revision: review.revision, pausedWorkPackageIds: [], idempotent: true };
+			if (review.runStatus === "paused") return { reviewId, runStatus: "paused", revision: review.revision, pausedWorkPackageIds: [], pausedRunIds: [], idempotent: true };
 			if (!["running", "waiting_material"].includes(review.runStatus)) {
 				throw new ReviewError("INVALID_ARGUMENT", `当前状态 '${review.runStatus}' 不可暂停`);
 			}
 			review.runStatus = "paused";
 			touchReview(review);
+			const at = new Date().toISOString();
 			const pausedWorkPackageIds = [];
+			const pausedRunIds = [];
 			for (const wp of activeWorkPackages(raw, reviewId)) {
 				if (wp.status !== "running") continue;
 				wp.status = "paused";
+				wp.progress = { ...(wp.progress ?? {}), stage: "paused", label: "已暂停调研", updatedAt: at };
 				touchProgress(wp, latestRunOf(raw, wp.id));
 				bumpRevision(wp);
 				pausedWorkPackageIds.push(wp.id);
+				for (const run of Object.values(raw.workerRuns)) {
+					if (run.workPackageId !== wp.id || run.status !== "running") continue;
+					run.status = "cancelled";
+					run.error = { code: "CANCELLED", message: "用户暂停调研，继续后重新调度", at };
+					touchProgress(run, wp);
+					bumpRevision(run);
+					pausedRunIds.push(run.id);
+					const step = run.stepId ? raw.steps[run.stepId] : null;
+					if (step && step.status === "running") { step.status = "cancelled"; bumpRevision(step); }
+				}
 			}
 			bumpRevision(review);
-			this.emitReviewEvent(raw, reviewId, "review.paused", { entityId: reviewId, revision: review.revision, payload: { phase: review.phase, pausedWorkPackageIds } });
-			return { reviewId, runStatus: review.runStatus, revision: review.revision, pausedWorkPackageIds, idempotent: false };
+			this.emitReviewEvent(raw, reviewId, "review.paused", { entityId: reviewId, revision: review.revision, payload: { phase: review.phase, pausedWorkPackageIds, pausedRunIds } });
+			return { reviewId, runStatus: review.runStatus, revision: review.revision, pausedWorkPackageIds, pausedRunIds, idempotent: false };
 		});
+		const adapter = this.reviewAdapters().worker;
+		for (const runId of result.pausedRunIds ?? []) {
+			this._reviewWorkerSignals?.get(runId)?.abort();
+			try { await adapter.cancel?.(runId); } catch { /* best-effort，暂停状态已持久化 */ }
+		}
+		return { reviewId: result.reviewId, runStatus: result.runStatus, revision: result.revision, pausedWorkPackageIds: result.pausedWorkPackageIds, idempotent: result.idempotent };
 	},
 
 	/** 继续：paused（含崩溃后 stale running / waiting_material）→ running；回收过期租约与暂停期间运行，只调度就绪步骤。
@@ -311,6 +333,7 @@ export const reviewOrchestratorMethods = {
 				}
 				wp.status = "ready";
 				wp.error = null;
+				wp.progress = { ...(wp.progress ?? {}), stage: "queued", label: "已继续调研，等待调度", updatedAt: new Date().toISOString() };
 				touchProgress(wp);
 				bumpRevision(wp);
 			}
@@ -372,8 +395,9 @@ export const reviewOrchestratorMethods = {
 		return cancelled;
 	},
 
-	/** 单步骤重试：失败步骤产生新 attempt（保留旧记录）；区分暂时错误与不可重试错误。 */
-	async reviewRetryStep({ projectId, reviewId, stepId, workPackageId } = {}) {
+	/** 单步骤重试：失败步骤产生新 attempt（保留旧记录）；区分暂时错误与不可重试错误。
+	 *  force=true 用于用户及时介入卡住的运行中方向：中断本章会话并重新排队（只重跑未提交的方向）。 */
+	async reviewRetryStep({ projectId, reviewId, stepId, workPackageId, force } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		if (!stepId && !workPackageId) throw new ReviewError("INVALID_ARGUMENT", "缺少 stepId 或 workPackageId");
@@ -388,6 +412,45 @@ export const reviewOrchestratorMethods = {
 				wp = raw.workPackages[workPackageId];
 			}
 			if (!wp || wp.reviewId !== reviewId || wp.deleted) throw new ReviewError("NOT_FOUND", "工作包不存在");
+			const latestRun = latestRunOf(raw, wp.id);
+			if (force === true && wp.status === "running") {
+				if (review.runStatus === "paused") throw new ReviewError("INVALID_ARGUMENT", "调研已暂停，请先继续调研或取消后再重试");
+				const sessionId = latestRun?.sessionId ?? null;
+				const groupKey = wp.directionGroup ?? directionGroupKey(raw, wp);
+				const targets = activeWorkPackages(raw, reviewId).filter(row => row.status === "running" && (
+					row.id === wp.id
+					|| (wp.directionGroup && (row.directionGroup ?? directionGroupKey(raw, row)) === wp.directionGroup)
+					|| (sessionId && latestRunOf(raw, row.id)?.sessionId === sessionId)
+				));
+				const grouped = targets.length > 0 ? targets : [wp];
+				const at = new Date().toISOString();
+				const interruptedRunIds = [];
+				for (const row of grouped) {
+					const rowRun = latestRunOf(raw, row.id);
+					if (rowRun && rowRun.status === "running") {
+						rowRun.status = "cancelled";
+						rowRun.error = { code: "CANCELLED", message: "用户中断并重试方向调研", at };
+						touchProgress(rowRun, row);
+						bumpRevision(rowRun);
+						interruptedRunIds.push(rowRun.id);
+						const rowStep = rowRun.stepId ? raw.steps[rowRun.stepId] : null;
+						if (rowStep && rowStep.status === "running") { rowStep.status = "cancelled"; bumpRevision(rowStep); }
+					}
+					row.status = "ready";
+					row.error = null;
+					row.directionGroup = groupKey;
+					row.progress = { ...(row.progress ?? {}), stage: "queued", label: "已中断，等待重新调度", updatedAt: at };
+					touchProgress(row);
+					bumpRevision(row);
+				}
+				if (review.runStatus === "failed") { review.runStatus = "running"; review.blockedReason = null; }
+				bumpRevision(review);
+				return {
+					reviewId, workPackageId: wp.id, retryFromAttempt: latestRun?.attempt ?? 0, nextAttempt: (latestRun?.attempt ?? 0) + 1,
+					code: "FORCED", runStatus: review.runStatus, forced: true,
+					interruptedRunIds, interruptedWorkPackageIds: grouped.map(row => row.id)
+				};
+			}
 			const failedRun = Object.values(raw.workerRuns)
 				.filter(run => run.workPackageId === wp.id && run.status === "failed")
 				.sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0))[0];
@@ -397,11 +460,18 @@ export const reviewOrchestratorMethods = {
 				throw new ReviewError("INVALID_ARGUMENT", `错误码 '${code}' 属不可重试错误，请修正输入或计划后重新规划`, { originalCode: code });
 			}
 			wp.status = "ready";
+			wp.error = null;
+			wp.progress = { ...(wp.progress ?? {}), stage: "queued", label: "已重新排队，等待调度", updatedAt: new Date().toISOString() };
 			bumpRevision(wp);
 			if (review.runStatus === "failed") { review.runStatus = "running"; review.blockedReason = null; }
 			bumpRevision(review);
-			return { reviewId, workPackageId: wp.id, retryFromAttempt: failedRun.attempt, nextAttempt: failedRun.attempt + 1, code, runStatus: review.runStatus };
+			return { reviewId, workPackageId: wp.id, retryFromAttempt: failedRun.attempt, nextAttempt: failedRun.attempt + 1, code, runStatus: review.runStatus, interruptedRunIds: [] };
 		});
+		const adapter = this.reviewAdapters().worker;
+		for (const runId of result.interruptedRunIds ?? []) {
+			this._reviewWorkerSignals?.get(runId)?.abort();
+			try { await adapter.cancel?.(runId); } catch { /* best-effort，取消状态已持久化 */ }
+		}
 		await this.reviewSchedule(projectId, reviewId);
 		return result;
 	},
@@ -491,7 +561,17 @@ export const reviewOrchestratorMethods = {
 				wp.status = "succeeded";
 				wp.error = null;
 				wp.checkpointRef = outputs.checkpointRef ?? step?.id ?? wp.checkpointRef ?? null;
+				wp.progress = { ...(wp.progress ?? {}), stage: "submitted", label: "已提交工作包成果", updatedAt: new Date().toISOString() };
 				bumpRevision(wp);
+				const sessionId = run.sessionId ?? null;
+				if (sessionId && this._reviewActiveDirections?.get(sessionId) === wp.id) {
+					const groupKey = wp.directionGroup ?? directionGroupKey(raw, wp);
+					const next = activeWorkPackages(raw, reviewId)
+						.filter(row => row.status === "running" && row.id !== wp.id && (row.directionGroup ?? directionGroupKey(raw, row)) === groupKey)
+						.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id))[0];
+					if (next) this._reviewActiveDirections.set(sessionId, next.id);
+					else this._reviewActiveDirections.delete(sessionId);
+				}
 			}
 			// 正常提交成功即清零连续超时计数（停止规则只统计连续超时）。
 			if ((review.consecutiveTimeouts ?? 0) > 0) { review.consecutiveTimeouts = 0; bumpRevision(review); }
@@ -598,10 +678,17 @@ export const reviewOrchestratorMethods = {
 		const distribution = {};
 		for (const wp of packages) distribution[wp.status] = (distribution[wp.status] ?? 0) + 1;
 		const failedWorkPackages = packages.filter(wp => ["failed", "blocked"].includes(wp.status))
-			.map(wp => ({ id: wp.id, title: wp.title ?? "", status: wp.status, runId: latestRunOf(raw, wp.id)?.id ?? null, error: wp.error ?? latestRunOf(raw, wp.id)?.error ?? null, lastProgressAt: wp.lastProgressAt ?? null }));
+			.map(wp => {
+				const run = latestRunOf(raw, wp.id);
+				return { id: wp.id, title: wp.title ?? "", status: wp.status, runId: run?.id ?? null, error: wp.error ?? run?.error ?? null, lastProgressAt: wp.lastProgressAt ?? null, progress: buildDirectionProgress(raw, reviewId, wp, run) };
+			});
+		const overviewNow = Date.now();
 		const runningWorkPackages = packages.filter(wp => wp.status === "running").map(wp => {
 			const run = latestRunOf(raw, wp.id);
-			return { id: wp.id, title: wp.title ?? "", runId: run?.id ?? null, lastProgressAt: wp.lastProgressAt ?? run?.lastProgressAt ?? null, leaseUntil: run?.leaseUntil ?? null, sessionId: run?.sessionId ?? null };
+			const progress = buildDirectionProgress(raw, reviewId, wp, run);
+			const lastActivityAt = progress.lastProgressAt ?? progress.updatedAt ?? null;
+			const stalled = Boolean(lastActivityAt && Number.isFinite(Date.parse(lastActivityAt)) && overviewNow - Date.parse(lastActivityAt) > DIRECTION_STALL_MS);
+			return { id: wp.id, title: wp.title ?? "", runId: run?.id ?? null, lastProgressAt: wp.lastProgressAt ?? run?.lastProgressAt ?? null, leaseUntil: run?.leaseUntil ?? null, sessionId: run?.sessionId ?? null, progress, stalled };
 		});
 		const blockedReason = review.blockedReason ?? (failedWorkPackages.length > 0
 			? { kind: "error", workPackageIds: failedWorkPackages.map(wp => wp.id), message: "工作包失败或受依赖阻塞；详见 failedWorkPackages 的 error 字段" }
@@ -818,9 +905,10 @@ export const reviewOrchestratorMethods = {
 			}
 			if (review.runStatus === "waiting_material") { review.runStatus = "running"; review.blockedReason = null; }
 			const maxParallel = Number.isFinite(review.config?.maxParallelWorkers) ? review.config.maxParallelWorkers : DEFAULT_MAX_PARALLEL;
-			const limit = Math.max(0, maxParallel - running.length);
+			const maxModelConcurrency = Number.isFinite(review.config?.maxModelConcurrency) ? review.config.maxModelConcurrency : DEFAULT_MAX_MODEL;
+			const parentSession = review.sessionId ?? null;
 			const claims = [];
-			for (const wp of ready.slice(0, limit)) {
+			const createClaim = wp => {
 				const prevRuns = Object.values(raw.workerRuns).filter(run => run.workPackageId === wp.id);
 				const prevSteps = Object.values(raw.steps).filter(step => step.workPackageId === wp.id);
 				const attempt = latestAttempt(prevRuns) + 1;
@@ -844,7 +932,41 @@ export const reviewOrchestratorMethods = {
 				wp.error = null;
 				touchProgress(wp, run);
 				bumpRevision(wp);
-				claims.push({ run: { ...run }, workPackage: { ...wp }, stepId: step.id, maxModelConcurrency: Number.isFinite(review.config?.maxModelConcurrency) ? review.config.maxModelConcurrency : DEFAULT_MAX_MODEL, parentSession: review.sessionId ?? null });
+				return { run, workPackage: wp, stepId: step.id };
+			};
+			const chainProposal = Boolean(review.config?.panelPlanning) && reviewStage(review) === "proposal";
+			if (chainProposal) {
+				// 申请阶段按章节分组：同一顶层章节的方向工作包在同一个子智能体会话内顺序完成，避免逐包拉起子会话。
+				const runningGroups = new Set(running.map(wp => wp.directionGroup ?? directionGroupKey(raw, wp)));
+				const slots = Math.max(0, maxParallel - runningGroups.size);
+				const grouped = new Map();
+				for (const wp of ready) {
+					const key = wp.directionGroup ?? directionGroupKey(raw, wp);
+					if (runningGroups.has(key)) continue;
+					if (!grouped.has(key)) grouped.set(key, []);
+					grouped.get(key).push(wp);
+				}
+				let chosen = 0;
+				for (const [groupKey, list] of grouped) {
+					if (chosen >= slots) break;
+					chosen += 1;
+					const runs = [];
+					const workPackages = [];
+					for (const wp of list) {
+						wp.directionGroup = groupKey;
+						const claim = createClaim(wp);
+						wp.progress = { ...(wp.progress ?? {}), stage: "queued", label: "已加入本章调研会话，等待处理", groupKey, updatedAt: new Date().toISOString() };
+						runs.push({ ...claim.run });
+						workPackages.push({ ...claim.workPackage });
+					}
+					claims.push({ groupKey, runs, workPackages, stepIds: runs.map(run => run.stepId), maxModelConcurrency, parentSession });
+				}
+			} else {
+				const limit = Math.max(0, maxParallel - running.length);
+				for (const wp of ready.slice(0, limit)) {
+					const claim = createClaim(wp);
+					claims.push({ ...claim, maxModelConcurrency, parentSession });
+				}
 			}
 			// 终态判定：仅当无运行中且无可领取工作。完成必须对应持久化成果。
 			let transition = null;
@@ -913,8 +1035,9 @@ export const reviewOrchestratorMethods = {
 		});
 		// 锁外启动子智能体（fire-and-forget，避免 submit→schedule→slot 死锁）。
 		for (const claim of plan.claims) {
-			void this._reviewStartWorker(projectId, reviewId, claim).catch(error => {
-				this.ctx?.logger?.warn?.(`综述子智能体启动失败 ${claim.run?.id}: ${error?.message ?? error}`);
+			const start = claim.workPackages ? this._reviewStartGroup(projectId, reviewId, claim) : this._reviewStartWorker(projectId, reviewId, claim);
+			void start.catch(error => {
+				this.ctx?.logger?.warn?.(`综述子智能体启动失败 ${claim.run?.id ?? claim.groupKey}: ${error?.message ?? error}`);
 			});
 		}
 		// 方向报告齐备/待汇总恢复：锁外启动主综合流水线（in-flight 去重，失败持久化待办）。
@@ -999,12 +1122,15 @@ export const reviewOrchestratorMethods = {
 			}
 			if (controller.signal.aborted) return;
 			const context = await this._reviewBuildWorkerContext(projectId, reviewId, workPackage, claim.parentSession, run.id);
+			context.onProgress = event => this.reviewNoteHeartbeat(projectId, reviewId, [run.id], event).catch(() => { /* 进度心跳失败不影响执行 */ });
 			const submit = async outputs => this.reviewSubmitWorkPackage({
 				projectId, reviewId, runId: run.id, inputVersion: workPackage.inputVersion,
 				outputRefs: outputs, summary: outputs?.summary
 			});
 			const adapter = this.reviewAdapters().worker;
 			const started = await adapter.start({ run, workPackage, context, submit, signal: controller.signal });
+			if (!this._reviewActiveDirections) this._reviewActiveDirections = new Map();
+			if (started.sessionId) this._reviewActiveDirections.set(started.sessionId, workPackage.id);
 			// 立即附着结果处理器：避免持久化会话的 await 间隙里 done 拒绝成为未处理拒绝。
 			const outcomePromise = started.done.then(outcome => ({ ok: true, outcome }), error => ({ ok: false, error }));
 			await this.reviewStore().mutate(projectId, raw => {
@@ -1034,6 +1160,232 @@ export const reviewOrchestratorMethods = {
 			release();
 			this._reviewWorkerSignals?.delete(run.id);
 		}
+	},
+
+	/** 申请阶段同章节方向分组：一个子智能体会话内顺序完成多个方向工作包。 */
+	async _reviewStartGroup(projectId, reviewId, claim) {
+		const runs = claim.runs ?? [];
+		const workPackages = claim.workPackages ?? [];
+		if (runs.length === 0 || workPackages.length === 0) return;
+		const controller = new AbortController();
+		if (!this._reviewWorkerSignals) this._reviewWorkerSignals = new Map();
+		for (const run of runs) this._reviewWorkerSignals.set(run.id, controller);
+		let sessionId = null;
+		const release = await this._reviewAcquireModelSlot(projectId, claim.maxModelConcurrency);
+		try {
+			if (controller.signal.aborted) return;
+			const context = await this._reviewBuildDirectionGroupContext(projectId, reviewId, runs, workPackages, claim.parentSession);
+			context.onProgress = event => this.reviewNoteHeartbeat(projectId, reviewId, runs.map(row => row.id), event).catch(() => { /* 进度心跳失败不影响执行 */ });
+			const submitFor = async (runId, outputs) => {
+				const run = runs.find(row => row.id === runId);
+				if (!run) return null;
+				const wp = workPackages.find(row => row.id === run.workPackageId);
+				return this.reviewSubmitWorkPackage({
+					projectId, reviewId, runId, inputVersion: wp?.inputVersion ?? run.inputVersion,
+					outputRefs: outputs, summary: outputs?.summary
+				});
+			};
+			const adapter = this.reviewAdapters().worker;
+			let started;
+			if (typeof adapter.startGroup === "function") {
+				started = await adapter.startGroup({ projectId, reviewId, runs, workPackages, context, submitFor, signal: controller.signal });
+			} else {
+				const startedRows = await Promise.all(runs.map((run, index) => {
+					const wp = workPackages[index];
+					return adapter.start({ run, workPackage: wp, context, submit: outputs => submitFor(run.id, outputs), signal: controller.signal });
+				}));
+				started = {
+					sessionId: startedRows[0]?.sessionId ?? null,
+					done: Promise.all(startedRows.map(row => row.done)).then(() => ({ status: "succeeded" }))
+				};
+			}
+			sessionId = started.sessionId ?? null;
+			if (!this._reviewActiveDirections) this._reviewActiveDirections = new Map();
+			if (sessionId) this._reviewActiveDirections.set(sessionId, workPackages[0].id);
+			const outcomePromise = started.done.then(outcome => ({ ok: true, outcome }), error => ({ ok: false, error }));
+			await this.reviewStore().mutate(projectId, raw => {
+				const at = new Date().toISOString();
+				for (const run of runs) {
+					const row = raw.workerRuns[run.id];
+					if (!row || row.status !== "running") continue;
+					if (sessionId) row.sessionId = sessionId;
+					const wp = raw.workPackages[row.workPackageId];
+					touchProgress(row, wp);
+					bumpRevision(row);
+					if (wp && wp.status === "running") {
+						wp.progress = { ...(wp.progress ?? {}), stage: "queued", label: "已加入本章调研会话，等待处理", sessionId, groupKey: claim.groupKey, updatedAt: at };
+						bumpRevision(wp);
+					}
+					this.emitReviewEvent(raw, reviewId, "worker.started", {
+						entityId: run.id, revision: row.revision,
+						payload: { workPackageId: row.workPackageId, attempt: row.attempt, sessionId: row.sessionId, groupKey: claim.groupKey }
+					});
+				}
+				if (sessionId) {
+					const seenSections = new Set();
+					for (const wp of workPackages) {
+						for (const sectionId of wp.sectionIds ?? []) {
+							if (seenSections.has(sectionId)) continue;
+							seenSections.add(sectionId);
+							const section = raw.sections?.[sectionId];
+							if (!section || section.reviewId !== reviewId || section.deleted) continue;
+							if (section.workerSessionId !== sessionId || section.parentSessionId !== (claim.parentSession ?? null)) {
+								section.workerSessionId = sessionId;
+								section.parentSessionId = claim.parentSession ?? null;
+								bumpRevision(section);
+							}
+						}
+					}
+				}
+			});
+			const result = await outcomePromise;
+			if (result.ok) await this._reviewHandleGroupOutcome(projectId, reviewId, runs.map(row => row.id), result.outcome);
+			else await this._reviewHandleGroupError(projectId, reviewId, runs.map(row => row.id), result.error);
+		} catch (error) {
+			await this._reviewHandleGroupError(projectId, reviewId, runs.map(row => row.id), error);
+		} finally {
+			release();
+			for (const run of runs) if (this._reviewWorkerSignals?.get(run.id) === controller) this._reviewWorkerSignals.delete(run.id);
+			if (sessionId && this._reviewActiveDirections?.has(sessionId)) {
+				const current = this._reviewActiveDirections.get(sessionId);
+				if (runs.some(row => row.workPackageId === current)) this._reviewActiveDirections.delete(sessionId);
+			}
+		}
+	},
+
+	async _reviewBuildDirectionGroupContext(projectId, reviewId, runs, workPackages, parentSession) {
+		const blocks = [];
+		let base = null;
+		for (let index = 0; index < workPackages.length; index += 1) {
+			const wp = workPackages[index];
+			const run = runs.find(row => row.workPackageId === wp.id) ?? runs[index];
+			const single = await this._reviewBuildWorkerContext(projectId, reviewId, wp, parentSession, run?.id ?? "");
+			if (!base) base = single;
+			blocks.push(`### 工作包 ${index + 1}/${workPackages.length}：${wp.title || wp.id}\n${single.prompt}`);
+		}
+		const prompt = [
+			`你将在同一个会话内按顺序完成本章 ${workPackages.length} 个方向调研工作包，不得遗漏，也不得在全部完成前结束会话。`,
+			`每完成一个工作包，必须先 lab_review_save_direction_report 保存 → lab_review_submit_direction_report 提交 → lab_review_submit_work_package(status=succeeded) 提交该工作包成果，提交成功后再开始下一个工作包。每次调用 lab_review_* 工具必须显式传入当前工作包对应的 reviewId、workPackageId、runId、inputVersion（projectId=${projectId}，reviewId=${reviewId}），不要混用上一个工作包的标识。`,
+			...blocks
+		].join("\n\n");
+		return {
+			...(base ?? {}),
+			stage: "proposal",
+			prompt,
+			isolated: true,
+			parentSession: parentSession ?? undefined,
+			maxTokens: 16000,
+			timeoutMs: base?.timeoutMs ?? DEFAULT_LEASE_MS
+		};
+	},
+
+	async _reviewHandleGroupOutcome(projectId, reviewId, runIds, outcome) {
+		await this.reviewStore().mutate(projectId, raw => {
+			const review = raw.reviews[reviewId];
+			if (!review) return;
+			const at = new Date().toISOString();
+			for (const runId of runIds) {
+				const run = raw.workerRuns[runId];
+				if (!run || run.status !== "running") continue;
+				const wp = raw.workPackages[run.workPackageId];
+				if (["completed", "cancelled"].includes(review.runStatus)) {
+					run.status = "cancelled";
+					run.error = { code: "CANCELLED", message: review.runStatus === "cancelled" ? "综述已取消" : "综述已完成", at };
+					touchProgress(run, wp);
+					bumpRevision(run);
+					continue;
+				}
+				if (review.runStatus === "paused") {
+					run.status = "cancelled";
+					run.error = { code: "CANCELLED", message: "用户暂停调研，继续后重新调度", at };
+					touchProgress(run, wp);
+					bumpRevision(run);
+					continue;
+				}
+				if (outcome?.status === "waiting_material") {
+					run.status = "waiting_material";
+					touchProgress(run, wp);
+					bumpRevision(run);
+					if (wp && wp.status === "running") { wp.status = "waiting_material"; bumpRevision(wp); }
+					const step = run.stepId ? raw.steps[run.stepId] : null;
+					if (step && step.status === "running") { step.status = "waiting_material"; bumpRevision(step); }
+					this.emitReviewEvent(raw, reviewId, "worker.checkpointed", { entityId: run.id, revision: run.revision, payload: { workPackageId: run.workPackageId, status: "waiting_material" } });
+					continue;
+				}
+				if (run.outputs == null) {
+					run.status = "failed";
+					run.error = { code: "DEPENDENCY_UNAVAILABLE", message: "方向子智能体会话已结束但未提交该方向成果", at };
+					touchProgress(run, wp);
+					bumpRevision(run);
+					if (wp && wp.status === "running") {
+						wp.status = "failed";
+						wp.error = { ...run.error };
+						wp.progress = { ...(wp.progress ?? {}), stage: "failed", label: "会话结束但未提交成果", updatedAt: at };
+						bumpRevision(wp);
+					}
+					const step = run.stepId ? raw.steps[run.stepId] : null;
+					if (step && step.status === "running") { step.status = "failed"; bumpRevision(step); }
+					this.emitReviewEvent(raw, reviewId, "worker.finished", { entityId: run.id, revision: run.revision, payload: { workPackageId: run.workPackageId, status: "failed", error: run.error } });
+				}
+			}
+		});
+		await this.reviewSchedule(projectId, reviewId);
+	},
+
+	async _reviewHandleGroupError(projectId, reviewId, runIds, error) {
+		const code = error?.code ?? "DEPENDENCY_UNAVAILABLE";
+		const message = error?.message ?? String(error);
+		await this.reviewStore().mutate(projectId, raw => {
+			const review = raw.reviews[reviewId];
+			if (!review) return;
+			let timeoutCounted = false;
+			const at = new Date().toISOString();
+			for (const runId of runIds) {
+				const run = raw.workerRuns[runId];
+				if (!run || run.status !== "running") continue;
+				const wp = raw.workPackages[run.workPackageId];
+				if (["completed", "cancelled"].includes(review.runStatus) || review.runStatus === "paused" || code === "CANCELLED") {
+					run.status = "cancelled";
+					run.error = { code: "CANCELLED", message: review.runStatus === "paused" ? "用户暂停调研，继续后重新调度" : message, at };
+					touchProgress(run, wp);
+					bumpRevision(run);
+					if (review.runStatus === "cancelled" && wp && wp.status === "running") {
+						wp.status = "cancelled";
+						bumpRevision(wp);
+					}
+					continue;
+				}
+				if (code === "TIMEOUT") {
+					if (!timeoutCounted) {
+						review.consecutiveTimeouts = (review.consecutiveTimeouts ?? 0) + 1;
+						bumpRevision(review);
+						timeoutCounted = true;
+					}
+					if (reviewStage(review) === "proposal" && wp && wp.status === "running") {
+						const salvageStep = run.stepId ? raw.steps[run.stepId] : null;
+						if (salvageProposalRun(raw, reviewId, run, wp, salvageStep)) {
+							bumpRevision(review);
+							this.emitReviewEvent(raw, reviewId, "worker.salvaged", { entityId: run.id, revision: run.revision, payload: { workPackageId: wp.id, reportId: run.outputs.reportId, partial: run.outputs.partial } });
+							continue;
+						}
+					}
+				}
+				run.status = "failed";
+				run.error = { code, message, at };
+				touchProgress(run, wp);
+				bumpRevision(run);
+				if (wp && wp.status === "running") {
+					wp.status = "failed";
+					wp.error = { ...run.error };
+					wp.progress = { ...(wp.progress ?? {}), stage: "failed", label: code === "TIMEOUT" ? "调研超时" : "调研失败", error: message, updatedAt: at };
+					bumpRevision(wp);
+				}
+				const step = run.stepId ? raw.steps[run.stepId] : null;
+				if (step && step.status === "running") { step.status = "failed"; bumpRevision(step); }
+				this.emitReviewEvent(raw, reviewId, "worker.finished", { entityId: run.id, revision: run.revision, payload: { workPackageId: run.workPackageId, status: "failed", error: run.error } });
+			}
+		});
+		await this.reviewSchedule(projectId, reviewId);
 	},
 
 	async _reviewBuildWorkerContext(projectId, reviewId, wp, parentSession, runId) {
