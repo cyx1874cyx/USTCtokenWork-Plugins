@@ -11,11 +11,16 @@ export const NMR_STRUCTURE_IMAGE_EXTENSIONS=new Set(NMR_STRUCTURE_IMAGE_TYPES.ke
 export const NMR_DATA_EXTENSIONS=new Set(['.zip','.mnova','.jdx','.dx','.jcamp']);
 const hash=buffer=>createHash('sha256').update(buffer).digest('hex');
 export const isNmrStructureImage=path=>NMR_STRUCTURE_IMAGE_EXTENSIONS.has(extname(String(path||'')).toLowerCase());
+export const nmrStructureImageError=path=>`结构图片尚未转换为可解析化学结构：请先使用 read_image 读取结构图片并识别化学结构，再调用 lab_nmr_recognize_structure 保存 SMILES；禁止把图片直接用于 Mnova 分析。图片：${path||'未提供'}`;
 export function assertNmrAnalysisStructure(path){
  const extension=extname(String(path||'')).toLowerCase();
  if(NMR_STRUCTURE_EXTENSIONS.has(extension))return;
- if(NMR_STRUCTURE_IMAGE_EXTENSIONS.has(extension))throw Error('结构图片仅用于记录和预览，不能直接用于 Mnova 分析；请补充结构 SMILES，或改用 MOL、SDF、CDXML、SMILES 等结构文件，或点击绘制结构式');
+ if(NMR_STRUCTURE_IMAGE_EXTENSIONS.has(extension))throw Error('结构图片不能直接用于 Mnova 分析；请先通过图片识别生成结构 SMILES（read_image + lab_nmr_recognize_structure），或改用 MOL、SDF、CDXML、SMILES 等结构文件');
  throw Error('结构文件格式不支持，请使用 MOL、SDF、CDX、CDXML、MRV、CML、SMI 或 InChI');
+}
+export function assertNmrAnalysisReadyStructure(path){
+ if(isNmrStructureImage(path))throw Error(nmrStructureImageError(path));
+ assertNmrAnalysisStructure(path);
 }
 
 /** Drafts bind one dataset and one target structure; analysis never guesses which pair was intended. */
@@ -68,7 +73,7 @@ export async function saveNmrDraft(service,fields){
   const title=compound.name?.trim()||fields.title?.trim()||old?.title||basename(inputPath||structurePath||'核磁条目').replace(/\.[^.]+$/,'');
   compound.name=compound.name?.trim()||title;
   const now=new Date().toISOString();
-  const row=taskSchema.parse({...old,id:fields.taskId,projectId:fields.projectId,kind:'nmr',title,date:fields.date||old?.date||inferred.date||todayLocal(),inputPath,rawInputPath:inputPath,inputSha256,structurePath,structureSha256:structurePath?hash(await readFile(structurePath)):undefined,compound,nucleus:fields.nucleus||old?.nucleus||'1H',deuteratedSolvent:fields.deuteratedSolvent||old?.deuteratedSolvent||inferred.deuteratedSolvent,instructions:fields.instructions?.trim()||old?.instructions||'根据输入结构在 Mnova 中完成核磁处理、峰归属与标注，保存标峰后的可编辑核磁文件和分析报告。',status:'draft',attempt:old?.attempt||1,createdAt:old?.createdAt||now,updatedAt:now});
+  const row=taskSchema.parse({...old,id:fields.taskId,projectId:fields.projectId,kind:'nmr',title,date:fields.date||old?.date||inferred.date||todayLocal(),inputPath,rawInputPath:inputPath,inputSha256,structurePath,structureSha256:structurePath?hash(await readFile(structurePath)):undefined,structureImagePath:undefined,structureImageSha256:undefined,compound,nucleus:fields.nucleus||old?.nucleus||'1H',deuteratedSolvent:fields.deuteratedSolvent||old?.deuteratedSolvent||inferred.deuteratedSolvent,instructions:fields.instructions?.trim()||old?.instructions||'根据输入结构在 Mnova 中完成核磁处理、峰归属与标注，保存标峰后的可编辑核磁文件和分析报告。',status:'draft',attempt:old?.attempt||1,createdAt:old?.createdAt||now,updatedAt:now});
   await service.table.put(row.id,row);
   return {task:row};
  });

@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import { after, before, test } from "node:test";
-import { saveNmrDraft, nmrStructureSource, assertNmrAnalysisStructure, isNmrStructureImage } from "../lib/nmr-intake.js";
+import { saveNmrDraft, nmrStructureSource, assertNmrAnalysisStructure, assertNmrAnalysisReadyStructure, isNmrStructureImage } from "../lib/nmr-intake.js";
 import { todayLocal } from "../src/dates.js";
 
 let root;
@@ -177,8 +177,12 @@ test("拒绝不支持的结构文件并禁止图片直接进入 Mnova 分析", a
 		saveNmrDraft(service, { taskId: "task-9", projectId: "proj-1", structurePath: "structure.txt" }),
 		/不支持该结构文件格式/
 	);
-	assert.throws(() => assertNmrAnalysisStructure("structure.png"), /结构图片仅用于记录和预览/);
-	assert.throws(() => assertNmrAnalysisStructure("structure.svg"), /结构图片仅用于记录和预览/);
+	assert.throws(() => assertNmrAnalysisStructure("structure.png"), /图片识别生成结构 SMILES/);
+	assert.throws(() => assertNmrAnalysisStructure("structure.svg"), /图片识别生成结构 SMILES/);
 	assert.throws(() => assertNmrAnalysisStructure("structure.txt"), /结构文件格式不支持/);
 	assert.doesNotThrow(() => assertNmrAnalysisStructure("structure.mol"));
+	assert.throws(() => assertNmrAnalysisReadyStructure("structure.png"), /read_image.*lab_nmr_recognize_structure/);
+	assert.throws(() => assertNmrAnalysisReadyStructure("structure.svg"), /read_image.*lab_nmr_recognize_structure/);
+	assert.throws(() => assertNmrAnalysisReadyStructure("structure.txt"), /结构文件格式不支持/);
+	assert.doesNotThrow(() => assertNmrAnalysisReadyStructure("structure.mol"));
 });

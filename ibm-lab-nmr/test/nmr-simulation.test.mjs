@@ -93,7 +93,7 @@ test("结构图片不能直接用于模拟谱，但有 SMILES 时回退到 SMILE
 	};
 	await assert.rejects(
 		simulationStructure(service, { projectId: "proj-1", structurePath: "structure.png" }),
-		/结构图片仅用于记录和预览/
+		/read_image.*lab_nmr_recognize_structure/
 	);
 	const result = await simulationStructure(service, {
 		projectId: "proj-1",
