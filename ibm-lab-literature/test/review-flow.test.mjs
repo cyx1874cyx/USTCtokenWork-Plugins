@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { materialGroups, researchDirections } from "../client/src/review/review-paper-groups.js";
+import { materialGroups, researchDirections, searchHistory } from "../client/src/review/review-paper-groups.js";
 import { stageNavigation, headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
 import { requirementRows, proposalPreviewMarkdown } from "../client/src/review/review-display.js";
 import { buildProposalDocument } from "../lib/review/proposal-document.js";
@@ -180,4 +180,18 @@ test("materials keep download order and exclude rejected papers and duplicate po
 			{ paperId: "d", selection: "excluded" }] });
 	assert.deepEqual(groups.map(g => g.rows.map(row => row.paperId)), [["b", "a"], ["c"], ["b", "a", "c"]]);
 	assert.equal(groups[0].rows[1].title, "甲");
+});
+
+test("direction history keeps individual rounds, failed searches and zero results", () => {
+	const task = { rounds: [
+		{ query: "a", queries: ["a", " b "], fetched: 12, newCount: 0, totalAfter: 20 },
+		{ query: "c", status: "failed", error: "timeout" }
+	] };
+	const [first, second] = searchHistory(task);
+	assert.deepEqual(first.terms, ["a", "b"]);
+	assert.equal(first.stats, "返回 12 篇 · 新增 0 篇 · 累计 20 篇");
+	assert.equal(second.failed, true);
+	assert.deepEqual(second.terms, ["c"]);
+	assert.equal(second.error, "timeout");
+	assert.deepEqual(searchHistory(null), []);
 });

@@ -42,3 +42,18 @@ export function materialGroups({ download, papers }) {
 		{ id: "all", title: "全部纳入", rows: [...missing.values(), ...included] }
 	];
 }
+
+export function searchHistory(task) {
+	return (task?.rounds ?? []).map((round, i) => {
+		const terms = [round.query, ...(Array.isArray(round.queries) ? round.queries : [])]
+			.filter(term => typeof term === "string" && term.trim()).map(term => term.trim());
+		const fetched = round.fetched ?? round.candidateIds?.length;
+		return {
+			id: round.id ?? i, label: round.label || `第 ${round.index ?? i + 1} 轮`,
+			terms: [...new Set(terms)], source: round.source, createdAt: round.createdAt,
+			failed: round.status === "failed", error: round.error,
+			stats: [fetched != null && `返回 ${fetched} 篇`, round.newCount != null && `新增 ${round.newCount} 篇`,
+				round.totalAfter != null && `累计 ${round.totalAfter} 篇`].filter(Boolean).join(" · ")
+		};
+	});
+}

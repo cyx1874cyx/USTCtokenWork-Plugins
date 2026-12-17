@@ -4,7 +4,7 @@ import { headingEntries, stageNavigation } from "./review-flow.js";
 import { PaperStage } from "./review-paper-stage.js";
 import { StagePreview } from "./review-stage-preview.js";
 
-export function ReviewLayout({ step, status, title, documentKey, actions, onBack, onTalk, chatBusy, children,
+export function ReviewLayout({ step, status, title, documentKey, actions, onBack, children,
 	editing = false, api, notify, onRefresh, snapshot, sections, defaultView = step, writingProgress }) {
 	const page = useRef(null);
 	const [selection, choose] = useState(null);
@@ -16,12 +16,9 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 	const go = id => choose({ step, id });
 	const list = view === "research" || view === "materials";
 	const tools = actions(view, go);
-	const footer = h("div", { className: "ib-flow-group" },
-		view !== step && h("button", { type: "button", className: "ib-rw-btn", onClick: () => go(step) }, "返回当前阶段"),
-		h("button", { type: "button", className: "ib-rw-btn", onClick: onTalk, disabled: chatBusy }, "科研助手"),
-		h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"));
 	return h("div", { className: "ib-flow-layout", "data-list": list || undefined, "aria-label": title },
 		h("section", { className: "ib-flow-track", "aria-label": "综述进度" },
+			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"),
 			h("ol", null, stages.map(({ id, label, phase, enabled }, index) =>
 				h("li", { key: id, "aria-current": phase === "current" ? "step" : undefined, "data-phase": phase },
 					h("button", { type: "button", disabled: !enabled, "aria-pressed": view === id,
@@ -30,13 +27,13 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 						h("span", { className: "ib-flow-dot", "aria-hidden": true }, phase === "done" ? "✓" : index + 1),
 						h("span", { className: "ib-flow-label" }, label),
 						phase === "current" && status && h("span", { className: "ib-flow-status", role: "status" }, status)))))),
-		list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools, footer }),
+		list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
 		!list && h("div", { key: pageTitle, className: "ib-flow-reader" },
 			h("main", { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || undefined },
 				h("div", { className: "ib-flow-sheet" }, preview
 					? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)),
 			h(HeadingRail, { page })),
-		!list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools, footer));
+		!list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools));
 }
 
 function HeadingRail({ page }) {

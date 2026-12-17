@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
-import { SearchPaperContent, SearchTaskDetail, downloadSearchRis } from "../search-tasks-panel.js";
+import { SearchPaperContent, downloadSearchRis } from "../search-tasks-panel.js";
 import { MATERIAL_STATUS_LABELS, reviewErrorMessage } from "./review-api.js";
-import { materialGroups, researchDirections } from "./review-paper-groups.js";
+import { materialGroups, researchDirections, searchHistory } from "./review-paper-groups.js";
 
-export function PaperStage({ view, snapshot, api, notify, onRefresh, actions, footer }) {
+export function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
 	const research = view === "research";
 	const { review } = snapshot;
 	const [data, setData] = useState(null);
@@ -42,15 +42,30 @@ export function PaperStage({ view, snapshot, api, notify, onRefresh, actions, fo
 		groups.map(group => h("button", { key: group.id, type: "button", title: group.title,
 			"aria-pressed": group === active, onClick: () => setChoice(group.id) },
 			h("span", null, group.title), h("small", null, group.rows.length))));
-	return h(PaperList, { key: active?.id ?? "empty", active, directions, research, actions, footer,
+	return h(PaperList, { key: active?.id ?? "empty", active, directions, research, actions,
 		api, notify, refresh, review, error, loading: research && !data && !error });
 }
 
-function PaperList({ active, directions, research, actions, footer, api, notify, refresh, review, error, loading }) {
+function DirectionHistory({ task }) {
+	const rounds = searchHistory(task);
+	return h("section", { className: "ib-direction-history", "aria-label": "检索历史" },
+		h("h3", null, "检索历史"),
+		!rounds.length && h("p", null, task?.query || task?.requirement || "该方向暂无检索记录"),
+		rounds.map(round => h("article", { key: round.id },
+			h("div", null, h("strong", null, round.label),
+				round.source && h("span", null, round.source),
+				Number.isFinite(Date.parse(round.createdAt)) && h("time", null, new Date(round.createdAt).toLocaleString("zh-CN")),
+				round.failed ? h("b", null, "检索失败") : h("span", null, round.stats)),
+			round.terms.map(term => h("code", { key: term }, term)),
+			round.failed && round.error && h("p", null, String(round.error)))));
+}
+
+function PaperList({ active, directions, research, actions, api, notify, refresh, review, error, loading }) {
 	const [picked, select] = useState([]);
 	const [expanded, expand] = useState("");
 	const [original, showOriginal] = useState(false);
-	const [strategy, showStrategy] = useState(false);
+	const [history, showHistory] = useState(false);
+	const scroller = useRef(null);
 	const [busy, setBusy] = useState(false);
 	const task = active?.task;
 	const rows = active?.rows ?? [];
@@ -90,9 +105,17 @@ function PaperList({ active, directions, research, actions, footer, api, notify,
 	const title = active?.title ?? (research ? "文献检索" : "补齐文献");
 	return h(React.Fragment, null,
 		h("main", { className: "ib-flow-page ib-stage-papers", "aria-label": research ? "文献检索" : "补齐文献" },
-			h("header", null, h("strong", null, title), h("span", null, (research ? "候选文献 " : "") + rows.length + " 篇")),
+			h("header", null, h("strong", { title }, title),
+				h("div", { className: "ib-list-tools" },
+				button(original ? "显示中文标题" : "显示原始标题", () => showOriginal(!original), !rows.length),
+				button(selected.size && selected.size === ids.length ? "取消全选" : "全选", () => { anchor.current = null; select(selected.size === ids.length ? [] : ids); }, !ids.length),
+				button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
+				task && button("导出 RIS", () => run(true), busy || !selected.size),
+				button("刷新列表", refresh),
+				h("span", null, (research ? "候选文献 " : "") + rows.length + " 篇"))),
+			h("div", { className: "ib-list-scroll", ref: scroller },
 			error && h("p", { role: "alert", className: "ib-rw-error" }, "检索记录读取失败，显示可用的文献池数据。", error),
-			strategy && task && h(SearchTaskDetail, { task, lastRound: task.rounds?.at(-1) }),
+			history && h(DirectionHistory, { task }),
 			!rows.length && h("p", { className: "ib-st-empty" }, loading ? "正在读取检索记录…" : research ? "该方向暂无检索结果" : "当前范围暂无文献"),
 			rows.map((paper, index) => {
 				const id = keyOf(paper);
@@ -111,14 +134,13 @@ function PaperList({ active, directions, research, actions, footer, api, notify,
 					h(SearchPaperContent, { paper: { ...paper, matchReason: reason }, call: api.call, showOriginalTitle: original, detail,
 						onTitle: () => expand(open ? "" : id),
 						badge: research ? undefined : h("span", { className: "ib-st-rec", "data-kind": paper.material?.status === "ready" ? "priority" : "support" }, status) }));
-			})),
+			}))),
 		h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
-			directions, actions,
-			h("div", { className: "ib-flow-group" },
-				task && button(strategy ? "收起检索策略" : "检索策略", () => showStrategy(!strategy)),
-				button(original ? "显示中文标题" : "显示原始标题", () => showOriginal(!original), !rows.length),
-				button(selected.size && selected.size === ids.length ? "取消全选" : "全选", () => { anchor.current = null; select(selected.size === ids.length ? [] : ids); }, !ids.length),
-				button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
-				task && button("导出 RIS", () => run(true), busy || !selected.size),
-				button("刷新列表", refresh)), footer));
+			directions,
+			research && h("button", { type: "button", className: "ib-rw-btn ib-history-toggle",
+				"aria-expanded": history, disabled: loading, onClick: () => {
+					showHistory(!history);
+					scroller.current.scrollTop = 0;
+				} }, history ? "收起检索历史" : "检索历史"),
+			actions));
 }
