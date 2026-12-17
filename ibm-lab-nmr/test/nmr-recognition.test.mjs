@@ -144,7 +144,7 @@ test("识别结果校验非法 SMILES、图片变更、会话归属与任务状�
 	);
 	assert.equal(service.current().structurePath, imagePath);
 
-	const changed = fakeService(imageRow({ structureImageSha256: "0".repeat(64) }));
+	const changed = fakeService(imageRow({ structureSha256: "0".repeat(64) }));
 	await assert.rejects(
 		LabNmrTasksService.prototype.recognizeStructure.call(changed, "task-1", "proj-1", { smiles: "CCO" }),
 		/结构图片已改变/

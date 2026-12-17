@@ -73,7 +73,7 @@ export async function saveNmrDraft(service,fields){
   const title=compound.name?.trim()||fields.title?.trim()||old?.title||basename(inputPath||structurePath||'核磁条目').replace(/\.[^.]+$/,'');
   compound.name=compound.name?.trim()||title;
   const now=new Date().toISOString();
-  const row=taskSchema.parse({...old,id:fields.taskId,projectId:fields.projectId,kind:'nmr',title,date:fields.date||old?.date||inferred.date||todayLocal(),inputPath,rawInputPath:inputPath,inputSha256,structurePath,structureSha256:structurePath?hash(await readFile(structurePath)):undefined,compound,nucleus:fields.nucleus||old?.nucleus||'1H',deuteratedSolvent:fields.deuteratedSolvent||old?.deuteratedSolvent||inferred.deuteratedSolvent,instructions:fields.instructions?.trim()||old?.instructions||'根据输入结构在 Mnova 中完成核磁处理、峰归属与标注，保存标峰后的可编辑核磁文件和分析报告。',status:'draft',attempt:old?.attempt||1,createdAt:old?.createdAt||now,updatedAt:now});
+  const row=taskSchema.parse({...old,id:fields.taskId,projectId:fields.projectId,kind:'nmr',title,date:fields.date||old?.date||inferred.date||todayLocal(),inputPath,rawInputPath:inputPath,inputSha256,structurePath,structureSha256:structurePath?hash(await readFile(structurePath)):undefined,structureImagePath:undefined,structureImageSha256:undefined,compound,nucleus:fields.nucleus||old?.nucleus||'1H',deuteratedSolvent:fields.deuteratedSolvent||old?.deuteratedSolvent||inferred.deuteratedSolvent,instructions:fields.instructions?.trim()||old?.instructions||'根据输入结构在 Mnova 中完成核磁处理、峰归属与标注，保存标峰后的可编辑核磁文件和分析报告。',status:'draft',attempt:old?.attempt||1,createdAt:old?.createdAt||now,updatedAt:now});
   await service.table.put(row.id,row);
   return {task:row};
  });

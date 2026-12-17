@@ -186,7 +186,7 @@ export class LabNmrTasksService extends Service {
 				prepared.structurePath = await this.filePath(prepared.projectId, prepared.structurePath);
 				prepared.structureSha256 = hash(await readFile(prepared.structurePath));
 				if (isNmrStructureImage(prepared.structurePath)) {
-					prepared.structureImagePath = prepared.structureImagePath || prepared.structurePath;
+					prepared.structureImagePath = prepared.structurePath;
 					prepared.structureImageSha256 = prepared.structureSha256;
 				} else {
 					assertNmrAnalysisStructure(prepared.structurePath);
@@ -488,11 +488,13 @@ export class LabNmrTasksService extends Service {
 			if (row.kind !== "nmr") throw new Error("该任务不是核磁任务");
 			if (row.status === "completed") throw new Error("已完成任务不可替换结构");
 			if (row.sessionId && options.sessionId && row.sessionId !== options.sessionId) throw new Error("任务不属于当前分析会话");
-			const imagePath = isNmrStructureImage(row.structurePath) ? row.structurePath : row.structureImagePath;
+			const structureIsImage = isNmrStructureImage(row.structurePath);
+			const imagePath = structureIsImage ? row.structurePath : row.structureImagePath;
 			if (!imagePath) throw new Error("当前任务没有结构图片，无需图片识别");
 			const checkedImage = await this.filePath(projectId, imagePath);
 			const imageHash = hash(await readFile(checkedImage));
-			if (row.structureImageSha256 && imageHash !== row.structureImageSha256) throw new Error("结构图片已改变，请重新登记");
+			const recordedImageHash = structureIsImage ? row.structureSha256 : row.structureImageSha256;
+			if (recordedImageHash && imageHash !== recordedImageHash) throw new Error("结构图片已改变，请重新登记");
 			const smiles = String(input.smiles ?? "").trim();
 			if (!smiles || smiles.length > 100000 || /[\r\n\x00]/.test(smiles)) throw new Error("SMILES 格式不正确");
 			const name = typeof input.name === "string" ? input.name.trim() : "";
@@ -522,7 +524,7 @@ export class LabNmrTasksService extends Service {
 				...row,
 				structurePath,
 				structureSha256: hash(bytes),
-				structureImagePath: row.structureImagePath || checkedImage,
+				structureImagePath: checkedImage,
 				structureImageSha256: imageHash,
 				compound,
 				updatedAt: nowIso()
