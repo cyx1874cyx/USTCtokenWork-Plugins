@@ -100,6 +100,32 @@ export async function editChapters(service, review, raw, inputs, progress, run =
 	return reports;
 }
 
+const inputSize = value => Buffer.byteLength(JSON.stringify(value));
+
+// Leave room for the findings in the correction pass. Count serialized UTF-8,
+// including escaped excerpts, and retain the paper and locator on each fragment.
+function cardBatches(cards, limit) {
+	const batches = [[]];
+	let used = 0;
+	function append(card) {
+		const size = inputSize(card) + 1;
+		if (size > limit) {
+			const key = ["sourceExcerpt", "claim", "conditions"].filter(k => typeof card[k] === "string")
+				.sort((a, b) => card[b].length - card[a].length)[0];
+			const chars = Array.from(card[key] ?? "");
+			if (chars.length < 2) throw new ReviewError("INVALID_ARGUMENT", "证据定位或章节内容超过审校预算");
+			const rest = chars.splice(Math.floor(chars.length / 2));
+			for (const chunk of [chars, rest]) append({ ...card, [key]: chunk.join(""), partial: true });
+			return;
+		}
+		if (used + size > limit) { batches.push([]); used = 0; }
+		batches.at(-1).push(card);
+		used += size;
+	}
+	for (const card of cards) append(card);
+	return batches;
+}
+
 export async function auditChapters(service, review, raw, reports, progress, run = editorialTask) {
 	const results = [];
 	for (const { part, body, ...entry } of reports) {
@@ -108,19 +134,38 @@ export async function auditChapters(service, review, raw, reports, progress, run
 		const cards = Object.values(raw.evidence).filter(e => e.reviewId === review.id && !e.deprecated &&
 			!e.needsReview && e.sourceLevel === "fulltext" && papers.has(e.paperId))
 			.map(({ id, paperId, claim, sourceExcerpt, sourceLocator, conditions }) => ({ id, paperId, claim, sourceExcerpt, sourceLocator, conditions }));
-		const checks = await Promise.all(["证据与引用", "学术逻辑与局限", "语言与术语"].map(async (focus, i) => {
+		const sections = body();
+		const room = INPUT_BYTES - 8192 - inputSize({ sections, cards: [], checks: [] });
+		const batches = cardBatches(cards, Math.floor(room / 2));
+		const audit = async (focus, subset) => {
 			const result = await run(service, review, "任务 8 · 只审查" + focus +
-				'。按节定位，标出证据不足项，禁止捏造。只返回 {"issues":["问题与建议"]}，无问题用空数组。',
-				{ sections: body(), cards: i === 0 ? cards : undefined });
+				'。仅核对本批证据，其他批次未展示不代表缺失。按节定位，禁止捏造。只返回 {"issues":["问题与建议"]}，无问题用空数组。',
+				{ sections, cards: subset });
 			if (!Array.isArray(result.issues)) throw new Error("审校报告缺少问题清单");
 			return { focus, sessionId: result.sessionId, issues: result.issues };
-		}));
-		const report = { ...entry, checks };
-		if (checks.some(check => check.issues.length)) {
-			const revision = await run(service, review, "任务 8 · 合并三项审校意见，证据不足的修改保留待人工核对。" + patchSpec,
-				{ sections: body(), checks, cards });
-			report.corrections = applyEdits(part, revision.edits);
-			report.revisionSessionId = revision.sessionId;
+		};
+		const [first, ...general] = await Promise.all([audit("证据与引用", batches[0]), audit("学术逻辑与局限"), audit("语言与术语")]);
+		const checks = [first, ...general];
+		const report = { ...entry, checks, corrections: [], revisionSessionIds: [] };
+		for (const [index, subset] of batches.entries()) {
+			const check = index ? await audit("证据与引用 · " + (index + 1), subset) : first;
+			if (index) checks.push(check);
+			const local = index ? [check] : [check, ...general];
+			if (!local.some(c => c.issues.length)) continue;
+			const task = "任务 8 · 合并本批审校意见，证据不足的修改保留待人工核对。" + patchSpec;
+			const correct = async findings => {
+				const revision = await run(service, review, task, { sections, checks: findings, cards: subset });
+				report.corrections.push(...applyEdits(part, revision.edits));
+				report.revisionSessionIds.push(revision.sessionId);
+			};
+			if (inputSize(local) + inputSize(subset) <= room) await correct(local);
+			else {
+				for (const finding of local) for (const issue of finding.issues) {
+					const one = [{ ...finding, issues: [issue] }];
+					if (inputSize(one) + inputSize(subset) <= room) await correct(one);
+					else report.corrections.push({ applied: false, reason: "单条审校意见过长，请人工核对：" + String(issue) });
+				}
+			}
 		}
 		results.push(report);
 	}

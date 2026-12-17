@@ -97,3 +97,20 @@ test("chapter edit and three independent audits preserve data and citations", as
 	assert.equal(applyEdits(inputs, [{ id: "a", before: "15 [1]", after: "14 [2]" }])[0].applied, false);
 	assert.equal(inputs[0].content, "study 15 [1]");
 });
+
+test("large evidence and correction requests remain bounded without dropping excerpts", async () => {
+	const text = "证据".repeat(80000);
+	const raw = { evidence: [{ reviewId: "r", sourceLevel: "fulltext", paperId: "p", sourceExcerpt: text }] };
+	const seen = { audit: "", correction: "" };
+	const run = async (_, __, task, input) => {
+		assert.ok(Buffer.byteLength(task + JSON.stringify(input)) < INPUT_BYTES - 4096);
+		const audit = task.includes("只审查");
+		for (const card of input.cards ?? []) seen[audit ? "audit" : "correction"] += card.sourceExcerpt;
+		return audit ? { issues: ["核查"] } : { edits: [] };
+	};
+	const part = [{ citationRefs: [{ paperId: "p" }] }];
+	const [report] = await auditChapters({}, { id: "r" }, raw, [{ part, body: () => [{ text: "短章节" }] }], {}, run);
+	assert.ok(report.checks.length > 3);
+	assert.equal(seen.audit, text);
+	assert.equal(seen.correction, text);
+});
