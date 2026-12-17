@@ -308,6 +308,22 @@ test("chapter workers start leases only after admission and a preceding submissi
 	await waitFor(() => waiting.status === "succeeded");
 });
 
+test("startup recovers orphaned synthesizing state and restarts proposal synthesis", async () => {
+	const raw = seed();
+	for (const wp of Object.values(raw.workPackages)) wp.status = "succeeded";
+	raw.reviews[REVIEW].proposalState = "synthesizing";
+	raw.reviews[REVIEW].proposalPending = false;
+	raw.reviews[REVIEW].proposalProgress = { phase: "sections", label: "阶段 2/2：生成详细大纲" };
+	const service = makeService(raw, new TestWorkerAdapter());
+	let restarted = 0;
+	service._reviewRunProposalPipeline = async () => { restarted += 1; };
+	await service.reviewRecoverSearches(PROJECT);
+	assert.equal(raw.reviews[REVIEW].proposalState, "reports_ready");
+	assert.equal(raw.reviews[REVIEW].proposalPending, true);
+	assert.equal(raw.reviews[REVIEW].proposalProgress, null);
+	assert.equal(restarted, 1);
+});
+
 test("startup recovers lost leases and interrupted searches without disturbing a live or paused review", async () => {
 	const raw = seed();
 	const service = makeService(raw, new TestWorkerAdapter());

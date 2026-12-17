@@ -250,9 +250,9 @@ export const reviewOrchestratorMethods = {
 	// this instance must not be reclaimed, even if a new review started during boot.
 	async reviewRecoverSearches(projectId) {
 		const snapshot = await this.reviewStore().snapshot(projectId);
-		const eligible = review => review?.config?.panelPlanning && !review.archived && !review.proposalFrozen
-			&& reviewStage(review) === "proposal" && review.runStatus === "running"
-			&& ["researching", "supplementing"].includes(review.proposalState ?? "researching");
+		const recoverable = review => review?.config?.panelPlanning && !review.archived && !review.proposalFrozen
+			&& reviewStage(review) === "proposal" && review.runStatus === "running";
+		const eligible = review => recoverable(review) && ["researching", "supplementing"].includes(review.proposalState ?? "researching");
 		for (const review of Object.values(snapshot.reviews).filter(eligible)) {
 			const reviewId = review.id;
 			const orphan = run => run.reviewId === reviewId && run.status === "running"
@@ -268,6 +268,33 @@ export const reviewOrchestratorMethods = {
 			}
 			if (activeWorkPackages(snapshot, reviewId).some(w => w.status === "running" || CLAIMABLE_STATUSES.has(w.status)))
 				await this.reviewSchedule(projectId, reviewId);
+		}
+		for (const review of Object.values(snapshot.reviews).filter(recoverable)) {
+			if (review.proposalState !== "synthesizing") continue;
+			const reviewId = review.id;
+			if (this._reviewProposalPipelines?.has(`${projectId}:${reviewId}`)) continue;
+			const packages = activeWorkPackages(snapshot, reviewId);
+			if (packages.some(wp => ["running", "ready", "pending", "waiting_material"].includes(wp.status))) continue;
+			const recovered = await this.reviewStore().mutate(projectId, raw => {
+				const current = raw.reviews?.[reviewId];
+				if (!recoverable(current) || current.proposalState !== "synthesizing"
+					|| this._reviewProposalPipelines?.has(`${projectId}:${reviewId}`)) return false;
+				current.proposalState = "reports_ready";
+				current.proposalPending = true;
+				current.proposalError = null;
+				current.proposalProgress = null;
+				bumpRevision(current);
+				this.emitReviewEvent(raw, reviewId, "proposal.state_changed", {
+					entityId: reviewId, revision: current.revision,
+					payload: { proposalState: "reports_ready", reason: "recovered_orphan_synthesis" }
+				});
+				return true;
+			});
+			if (recovered && typeof this._reviewRunProposalPipeline === "function") {
+				void this._reviewRunProposalPipeline(projectId, reviewId).catch(error => {
+					this.ctx?.logger?.warn?.(`综述申请书恢复综合失败 ${reviewId}: ${error?.message ?? error}`);
+				});
+			}
 		}
 	},
 
