@@ -21,6 +21,23 @@ function FolderArrowIcon() {
 		h("path", { d: "M14 6h7v7" }));
 }
 
+function BrowserBatchIcon() {
+	return h("svg", {
+		width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+		strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true
+	},
+		h("path", { d: "M12 3v12" }),
+		h("path", { d: "M7 10l5 5 5-5" }),
+		h("path", { d: "M4 19h16" }));
+}
+
+function bridgeErrorNotice(bridge) {
+	if (bridge?.installError) return `浏览器捕获桥注册失败：${bridge.installError}`;
+	if (bridge?.reason === "unsupported-platform") return "浏览器捕获目前仅支持 Windows";
+	if (bridge?.reason === "node-missing") return "未找到 Node 运行时，无法启用浏览器捕获";
+	return "浏览器捕获桥尚未就绪，请先安装并启用 iBM Lab 文献捕获浏览器扩展";
+}
+
 export function PapersPanel({ review, api, notify, sections = [], onRefresh, downloadOnly = false, downloadSnapshot }) {
 	const [papers, setPapers] = useState([]);
 	const [download, setDownload] = useState({ items: [], total: 0, waitingWorkPackageIds: [] });
@@ -29,8 +46,10 @@ export function PapersPanel({ review, api, notify, sections = [], onRefresh, dow
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState("");
 	const [selectedIds, setSelectedIds] = useState([]);
+	const [batchCapture, setBatchCapture] = useState(null);
 	const selectAnchor = useRef(null);
 	const selectAllRef = useRef(null);
+	const lastCompletedCount = useRef(0);
 
 	const flatSections = sections;
 	const sectionTitle = (id) => flatSections.find((row) => row.id === id)?.title || id;
@@ -88,7 +107,15 @@ export function PapersPanel({ review, api, notify, sections = [], onRefresh, dow
 	const rowIds = useMemo(() => rows
 		.map(({ paper, item }) => paper?.paperId ?? paper?.id ?? item?.paperId)
 		.filter(Boolean), [rows]);
+	const missingPaperIds = useMemo(() => rows
+		.filter(({ paper, item }) => (paper?.material?.status ?? item?.material?.status) !== "ready")
+		.map(({ paper, item }) => paper?.paperId ?? paper?.id ?? item?.paperId)
+		.filter(Boolean), [rows]);
 	const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
+	const selectedMissingIds = useMemo(() => {
+		const missingSet = new Set(missingPaperIds);
+		return [...selected].filter((id) => missingSet.has(id));
+	}, [selected, missingPaperIds]);
 	const allSelected = rowIds.length > 0 && rowIds.every((id) => selected.has(id));
 	const someSelected = rowIds.some((id) => selected.has(id));
 
@@ -147,6 +174,91 @@ export function PapersPanel({ review, api, notify, sections = [], onRefresh, dow
 		}
 	};
 
+	/* 批量补全：先将目标文献登记进精读占位条目以获得 bundleId，再发起浏览器批量捕获队列（单次上限 200 篇，超出自动取前 200 篇）。 */
+	const startBatchComplete = async () => {
+		if (busy) return;
+		const allTargets = selected.size > 0 ? selectedMissingIds : missingPaperIds;
+		if (allTargets.length === 0) {
+			notify(selected.size > 0 ? "所选文献都已有正文，无需补全" : "当前没有需要补全正文的文献");
+			return;
+		}
+		const targetIds = allTargets.slice(0, 200);
+		const preDeferred = allTargets.length - targetIds.length;
+		setBusy("batch-capture");
+		try {
+			const prepared = await api.addPendingToReading(review.id, undefined, targetIds);
+			const rowBundleByPaperId = new Map(rows.map(({ paper, item }) => [
+				paper?.paperId ?? paper?.id ?? item?.paperId,
+				paper?.bundleId ?? paper?.material?.bundleId ?? item?.bundleId ?? null
+			]));
+			const bundleIds = [...new Set([
+				...(Array.isArray(prepared?.bundleIds) ? prepared.bundleIds : []),
+				...targetIds.map((id) => rowBundleByPaperId.get(id))
+			].filter(Boolean))];
+			if (bundleIds.length === 0) {
+				notify(prepared?.failed?.[0]?.message || "未能为所选文献建立精读条目，无法发起批量补全");
+				return;
+			}
+			const result = await api.batchBrowserCapture(bundleIds);
+			if (result?.needsBridge) {
+				notify(bridgeErrorNotice(result.bridge));
+				return;
+			}
+			if (!result?.ok) {
+				notify(result?.error || "批量补全启动失败");
+				return;
+			}
+			const items = result.batch?.items ?? [];
+			const skipped = result.batch?.skipped ?? [];
+			const deferred = preDeferred + (Number(result.batch?.deferredCount) || 0);
+			lastCompletedCount.current = 0;
+			setBatchCapture({ taskIds: items.map((item) => item.taskId), total: items.length, completed: 0, settled: 0 });
+			window.open(result.handoffUrl, "_blank");
+			notify(`已开始批量补全 ${items.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}${deferred > 0 ? `；单次上限 200 篇，剩余 ${deferred} 篇可在完成后继续` : ""}；请在浏览器中配合扩展逐篇归档`);
+			await onRefresh?.();
+		} catch (actionError) {
+			if (isRevisionConflict(actionError)) {
+				notify("任务已被其他会话修改，已刷新最新状态，请重试");
+				await onRefresh?.();
+				await load();
+			} else notify(reviewErrorMessage(actionError));
+		} finally {
+			setBusy("");
+		}
+	};
+
+	useEffect(() => {
+		const taskIds = batchCapture?.taskIds;
+		if (!taskIds?.length) return undefined;
+		let disposed = false;
+		let timer;
+		const poll = async () => {
+			try {
+				const result = await api.listCaptureTasks();
+				if (disposed) return;
+				const byId = new Map((result?.tasks ?? []).map((row) => [row.id, row]));
+				const completed = taskIds.filter((id) => byId.get(id)?.status === "completed").length;
+				const settled = taskIds.filter((id) => ["completed", "failed", "expired", "cancelled"].includes(byId.get(id)?.status)).length;
+				setBatchCapture((current) => current && current.taskIds === taskIds ? { ...current, completed, settled } : current);
+				if (completed > lastCompletedCount.current) {
+					lastCompletedCount.current = completed;
+					void onRefresh?.();
+					void load();
+				}
+				if (settled >= taskIds.length) {
+					notify(`批量补全结束：已归档 ${completed}/${taskIds.length} 篇`);
+					void onRefresh?.();
+					void load();
+					timer = setTimeout(() => setBatchCapture((current) => current?.taskIds === taskIds ? null : current), 8000);
+					return;
+				}
+			} catch { /* 临时查询失败继续等待 */ }
+			timer = setTimeout(() => void poll(), 3000);
+		};
+		void poll();
+		return () => { disposed = true; clearTimeout(timer); };
+	}, [batchCapture?.taskIds, api, onRefresh, load, notify]);
+
 	const renderRow = ({ paper, item }) => {
 		const paperId = paper?.paperId ?? paper?.id ?? item?.paperId;
 		const source = paper ?? item;
@@ -196,6 +308,20 @@ export function PapersPanel({ review, api, notify, sections = [], onRefresh, dow
 					h("span", null, "全选")),
 				h("button", {
 					type: "button", className: "ib-review-btn", "data-small": true, "data-primary": true,
+					disabled: !!busy || (selected.size > 0 ? selectedMissingIds.length === 0 : missingPaperIds.length === 0),
+					title: selected.size > 0
+						? "通过浏览器扩展批量获取所选文献正文并自动归档（单次最多 200 篇，超出自动取前 200 篇）"
+						: "通过浏览器扩展批量获取当前全部待补全文献正文并自动归档（单次最多 200 篇，超出自动取前 200 篇）",
+					onClick: () => void startBatchComplete()
+				}, h(BrowserBatchIcon), busy === "batch-capture"
+					? "正在准备…"
+					: (() => {
+						const count = selected.size > 0 ? selectedMissingIds.length : missingPaperIds.length;
+						if (!count) return "批量补全";
+						return count > 200 ? `批量补全（先取前 200 / ${count}）` : `批量补全（${count}）`;
+					})()),
+				h("button", {
+					type: "button", className: "ib-review-btn", "data-small": true,
 					disabled: !!busy || rows.length === 0,
 					title: "把勾选的文献加入文献精读（只登记条目，不下载全文）",
 					onClick: () => void addSelectedToReading()
@@ -209,6 +335,10 @@ export function PapersPanel({ review, api, notify, sections = [], onRefresh, dow
 				},
 					h("option", { value: "" }, "全部章节"),
 					flatSections.map((section) => h("option", { key: section.id, value: section.id }, section.title || "未命名章节")))) : null),
+		batchCapture ? h("div", { className: "ib-review-row", role: "status", style: { marginTop: 8, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--ib-line)", background: "var(--ib-bg)", justifyContent: "space-between" } },
+			h("span", { className: "ib-review-hint", style: { margin: 0 } },
+				`批量补全进行中：已归档 ${batchCapture.completed}/${batchCapture.total} 篇${batchCapture.settled > batchCapture.completed ? `（已跳过/结束 ${batchCapture.settled - batchCapture.completed} 篇）` : ""}；可在浏览器扩展气泡中查看队列或跳过`),
+			h("button", { type: "button", className: "ib-review-btn", "data-small": true, onClick: () => setBatchCapture(null) }, "关闭提示")) : null,
 		!downloadOnly && (download.waitingWorkPackageIds ?? []).length ? h("div", { className: "ib-review-hint", style: { marginTop: 8 } },
 			`等待全文的工作包：${download.waitingWorkPackageIds.length} 个（材料就绪后自动唤醒调度）`) : null,
 		error ? h("div", { className: "ib-review-error", role: "alert" },

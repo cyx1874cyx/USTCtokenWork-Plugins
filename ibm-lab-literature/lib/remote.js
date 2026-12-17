@@ -235,9 +235,9 @@ export class LabLiteratureRemoteService extends TypertRemoteService {
 			handoffUrl: capture.browserHandoffUrl(created.task.id, created.token)
 		});
 	}
-	// 批量捕获：为每篇缺失正文的文献各建一个任务，把整个队列（含各自令牌的
-	// 上传地址）放进首个 handoff 页的 fragment。扩展按队列顺序逐篇布防、
-	// 捕获完成后自行打开下一篇并关闭本批次打开的旧标签页。
+	// 批量捕获：为每篇缺失正文的文献各建一个任务，队列暂存在本机 loopback 内存
+	// 由首个 handoff 页凭一次性令牌拉取；单次上限 200 篇，超出时自动取前 200 篇可捕获文献
+	// 并返回 deferredCount 提示剩余篇数，按篇数自动延长有效期（最长 4 小时）。
 	async manual_capture_browser_batch(request) {
 		const capture = this.require("labCapture");
 		const { bridge } = capture.ensureCaptureBridge();
@@ -245,15 +245,18 @@ export class LabLiteratureRemoteService extends TypertRemoteService {
 		const tasks = this.tasks();
 		const bundleIds = [...new Set((request?.bundleIds ?? []).map(String))];
 		if (!bundleIds.length) throw new Error("请先选择要获取正文的文献");
-		if (bundleIds.length > 40) throw new Error("一次最多批量获取 40 篇文献");
+		const limit = 200;
+		const ttlMs = Math.min(4 * 60 * 60 * 1000, Math.max(20 * 60 * 1000, Math.min(bundleIds.length, limit) * 3 * 60 * 1000));
 		const items = [];
 		const skipped = [];
+		let deferredCount = 0;
 		for (const bundleId of bundleIds) {
 			const bundle = tasks.getBundle(bundleId);
 			if (!bundle || bundle.projectId !== request.projectId) { skipped.push({ bundleId, reason: "条目不存在或不属于当前课题" }); continue; }
 			if (bundle.pdfPath) { skipped.push({ bundleId, title: bundle.title, reason: "已有正文" }); continue; }
+			if (items.length >= limit) { deferredCount += 1; continue; }
 			try {
-				const created = await capture.createCaptureTask({ projectId: request.projectId, bundleId, kind: "pdf" });
+				const created = await capture.createCaptureTask({ projectId: request.projectId, bundleId, kind: "pdf", ttlMs });
 				items.push({
 					bundleId,
 					title: bundle.title || bundleId,
@@ -271,7 +274,7 @@ export class LabLiteratureRemoteService extends TypertRemoteService {
 		const publicItems = items.map(({ uploadUrl: _uploadUrl, ...item }) => item);
 		return cleanJson({
 			ok: true,
-			batch: { projectId: request.projectId, items: publicItems, skipped },
+			batch: { projectId: request.projectId, items: publicItems, skipped, deferredCount, limit },
 			handoffUrl: capture.browserBatchHandoffUrl(items)
 		});
 	}

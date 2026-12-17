@@ -52,13 +52,16 @@ function handoffTaskId(requestUrl, handoffPath) {
  * @param {(req, res) => Promise<void>} [options.manualHandler]
  * @param {string} [options.manualCancelPath]
  * @param {(req, res) => Promise<void>} [options.manualCancelHandler]
+ * @param {string} [options.batchPath]
+ * @param {(req, res) => Promise<void>} [options.batchHandler]
  * @param {string} [options.browserLabel]
  * @param {{ warn?: (message: string) => void }} [options.logger]
  */
 export async function startCaptureLoopbackServer({
 	capture, uploadHandler, uploadPath, cancelHandler, cancelPath, handoffPath = DEFAULT_HANDOFF_PATH,
 	renderPage, isLoopback, browserLabel, logger,
-	manualHandler, manualPath, manualCancelHandler, manualCancelPath
+	manualHandler, manualPath, manualCancelHandler, manualCancelPath,
+	batchHandler, batchPath
 }) {
 	if (typeof renderPage !== "function" || typeof isLoopback !== "function") {
 		throw new Error("capture handoff page renderer unavailable");
@@ -79,6 +82,10 @@ export async function startCaptureLoopbackServer({
 			}
 			if (cancelPath && pathname === cancelPath && cancelHandler) {
 				await cancelHandler(req, res);
+				return;
+			}
+			if (batchPath && pathname === batchPath && batchHandler) {
+				await batchHandler(req, res);
 				return;
 			}
 			if (manualPath && pathname === manualPath && manualHandler) {
