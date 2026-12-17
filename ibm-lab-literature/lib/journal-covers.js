@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { labAgentRoot } from "dsh-lab-agent/paths";
+import { discardResponseBody } from "./http-body.js";
 
 const DIRECTORY = () => join(labAgentRoot(), "journal-covers");
 const INDEX = () => join(DIRECTORY(), "index.json");
@@ -34,7 +35,7 @@ async function issnForJournal(apiKey, name) {
 			headers: { "X-ELS-APIKey": apiKey, Accept: "application/json" },
 			signal: AbortSignal.timeout(12000)
 		});
-		if (!response.ok) return "";
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const value = await response.json();
 		const entry = value?.["search-results"]?.entry?.[0];
 		const issn = normalizeIssn(entry?.["prism:issn"] || entry?.["prism:eIssn"] || "");
@@ -42,7 +43,7 @@ async function issnForJournal(apiKey, name) {
 	} catch { /* try OpenAlex below */ }
 	try {
 		const response = await fetch(`https://api.openalex.org/sources?search=${encodeURIComponent(name)}&per-page=1`, { signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const value = await response.json();
 		const source = value?.results?.[0];
 		return normalizeIssn(source?.issn_l || source?.issn?.[0] || "");
@@ -86,14 +87,15 @@ async function execute(service, journal, explicitUrl = "", apiKey = "") {
 	try {
 		let response = await fetch(coverUrl, { headers, signal: AbortSignal.timeout(15000) });
 		if (!response.ok && coverUrl.includes("api.elsevier.com") && service?.journalMetrics) {
+			await discardResponseBody(response);
 			try {
 				const fallback = (await service.journalMetrics({ journal: name }))?.coverUrl;
 				if (fallback) { coverUrl = fallback; headers = { "user-agent": "Mozilla/5.0", referer: "https://www.letpub.com.cn/" }; response = await fetch(coverUrl, { headers, signal: AbortSignal.timeout(15000) }); }
 			} catch { /* ignore */ }
 		}
-		if (!response.ok) return null;
+		if (!response.ok) { await discardResponseBody(response); return null; }
 		const declared = response.headers.get("content-type") || "image/jpeg";
-		if (!/^image\//i.test(declared)) return null;
+		if (!/^image\//i.test(declared)) { await discardResponseBody(response); return null; }
 		const bytes = Buffer.from(await response.arrayBuffer());
 		if (!bytes.length || bytes.length > 8 * 1024 * 1024) return null;
 		const type = bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : bytes[0] === 0x89 && bytes[1] === 0x50 ? "image/png" : bytes.slice(0, 3).toString() === "GIF" ? "image/gif" : declared;

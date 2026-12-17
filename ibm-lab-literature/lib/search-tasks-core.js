@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { projectRegisteredSearches } from "./search-registration-projection.js";
 import { DEFAULT_SOURCES, normalizeDoi, searchAcademicLiterature, attemptedSources, allAttemptedSourcesFailed } from "./literature/search-engine.js";
 import { userAgent } from "./literature/user-agent.js";
+import { discardResponseBody } from "./http-body.js";
 import { tokenizeRisLenient } from "./literature/ris-tokenize.js";
 import { stampTaskProgress } from "./progress/model.js";
 import { buildSearchChain } from "./progress/scenarios.js";
@@ -279,7 +280,9 @@ async function probeDatabase(id, key) {
 	const check = async (url, options = {}) => {
 		try {
 			const response = await fetch(url, { ...options, signal: timeout });
-			return { ok: response.ok, message: response.ok ? "可用" : `HTTP ${response.status}` };
+			const result = { ok: response.ok, message: response.ok ? "可用" : `HTTP ${response.status}` };
+			await discardResponseBody(response);
+			return result;
 		} catch (error) { return { ok: false, message: error.message }; }
 	};
 	if (id === "scopus") {
@@ -348,6 +351,7 @@ async function resilientJsonRequest(url, { headers, timeoutMs, retries = 3, cach
 		try {
 			const response = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
 			if (response.status === 429 || response.status >= 500) {
+				await discardResponseBody(response);
 				lastError = errorForStatus(response.status);
 				if (attempt < retries - 1) { await delay(800 * (attempt + 1)); continue; }
 				throw lastError;
@@ -414,7 +418,7 @@ function findAbstract(value, depth = 0) {
 async function openAlexAbstract(doi) {
 	try {
 		const response = await fetch(`https://api.openalex.org/works/https://doi.org/${doi}?mailto=ibm-lab@example.org`, { signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const work = await response.json();
 		const index = work?.abstract_inverted_index;
 		if (!index || typeof index !== "object") return "";
@@ -426,7 +430,7 @@ async function openAlexAbstract(doi) {
 async function semanticScholarAbstract(doi) {
 	try {
 		const response = await fetch(`https://api.semanticscholar.org/graph/v1/paper/DOI:${encodeURIComponent(doi)}?fields=abstract,tldr`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const value = await response.json();
 		return String(value?.abstract || value?.tldr?.text || "").trim();
 	} catch { return ""; }
@@ -434,7 +438,7 @@ async function semanticScholarAbstract(doi) {
 async function crossrefAbstract(doi) {
 	try {
 		const response = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, { headers: { "user-agent": userAgent("(mailto:ibm-lab@example.org)"), Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const value = await response.json();
 		return String(value?.message?.abstract || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 	} catch { return ""; }
@@ -482,7 +486,7 @@ export async function enrichTaskAbstracts(core, projectId, request = {}) {
 async function europePmcAbstract(doi) {
 	try {
 		const response = await fetch(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:${encodeURIComponent(doi)}&format=json&resultType=core`, { signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const value = await response.json();
 		const abstract = value?.resultList?.result?.[0]?.abstractText;
 		return typeof abstract === "string" ? abstract.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
@@ -715,7 +719,11 @@ export async function wosTest(core, projectId) {
 	const started = Date.now();
 	try {
 		const response = await fetch(`${WOS_SEARCH}?q=${encodeURIComponent("TS=(science)")}&limit=1`, { headers: { "X-ApiKey": apiKey, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
-		if (!response.ok) return { ok: false, message: response.status === 401 ? "WoS API Key 无效" : `WoS 请求失败（HTTP ${response.status}）` };
+		if (!response.ok) {
+			const message = response.status === 401 ? "WoS API Key 无效" : `WoS 请求失败（HTTP ${response.status}）`;
+			await discardResponseBody(response);
+			return { ok: false, message };
+		}
 		const value = await response.json();
 		return { ok: true, message: `WoS 可用（命中 ${value?.metadata?.total ?? 0} 条）`, ms: Date.now() - started };
 	} catch (error) { return { ok: false, message: error.message }; }
@@ -1160,7 +1168,9 @@ export async function publicSourcesTest() {
 		const started = Date.now();
 		try {
 			const response = await fetch(url, { headers: { "user-agent": userAgent() }, signal: AbortSignal.timeout(8000) });
-			return { id, ok: response.ok, status: response.status, ms: Date.now() - started, message: response.ok ? "可用" : `HTTP ${response.status}` };
+			const result = { id, ok: response.ok, status: response.status, ms: Date.now() - started, message: response.ok ? "可用" : `HTTP ${response.status}` };
+			await discardResponseBody(response);
+			return result;
 		} catch (error) {
 			return { id, ok: false, status: 0, ms: Date.now() - started, message: error.message };
 		}

@@ -25,6 +25,7 @@ import {
 } from "dsh-lab-agent/task-models";
 import { cleanStringList, inferredPublicationYear, isPathInside, normalizeJournalShortCitation } from "./shared.js";
 import { stampTaskProgress } from "../progress/model.js";
+import { discardResponseBody } from "../http-body.js";
 
 
 function cleanSearchPaper(record) {
@@ -145,7 +146,7 @@ const journalMetricsCache = new Map();
 async function fetchLetPubTop(journalId) {
 	try {
 		const response = await fetch(`https://www.letpub.com.cn/index.php?journalid=${journalId}&page=journalapp&view=detail`, { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, signal: AbortSignal.timeout(20000) });
-		if (!response.ok) return null;
+		if (!response.ok) { await discardResponseBody(response); return null; }
 		const detail = await response.text();
 		const start = detail.indexOf('Top期刊');
 		const section = start >= 0 ? detail.slice(start, start + 12000) : '';
@@ -188,6 +189,7 @@ export const literatureMethods = {
 		let value = null;
 		try {
 			const response = await fetch('https://www.letpub.com.cn/index.php?page=journalapp&view=search&searchname=' + encodeURIComponent(query), { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }, signal: AbortSignal.timeout(6000) });
+			if (!response.ok) await discardResponseBody(response);
 			if (response.ok) {
 				const html = await response.text();
 				const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((match) => match[1]);
