@@ -147,14 +147,14 @@ export function ReviewWorkbench({
 			actions: view => view === step ? actions : view === "materials" ? button("上传文献", () => setModal("backlog"))
 				: view === "research" ? button("调研报告", () => setModal("reports"))
 				: view === "writing" ? button("修订记录", () => setModal("history")) : null, onBack },
-			useIntegrated ? h(ReviewReader, { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
+			useIntegrated ? h(ReviewReader, { target: { kind: "全文", revision: integration.revisionId } },
 				h(ChapterBody, { body: integrated }))
 			: h("div", { className: "ib-flow-copy" }, h("h1", null, review.title),
 				sections.map(section => {
 					const id = section.id;
 					const row = chapterProgress.rows.find(item => item.id === id);
 					if (!bodies[id]) return row ? h("p", { key: id }, section.title, " · ", row.stage.label) : null;
-					return h(ReviewReader, { key: id, review, send, notify, target: { kind: "全文", sectionId: id, title: section.title, revision: submitted.get(id)?.id } },
+					return h(ReviewReader, { key: id, target: { kind: "全文", sectionId: id, title: section.title, revision: submitted.get(id)?.id } },
 						h("h2", null, section.title), h(ChapterBody, { body: bodies[id] }));
 				}))),
 		modal === "reports" && h(ReviewDialog, { title: "调研报告", close }, h(SearchSummary, { snapshot, sections })),

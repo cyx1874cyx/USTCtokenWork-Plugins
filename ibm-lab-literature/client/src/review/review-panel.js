@@ -4,6 +4,7 @@ import { PHASE_LABELS, RUN_STATUS_LABELS, STAGE_LABELS, createReviewApi, flatten
 import { reviewCss } from './review.css.js';
 import { reviewWorkbenchCss } from './review-workbench.css.js';
 import { ReviewWorkbench } from './review-workbench.js';
+import { RevisionProvider } from './review-annotations.js';
 import { ProposalWorkbench } from './review-proposal-workbench.js';
 import { activeSectionRevisions } from './review-display.js';
 import { ReadingContextMenu } from '../reading-context-menu.js';
@@ -192,15 +193,12 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 
 	if (!snapshot || snapshot.review.id !== activeId) return h('div', { className: 'ib-review-root' },
 		h('button', { type: 'button', className: 'ib-review-btn', onClick: back }, '返回任务列表'), taskError || '正在读取综述…');
-	if (snapshot.review.stage === 'proposal') return h(ProposalWorkbench, {
-		review: snapshot.review, snapshot, proposalData: snapshot.proposalData ?? null, reports: snapshot.reports ?? [],
-		sections, api, notify, onBack: back,
-		key: activeId + ":" + (snapshot?.review.restartVersion ?? 0), send, onRefresh: refresh, taskError
-	});
-
-	return h(ReviewWorkbench, {
-		review: snapshot?.review ?? null, snapshot, sections, submitted, bodies, key: activeId + ":" + (snapshot?.review.restartVersion ?? 0), send,
-		onBack: back, api, projectId, notify,
-		onRefresh: refresh, taskError: taskError || bodyError
-	});
+	return h(RevisionProvider, { key: JSON.stringify([projectId, activeId]), projectId, reviewId: activeId },
+		h(snapshot.review.stage === 'proposal' ? ProposalWorkbench : ReviewWorkbench, {
+			key: activeId + ":" + (snapshot.review.restartVersion ?? 0),
+			review: snapshot.review, snapshot, sections, submitted, bodies, projectId,
+			proposalData: snapshot.proposalData ?? null, reports: snapshot.reports ?? [],
+			api, notify, send, onBack: back, onRefresh: refresh,
+			taskError: taskError || (snapshot.review.stage === 'fulltext' ? bodyError : '')
+		}));
 }

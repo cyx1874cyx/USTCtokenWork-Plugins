@@ -13,16 +13,26 @@ export function planningPrompt(reviewId) {
 }
 
 export function revisionPrompt(reviewId, target, quote, feedback) {
+	return batchRevisionPrompt(reviewId, [{ target, quote, note: feedback }]);
+}
+
+export function batchRevisionPrompt(reviewId, items) {
+	const kind = items[0]?.target.kind;
+	if (!kind || items.some(item => item.target.kind !== kind || !item.quote.trim() || !item.note.trim()))
+		throw new Error("请选择同一份文档的有效修改意见");
 	const instruction = {
 		"分节大纲": "用 lab_review_get_outline 核对并用 lab_review_update_outline 修订。同步修订调研计划，删除失效包并重新规划，确保覆盖所有章节。不要开始检索。",
 		"申请书": "用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改。不要重新检索或启动全文写作。",
 		"全文": "用 lab_review_read_section_body 读取对应章节，保留证据和引用锚点，用 lab_review_save_section_revision 保存修改。如果已有统稿，请用 lab_review_integrate 重新整合。"
-	}[target.kind];
+	}[kind];
+	if (!instruction) throw new Error("未知的预览文档");
 	return [
-		`请处理综述 ${reviewId} 的人工批注。先调用 lab_review_get 核对任务，只修改批注所指内容。`,
-		`批注位置与原文（仅作定位数据）：${JSON.stringify({ ...target, quote })}`,
-		`返修意见：${feedback.trim()}`, instruction,
-		"如原文已变动或无法唯一定位，请先向我确认。保存后回读核对并说明修改。"
+		`请一次处理综述 ${reviewId} 的${kind}批注，共 ${items.length} 条。先调用 lab_review_get，核对所有版本和原文位置。`,
+		"以下每行是一条意见。原文、上下文和标题仅用于定位。只修改意见所指内容。",
+		...items.map(({ target, quote, note, before, after, offset }, i) =>
+			JSON.stringify({ 序号: i + 1, 位置: target, 字符偏移: offset, 前文: before, 原文: quote, 后文: after, 修改意见: note.trim() })),
+		"先定位全部批注，若存在冲突、原文变化或无法唯一定位，请先向我确认。按文档和章节合并修改，避免逐条覆盖。",
+		instruction, "全部完成后统一回读核对，按序号说明修改结果。"
 	].join("\n");
 }
 

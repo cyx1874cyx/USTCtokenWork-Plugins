@@ -38,7 +38,9 @@ export function useNodeActions({ view, step, snapshot, api, notify, send, onRefr
 		if (!window.confirm("确定" + impact[node] + "？\n此操作无法撤销。已上传的原始文件和精读库会保留。")) return false;
 		return execute(async () => {
 			const { revision } = await api.restart(review.id, node, dialogState?.revision ?? review.revision, options);
-			if (prompt) await send(prompt);
+			if (prompt) {
+				if (await send(prompt) === false) throw new Error("修改意见未发出，已保留待提交意见。");
+			}
 			else if (node === "requirements" || node === "outline") {
 				await send(planningPrompt(review.id));
 				notify("大纲生成请求已发送，保存后将自动显示。");

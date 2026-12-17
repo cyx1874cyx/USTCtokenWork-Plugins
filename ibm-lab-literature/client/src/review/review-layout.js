@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { headingEntries, stageNavigation } from "./review-flow.js";
 import { useNodeActions } from "./review-node-actions.js";
+import { RevisionTools } from "./review-annotations.js";
 import { PaperStage } from "./review-paper-stage.js";
 import { StagePreview } from "./review-stage-preview.js";
 
@@ -19,6 +20,8 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 	const node = useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId });
 	const tools = h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
 	const showDocument = view === "outline" || (view === "proposal" && snapshot.proposalData?.proposal);
+	const canRevise = showDocument || (snapshot.review.stage === "fulltext" && !preview);
+	const documentId = showDocument ? view : documentKey;
 	return h("div", { className: "ib-flow-layout", "data-list": list || undefined, "aria-label": title },
 		h("section", { className: "ib-flow-track", "aria-label": "综述进度" },
 			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"),
@@ -34,9 +37,11 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 		!list && h("div", { key: pageTitle, className: "ib-flow-reader" },
 			h("main", { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || undefined },
 				h("div", { className: "ib-flow-sheet" }, preview || showDocument
-					? h(StagePreview, { view, snapshot, sections, writingProgress, notify, send: node.annotate }) : children)),
+					? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)),
 			h(HeadingRail, { page })),
-		!list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools), node.dialog);
+		!list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
+			canRevise ? h(RevisionTools, { key: documentId, documentId, page, review: snapshot.review, send: node.annotate, notify }, tools) : tools),
+		node.dialog);
 }
 
 function HeadingRail({ page }) {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { materialGroups, researchDirections, searchHistory } from "../client/src/review/review-paper-groups.js";
-import { stageNavigation, headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
+import { batchRevisionPrompt, stageNavigation, headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
 import { requirementRows, proposalPreviewMarkdown } from "../client/src/review/review-display.js";
 import { buildProposalDocument } from "../lib/review/proposal-document.js";
 import { serializeProposalMarkdown } from "../lib/review/export.js";
@@ -57,6 +57,17 @@ test("all three review products route the selected quote and revision to the app
 		const prompt = revisionPrompt("review-42", { kind, revision: "v2" }, "选中文本", "补充对照组");
 		for (const item of ["review-42", kind, "v2", "选中文本", "补充对照组", "lab_review_" + tool]) assert.ok(prompt.includes(item));
 	}
+});
+
+test("one revision request preserves repeated quotes across chapters and refuses mixed documents", () => {
+	const first = { target: { kind: "全文", sectionId: "a", revision: "v1" }, offset: 11, quote: "同一原文", note: "补充样本量" };
+	const second = { ...first, target: { ...first.target, sectionId: "b" }, offset: 22, note: "说明局限" };
+	const prompt = batchRevisionPrompt("r", [first, second]);
+	const lines = prompt.split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line));
+	assert.deepEqual(lines.map(row => [row.位置.sectionId, row.字符偏移, row.修改意见]), [["a", 11, first.note], ["b", 22, second.note]]);
+	assert.equal(prompt.match(/lab_review_save_section_revision/g).length, 1);
+	assert.throws(() => batchRevisionPrompt("r", []));
+	assert.throws(() => batchRevisionPrompt("r", [first, { ...second, target: { kind: "申请书" } }]));
 });
 
 test("background review workers retain scoped tools, project and cancellation on hosts without startContinuable", async () => {
