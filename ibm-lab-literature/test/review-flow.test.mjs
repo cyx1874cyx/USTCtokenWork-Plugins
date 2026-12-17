@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { materialGroups, researchDirections } from "../client/src/review/review-paper-groups.js";
 import { stageNavigation, headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
 import { requirementRows, proposalPreviewMarkdown } from "../client/src/review/review-display.js";
 import { buildProposalDocument } from "../lib/review/proposal-document.js";
@@ -154,4 +155,29 @@ test("requirements preview mirrors saved fields without inventing values or pars
 	assert.equal(rows["引用格式"], "GB/T 7714");
 	assert.equal(rows["其他要求"], "# 原文");
 	assert.equal(rows["目标期刊"], "未填写");
+});
+
+test("search groups retain all linked task candidates and exclude unrelated project tasks", () => {
+	const snapshot = { review: { stage: "proposal" }, outline: { workPackages: [] }, reports: [],
+		papers: [{ paperId: "p", candidateRefs: [{ taskId: "a" }, { taskId: "b" }] }] };
+	const tasks = ["a", "other", "b"].map(id => ({ id, title: "综述检索：" + id, candidates: [{ id: "p" }, { id: id + "2" }] }));
+	const groups = researchDirections(snapshot, tasks, ["a", "b"]);
+	assert.deepEqual(groups.map(g => [g.title, g.rows.length]), [["a", 2], ["b", 2]]);
+	assert.equal(groups[1].task.id, "b");
+});
+
+test("search fallback uses saved reports after fulltext replaces the search jobs", () => {
+	const snapshot = { review: { stage: "fulltext" }, outline: { workPackages: [{ id: "writing" }] },
+		reports: [{ workPackageId: "old", scope: "报告方向", paperIds: ["a"] }],
+		papers: [{ paperId: "a" }, { paperId: "b" }] };
+	const groups = researchDirections(snapshot, [], []);
+	assert.deepEqual(groups.map(g => [g.title, g.rows[0].paperId]), [["报告方向", "a"], ["其他文献", "b"]]);
+});
+
+test("materials keep download order and exclude rejected papers and duplicate pool rows", () => {
+	const groups = materialGroups({ download: { items: [{ paperId: "b" }, { paperId: "a" }] },
+		papers: [{ paperId: "a", title: "甲", selection: "included" }, { paperId: "c", selection: "priority" },
+			{ paperId: "d", selection: "excluded" }] });
+	assert.deepEqual(groups.map(g => g.rows.map(row => row.paperId)), [["b", "a"], ["c"], ["b", "a", "c"]]);
+	assert.equal(groups[0].rows[1].title, "甲");
 });

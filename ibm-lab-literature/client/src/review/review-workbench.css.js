@@ -375,6 +375,58 @@ export const reviewWorkbenchCss = `
 .ib-flow-actions,.ib-flow-tools,.ib-flow-group{display:flex;flex-direction:column;gap:7px}
 .ib-flow-actions,.ib-flow-tools{gap:14px}
 .ib-flow-actions{padding:2px}
+.ib-flow-layout[data-list]{grid-template-columns:clamp(156px,12%,192px) minmax(0,1fr) clamp(170px,16%,238px)}
+.ib-flow-layout[data-list] .ib-flow-tools:empty{display:none}
+.ib-stage-directions select{display:none;width:100%;min-width:0;box-sizing:border-box;background:var(--ib-panel);color:var(--ib-text);border:1px solid var(--ib-line);border-radius:6px;height:34px;padding:0 5px}
+.ib-stage-directions strong{font-size:14px;padding:4px 8px}
+.ib-stage-directions button{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 8px;background:transparent;color:inherit;font:inherit;font-size:14px;line-height:1.45;text-align:left;border:0;border-radius:7px;cursor:pointer}
+.ib-stage-directions button span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.ib-stage-directions button:hover{background:var(--ib-hover)}
+.ib-stage-directions button[aria-pressed=true]{background:var(--rw-teal-soft);color:var(--rw-teal-ink);font-weight:650}
+.ib-stage-directions button small{font-size:12px;opacity:.78}
+.ib-stage-papers{container:paper-list / inline-size;padding:0 12px 12px;overflow-wrap:anywhere}
+.ib-stage-papers>header{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:19px;padding:15px 4px;border-bottom:1px solid var(--ib-hair)}
+.ib-stage-papers>header span{white-space:nowrap;font-size:13px;color:var(--ib-muted)}
+.ib-stage-papers .ib-st-paper{margin-top:9px;min-width:0}
+.ib-stage-papers .ib-st-paper .ib-st-title{font:600 20px/1.45 Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
+.ib-stage-papers .ib-st-reasons{margin-bottom:0}
+.ib-stage-papers .ib-st-paper>.ib-paper-cover{overflow:hidden}
+.ib-stage-papers .ib-st-paper>.ib-paper-cover small{font-size:10px;letter-spacing:1px}
+.ib-stage-papers .ib-st-paper .ib-st-detail{user-select:text;cursor:text}
+.ib-stage-papers .ib-st-title:hover{color:var(--rw-teal-ink)}
+.ib-stage-papers .ib-st-formula code{white-space:pre-wrap;overflow-wrap:anywhere}
+@container paper-list (max-width:820px){
+	.ib-stage-papers .ib-st-paper{gap:10px;padding:10px;display:grid;grid-template-columns:auto auto minmax(0,1fr)}
+	.ib-stage-papers .ib-st-paper>.ib-st-check,.ib-stage-papers .ib-st-paper>.ib-paper-cover{grid-row:1/3}
+	.ib-stage-papers .ib-st-paper>.ib-st-paper-side{grid-column:3;flex-direction:row;align-items:center;flex-wrap:wrap}
+	.ib-stage-papers .ib-st-paper .ib-st-title{font-size:17px}
+	.ib-stage-papers .ib-st-paper .ib-st-metrics{flex-wrap:wrap;max-width:100%}
+	.ib-stage-papers .ib-st-metrics .ib-lit-metric-box{width:auto;min-width:64px;height:38px;gap:1px}
+	.ib-stage-papers .ib-st-metrics .ib-lit-metric-box b{white-space:nowrap;font-size:12px}
+}
+@container paper-list (max-width:500px){
+	.ib-stage-papers .ib-st-paper{grid-template-columns:auto minmax(0,1fr)}
+	.ib-stage-papers .ib-st-paper>.ib-paper-cover,.ib-stage-papers .ib-st-paper .ib-st-metrics{display:none}
+	.ib-stage-papers .ib-st-paper>.ib-st-paper-side{grid-column:2}
+	.ib-stage-papers .ib-st-paper .ib-st-title{font-size:15px}
+	.ib-stage-papers>header{flex-wrap:wrap;font-size:16px}
+}
+@container ib-literature (max-width:850px){
+	.ib-flow-layout[data-list]{grid-template-columns:116px minmax(0,1fr) 134px;gap:8px}
+	.ib-stage-directions button{font-size:13px;padding:6px 4px}
+}
+@container ib-literature (max-width:620px){
+	.ib-flow-layout[data-list]{grid-template-columns:64px minmax(0,1fr) 104px;gap:4px}
+	.ib-stage-directions button{font-size:12px}
+	.ib-stage-papers{padding:0 5px 8px}
+}
+@media(max-height:1000px){
+	.ib-stage-directions button{display:none}
+	.ib-stage-directions select{display:block}
+	.ib-flow-layout[data-list] .ib-flow-actions,.ib-flow-layout[data-list] .ib-flow-tools,.ib-flow-layout[data-list] .ib-flow-group{gap:4px}
+	.ib-flow-layout[data-list] .ib-flow-group:not(:first-child){padding-top:5px}
+	.ib-flow-layout[data-list] .ib-flow-actions .ib-rw-btn{height:31px}
+}
 .ib-flow-group{flex:none}
 .ib-flow-group:not(:first-child){padding-top:14px;border-top:1px solid var(--ib-hair)}
 .ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{justify-content:center;width:100%;height:34px;padding:0 4px;font-size:13px;border-radius:7px}

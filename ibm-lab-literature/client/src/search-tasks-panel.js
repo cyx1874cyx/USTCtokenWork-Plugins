@@ -37,7 +37,7 @@ function requirementSections(text) {
 		value: value.slice(match.index + match[0].length, matches[index + 1]?.index ?? value.length).trim().replace(/^[；;，,\s]+|[；;，,\s]+$/g, "")
 	})).filter((section) => section.value);
 }
-function SearchTaskDetail({ task, lastRound }) {
+export function SearchTaskDetail({ task, lastRound }) {
 	if (!task) return h("div", { className: "ib-st-empty big" }, "选择或新建检索任务");
 	const formulas = (task.rounds || []).filter((round) => round.query);
 	return h("div", { className: "ib-st-task-detail" },
@@ -73,6 +73,31 @@ function createRisText(task, candidates) {
 		lines.push("ER  -", "");
 	}
 	return lines.join("\n");
+}
+
+export function downloadSearchRis(result) {
+	const blob = new Blob([result.text || ""], { type: "application/x-research-info-systems" });
+	const url = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = result.fileName || "search.ris";
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export function SearchPaperContent({ paper, call, showOriginalTitle, detail, badge, onTitle }) {
+	return h(React.Fragment, null,
+			h(JournalCover, { journal: paper.journal, call, fallback: String((paper.journal || "PREPRINT").split(/\s+/)[0] || "PREPRINT").slice(0, 6) }),
+			h("div", { className: "ib-st-paper-copy" },
+				h("button", { type: "button", className: "ib-st-title", onClick: () => onTitle() }, showOriginalTitle ? (paper.title || "未命名文献") : (paper.titleZh || paper.title || "未命名文献")),
+				h("div", { className: "ib-st-meta" }, [paper.journal, paper.year].filter(Boolean).join(" · ") || "来源未知", paper.addedToReading ? h("span", { className: "ib-st-added" }, "已加入精读") : null),
+				h("ul", { className: "ib-st-reasons" }, h("li", null, reasonsFor(paper)[0])),
+				detail
+			),
+			h("div", { className: "ib-st-paper-side" },
+				badge ?? (recLabel(paper.recommendation) ? h("span", { className: "ib-st-rec", "data-kind": paper.recommendation }, `★ ${recLabel(paper.recommendation)}`) : null),
+				h(SearchMetrics, { journal: paper.journal, call })
+			));
 }
 
 export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChanged, onCount, onShowChat, onStartSearchChat, onOpenEntryConversation, onOpenReviewEntry, revision }) {
@@ -288,13 +313,7 @@ export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, o
 	const exportRis = async () => {
 		const ids = [...selected];
 		const result = await call("search_tasks_export_ris", { request: { projectId, taskId: active.id, candidateIds: ids.length ? ids : visible.map((row) => row.id) } });
-		const blob = new Blob([result.text || ""], { type: "application/x-research-info-systems" });
-		const url = URL.createObjectURL(blob);
-		const link = document.createElement("a");
-		link.href = url;
-		link.download = result.fileName || "search.ris";
-		link.click();
-		setTimeout(() => URL.revokeObjectURL(url), 2000);
+		downloadSearchRis(result);
 	};
 
 	const addToReading = async () => {
@@ -337,17 +356,7 @@ export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, o
 			onDragEnd: () => setDraggingIds([])
 		},
 			h("label", { className: "ib-st-check" }, h("input", { type: "checkbox", checked: selected.has(paper.id), onClick: (event) => { event.stopPropagation(); choose(event, paper.id); }, onChange: () => {} }), h("span", null, String(index + 1).padStart(2, "0"))),
-			h(JournalCover, { journal: paper.journal, call, fallback: String((paper.journal || "PREPRINT").split(/\s+/)[0] || "PREPRINT").slice(0, 6) }),
-			h("div", { className: "ib-st-paper-copy" },
-				h("button", { type: "button", className: "ib-st-title", onClick: () => setSelectedPaperId(paper.id) }, showOriginalTitle ? (paper.title || "未命名文献") : (paper.titleZh || paper.title || "未命名文献")),
-				h("div", { className: "ib-st-meta" }, [paper.journal, paper.year].filter(Boolean).join(" · ") || "来源未知", paper.addedToReading ? h("span", { className: "ib-st-added" }, "已加入精读") : null),
-				h("ul", { className: "ib-st-reasons" }, h("li", null, reasonsFor(paper)[0])),
-				detail
-			),
-			h("div", { className: "ib-st-paper-side" },
-				recLabel(paper.recommendation) ? h("span", { className: "ib-st-rec", "data-kind": paper.recommendation }, `★ ${recLabel(paper.recommendation)}`) : null,
-				h(SearchMetrics, { journal: paper.journal, call })
-			)
+			h(SearchPaperContent, { paper, call, showOriginalTitle, detail, onTitle: () => setSelectedPaperId(paper.id) })
 		);
 	useEffect(() => {
 		if (!active || !candidates.length) return;

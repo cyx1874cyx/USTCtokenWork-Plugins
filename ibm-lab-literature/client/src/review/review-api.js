@@ -275,7 +275,7 @@ export function makeQuestionId() {
 export function createReviewApi(call, projectId) {
 	const invoke = (method, request = {}) => call(method, { request: { projectId, ...request } });
 	return {
-		invoke,
+		invoke, call,
 		async list(includeArchived = false) {
 			return asArray(await invoke("review_list", { includeArchived }));
 		},
