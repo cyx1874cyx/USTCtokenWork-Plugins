@@ -7,7 +7,6 @@ import {
 } from "./review-api.js";
 import { outlineMarkdown, proposalPreviewMarkdown, directionReportMarkdown } from "./review-display.js";
 import { MarkdownView } from "./markdown-view.js";
-import { PapersPanel } from "./papers-panel.js";
 
 import { RequirementsForm, ReviewReader } from "./review-reader.js";
 import { ReviewLayout, ReviewDialog } from "./review-layout.js";
@@ -478,30 +477,33 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 	const dialogs = { review, proposal, api, notify, onRefresh, onClose: () => setModal(null) };
 	const progress = h(ResearchProgress, { sections, packages, reports, papers, busy,
 		run: workPackageId => run(() => api.retryStep(review.id, { workPackageId })) });
-	const actions = h("div", { className: "ib-flow-tools" },
+	const actions = (view, go) => h("div", { className: "ib-flow-tools" },
 		taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
 		review.proposalError && h("div", { className: "ib-rw-error" }, review.proposalError.message || "综合失败"),
-		planning && !sections.length && (phase === "sent" ? button("返回填写", () => setPhase("editing")) :
+		view === "requirements" && planning && !sections.length && (phase === "sent" ? button("返回填写", () => setPhase("editing")) :
 			h("button", { type: "submit", form: formId, className: "ib-rw-btn", "data-primary": true, disabled: phase === "saving" },
 				phase === "saving" ? "提交中…" : "生成分节大纲")),
 		planning && !sections.length && phase !== "sent" && button(review.skeletonRef ? "更换骨架" : "选择骨架", () => setModal("skeleton")),
-		planning && sections.length > 0 && review.skeletonRef && button("对照骨架", () => setModal("compare")),
-		planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
-		planning && sections.length > 0 && !ready && button("补全计划", () => run(() => send(planningPrompt(review.id))), pending),
-		state === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
-		!planning && !proposal && review.runStatus === "paused" && state !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true),
-		proposal && h("div", { className: "ib-flow-group" },
-			button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state !== "completed" || !!taskError, true),
-			button("上传文献", () => setModal("upload"), false, remaining > 0),
-			button(`待下载 ${remaining} 篇`, () => setModal("papers"))),
-		!planning && h("div", { className: "ib-flow-group" },
+		view === "outline" && planning && sections.length > 0 && review.skeletonRef && button("对照骨架", () => setModal("compare")),
+		view === "outline" && planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
+		view === "outline" && planning && sections.length > 0 && !ready && button("补全计划", () => run(() => send(planningPrompt(review.id))), pending),
+		view === "research" && h("div", { className: "ib-flow-group" },
 			button("分节检索进度", () => setModal("research")),
-			reports.some(row => row.status === "submitted") && !packages.some(row => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
-			proposal && button("编辑申请书", () => setModal("edit")),
-			proposal && button("校验申请书", () => setModal("validate")),
-			proposal && button("导出申请书", () => setModal("export"))));
+			state === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
+			!proposal && review.runStatus === "paused" && state !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true)),
+		(view === "proposal" || view === "research" && !proposal) && reports.some(row => row.status === "submitted") &&
+			!packages.some(row => ["pending", "running", "ready"].includes(row.status)) &&
+			button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
+		proposal && view === "proposal" && h("div", { className: "ib-flow-group" },
+			state === "completed" && button(remaining ? `待下载 ${remaining} 篇` : "查看纳入文献", () => go("materials"), false, remaining > 0),
+			button("编辑申请书", () => setModal("edit")),
+			button("校验申请书", () => setModal("validate")),
+			button("导出申请书", () => setModal("export"))),
+		view === "materials" && button("上传文献", () => setModal("upload"), false, remaining > 0),
+		proposal && (view === "materials" || view === "writing" || view === "proposal" && !remaining) &&
+			button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state !== "completed" || !!taskError, true));
 	return h("div", { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
-		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, snapshot, sections, defaultView: proposal ? "proposal" : step, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
+		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
 			planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
 			!planning && !proposal && h(SearchSummary, { snapshot, sections }),
 			(planning && sections.length > 0 || proposal) && h(ReviewReader, { review, send, notify,
@@ -512,9 +514,6 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 		modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
 		modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),
 		modal === "supplement" && state === "supplement_pending" && h(ReviewDialog, { title: "处理补检", close: dialogs.onClose }, h(SupplementApprovalBanner, dialogs)),
-		modal === "papers" && h("div", { role: "dialog", className: "ib-rw-modal", "aria-label": "待下载文献" },
-			h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" }, h("div", { className: "ib-rw-dialog-head" }, h("b", null, "待下载文献"), button("关闭", dialogs.onClose)),
-				h("div", { className: "ib-rw-papers" }, h(PapersPanel, { ...dialogs, sections, downloadOnly: true, downloadSnapshot: snapshot.download })))),
 		modal === "upload" && h(MaterialBacklogDialog, dialogs),
 		modal === "export" && h(ProposalExportDialog, dialogs),
 		modal === "validate" && h(ProposalValidateDialog, dialogs),

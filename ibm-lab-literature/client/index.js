@@ -44973,6 +44973,36 @@ function reasonsFor(paper) {
   const list = Array.isArray(raw) ? raw : String(raw).split(/\n|[；;]/).map((item) => item.trim()).filter(Boolean);
   return [0, 1, 2].map((index) => list[index] || "暂无补充");
 }
+function downloadSearchRis(result) {
+  const blob = new Blob([result.text || ""], { type: "application/x-research-info-systems" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = result.fileName || "search.ris";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2e3);
+}
+function SearchPaperContent({ paper, call, showOriginalTitle, detail, badge, onTitle }) {
+  return h(
+    import_react14.default.Fragment,
+    null,
+    h(JournalCover, { journal: paper.journal, call, fallback: String((paper.journal || "PREPRINT").split(/\s+/)[0] || "PREPRINT").slice(0, 6) }),
+    h(
+      "div",
+      { className: "ib-st-paper-copy" },
+      h("button", { type: "button", className: "ib-st-title", onClick: () => onTitle() }, showOriginalTitle ? paper.title || "未命名文献" : paper.titleZh || paper.title || "未命名文献"),
+      h("div", { className: "ib-st-meta" }, [paper.journal, paper.year].filter(Boolean).join(" · ") || "来源未知", paper.addedToReading ? h("span", { className: "ib-st-added" }, "已加入精读") : null),
+      h("ul", { className: "ib-st-reasons" }, h("li", null, reasonsFor(paper)[0])),
+      detail
+    ),
+    h(
+      "div",
+      { className: "ib-st-paper-side" },
+      badge ?? (recLabel(paper.recommendation) ? h("span", { className: "ib-st-rec", "data-kind": paper.recommendation }, `★ ${recLabel(paper.recommendation)}`) : null),
+      h(SearchMetrics, { journal: paper.journal, call })
+    )
+  );
+}
 function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChanged, onCount, onShowChat, onStartSearchChat, onOpenEntryConversation, onOpenReviewEntry, revision }) {
   const [tasks, setTasks] = (0, import_react14.useState)([]);
   const [activeId, setActiveId] = (0, import_react14.useState)("");
@@ -45208,13 +45238,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
   const exportRis = async () => {
     const ids = [...selected];
     const result = await call("search_tasks_export_ris", { request: { projectId, taskId: active.id, candidateIds: ids.length ? ids : visible.map((row) => row.id) } });
-    const blob = new Blob([result.text || ""], { type: "application/x-research-info-systems" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = result.fileName || "search.ris";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 2e3);
+    downloadSearchRis(result);
   };
   const addToReading = async () => {
     if (!active || selected.size === 0) return;
@@ -45289,21 +45313,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
         choose(event, paper.id);
       }, onChange: () => {
       } }), h("span", null, String(index + 1).padStart(2, "0"))),
-      h(JournalCover, { journal: paper.journal, call, fallback: String((paper.journal || "PREPRINT").split(/\s+/)[0] || "PREPRINT").slice(0, 6) }),
-      h(
-        "div",
-        { className: "ib-st-paper-copy" },
-        h("button", { type: "button", className: "ib-st-title", onClick: () => setSelectedPaperId(paper.id) }, showOriginalTitle ? paper.title || "未命名文献" : paper.titleZh || paper.title || "未命名文献"),
-        h("div", { className: "ib-st-meta" }, [paper.journal, paper.year].filter(Boolean).join(" · ") || "来源未知", paper.addedToReading ? h("span", { className: "ib-st-added" }, "已加入精读") : null),
-        h("ul", { className: "ib-st-reasons" }, h("li", null, reasonsFor(paper)[0])),
-        detail
-      ),
-      h(
-        "div",
-        { className: "ib-st-paper-side" },
-        recLabel(paper.recommendation) ? h("span", { className: "ib-st-rec", "data-kind": paper.recommendation }, `★ ${recLabel(paper.recommendation)}`) : null,
-        h(SearchMetrics, { journal: paper.journal, call })
-      )
+      h(SearchPaperContent, { paper, call, showOriginalTitle, detail, onTitle: () => setSelectedPaperId(paper.id) })
     );
     (0, import_react14.useEffect)(() => {
       if (!active || !candidates.length) return;
@@ -45716,9 +45726,6 @@ function reviewErrorMessage(error) {
   if (code === "STALE_INPUT") return `输入版本已过期：${message}`;
   return message;
 }
-function isRevisionConflict(error) {
-  return reviewErrorCode(error) === "REVISION_CONFLICT";
-}
 function asArray(value) {
   if (Array.isArray(value)) return value;
   if (value && typeof value === "object") {
@@ -45744,6 +45751,7 @@ function createReviewApi(call, projectId) {
   const invoke = (method, request = {}) => call(method, { request: { projectId, ...request } });
   return {
     invoke,
+    call,
     async list(includeArchived = false) {
       return asArray(await invoke("review_list", { includeArchived }));
     },
@@ -46599,6 +46607,58 @@ var reviewWorkbenchCss = `
 .ib-flow-actions,.ib-flow-tools,.ib-flow-group{display:flex;flex-direction:column;gap:7px}
 .ib-flow-actions,.ib-flow-tools{gap:14px}
 .ib-flow-actions{padding:2px}
+.ib-flow-layout[data-list]{grid-template-columns:clamp(156px,12%,192px) minmax(0,1fr) clamp(170px,16%,238px)}
+.ib-flow-layout[data-list] .ib-flow-tools:empty{display:none}
+.ib-stage-directions select{display:none;width:100%;min-width:0;box-sizing:border-box;background:var(--ib-panel);color:var(--ib-text);border:1px solid var(--ib-line);border-radius:6px;height:34px;padding:0 5px}
+.ib-stage-directions strong{font-size:14px;padding:4px 8px}
+.ib-stage-directions button{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 8px;background:transparent;color:inherit;font:inherit;font-size:14px;line-height:1.45;text-align:left;border:0;border-radius:7px;cursor:pointer}
+.ib-stage-directions button span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.ib-stage-directions button:hover{background:var(--ib-hover)}
+.ib-stage-directions button[aria-pressed=true]{background:var(--rw-teal-soft);color:var(--rw-teal-ink);font-weight:650}
+.ib-stage-directions button small{font-size:12px;opacity:.78}
+.ib-stage-papers{container:paper-list / inline-size;padding:0 12px 12px;overflow-wrap:anywhere}
+.ib-stage-papers>header{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:19px;padding:15px 4px;border-bottom:1px solid var(--ib-hair)}
+.ib-stage-papers>header span{white-space:nowrap;font-size:13px;color:var(--ib-muted)}
+.ib-stage-papers .ib-st-paper{margin-top:9px;min-width:0}
+.ib-stage-papers .ib-st-paper .ib-st-title{font:600 20px/1.45 Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
+.ib-stage-papers .ib-st-reasons{margin-bottom:0}
+.ib-stage-papers .ib-st-paper>.ib-paper-cover{overflow:hidden}
+.ib-stage-papers .ib-st-paper>.ib-paper-cover small{font-size:10px;letter-spacing:1px}
+.ib-stage-papers .ib-st-paper .ib-st-detail{user-select:text;cursor:text}
+.ib-stage-papers .ib-st-title:hover{color:var(--rw-teal-ink)}
+.ib-stage-papers .ib-st-formula code{white-space:pre-wrap;overflow-wrap:anywhere}
+@container paper-list (max-width:820px){
+	.ib-stage-papers .ib-st-paper{gap:10px;padding:10px;display:grid;grid-template-columns:auto auto minmax(0,1fr)}
+	.ib-stage-papers .ib-st-paper>.ib-st-check,.ib-stage-papers .ib-st-paper>.ib-paper-cover{grid-row:1/3}
+	.ib-stage-papers .ib-st-paper>.ib-st-paper-side{grid-column:3;flex-direction:row;align-items:center;flex-wrap:wrap}
+	.ib-stage-papers .ib-st-paper .ib-st-title{font-size:17px}
+	.ib-stage-papers .ib-st-paper .ib-st-metrics{flex-wrap:wrap;max-width:100%}
+	.ib-stage-papers .ib-st-metrics .ib-lit-metric-box{width:auto;min-width:64px;height:38px;gap:1px}
+	.ib-stage-papers .ib-st-metrics .ib-lit-metric-box b{white-space:nowrap;font-size:12px}
+}
+@container paper-list (max-width:500px){
+	.ib-stage-papers .ib-st-paper{grid-template-columns:auto minmax(0,1fr)}
+	.ib-stage-papers .ib-st-paper>.ib-paper-cover,.ib-stage-papers .ib-st-paper .ib-st-metrics{display:none}
+	.ib-stage-papers .ib-st-paper>.ib-st-paper-side{grid-column:2}
+	.ib-stage-papers .ib-st-paper .ib-st-title{font-size:15px}
+	.ib-stage-papers>header{flex-wrap:wrap;font-size:16px}
+}
+@container ib-literature (max-width:850px){
+	.ib-flow-layout[data-list]{grid-template-columns:116px minmax(0,1fr) 134px;gap:8px}
+	.ib-stage-directions button{font-size:13px;padding:6px 4px}
+}
+@container ib-literature (max-width:620px){
+	.ib-flow-layout[data-list]{grid-template-columns:64px minmax(0,1fr) 104px;gap:4px}
+	.ib-stage-directions button{font-size:12px}
+	.ib-stage-papers{padding:0 5px 8px}
+}
+@media(max-height:1000px){
+	.ib-stage-directions button{display:none}
+	.ib-stage-directions select{display:block}
+	.ib-flow-layout[data-list] .ib-flow-actions,.ib-flow-layout[data-list] .ib-flow-tools,.ib-flow-layout[data-list] .ib-flow-group{gap:4px}
+	.ib-flow-layout[data-list] .ib-flow-group:not(:first-child){padding-top:5px}
+	.ib-flow-layout[data-list] .ib-flow-actions .ib-rw-btn{height:31px}
+}
 .ib-flow-group{flex:none}
 .ib-flow-group:not(:first-child){padding-top:14px;border-top:1px solid var(--ib-hair)}
 .ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{justify-content:center;width:100%;height:34px;padding:0 4px;font-size:13px;border-radius:7px}
@@ -46662,7 +46722,7 @@ var reviewWorkbenchCss = `
 `;
 
 // client/src/review/review-workbench.js
-var import_react20 = require("react");
+var import_react21 = require("react");
 
 // client/src/review/review-paper-parse.js
 function expandCitationNumbers(inner) {
@@ -46880,6 +46940,232 @@ function formatWordCount(count) {
   return Number(count ?? 0).toLocaleString("en-US");
 }
 
+// client/src/review/review-display.js
+var LENGTH_UNIT_LABELS = Object.fromEntries(LENGTH_UNIT_OPTIONS.map((option) => [option.value, option.label]));
+var PROPOSAL_PREVIEW_LABELS = {
+  zh: { documentTitle: "综述申请书", authors: "作者与单位", submissionDate: "拟投稿日期", importance: "一、选题为何重要（当前时机）", significance: "二、更广泛的意义", readership: "三、目标读者", existingReviews: "四、已有综述与差异化", sections: "五、详细大纲与关键文献", bibliography: "参考文献", additionalReading: "延伸阅读（方向报告有效文献，未在正文引用）", contentNote: "内容说明", keyRefs: "关键文献", pending: "待补充", authorPending: "待填写", noSections: "（综合后生成详细大纲）" },
+  en: { documentTitle: "REVIEW PROPOSAL", authors: "Authors & Affiliations", submissionDate: "Intended Submission Date", importance: "1. Why This Topic Matters Now", significance: "2. Broader Significance", readership: "3. Target Readership", existingReviews: "4. Existing Reviews & Differentiation", sections: "5. Detailed Outline & Key References", bibliography: "References", additionalReading: "Additional reading (valid papers from direction reports, not cited in text)", contentNote: "Content note", keyRefs: "Key references", pending: "to be added", authorPending: "to be filled", noSections: "(detailed outline generated after synthesis)" }
+};
+function previewText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function previewIds(value) {
+  return (Array.isArray(value) ? value : []).map((item) => String(item ?? "").trim()).filter(Boolean);
+}
+function proposalNumbering(proposal) {
+  const ordered = [];
+  const seen = /* @__PURE__ */ new Set();
+  const add = (id) => {
+    const key2 = String(id ?? "").trim();
+    if (key2 && !seen.has(key2)) {
+      seen.add(key2);
+      ordered.push(key2);
+    }
+  };
+  for (const id of previewIds(proposal?.existingReviewPaperIds)) add(id);
+  for (const section of proposal?.sections ?? []) for (const id of previewIds(section?.keyPaperIds)) add(id);
+  for (const id of previewIds(proposal?.bibliographyPaperIds)) add(id);
+  const numberByPaperId = /* @__PURE__ */ new Map();
+  ordered.forEach((id, index) => numberByPaperId.set(id, index + 1));
+  const additionalOrdered = [];
+  for (const id of previewIds(proposal?.additionalReadingPaperIds)) {
+    const key2 = String(id ?? "").trim();
+    if (key2 && !seen.has(key2)) {
+      seen.add(key2);
+      additionalOrdered.push(key2);
+      numberByPaperId.set(key2, ordered.length + additionalOrdered.length);
+    }
+  }
+  return { ordered, numberByPaperId, additionalOrdered };
+}
+function proposalSectionNumbers(sections, outlineSections, template) {
+  const decimal = template?.headingScheme?.style === "decimal";
+  const maxLevel = [1, 2, 3].includes(template?.headingScheme?.maxLevel) ? template.headingScheme.maxLevel : 3;
+  const byId = new Map((outlineSections ?? []).map((row) => [row.id, row]));
+  const depthOf = (sectionId) => {
+    let depth = 1;
+    let current = byId.get(sectionId);
+    const guard = /* @__PURE__ */ new Set();
+    while (current?.parentId && !guard.has(current.parentId)) {
+      guard.add(current.parentId);
+      current = byId.get(current.parentId);
+      if (!current) break;
+      depth += 1;
+    }
+    return Math.min(depth, maxLevel);
+  };
+  const counters = [0, 0, 0];
+  const result = /* @__PURE__ */ new Map();
+  for (const section of sections ?? []) {
+    const depth = depthOf(section?.sectionId);
+    counters[depth - 1] += 1;
+    for (let index = depth; index < counters.length; index += 1) counters[index] = 0;
+    result.set(section?.sectionId ?? null, { numberPath: decimal ? counters.slice(0, depth).join(".") : null, depth });
+  }
+  return result;
+}
+function previewBibliographyEntry(paper, number, labels) {
+  const title = previewText(paper?.title) || labels.pending;
+  const authors = (Array.isArray(paper?.authors) ? paper.authors : []).map((a) => typeof a === "string" ? a : previewText(a?.name)).filter(Boolean);
+  const meta = [previewText(paper?.journal), paper?.year ? String(paper.year) : ""].filter(Boolean).join(", ");
+  const doi = previewText(paper?.doi);
+  const lines = [`[${number}] ${title}`];
+  lines.push(authors.length ? `作者: ${authors.join(", ")}` : `作者: ${labels.pending}`);
+  if (meta) lines.push(meta);
+  lines.push(doi ? `DOI: ${doi}` : `DOI: ${labels.pending}`);
+  return lines.join("  \n");
+}
+function proposalPreviewMarkdown(proposal, papersById = {}, outlineSections = []) {
+  if (!proposal) return "";
+  const labels = PROPOSAL_PREVIEW_LABELS[proposal.language === "en" ? "en" : "zh"];
+  const { ordered, numberByPaperId, additionalOrdered } = proposalNumbering(proposal);
+  const numberOf = (id) => numberByPaperId.get(String(id ?? "").trim()) ?? null;
+  const cites = (ids) => {
+    const nums = [...new Set(previewIds(ids).map(numberOf).filter((n) => n !== null))].sort((a, b) => a - b);
+    return nums.length ? ` [${nums.join(", ")}]` : "";
+  };
+  const sectionTitle = (section) => previewText(section?.title) || previewText(outlineSections.find((row) => row.id === section?.sectionId)?.title) || labels.pending;
+  const template = proposal.proposalTemplate ?? null;
+  const sectionNumbers = proposalSectionNumbers(proposal.sections ?? [], outlineSections, template);
+  const lines = [`# ${previewText(proposal.title) || labels.documentTitle}`, "", `*${labels.documentTitle}*`, ""];
+  lines.push(`## ${labels.authors}`, "");
+  const authors = Array.isArray(proposal.authors) ? proposal.authors : [];
+  if (!authors.length) lines.push(`- ${labels.authorPending}`, "");
+  else for (const author of authors) {
+    const row = typeof author === "string" ? { name: author } : author ?? {};
+    const parts = [previewText(row.name) || labels.authorPending, previewText(row.affiliation), previewText(row.email), previewText(row.orcid) ? `ORCID: ${previewText(row.orcid)}` : "", previewText(row.homepage)].filter(Boolean);
+    lines.push(`- ${parts.join(" · ")}`);
+  }
+  if (authors.length) lines.push("");
+  lines.push(`## ${labels.submissionDate}`, "", previewText(proposal.submissionDate) || labels.pending, "");
+  for (const [field, heading] of [["importance", labels.importance], ["significance", labels.significance], ["readership", labels.readership], ["existingReviews", labels.existingReviews]]) {
+    lines.push(`## ${heading}`, "", previewText(proposal[field]) || labels.pending, "");
+    if (field === "existingReviews" && previewIds(proposal.existingReviewPaperIds).length) lines.push(`关键文献${cites(proposal.existingReviewPaperIds)}`, "");
+  }
+  lines.push(`## ${labels.sections}`, "");
+  const sections = Array.isArray(proposal.sections) ? proposal.sections : [];
+  if (!sections.length) lines.push(labels.noSections, "");
+  else for (const section of sections) {
+    const numbering = sectionNumbers.get(section?.sectionId ?? null);
+    const level = numbering?.depth ?? 1;
+    const prefix = numbering?.numberPath ? `${numbering.numberPath} ` : "";
+    lines.push(`${"#".repeat(level)} ${prefix}${sectionTitle(section)}`, "");
+    if (previewText(section.contentNote)) lines.push(`**${labels.contentNote}**：${previewText(section.contentNote)}`, "");
+    if (previewIds(section.keyPaperIds).length) lines.push(`**${labels.keyRefs}**${cites(section.keyPaperIds)}`, "");
+  }
+  lines.push(`## ${labels.bibliography}`, "");
+  if (!ordered.length) lines.push(labels.pending, "");
+  else for (const id of ordered) lines.push(previewBibliographyEntry(papersById[id], numberOf(id), labels), "");
+  if (additionalOrdered.length) {
+    lines.push(`## ${labels.additionalReading}`, "");
+    for (const id of additionalOrdered) lines.push(previewBibliographyEntry(papersById[id], numberOf(id), labels), "");
+  }
+  return lines.join("\n").trim();
+}
+function directionReportMarkdown(report, workPackageTitle = "", papersById = {}) {
+  if (!report) return "";
+  const lines = [`# ${previewText(workPackageTitle) || "方向调研报告"}`, ""];
+  const status = report.status === "submitted" ? "已提交" : "草稿";
+  lines.push(`*${status}* · 有效文献 ${previewIds(report.paperIds).length} 篇`, "");
+  if (previewText(report.summary)) lines.push("## 综合总结", "", previewText(report.summary), "");
+  if (previewText(report.advances)) lines.push("## 研究进展", "", previewText(report.advances), "");
+  const themes = (Array.isArray(report.themes) ? report.themes : []).map(previewText).filter(Boolean);
+  if (themes.length) lines.push("## 主题分类", "", ...themes.map((theme) => `- ${theme}`), "");
+  const keyPapers = Array.isArray(report.keyPapers) ? report.keyPapers : [];
+  if (keyPapers.length) {
+    lines.push("## 关键文献与用途", "");
+    for (const kp of keyPapers) {
+      const paper = papersById[String(kp?.paperId ?? "").trim()];
+      const title = previewText(paper?.title) || previewText(kp?.paperId) || "待补充";
+      lines.push(`- **${title}**${previewText(kp?.purpose) ? `：${previewText(kp.purpose)}` : ""}`);
+    }
+    lines.push("");
+  }
+  const comparison = Array.isArray(report.comparison) ? report.comparison : [];
+  if (comparison.length) {
+    lines.push("## 同类综述比较", "");
+    for (const item of comparison) lines.push(`- ${typeof item === "string" ? item : previewText(item?.summary) || previewText(item?.title) || JSON.stringify(item)}`);
+    lines.push("");
+  }
+  const suggestions = (Array.isArray(report.sectionSuggestions) ? report.sectionSuggestions : []).map((item) => typeof item === "string" ? item : previewText(item?.title) || previewText(item?.suggestion)).filter(Boolean);
+  if (suggestions.length) lines.push("## 章节建议", "", ...suggestions.map((item) => `- ${item}`), "");
+  const supplements = (Array.isArray(report.supplementQuestions) ? report.supplementQuestions : []).map((item) => typeof item === "string" ? item : previewText(item?.question) || previewText(item?.query)).filter(Boolean);
+  if (supplements.length) lines.push("## 需补检问题", "", ...supplements.map((item) => `- ${item}`), "");
+  return lines.join("\n").trim();
+}
+var REVIEW_VIEWS = Object.freeze([
+  { id: "outline", label: "综述大纲" },
+  { id: "body", label: "分部分正文" },
+  { id: "papers", label: "待获取文献" }
+]);
+function activeSectionRevisions(revisions) {
+  const result = /* @__PURE__ */ new Map();
+  const ordered = [...revisions].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.id).localeCompare(String(a.id)));
+  for (const row of ordered) {
+    if (row.sectionId && !result.has(row.sectionId)) result.set(row.sectionId, row);
+  }
+  return result;
+}
+function detailText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function detailList(value) {
+  return (Array.isArray(value) ? value : []).map(detailText).filter(Boolean);
+}
+function requirementRows(req = {}) {
+  const range = req.timeRange ?? {};
+  const language = req.languagePlan ?? {};
+  return [
+    ["研究主题", req.topic],
+    ["写作目的与目标读者", req.purpose],
+    ["起始年份", range.from ?? "不限"],
+    ["截止年份", range.to ?? "不限"],
+    ["纳入范围", req.inclusion],
+    ["排除范围", req.exclusion],
+    ["对比维度", req.comparisonDimensions],
+    ["起草语言", language.draft],
+    ["定稿语言", language.final],
+    ["投稿语言", language.submission],
+    ["目标字数", formatLength(req.targetLength)],
+    ["引用格式", CITATION_FORMAT_OPTIONS.find((row) => row.value === req.citationFormat)?.label ?? req.citationFormat],
+    ["写作语域", { general: "通用", journal: "期刊", thesis: "学位论文" }[req.styleRegister] ?? req.styleRegister],
+    ["目标期刊", req.targetJournal],
+    ["其他要求", req.notes]
+  ].map(([label, value]) => [label, (Array.isArray(value) ? value.join("；") : String(value ?? "")) || "未填写"]);
+}
+function formatLength(targetLength) {
+  if (typeof targetLength === "number") return String(targetLength);
+  const value = targetLength?.value;
+  if (value == null || value === "") return "";
+  const unit = LENGTH_UNIT_LABELS[targetLength.unit] ?? targetLength.unit;
+  return unit ? `${value} ${unit}` : String(value);
+}
+function outlineMarkdown(sections) {
+  const lines = [];
+  const walk = (nodes, depth) => {
+    for (const node of Array.isArray(nodes) ? nodes : []) {
+      lines.push(`${"#".repeat(Math.min(depth + 1, 6))} ${detailText(node.title) || "未命名部分"}`);
+      if (node.organizationNote) lines.push("", detailText(node.organizationNote));
+      const goal = detailText(node.goal);
+      if (goal) lines.push("", `**目标**：${goal}`);
+      const questions = (Array.isArray(node.questions) ? node.questions : []).map((question) => typeof question === "string" ? question.trim() : detailText(question?.text)).filter(Boolean);
+      if (questions.length) lines.push("", "**研究问题**：", ...questions.map((question) => `- ${question}`));
+      const scope = detailText(node.scope);
+      if (scope) lines.push("", `**范围**：${scope}`);
+      const dimensions = detailList(node.comparisonDimensions);
+      if (dimensions.length) lines.push("", `**比较维度**：${dimensions.join("、")}`);
+      const length = formatLength(node.targetLength);
+      if (length) lines.push("", `**目标篇幅**：${length}`);
+      const topics = detailList(node.searchTopics);
+      if (topics.length) lines.push("", `**检索主题**：${topics.join("、")}`);
+      lines.push("");
+      if (Array.isArray(node.children) && node.children.length) walk(node.children, depth + 1);
+    }
+  };
+  walk(sections, 0);
+  return lines.join("\n").trim();
+}
+
 // client/src/review/review-paper.js
 var import_react15 = require("react");
 var PAPER_WIDTH = 794;
@@ -46968,6 +47254,67 @@ function ChapterBody({ body, onCiteClick }) {
   return h("div", null, parsePaperBlocks(body).map((block, index) => h("div", { key: index }, blockElement({ block }, index, onCiteClick))));
 }
 var PAPER_METRICS = Object.freeze({ PAPER_WIDTH, PAPER_HEIGHT, CONTENT_WIDTH, PAGE_CONTENT_HEIGHT });
+
+// client/src/review/review-stage-preview.js
+function SearchSummary({ snapshot, sections }) {
+  if (snapshot.review.stage === "fulltext") {
+    const papers = Object.fromEntries(snapshot.papers.map((p) => [p.paperId, p]));
+    return h(
+      "article",
+      { className: "ib-flow-copy" },
+      h("h1", null, "分节检索进度"),
+      !snapshot.reports.length && h("p", null, "暂无保存的检索报告"),
+      snapshot.reports.map((report, i) => h(ChapterBody, {
+        key: report.id,
+        body: directionReportMarkdown(report, report.scope || `方向调研报告 ${i + 1}`, papers)
+      }))
+    );
+  }
+  const packages = snapshot.outline.workPackages.filter((row) => !row.deleted);
+  return h(
+    "article",
+    { className: "ib-flow-copy" },
+    h("h1", null, "分节检索进度"),
+    sections.map((section) => {
+      const rows = packages.filter((row) => row.sectionIds?.includes(section.id));
+      return h(
+        "section",
+        { key: section.id },
+        h("h2", null, section.title),
+        !rows.length && h("p", null, "暂无检索记录"),
+        rows.map((row) => {
+          const report = snapshot.reports.find((item) => item.workPackageId === row.id);
+          const label = report?.status === "submitted" ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status;
+          const count = report?.paperIds?.length ?? snapshot.papers.filter((p) => p.sectionIds?.includes(section.id)).length;
+          return h("p", { key: row.id }, `${row.title} · ${label} · ${count} 篇`);
+        })
+      );
+    })
+  );
+}
+function StagePreview({ view, snapshot, sections, writingProgress }) {
+  const { review, outline, papers, proposalData } = snapshot;
+  const article = (...children) => h("article", { className: "ib-flow-copy" }, ...children);
+  const heading = (text) => h("h1", null, text);
+  switch (view) {
+    case "requirements":
+      return article(heading("综述需求"), h(
+        "dl",
+        { className: "ib-flow-requirements" },
+        requirementRows(review.requirements ?? {}).map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))
+      ));
+    case "outline":
+      return article(heading(review.title), h(ChapterBody, { body: outlineMarkdown(outline.sections) }));
+    case "proposal":
+      return article(h(ChapterBody, { body: proposalPreviewMarkdown(
+        proposalData.proposal,
+        Object.fromEntries(papers.map((p) => [p.paperId, p])),
+        sections
+      ) }));
+    case "writing":
+      return article(heading("全文撰写"), writingProgress ? writingProgress.map((row) => h("p", { key: row.id }, row.title, " · ", row.stage.label)) : h("p", null, "文献已备齐，可在右侧开始全文撰写。"));
+  }
+}
 
 // client/src/review/review-reader.js
 var import_react16 = require("react");
@@ -47332,312 +47679,249 @@ function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted
 }
 
 // client/src/review/review-layout.js
-var import_react17 = require("react");
+var import_react18 = require("react");
 
-// client/src/review/review-display.js
-var LENGTH_UNIT_LABELS = Object.fromEntries(LENGTH_UNIT_OPTIONS.map((option) => [option.value, option.label]));
-var PROPOSAL_PREVIEW_LABELS = {
-  zh: { documentTitle: "综述申请书", authors: "作者与单位", submissionDate: "拟投稿日期", importance: "一、选题为何重要（当前时机）", significance: "二、更广泛的意义", readership: "三、目标读者", existingReviews: "四、已有综述与差异化", sections: "五、详细大纲与关键文献", bibliography: "参考文献", additionalReading: "延伸阅读（方向报告有效文献，未在正文引用）", contentNote: "内容说明", keyRefs: "关键文献", pending: "待补充", authorPending: "待填写", noSections: "（综合后生成详细大纲）" },
-  en: { documentTitle: "REVIEW PROPOSAL", authors: "Authors & Affiliations", submissionDate: "Intended Submission Date", importance: "1. Why This Topic Matters Now", significance: "2. Broader Significance", readership: "3. Target Readership", existingReviews: "4. Existing Reviews & Differentiation", sections: "5. Detailed Outline & Key References", bibliography: "References", additionalReading: "Additional reading (valid papers from direction reports, not cited in text)", contentNote: "Content note", keyRefs: "Key references", pending: "to be added", authorPending: "to be filled", noSections: "(detailed outline generated after synthesis)" }
-};
-function previewText(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-function previewIds(value) {
-  return (Array.isArray(value) ? value : []).map((item) => String(item ?? "").trim()).filter(Boolean);
-}
-function proposalNumbering(proposal) {
-  const ordered = [];
-  const seen = /* @__PURE__ */ new Set();
-  const add = (id) => {
-    const key2 = String(id ?? "").trim();
-    if (key2 && !seen.has(key2)) {
-      seen.add(key2);
-      ordered.push(key2);
-    }
-  };
-  for (const id of previewIds(proposal?.existingReviewPaperIds)) add(id);
-  for (const section of proposal?.sections ?? []) for (const id of previewIds(section?.keyPaperIds)) add(id);
-  for (const id of previewIds(proposal?.bibliographyPaperIds)) add(id);
-  const numberByPaperId = /* @__PURE__ */ new Map();
-  ordered.forEach((id, index) => numberByPaperId.set(id, index + 1));
-  const additionalOrdered = [];
-  for (const id of previewIds(proposal?.additionalReadingPaperIds)) {
-    const key2 = String(id ?? "").trim();
-    if (key2 && !seen.has(key2)) {
-      seen.add(key2);
-      additionalOrdered.push(key2);
-      numberByPaperId.set(key2, ordered.length + additionalOrdered.length);
-    }
+// client/src/review/review-paper-stage.js
+var import_react17 = __toESM(require("react"), 1);
+
+// client/src/review/review-paper-groups.js
+function researchDirections(snapshot, tasks, taskIds) {
+  const { papers, reports, outline, review } = snapshot;
+  const linked = new Set(taskIds);
+  const groups = tasks.filter((task) => linked.has(task.id)).map((task) => ({
+    id: "task:" + task.id,
+    title: task.title?.replace(/^综述检索[：:]\s*/, "") || "未命名方向",
+    task,
+    rows: task.candidates ?? []
+  }));
+  const covered = new Set(groups.map((group) => group.task.id));
+  const packages = review.stage === "proposal" ? outline.workPackages.filter((row) => !row.deleted) : [];
+  const assigned = /* @__PURE__ */ new Set();
+  const pool = papers.filter((p) => {
+    const matched = p.candidateRefs?.some((ref) => covered.has(ref.taskId));
+    if (matched) assigned.add(p.paperId);
+    return !matched;
+  });
+  const sources = new Map(packages.map((row) => [row.id, row]));
+  for (const report of reports) {
+    if (!sources.has(report.workPackageId)) sources.set(report.workPackageId, { id: report.workPackageId, title: report.scope });
   }
-  return { ordered, numberByPaperId, additionalOrdered };
-}
-function proposalSectionNumbers(sections, outlineSections, template) {
-  const decimal = template?.headingScheme?.style === "decimal";
-  const maxLevel = [1, 2, 3].includes(template?.headingScheme?.maxLevel) ? template.headingScheme.maxLevel : 3;
-  const byId = new Map((outlineSections ?? []).map((row) => [row.id, row]));
-  const depthOf = (sectionId) => {
-    let depth = 1;
-    let current = byId.get(sectionId);
-    const guard = /* @__PURE__ */ new Set();
-    while (current?.parentId && !guard.has(current.parentId)) {
-      guard.add(current.parentId);
-      current = byId.get(current.parentId);
-      if (!current) break;
-      depth += 1;
-    }
-    return Math.min(depth, maxLevel);
-  };
-  const counters = [0, 0, 0];
-  const result = /* @__PURE__ */ new Map();
-  for (const section of sections ?? []) {
-    const depth = depthOf(section?.sectionId);
-    counters[depth - 1] += 1;
-    for (let index = depth; index < counters.length; index += 1) counters[index] = 0;
-    result.set(section?.sectionId ?? null, { numberPath: decimal ? counters.slice(0, depth).join(".") : null, depth });
+  for (const source of sources.values()) {
+    const report = reports.find((row) => row.workPackageId === source.id);
+    const ids = new Set(report?.paperIds);
+    const rows = pool.filter((p) => ids.has(p.paperId) || p.candidateRefs?.some((ref) => ref.workPackageId === source.id) || !p.candidateRefs?.length && source.sectionIds?.some((id) => p.sectionIds?.includes(id)));
+    if (!rows.length && covered.size) continue;
+    for (const row of rows) assigned.add(row.paperId);
+    groups.push({ id: "work:" + source.id, title: source.title || "方向 " + (groups.length + 1), rows });
   }
-  return result;
+  const other2 = papers.filter((p) => !assigned.has(p.paperId));
+  if (other2.length) groups.push({ id: "pool", title: groups.length ? "其他文献" : "综述文献池", rows: other2 });
+  return groups;
 }
-function previewBibliographyEntry(paper, number, labels) {
-  const title = previewText(paper?.title) || labels.pending;
-  const authors = (Array.isArray(paper?.authors) ? paper.authors : []).map((a) => typeof a === "string" ? a : previewText(a?.name)).filter(Boolean);
-  const meta = [previewText(paper?.journal), paper?.year ? String(paper.year) : ""].filter(Boolean).join(", ");
-  const doi = previewText(paper?.doi);
-  const lines = [`[${number}] ${title}`];
-  lines.push(authors.length ? `作者: ${authors.join(", ")}` : `作者: ${labels.pending}`);
-  if (meta) lines.push(meta);
-  lines.push(doi ? `DOI: ${doi}` : `DOI: ${labels.pending}`);
-  return lines.join("  \n");
-}
-function proposalPreviewMarkdown(proposal, papersById = {}, outlineSections = []) {
-  if (!proposal) return "";
-  const labels = PROPOSAL_PREVIEW_LABELS[proposal.language === "en" ? "en" : "zh"];
-  const { ordered, numberByPaperId, additionalOrdered } = proposalNumbering(proposal);
-  const numberOf = (id) => numberByPaperId.get(String(id ?? "").trim()) ?? null;
-  const cites = (ids) => {
-    const nums = [...new Set(previewIds(ids).map(numberOf).filter((n) => n !== null))].sort((a, b) => a - b);
-    return nums.length ? ` [${nums.join(", ")}]` : "";
-  };
-  const sectionTitle = (section) => previewText(section?.title) || previewText(outlineSections.find((row) => row.id === section?.sectionId)?.title) || labels.pending;
-  const template = proposal.proposalTemplate ?? null;
-  const sectionNumbers = proposalSectionNumbers(proposal.sections ?? [], outlineSections, template);
-  const lines = [`# ${previewText(proposal.title) || labels.documentTitle}`, "", `*${labels.documentTitle}*`, ""];
-  lines.push(`## ${labels.authors}`, "");
-  const authors = Array.isArray(proposal.authors) ? proposal.authors : [];
-  if (!authors.length) lines.push(`- ${labels.authorPending}`, "");
-  else for (const author of authors) {
-    const row = typeof author === "string" ? { name: author } : author ?? {};
-    const parts = [previewText(row.name) || labels.authorPending, previewText(row.affiliation), previewText(row.email), previewText(row.orcid) ? `ORCID: ${previewText(row.orcid)}` : "", previewText(row.homepage)].filter(Boolean);
-    lines.push(`- ${parts.join(" · ")}`);
-  }
-  if (authors.length) lines.push("");
-  lines.push(`## ${labels.submissionDate}`, "", previewText(proposal.submissionDate) || labels.pending, "");
-  for (const [field, heading] of [["importance", labels.importance], ["significance", labels.significance], ["readership", labels.readership], ["existingReviews", labels.existingReviews]]) {
-    lines.push(`## ${heading}`, "", previewText(proposal[field]) || labels.pending, "");
-    if (field === "existingReviews" && previewIds(proposal.existingReviewPaperIds).length) lines.push(`关键文献${cites(proposal.existingReviewPaperIds)}`, "");
-  }
-  lines.push(`## ${labels.sections}`, "");
-  const sections = Array.isArray(proposal.sections) ? proposal.sections : [];
-  if (!sections.length) lines.push(labels.noSections, "");
-  else for (const section of sections) {
-    const numbering = sectionNumbers.get(section?.sectionId ?? null);
-    const level = numbering?.depth ?? 1;
-    const prefix = numbering?.numberPath ? `${numbering.numberPath} ` : "";
-    lines.push(`${"#".repeat(level)} ${prefix}${sectionTitle(section)}`, "");
-    if (previewText(section.contentNote)) lines.push(`**${labels.contentNote}**：${previewText(section.contentNote)}`, "");
-    if (previewIds(section.keyPaperIds).length) lines.push(`**${labels.keyRefs}**${cites(section.keyPaperIds)}`, "");
-  }
-  lines.push(`## ${labels.bibliography}`, "");
-  if (!ordered.length) lines.push(labels.pending, "");
-  else for (const id of ordered) lines.push(previewBibliographyEntry(papersById[id], numberOf(id), labels), "");
-  if (additionalOrdered.length) {
-    lines.push(`## ${labels.additionalReading}`, "");
-    for (const id of additionalOrdered) lines.push(previewBibliographyEntry(papersById[id], numberOf(id), labels), "");
-  }
-  return lines.join("\n").trim();
-}
-function directionReportMarkdown(report, workPackageTitle = "", papersById = {}) {
-  if (!report) return "";
-  const lines = [`# ${previewText(workPackageTitle) || "方向调研报告"}`, ""];
-  const status = report.status === "submitted" ? "已提交" : "草稿";
-  lines.push(`*${status}* · 有效文献 ${previewIds(report.paperIds).length} 篇`, "");
-  if (previewText(report.summary)) lines.push("## 综合总结", "", previewText(report.summary), "");
-  if (previewText(report.advances)) lines.push("## 研究进展", "", previewText(report.advances), "");
-  const themes = (Array.isArray(report.themes) ? report.themes : []).map(previewText).filter(Boolean);
-  if (themes.length) lines.push("## 主题分类", "", ...themes.map((theme) => `- ${theme}`), "");
-  const keyPapers = Array.isArray(report.keyPapers) ? report.keyPapers : [];
-  if (keyPapers.length) {
-    lines.push("## 关键文献与用途", "");
-    for (const kp of keyPapers) {
-      const paper = papersById[String(kp?.paperId ?? "").trim()];
-      const title = previewText(paper?.title) || previewText(kp?.paperId) || "待补充";
-      lines.push(`- **${title}**${previewText(kp?.purpose) ? `：${previewText(kp.purpose)}` : ""}`);
-    }
-    lines.push("");
-  }
-  const comparison = Array.isArray(report.comparison) ? report.comparison : [];
-  if (comparison.length) {
-    lines.push("## 同类综述比较", "");
-    for (const item of comparison) lines.push(`- ${typeof item === "string" ? item : previewText(item?.summary) || previewText(item?.title) || JSON.stringify(item)}`);
-    lines.push("");
-  }
-  const suggestions = (Array.isArray(report.sectionSuggestions) ? report.sectionSuggestions : []).map((item) => typeof item === "string" ? item : previewText(item?.title) || previewText(item?.suggestion)).filter(Boolean);
-  if (suggestions.length) lines.push("## 章节建议", "", ...suggestions.map((item) => `- ${item}`), "");
-  const supplements = (Array.isArray(report.supplementQuestions) ? report.supplementQuestions : []).map((item) => typeof item === "string" ? item : previewText(item?.question) || previewText(item?.query)).filter(Boolean);
-  if (supplements.length) lines.push("## 需补检问题", "", ...supplements.map((item) => `- ${item}`), "");
-  return lines.join("\n").trim();
-}
-var REVIEW_VIEWS = Object.freeze([
-  { id: "outline", label: "综述大纲" },
-  { id: "body", label: "分部分正文" },
-  { id: "papers", label: "待获取文献" }
-]);
-function activeSectionRevisions(revisions) {
-  const result = /* @__PURE__ */ new Map();
-  const ordered = [...revisions].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || String(b.id).localeCompare(String(a.id)));
-  for (const row of ordered) {
-    if (row.sectionId && !result.has(row.sectionId)) result.set(row.sectionId, row);
-  }
-  return result;
-}
-function detailText(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-function detailList(value) {
-  return (Array.isArray(value) ? value : []).map(detailText).filter(Boolean);
-}
-function requirementRows(req = {}) {
-  const range = req.timeRange ?? {};
-  const language = req.languagePlan ?? {};
+function materialGroups({ download: download2, papers }) {
+  const byId = new Map(papers.map((p) => [p.paperId, p]));
+  const missing = new Map(download2.items.map((item) => [item.paperId, { ...byId.get(item.paperId), ...item }]));
+  const included = papers.filter((p) => !missing.has(p.paperId) && ["included", "priority"].includes(p.selection));
   return [
-    ["研究主题", req.topic],
-    ["写作目的与目标读者", req.purpose],
-    ["起始年份", range.from ?? "不限"],
-    ["截止年份", range.to ?? "不限"],
-    ["纳入范围", req.inclusion],
-    ["排除范围", req.exclusion],
-    ["对比维度", req.comparisonDimensions],
-    ["起草语言", language.draft],
-    ["定稿语言", language.final],
-    ["投稿语言", language.submission],
-    ["目标字数", formatLength(req.targetLength)],
-    ["引用格式", CITATION_FORMAT_OPTIONS.find((row) => row.value === req.citationFormat)?.label ?? req.citationFormat],
-    ["写作语域", { general: "通用", journal: "期刊", thesis: "学位论文" }[req.styleRegister] ?? req.styleRegister],
-    ["目标期刊", req.targetJournal],
-    ["其他要求", req.notes]
-  ].map(([label, value]) => [label, (Array.isArray(value) ? value.join("；") : String(value ?? "")) || "未填写"]);
-}
-function formatLength(targetLength) {
-  if (typeof targetLength === "number") return String(targetLength);
-  const value = targetLength?.value;
-  if (value == null || value === "") return "";
-  const unit = LENGTH_UNIT_LABELS[targetLength.unit] ?? targetLength.unit;
-  return unit ? `${value} ${unit}` : String(value);
-}
-function outlineMarkdown(sections) {
-  const lines = [];
-  const walk = (nodes, depth) => {
-    for (const node of Array.isArray(nodes) ? nodes : []) {
-      lines.push(`${"#".repeat(Math.min(depth + 1, 6))} ${detailText(node.title) || "未命名部分"}`);
-      if (node.organizationNote) lines.push("", detailText(node.organizationNote));
-      const goal = detailText(node.goal);
-      if (goal) lines.push("", `**目标**：${goal}`);
-      const questions = (Array.isArray(node.questions) ? node.questions : []).map((question) => typeof question === "string" ? question.trim() : detailText(question?.text)).filter(Boolean);
-      if (questions.length) lines.push("", "**研究问题**：", ...questions.map((question) => `- ${question}`));
-      const scope = detailText(node.scope);
-      if (scope) lines.push("", `**范围**：${scope}`);
-      const dimensions = detailList(node.comparisonDimensions);
-      if (dimensions.length) lines.push("", `**比较维度**：${dimensions.join("、")}`);
-      const length = formatLength(node.targetLength);
-      if (length) lines.push("", `**目标篇幅**：${length}`);
-      const topics = detailList(node.searchTopics);
-      if (topics.length) lines.push("", `**检索主题**：${topics.join("、")}`);
-      lines.push("");
-      if (Array.isArray(node.children) && node.children.length) walk(node.children, depth + 1);
-    }
-  };
-  walk(sections, 0);
-  return lines.join("\n").trim();
+    { id: "missing", title: "待下载", rows: [...missing.values()] },
+    { id: "included", title: "其他已纳入", rows: included },
+    { id: "all", title: "全部纳入", rows: [...missing.values(), ...included] }
+  ];
 }
 
-// client/src/review/review-stage-preview.js
-function SearchSummary({ snapshot, sections }) {
-  if (snapshot.review.stage === "fulltext") {
-    const papers = Object.fromEntries(snapshot.papers.map((p) => [p.paperId, p]));
-    return h(
-      "article",
-      { className: "ib-flow-copy" },
-      h("h1", null, "分节检索进度"),
-      !snapshot.reports.length && h("p", null, "暂无保存的检索报告"),
-      snapshot.reports.map((report, i) => h(ChapterBody, {
-        key: report.id,
-        body: directionReportMarkdown(report, report.scope || `方向调研报告 ${i + 1}`, papers)
-      }))
-    );
-  }
-  const packages = snapshot.outline.workPackages.filter((row) => !row.deleted);
-  return h(
-    "article",
-    { className: "ib-flow-copy" },
-    h("h1", null, "分节检索进度"),
-    sections.map((section) => {
-      const rows = packages.filter((row) => row.sectionIds?.includes(section.id));
-      return h(
-        "section",
-        { key: section.id },
-        h("h2", null, section.title),
-        !rows.length && h("p", null, "暂无检索记录"),
-        rows.map((row) => {
-          const report = snapshot.reports.find((item) => item.workPackageId === row.id);
-          const label = report?.status === "submitted" ? "已提交" : WORK_STATUS_LABELS[row.status] ?? row.status;
-          const count = report?.paperIds?.length ?? snapshot.papers.filter((p) => p.sectionIds?.includes(section.id)).length;
-          return h("p", { key: row.id }, `${row.title} · ${label} · ${count} 篇`);
-        })
-      );
-    })
-  );
-}
-function StagePreview({ view, snapshot, sections, writingProgress }) {
-  const { review, outline, papers, download: download2, proposalData } = snapshot;
-  const article = (...children) => h("article", { className: "ib-flow-copy" }, ...children);
-  const heading = (text) => h("h1", null, text);
-  switch (view) {
-    case "requirements":
-      return article(heading("综述需求"), h(
-        "dl",
-        { className: "ib-flow-requirements" },
-        requirementRows(review.requirements ?? {}).map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))
-      ));
-    case "outline":
-      return article(heading(review.title), h(ChapterBody, { body: outlineMarkdown(outline.sections) }));
-    case "research":
-      return h(SearchSummary, { snapshot, sections });
-    case "proposal":
-      return article(h(ChapterBody, { body: proposalPreviewMarkdown(
-        proposalData.proposal,
-        Object.fromEntries(papers.map((p) => [p.paperId, p])),
-        sections
-      ) }));
-    case "materials": {
-      const missing = new Set(download2.items.map((row) => row.paperId));
-      const included = papers.filter((p) => ["included", "priority"].includes(p.selection) && !missing.has(p.paperId));
-      const titles = (rows) => h("ol", null, rows.map((row) => h(
-        "li",
-        { key: row.paperId },
-        row.title || row.titleZh || row.paperId,
-        " · ",
-        MATERIAL_STATUS_LABELS[row.material?.status ?? row.materialStatus] ?? "待核对"
-      )));
-      return article(
-        heading("补齐文献"),
-        h("h2", null, `待下载 ${missing.size} 篇`),
-        titles(download2.items),
-        included.length > 0 && h("section", null, h("h2", null, "其他已纳入文献"), titles(included))
-      );
+// client/src/review/review-paper-stage.js
+function PaperStage({ view, snapshot, api, notify, onRefresh, actions, footer }) {
+  const research = view === "research";
+  const { review } = snapshot;
+  const [data, setData] = (0, import_react17.useState)(null);
+  const [error, setError] = (0, import_react17.useState)("");
+  const [choice, setChoice] = (0, import_react17.useState)("");
+  const [version3, reload] = (0, import_react17.useState)(0);
+  const refresh = () => {
+    reload((n) => n + 1);
+    void onRefresh();
+  };
+  const live = review.stage === "proposal" && (snapshot.proposalData?.proposalState ?? review.proposalState) !== "completed";
+  (0, import_react17.useEffect)(() => {
+    if (!research) return;
+    let disposed = false, timer;
+    async function load2() {
+      try {
+        const [tasks, result] = await Promise.all([api.listSearchTasks(), api.invoke("review_grouping")]);
+        if (disposed) return;
+        const ids = result.groups?.find((group) => group.reviewId === review.id)?.searchTaskIds ?? [];
+        setData({ tasks: tasks.filter((t) => ids.includes(t.id)), ids });
+        setError("");
+      } catch (e) {
+        if (!disposed) setError(reviewErrorMessage(e));
+      } finally {
+        if (live && !disposed) timer = setTimeout(load2, 5e3);
+      }
     }
-    case "writing":
-      return article(heading("全文撰写"), writingProgress ? writingProgress.map((row) => h("p", { key: row.id }, row.title, " · ", row.stage.label)) : h("p", null, "文献已备齐，可在右侧开始全文撰写。"));
+    void load2();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [research, api, review.id, version3, live]);
+  const groups = research && !data && !error ? [] : research ? researchDirections(snapshot, data?.tasks ?? [], data?.ids ?? []) : materialGroups(snapshot);
+  const active = groups.find((group) => group.id === choice) ?? groups.find((group) => group.rows.length) ?? groups[0];
+  const directions = h(
+    "div",
+    { className: "ib-flow-group ib-stage-directions" },
+    h("strong", null, research ? "检索方向" : "文献范围"),
+    groups.length > 0 && h(
+      "select",
+      {
+        "aria-label": research ? "检索方向" : "文献范围",
+        value: active.id,
+        onChange: (e) => setChoice(e.target.value)
+      },
+      groups.map((group) => h("option", { key: group.id, value: group.id }, group.title + " (" + group.rows.length + ")"))
+    ),
+    groups.map((group) => h(
+      "button",
+      {
+        key: group.id,
+        type: "button",
+        title: group.title,
+        "aria-pressed": group === active,
+        onClick: () => setChoice(group.id)
+      },
+      h("span", null, group.title),
+      h("small", null, group.rows.length)
+    ))
+  );
+  return h(PaperList, {
+    key: active?.id ?? "empty",
+    active,
+    directions,
+    research,
+    actions,
+    footer,
+    api,
+    notify,
+    refresh,
+    review,
+    error,
+    loading: research && !data && !error
+  });
+}
+function PaperList({ active, directions, research, actions, footer, api, notify, refresh, review, error, loading: loading2 }) {
+  const [picked, select] = (0, import_react17.useState)([]);
+  const [expanded, expand] = (0, import_react17.useState)("");
+  const [original, showOriginal] = (0, import_react17.useState)(false);
+  const [strategy, showStrategy] = (0, import_react17.useState)(false);
+  const [busy, setBusy] = (0, import_react17.useState)(false);
+  const task = active?.task;
+  const rows = active?.rows ?? [];
+  const keyOf = (paper) => task ? paper.id : paper.paperId;
+  const ids = rows.map(keyOf);
+  const visible = new Set(ids);
+  const selected = new Set(picked.filter((id) => visible.has(id)));
+  const anchor = (0, import_react17.useRef)(null);
+  const toggle = (id, shift) => {
+    const start = ids.indexOf(anchor.current), end = ids.indexOf(id);
+    if (shift && start >= 0) {
+      select([.../* @__PURE__ */ new Set([...selected, ...ids.slice(Math.min(start, end), Math.max(start, end) + 1)])]);
+    } else {
+      anchor.current = id;
+      select(selected.has(id) ? [...selected].filter((key2) => key2 !== id) : [...selected, id]);
+    }
+  };
+  const request = { taskId: task?.id, candidateIds: [...selected] };
+  const button = (label, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", onClick, disabled }, label);
+  async function run(exporting) {
+    if (busy || !selected.size) return;
+    setBusy(true);
+    try {
+      if (exporting) {
+        downloadSearchRis(await api.invoke("search_tasks_export_ris", request));
+      } else {
+        const result = task ? await api.invoke("search_tasks_add_to_reading", request) : await api.addPendingToReading(review.id, void 0, [...selected]);
+        const failed = task ? result.failed : result.failed?.length;
+        notify(`已加入精读 ${result.succeeded ?? result.added ?? 0} 篇${failed ? "，失败 " + failed + " 篇" : ""}`);
+        select([]);
+        refresh();
+      }
+    } catch (e) {
+      notify(reviewErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
+  const title = active?.title ?? (research ? "文献检索" : "补齐文献");
+  return h(
+    import_react17.default.Fragment,
+    null,
+    h(
+      "main",
+      { className: "ib-flow-page ib-stage-papers", "aria-label": research ? "文献检索" : "补齐文献" },
+      h("header", null, h("strong", null, title), h("span", null, (research ? "候选文献 " : "") + rows.length + " 篇")),
+      error && h("p", { role: "alert", className: "ib-rw-error" }, "检索记录读取失败，显示可用的文献池数据。", error),
+      strategy && task && h(SearchTaskDetail, { task, lastRound: task.rounds?.at(-1) }),
+      !rows.length && h("p", { className: "ib-st-empty" }, loading2 ? "正在读取检索记录…" : research ? "该方向暂无检索结果" : "当前范围暂无文献"),
+      rows.map((paper, index) => {
+        const id = keyOf(paper);
+        const checked = selected.has(id);
+        const open = expanded === id;
+        const reason = paper.selectionReason || paper.purpose || paper.summaryZh || paper.matchReason || paper.abstract;
+        const status = MATERIAL_STATUS_LABELS[paper.material?.status] ?? "待核对";
+        const detail = open && h(
+          "div",
+          { className: "ib-st-detail" },
+          paper.titleZh && h("b", null, original ? paper.titleZh : paper.title),
+          h("p", null, paper.summaryZh || paper.abstract || reason || "暂无摘要"),
+          paper.doi && h("span", null, "DOI " + paper.doi)
+        );
+        return h(
+          "article",
+          {
+            key: id,
+            className: "ib-st-paper",
+            "data-selected": checked,
+            onClick: (e) => {
+              if (!e.target.closest("button,input,label,.ib-paper-cover,.ib-st-detail")) toggle(id, e.shiftKey);
+            }
+          },
+          h("label", { className: "ib-st-check" }, h("input", {
+            type: "checkbox",
+            checked,
+            "aria-label": "勾选 " + (paper.titleZh || paper.title || id),
+            onChange: (e) => toggle(id, e.nativeEvent.shiftKey)
+          }), String(index + 1).padStart(2, "0")),
+          h(SearchPaperContent, {
+            paper: { ...paper, matchReason: reason },
+            call: api.call,
+            showOriginalTitle: original,
+            detail,
+            onTitle: () => expand(open ? "" : id),
+            badge: research ? void 0 : h("span", { className: "ib-st-rec", "data-kind": paper.material?.status === "ready" ? "priority" : "support" }, status)
+          })
+        );
+      })
+    ),
+    h(
+      "aside",
+      { className: "ib-flow-actions", "aria-label": "综述操作" },
+      directions,
+      actions,
+      h(
+        "div",
+        { className: "ib-flow-group" },
+        task && button(strategy ? "收起检索策略" : "检索策略", () => showStrategy(!strategy)),
+        button(original ? "显示中文标题" : "显示原始标题", () => showOriginal(!original), !rows.length),
+        button(selected.size && selected.size === ids.length ? "取消全选" : "全选", () => {
+          anchor.current = null;
+          select(selected.size === ids.length ? [] : ids);
+        }, !ids.length),
+        button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
+        task && button("导出 RIS", () => run(true), busy || !selected.size),
+        button("刷新列表", refresh)
+      ),
+      footer
+    )
+  );
 }
 
 // client/src/review/review-layout.js
@@ -47652,22 +47936,34 @@ function ReviewLayout({
   chatBusy,
   children,
   editing = false,
+  api,
+  notify,
+  onRefresh,
   snapshot,
   sections,
   defaultView = step,
   writingProgress
 }) {
-  const page = (0, import_react17.useRef)(null);
-  const [selection, choose] = (0, import_react17.useState)(null);
+  const page = (0, import_react18.useRef)(null);
+  const [selection, choose] = (0, import_react18.useState)(null);
   const stages = stageNavigation(step, snapshot);
   const selected = selection?.step === step && stages.find((row) => row.id === selection.id && row.enabled);
   const view = selected ? selected.id : defaultView;
   const preview = view !== defaultView;
   const pageTitle = preview ? selected.label : documentKey;
-  const history = preview && view !== step;
+  const go = (id) => choose({ step, id });
+  const list = view === "research" || view === "materials";
+  const tools = actions(view, go);
+  const footer = h(
+    "div",
+    { className: "ib-flow-group" },
+    view !== step && h("button", { type: "button", className: "ib-rw-btn", onClick: () => go(step) }, "返回当前阶段"),
+    h("button", { type: "button", className: "ib-rw-btn", onClick: onTalk, disabled: chatBusy }, "科研助手"),
+    h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表")
+  );
   return h(
     "div",
-    { className: "ib-flow-layout", "aria-label": title },
+    { className: "ib-flow-layout", "data-list": list || void 0, "aria-label": title },
     h(
       "section",
       { className: "ib-flow-track", "aria-label": "综述进度" },
@@ -47681,7 +47977,7 @@ function ReviewLayout({
             disabled: !enabled,
             "aria-pressed": view === id,
             title: enabled ? label : phase === "next" ? "尚未到达此阶段" : "暂无可预览的内容",
-            onClick: () => choose({ step, id })
+            onClick: () => go(id)
           },
           h("span", { className: "ib-flow-dot", "aria-hidden": true }, phase === "done" ? "✓" : index + 1),
           h("span", { className: "ib-flow-label" }, label),
@@ -47689,7 +47985,8 @@ function ReviewLayout({
         )
       )))
     ),
-    h(
+    list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools, footer }),
+    !list && h(
       "div",
       { key: pageTitle, className: "ib-flow-reader" },
       h(
@@ -47699,30 +47996,15 @@ function ReviewLayout({
       ),
       h(HeadingRail, { page })
     ),
-    h(
-      "aside",
-      { className: "ib-flow-actions", "aria-label": "综述操作" },
-      history ? h("button", {
-        type: "button",
-        className: "ib-rw-btn",
-        "data-primary": true,
-        onClick: () => choose({ step, id: step })
-      }, "返回当前阶段") : actions,
-      h(
-        "div",
-        { className: "ib-flow-group" },
-        h("button", { type: "button", className: "ib-rw-btn", onClick: onTalk, disabled: chatBusy }, "科研助手"),
-        h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表")
-      )
-    )
+    !list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools, footer)
   );
 }
 function HeadingRail({ page }) {
-  const [entries, setEntries] = (0, import_react17.useState)([]);
-  const [current, setCurrent] = (0, import_react17.useState)(0);
-  const [tip, setTip] = (0, import_react17.useState)(null);
-  const list = (0, import_react17.useRef)(null);
-  (0, import_react17.useLayoutEffect)(() => {
+  const [entries, setEntries] = (0, import_react18.useState)([]);
+  const [current, setCurrent] = (0, import_react18.useState)(0);
+  const [tip, setTip] = (0, import_react18.useState)(null);
+  const list = (0, import_react18.useRef)(null);
+  (0, import_react18.useLayoutEffect)(() => {
     const reader = page.current;
     const sheet = reader.firstElementChild;
     const read = () => {
@@ -47734,7 +48016,7 @@ function HeadingRail({ page }) {
     observer.observe(sheet, { subtree: true, childList: true, characterData: true });
     return () => observer.disconnect();
   }, [page]);
-  (0, import_react17.useLayoutEffect)(() => {
+  (0, import_react18.useLayoutEffect)(() => {
     if (!entries.length) return;
     const reader = page.current;
     let offsets;
@@ -47757,7 +48039,7 @@ function HeadingRail({ page }) {
       reader.removeEventListener("scroll", track);
     };
   }, [entries, page]);
-  (0, import_react17.useLayoutEffect)(() => {
+  (0, import_react18.useLayoutEffect)(() => {
     const rail = list.current;
     const tick = rail?.children[current];
     if (!tick || rail.matches(":hover, :focus-within")) return;
@@ -47818,7 +48100,7 @@ function ReviewDialog({ title, close, children }) {
 }
 
 // client/src/review/material-backlog.js
-var import_react18 = require("react");
+var import_react19 = require("react");
 var STATUS_LABELS = Object.freeze({
   missing: "缺正文",
   matching: "待确认归属",
@@ -47841,14 +48123,14 @@ function StatusChip({ status }) {
   return h("span", { className: "ib-rw-chip", "data-tone": tone }, STATUS_LABELS[status] ?? status);
 }
 function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
-  const [backlog, setBacklog] = (0, import_react18.useState)(null);
-  const [selected, setSelected] = (0, import_react18.useState)(() => /* @__PURE__ */ new Set());
-  const [busy, setBusy] = (0, import_react18.useState)("");
-  const [error, setError] = (0, import_react18.useState)("");
-  const [dropActive, setDropActive] = (0, import_react18.useState)(false);
-  const [uploadTarget, setUploadTarget] = (0, import_react18.useState)(null);
-  const fileInput = (0, import_react18.useRef)(null);
-  const load2 = (0, import_react18.useCallback)(async () => {
+  const [backlog, setBacklog] = (0, import_react19.useState)(null);
+  const [selected, setSelected] = (0, import_react19.useState)(() => /* @__PURE__ */ new Set());
+  const [busy, setBusy] = (0, import_react19.useState)("");
+  const [error, setError] = (0, import_react19.useState)("");
+  const [dropActive, setDropActive] = (0, import_react19.useState)(false);
+  const [uploadTarget, setUploadTarget] = (0, import_react19.useState)(null);
+  const fileInput = (0, import_react19.useRef)(null);
+  const load2 = (0, import_react19.useCallback)(async () => {
     try {
       const result = await api.materialBacklog(review.stage === "proposal" ? review.id : void 0);
       setBacklog(result);
@@ -47859,13 +48141,13 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       return null;
     }
   }, [api, review.id, review.stage]);
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     void load2();
   }, [load2]);
   const items = backlog?.items ?? [];
-  const selectedRows = (0, import_react18.useMemo)(() => items.filter((item) => selected.has(item.key)), [items, selected]);
+  const selectedRows = (0, import_react19.useMemo)(() => items.filter((item) => selected.has(item.key)), [items, selected]);
   const groups = backlog?.reviews ?? [];
-  const toggle = (0, import_react18.useCallback)((key2) => {
+  const toggle = (0, import_react19.useCallback)((key2) => {
     setSelected((old) => {
       const next = new Set(old);
       if (next.has(key2)) next.delete(key2);
@@ -47873,10 +48155,10 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       return next;
     });
   }, []);
-  const toggleAll = (0, import_react18.useCallback)(() => {
+  const toggleAll = (0, import_react19.useCallback)(() => {
     setSelected((old) => old.size === items.length ? /* @__PURE__ */ new Set() : new Set(items.map((item) => item.key)));
   }, [items]);
-  const capture = (0, import_react18.useCallback)(async () => {
+  const capture = (0, import_react19.useCallback)(async () => {
     if (busy) return;
     const bundleIds = [...new Set(selectedRows.map((row) => row.bundleId).filter(Boolean))];
     if (bundleIds.length === 0) {
@@ -47906,7 +48188,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setBusy("");
     }
   }, [api, busy, load2, notify, selectedRows]);
-  const uploadFiles = (0, import_react18.useCallback)(async (files, target = null) => {
+  const uploadFiles = (0, import_react19.useCallback)(async (files, target = null) => {
     const list = [...files ?? []].filter((file) => /\.pdf$/i.test(file.name));
     if (busy) return;
     if (list.length === 0) {
@@ -47943,7 +48225,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setBusy("");
     }
   }, [api, busy, load2, notify, onRefresh, review.id]);
-  const skipSelected = (0, import_react18.useCallback)(async () => {
+  const skipSelected = (0, import_react19.useCallback)(async () => {
     if (busy || selectedRows.length === 0) return;
     setBusy("skip");
     setError("");
@@ -47970,7 +48252,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setBusy("");
     }
   }, [api, busy, load2, notify, onRefresh, selectedRows]);
-  const onDrop = (0, import_react18.useCallback)((event) => {
+  const onDrop = (0, import_react19.useCallback)((event) => {
     event.preventDefault();
     setDropActive(false);
     void uploadFiles(event.dataTransfer?.files);
@@ -48192,7 +48474,7 @@ function buildChapterProgress({ chapters = [], workPackages = [], revisions = /*
 }
 
 // client/src/review/fulltext-integrate.js
-var import_react19 = require("react");
+var import_react20 = require("react");
 var SUGGESTION_SECTIONS = Object.freeze([
   { key: "citation", label: "引用与证据校验", tone: "danger" },
   { key: "bibliography", label: "书目信息缺失", tone: "warn" },
@@ -48200,16 +48482,16 @@ var SUGGESTION_SECTIONS = Object.freeze([
   { key: "unwritten", label: "待写作章节", tone: "muted" }
 ]);
 function SectionReviewCard({ review, chapter, revisions, workPackage, api, notify, onRefresh }) {
-  const [rejectOpen, setRejectOpen] = (0, import_react19.useState)(false);
-  const [feedback, setFeedback] = (0, import_react19.useState)("");
-  const [busy, setBusy] = (0, import_react19.useState)(false);
-  const [showAll, setShowAll] = (0, import_react19.useState)(false);
-  const history = (0, import_react19.useMemo)(() => sectionRevisionsFor(revisions, chapter?.id), [revisions, chapter?.id]);
+  const [rejectOpen, setRejectOpen] = (0, import_react20.useState)(false);
+  const [feedback, setFeedback] = (0, import_react20.useState)("");
+  const [busy, setBusy] = (0, import_react20.useState)(false);
+  const [showAll, setShowAll] = (0, import_react20.useState)(false);
+  const history = (0, import_react20.useMemo)(() => sectionRevisionsFor(revisions, chapter?.id), [revisions, chapter?.id]);
   const rejections = Array.isArray(chapter?.rejectionHistory) ? [...chapter.rejectionHistory].reverse() : [];
   const visibleHistory = showAll ? history : history.slice(0, 3);
   const isRunning = workPackage?.status === "running";
   const canReject = Boolean(review && chapter && workPackage && !isRunning);
-  (0, import_react19.useEffect)(() => {
+  (0, import_react20.useEffect)(() => {
     setRejectOpen(false);
     setFeedback("");
     setShowAll(false);
@@ -48303,16 +48585,16 @@ function SectionReviewCard({ review, chapter, revisions, workPackage, api, notif
   );
 }
 function IntegrationExportDialog({ review, revisions, chapters, submitted, outlineVersion, api, notify, onRefresh, onClose }) {
-  const [formats, setFormats] = (0, import_react19.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
-  const [integrating, setIntegrating] = (0, import_react19.useState)(false);
-  const [exporting, setExporting] = (0, import_react19.useState)(false);
-  const [retryingFormat, setRetryingFormat] = (0, import_react19.useState)("");
-  const [error, setError] = (0, import_react19.useState)("");
-  const [latestOutcome, setLatestOutcome] = (0, import_react19.useState)(null);
-  const [exportRows, setExportRows] = (0, import_react19.useState)([]);
-  const [historyExports, setHistoryExports] = (0, import_react19.useState)([]);
-  const [downloadingId, setDownloadingId] = (0, import_react19.useState)("");
-  const summary = (0, import_react19.useMemo)(() => {
+  const [formats, setFormats] = (0, import_react20.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
+  const [integrating, setIntegrating] = (0, import_react20.useState)(false);
+  const [exporting, setExporting] = (0, import_react20.useState)(false);
+  const [retryingFormat, setRetryingFormat] = (0, import_react20.useState)("");
+  const [error, setError] = (0, import_react20.useState)("");
+  const [latestOutcome, setLatestOutcome] = (0, import_react20.useState)(null);
+  const [exportRows, setExportRows] = (0, import_react20.useState)([]);
+  const [historyExports, setHistoryExports] = (0, import_react20.useState)([]);
+  const [downloadingId, setDownloadingId] = (0, import_react20.useState)("");
+  const summary = (0, import_react20.useMemo)(() => {
     const mergedRevisions = latestOutcome?.revisionRow ? [latestOutcome.revisionRow, ...Array.isArray(revisions) ? revisions.filter((row) => row.id !== latestOutcome.revisionRow.id) : []] : revisions;
     const effectiveReviewRevision = Number.isFinite(review?.revision) && Number.isFinite(latestOutcome?.revision) ? Math.max(review.revision, latestOutcome.revision) : review?.revision ?? latestOutcome?.revision ?? null;
     return summarizeFulltextIntegration({
@@ -48323,14 +48605,14 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
       reviewRevision: effectiveReviewRevision
     });
   }, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion, review?.revision]);
-  const loadHistory = (0, import_react19.useCallback)(async () => {
+  const loadHistory = (0, import_react20.useCallback)(async () => {
     try {
       const res = await api.listExports(review.id);
       setHistoryExports((res.exports ?? []).slice(0, 8));
     } catch {
     }
   }, [api, review.id]);
-  (0, import_react19.useEffect)(() => {
+  (0, import_react20.useEffect)(() => {
     void loadHistory();
   }, [loadHistory]);
   const toggleFormat = (format) => setFormats((old) => {
@@ -48682,10 +48964,10 @@ function ReviewWorkbench({
   onRefresh,
   taskError
 }) {
-  const [modal, setModal] = (0, import_react20.useState)(null);
-  const [busyPaper, setBusyPaper] = (0, import_react20.useState)("");
-  const [retryBusy, setRetryBusy] = (0, import_react20.useState)("");
-  const [showChapters, setShowChapters] = (0, import_react20.useState)(false);
+  const [modal, setModal] = (0, import_react21.useState)(null);
+  const [busyPaper, setBusyPaper] = (0, import_react21.useState)("");
+  const [retryBusy, setRetryBusy] = (0, import_react21.useState)("");
+  const [showChapters, setShowChapters] = (0, import_react21.useState)(false);
   const chapters = snapshot.outline.sections;
   const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
   const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
@@ -48704,7 +48986,7 @@ function ReviewWorkbench({
   const useIntegrated = !!integrated && !showChapters;
   const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
   const close = () => setModal(null);
-  const openOriginal = (0, import_react20.useCallback)(async (paper) => {
+  const openOriginal = (0, import_react21.useCallback)(async (paper) => {
     const bundleId = paper.bundleId ?? paper.material?.bundleId;
     setBusyPaper(paper.paperId);
     try {
@@ -48725,7 +49007,7 @@ function ReviewWorkbench({
       setBusyPaper("");
     }
   }, [projectId, notify]);
-  const retryChapter = (0, import_react20.useCallback)(async (row) => {
+  const retryChapter = (0, import_react21.useCallback)(async (row) => {
     const workPackageId = row?.workPackage?.id;
     if (!review || !workPackageId || retryBusy) return;
     setRetryBusy(row.id);
@@ -48760,7 +49042,22 @@ function ReviewWorkbench({
     { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
     h(
       ReviewLayout,
-      { step, status, title: review.title, snapshot, sections, writingProgress: chapterProgress.rows, documentKey: useIntegrated ? "全文预览" : "分章原稿", actions, onBack, onTalk, chatBusy },
+      {
+        step,
+        status,
+        title: review.title,
+        snapshot,
+        sections,
+        api,
+        notify,
+        onRefresh,
+        writingProgress: chapterProgress.rows,
+        documentKey: useIntegrated ? "全文预览" : "分章原稿",
+        actions: (view) => view === step ? actions : view === "materials" ? button("上传文献", () => setModal("backlog")) : view === "research" ? button("调研报告", () => setModal("reports")) : view === "writing" ? button("修订记录", () => setModal("history")) : null,
+        onBack,
+        onTalk,
+        chatBusy
+      },
       useIntegrated ? h(
         ReviewReader,
         { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
@@ -48782,6 +49079,7 @@ function ReviewWorkbench({
         })
       )
     ),
+    modal === "reports" && h(ReviewDialog, { title: "调研报告", close }, h(SearchSummary, { snapshot, sections })),
     modal === "progress" && h(
       ReviewDialog,
       { title: "撰写进度", close },
@@ -48850,266 +49148,6 @@ function MarkdownView({ text, variant = "body", className = "ib-review-md" }) {
     "div",
     { className },
     h(import_dsh_client_ui_primitives.MarkdownText, { text, streaming: false, labels: MARKDOWN_LABELS, variant })
-  );
-}
-
-// client/src/review/papers-panel.js
-var import_react21 = __toESM(require("react"), 1);
-var SELECTION_TONE = { pending: "muted", included: "ok", excluded: "muted", priority: "run" };
-function FolderArrowIcon() {
-  return h(
-    "svg",
-    {
-      width: 14,
-      height: 14,
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      strokeWidth: 1.8,
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      "aria-hidden": true
-    },
-    h("path", { d: "M3 17l6-6 4 4 7-9" }),
-    h("path", { d: "M14 6h7v7" })
-  );
-}
-function PapersPanel({ review, api, notify, sections = [], onRefresh, downloadOnly = false, downloadSnapshot }) {
-  const [papers, setPapers] = (0, import_react21.useState)([]);
-  const [download2, setDownload] = (0, import_react21.useState)({ items: [], total: 0, waitingWorkPackageIds: [] });
-  const [sectionFilter, setSectionFilter] = (0, import_react21.useState)("");
-  const [loading2, setLoading] = (0, import_react21.useState)(true);
-  const [error, setError] = (0, import_react21.useState)("");
-  const [busy, setBusy] = (0, import_react21.useState)("");
-  const [selectedIds, setSelectedIds] = (0, import_react21.useState)([]);
-  const selectAnchor = (0, import_react21.useRef)(null);
-  const selectAllRef = (0, import_react21.useRef)(null);
-  const flatSections = sections;
-  const sectionTitle = (id) => flatSections.find((row) => row.id === id)?.title || id;
-  const load2 = (0, import_react21.useCallback)(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [poolResult, downloadResult] = await Promise.all([
-        downloadOnly ? Promise.resolve(null) : api.listPapers(review.id, sectionFilter || void 0),
-        api.getDownloadList(review.id, review.stage === "proposal")
-      ]);
-      if (poolResult) setPapers(poolResult.papers ?? []);
-      setDownload({
-        items: downloadResult?.items ?? [],
-        total: downloadResult?.total ?? 0,
-        waitingWorkPackageIds: downloadResult?.waitingWorkPackageIds ?? []
-      });
-    } catch (loadError) {
-      setError(reviewErrorMessage(loadError));
-    } finally {
-      setLoading(false);
-    }
-  }, [api, review.id, review.stage, sectionFilter, downloadOnly]);
-  (0, import_react21.useEffect)(() => {
-    void load2();
-  }, [load2, review.revision]);
-  (0, import_react21.useEffect)(() => {
-    if (downloadOnly && downloadSnapshot) setDownload(downloadSnapshot);
-  }, [downloadOnly, downloadSnapshot]);
-  const rows = (0, import_react21.useMemo)(() => {
-    const poolById = new Map((papers ?? []).map((paper) => [paper.paperId ?? paper.id, paper]));
-    const pendingIds = new Set((download2.items ?? []).map((item) => item.paperId));
-    const matchesSection = (paper, item) => {
-      if (!sectionFilter) return true;
-      const ids = paper?.sectionIds ?? (item?.sections ?? []).map((section) => section.id);
-      return (ids ?? []).includes(sectionFilter);
-    };
-    const result = [];
-    for (const item of download2.items ?? []) {
-      const paper = poolById.get(item.paperId) ?? null;
-      if (matchesSection(paper, item)) result.push({ paper, item });
-    }
-    if (!downloadOnly) {
-      for (const paper of papers ?? []) {
-        const id = paper.paperId ?? paper.id;
-        if (pendingIds.has(id) || !matchesSection(paper, null)) continue;
-        result.push({ paper, item: null });
-      }
-    }
-    return result;
-  }, [papers, download2, sectionFilter, downloadOnly]);
-  const rowIds = (0, import_react21.useMemo)(() => rows.map(({ paper, item }) => paper?.paperId ?? paper?.id ?? item?.paperId).filter(Boolean), [rows]);
-  const selected = (0, import_react21.useMemo)(() => new Set(selectedIds), [selectedIds]);
-  const allSelected = rowIds.length > 0 && rowIds.every((id) => selected.has(id));
-  const someSelected = rowIds.some((id) => selected.has(id));
-  (0, import_react21.useEffect)(() => {
-    const ids = new Set(rowIds);
-    setSelectedIds((old) => old.every((id) => ids.has(id)) ? old : old.filter((id) => ids.has(id)));
-  }, [rowIds]);
-  (0, import_react21.useEffect)(() => {
-    if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected && !allSelected;
-  }, [someSelected, allSelected]);
-  const choose = (event, id) => {
-    if (event.shiftKey) {
-      event.preventDefault();
-      const start = rowIds.indexOf(selectAnchor.current), end = rowIds.indexOf(id);
-      const range = start < 0 ? [id] : rowIds.slice(Math.min(start, end), Math.max(start, end) + 1);
-      setSelectedIds((old) => event.ctrlKey || event.metaKey ? [.../* @__PURE__ */ new Set([...old, ...range])] : range);
-      if (start < 0) selectAnchor.current = id;
-    } else if (event.ctrlKey || event.metaKey) {
-      setSelectedIds((old) => old.includes(id) ? old.filter((value) => value !== id) : [...old, id]);
-      selectAnchor.current = id;
-    } else {
-      setSelectedIds([id]);
-      selectAnchor.current = id;
-    }
-  };
-  const toggleSelectAll = () => {
-    if (!rowIds.length) return;
-    setSelectedIds(allSelected ? [] : rowIds);
-    selectAnchor.current = null;
-  };
-  const addSelectedToReading = async () => {
-    if (busy) return;
-    if (selected.size === 0) {
-      notify("请先勾选要加入精读的文献");
-      return;
-    }
-    setBusy("reading-folder");
-    try {
-      const result = await api.addPendingToReading(review.id, void 0, [...selected]);
-      const failedCount = (result?.failed ?? []).length;
-      if (result?.folderName && (result.added ?? 0) > 0) {
-        notify(`${result.folderCreated ? "已新建" : "已加入"}精读文件夹「${result.folderName}」：${result.added}/${result.total} 篇${failedCount ? `，失败 ${failedCount} 篇` : ""}`);
-      } else if (failedCount) notify(result.failed[0]?.message ?? "加入精读失败");
-      else notify("未能加入精读");
-      await onRefresh?.();
-      await load2();
-    } catch (actionError) {
-      if (isRevisionConflict(actionError)) {
-        notify("任务已被其他会话修改，已刷新最新状态，请重试");
-        await onRefresh?.();
-        await load2();
-      } else notify(reviewErrorMessage(actionError));
-    } finally {
-      setBusy("");
-    }
-  };
-  const renderRow = ({ paper, item }) => {
-    const paperId = paper?.paperId ?? paper?.id ?? item?.paperId;
-    const source = paper ?? item;
-    const selection = paper?.selection ?? item?.selection ?? "pending";
-    const sectionIds = paper?.sectionIds ?? (item?.sections ?? []).map((section) => section.id);
-    const reason = paper?.selectionReason || item?.selectionReason;
-    const checked = selected.has(paperId);
-    return h(
-      "article",
-      {
-        key: paperId,
-        className: "ib-review-card",
-        "data-papers-selectable": "true",
-        "data-selected": checked ? "true" : void 0,
-        "aria-selected": checked,
-        onClick: (event) => {
-          if (event.target.closest("input,label,button,a,select,textarea")) return;
-          choose(event, paperId);
-        }
-      },
-      h(
-        "div",
-        { className: "ib-review-card-head" },
-        h(
-          "label",
-          { className: "ib-review-pick", title: "勾选后点击上方「加入精读」" },
-          h("input", {
-            type: "checkbox",
-            checked,
-            "aria-label": `勾选 ${source?.title ?? paperId}`,
-            onClick: (event) => {
-              event.stopPropagation();
-              choose(event, paperId);
-            },
-            onChange: () => {
-            }
-          })
-        ),
-        h("b", { className: "ib-review-card-title", title: source?.title }, source?.title || "（无标题）"),
-        h("span", { className: "ib-review-chip", "data-tone": SELECTION_TONE[selection] ?? "muted" }, SELECTION_LABELS[selection] ?? selection ?? "待定")
-      ),
-      source?.titleZh ? h("div", { className: "ib-review-card-zh" }, source.titleZh) : null,
-      source?.summaryZh ? h("div", { className: "ib-review-card-summary" }, source.summaryZh) : null,
-      source?.year || source?.journal ? h(
-        "div",
-        { className: "ib-review-card-meta" },
-        source?.year ? h("span", null, source.year) : null,
-        source?.journal ? h("span", null, source.journal) : null
-      ) : null,
-      (sectionIds ?? []).length ? h(
-        "div",
-        { className: "ib-review-card-meta" },
-        sectionIds.map((id) => h("span", { key: id, className: "ib-review-tag", title: id }, sectionTitle(id)))
-      ) : null,
-      reason ? h("div", { className: "ib-review-hint" }, `获取理由：${reason}`) : null
-    );
-  };
-  const renderRows = () => rows.length === 0 ? h("div", { className: "ib-review-empty" }, downloadOnly ? "当前没有需要获取的文献。下一轮检索筛选后，所需文献会出现在这里。" : "当前没有待获取文献。论文由检索/精读共享而来；下一轮检索筛选后，所需文献会出现在这里。") : h("div", { className: "ib-review-cards" }, rows.map(renderRow));
-  return h(
-    "section",
-    { "aria-label": "文献与材料", className: "ib-review-papers" },
-    h(
-      "div",
-      { className: "ib-review-papers-toolbar" },
-      !downloadOnly ? h(
-        "div",
-        { className: "ib-review-subview-head" },
-        h("h3", null, "文献与材料"),
-        h("span", { className: "ib-review-subtab", "data-active": "true", title: "共享文献池与待下载清单的并集" }, `待获取文献${rows.length ? `（${rows.length}）` : ""}`)
-      ) : null,
-      h(
-        "div",
-        { className: "ib-review-row", style: { marginBottom: 8 } },
-        h(
-          "label",
-          { className: "ib-review-selectall" },
-          h("input", { ref: selectAllRef, type: "checkbox", checked: allSelected, onChange: () => void toggleSelectAll() }),
-          h("span", null, "全选")
-        ),
-        h("button", {
-          type: "button",
-          className: "ib-review-btn",
-          "data-small": true,
-          "data-primary": true,
-          disabled: !!busy || rows.length === 0,
-          title: "把勾选的文献加入文献精读（只登记条目，不下载全文）",
-          onClick: () => void addSelectedToReading()
-        }, h(FolderArrowIcon), busy === "reading-folder" ? "正在加入…" : `加入精读${selected.size ? `（${selected.size}）` : ""}`),
-        h("button", { type: "button", className: "ib-review-btn", "data-small": true, disabled: loading2, onClick: () => void load2() }, loading2 ? "读取中…" : "刷新")
-      ),
-      !downloadOnly ? h(
-        "div",
-        { className: "ib-review-row" },
-        h("span", { className: "ib-review-hint" }, "按章节筛选："),
-        h(
-          "select",
-          {
-            value: sectionFilter,
-            "aria-label": "按章节筛选文献",
-            style: { maxWidth: 260 },
-            onChange: (event) => setSectionFilter(event.target.value)
-          },
-          h("option", { value: "" }, "全部章节"),
-          flatSections.map((section) => h("option", { key: section.id, value: section.id }, section.title || "未命名章节"))
-        )
-      ) : null
-    ),
-    !downloadOnly && (download2.waitingWorkPackageIds ?? []).length ? h(
-      "div",
-      { className: "ib-review-hint", style: { marginTop: 8 } },
-      `等待全文的工作包：${download2.waitingWorkPackageIds.length} 个（材料就绪后自动唤醒调度）`
-    ) : null,
-    error ? h(
-      "div",
-      { className: "ib-review-error", role: "alert" },
-      h("span", null, error),
-      h("button", { type: "button", className: "ib-review-btn", "data-small": true, onClick: () => void load2() }, "重试")
-    ) : null,
-    loading2 ? h("div", { className: "ib-review-empty", role: "status" }, "正在读取文献数据…") : renderRows()
   );
 }
 
@@ -49821,45 +49859,45 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     busy,
     run: (workPackageId) => run(() => api.retryStep(review.id, { workPackageId }))
   });
-  const actions = h(
+  const actions = (view, go) => h(
     "div",
     { className: "ib-flow-tools" },
     taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
     review.proposalError && h("div", { className: "ib-rw-error" }, review.proposalError.message || "综合失败"),
-    planning && !sections.length && (phase === "sent" ? button("返回填写", () => setPhase("editing")) : h(
+    view === "requirements" && planning && !sections.length && (phase === "sent" ? button("返回填写", () => setPhase("editing")) : h(
       "button",
       { type: "submit", form: formId, className: "ib-rw-btn", "data-primary": true, disabled: phase === "saving" },
       phase === "saving" ? "提交中…" : "生成分节大纲"
     )),
     planning && !sections.length && phase !== "sent" && button(review.skeletonRef ? "更换骨架" : "选择骨架", () => setModal("skeleton")),
-    planning && sections.length > 0 && review.skeletonRef && button("对照骨架", () => setModal("compare")),
-    planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
-    planning && sections.length > 0 && !ready && button("补全计划", () => run(() => send(planningPrompt(review.id))), pending),
-    state4 === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
-    !planning && !proposal && review.runStatus === "paused" && state4 !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true),
-    proposal && h(
-      "div",
-      { className: "ib-flow-group" },
-      button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state4 !== "completed" || !!taskError, true),
-      button("上传文献", () => setModal("upload"), false, remaining > 0),
-      button(`待下载 ${remaining} 篇`, () => setModal("papers"))
-    ),
-    !planning && h(
+    view === "outline" && planning && sections.length > 0 && review.skeletonRef && button("对照骨架", () => setModal("compare")),
+    view === "outline" && planning && sections.length > 0 && button("开始调研", () => run(() => api.start(review.id, crypto.randomUUID(), review.revision)), busy || !ready, true),
+    view === "outline" && planning && sections.length > 0 && !ready && button("补全计划", () => run(() => send(planningPrompt(review.id))), pending),
+    view === "research" && h(
       "div",
       { className: "ib-flow-group" },
       button("分节检索进度", () => setModal("research")),
-      reports.some((row) => row.status === "submitted") && !packages.some((row) => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
-      proposal && button("编辑申请书", () => setModal("edit")),
-      proposal && button("校验申请书", () => setModal("validate")),
-      proposal && button("导出申请书", () => setModal("export"))
-    )
+      state4 === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
+      !proposal && review.runStatus === "paused" && state4 !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true)
+    ),
+    (view === "proposal" || view === "research" && !proposal) && reports.some((row) => row.status === "submitted") && !packages.some((row) => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
+    proposal && view === "proposal" && h(
+      "div",
+      { className: "ib-flow-group" },
+      state4 === "completed" && button(remaining ? `待下载 ${remaining} 篇` : "查看纳入文献", () => go("materials"), false, remaining > 0),
+      button("编辑申请书", () => setModal("edit")),
+      button("校验申请书", () => setModal("validate")),
+      button("导出申请书", () => setModal("export"))
+    ),
+    view === "materials" && button("上传文献", () => setModal("upload"), false, remaining > 0),
+    proposal && (view === "materials" || view === "writing" || view === "proposal" && !remaining) && button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state4 !== "completed" || !!taskError, true)
   );
   return h(
     "div",
     { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
     h(
       ReviewLayout,
-      { step, status, title: review.title, documentKey: stage, snapshot, sections, defaultView: proposal ? "proposal" : step, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
+      { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, onTalk, chatBusy, editing: planning && !sections.length },
       planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
       !planning && !proposal && h(SearchSummary, { snapshot, sections }),
       (planning && sections.length > 0 || proposal) && h(
@@ -49878,16 +49916,6 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
     modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),
     modal === "supplement" && state4 === "supplement_pending" && h(ReviewDialog, { title: "处理补检", close: dialogs.onClose }, h(SupplementApprovalBanner, dialogs)),
-    modal === "papers" && h(
-      "div",
-      { role: "dialog", className: "ib-rw-modal", "aria-label": "待下载文献" },
-      h(
-        "div",
-        { className: "ib-rw-dialog ib-rw-dialog-wide" },
-        h("div", { className: "ib-rw-dialog-head" }, h("b", null, "待下载文献"), button("关闭", dialogs.onClose)),
-        h("div", { className: "ib-rw-papers" }, h(PapersPanel, { ...dialogs, sections, downloadOnly: true, downloadSnapshot: snapshot.download }))
-      )
-    ),
     modal === "upload" && h(MaterialBacklogDialog, dialogs),
     modal === "export" && h(ProposalExportDialog, dialogs),
     modal === "validate" && h(ProposalValidateDialog, dialogs),

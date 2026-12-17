@@ -1,5 +1,5 @@
 import { h } from "dsh-lab-agent/client-sdk";
-import { MATERIAL_STATUS_LABELS, WORK_STATUS_LABELS } from "./review-api.js";
+import { WORK_STATUS_LABELS } from "./review-api.js";
 import { directionReportMarkdown, outlineMarkdown, proposalPreviewMarkdown, requirementRows } from "./review-display.js";
 import { ChapterBody } from "./review-paper.js";
 
@@ -31,7 +31,7 @@ export function SearchSummary({ snapshot, sections }) {
 
 // Earlier stages are read-only projections of the latest saved task.
 export function StagePreview({ view, snapshot, sections, writingProgress }) {
-	const { review, outline, papers, download, proposalData } = snapshot;
+	const { review, outline, papers, proposalData } = snapshot;
 	const article = (...children) => h("article", { className: "ib-flow-copy" }, ...children);
 	const heading = text => h("h1", null, text);
 	switch (view) {
@@ -41,19 +41,9 @@ export function StagePreview({ view, snapshot, sections, writingProgress }) {
 					h("div", { key: label }, h("dt", null, label), h("dd", null, value)))));
 		case "outline":
 			return article(heading(review.title), h(ChapterBody, { body: outlineMarkdown(outline.sections) }));
-		case "research":
-			return h(SearchSummary, { snapshot, sections });
 		case "proposal":
 			return article(h(ChapterBody, { body: proposalPreviewMarkdown(proposalData.proposal,
 				Object.fromEntries(papers.map(p => [p.paperId, p])), sections) }));
-		case "materials": {
-			const missing = new Set(download.items.map(row => row.paperId));
-			const included = papers.filter(p => ["included", "priority"].includes(p.selection) && !missing.has(p.paperId));
-			const titles = rows => h("ol", null, rows.map(row => h("li", { key: row.paperId },
-				row.title || row.titleZh || row.paperId, " · ", MATERIAL_STATUS_LABELS[row.material?.status ?? row.materialStatus] ?? "待核对")));
-			return article(heading("补齐文献"), h("h2", null, `待下载 ${missing.size} 篇`), titles(download.items),
-				included.length > 0 && h("section", null, h("h2", null, "其他已纳入文献"), titles(included)));
-		}
 		case "writing":
 			return article(heading("全文撰写"), writingProgress
 				? writingProgress.map(row => h("p", { key: row.id }, row.title, " · ", row.stage.label))

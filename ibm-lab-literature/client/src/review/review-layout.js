@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { headingEntries, stageNavigation } from "./review-flow.js";
+import { PaperStage } from "./review-paper-stage.js";
 import { StagePreview } from "./review-stage-preview.js";
 
 export function ReviewLayout({ step, status, title, documentKey, actions, onBack, onTalk, chatBusy, children,
-	editing = false, snapshot, sections, defaultView = step, writingProgress }) {
+	editing = false, api, notify, onRefresh, snapshot, sections, defaultView = step, writingProgress }) {
 	const page = useRef(null);
 	const [selection, choose] = useState(null);
 	const stages = stageNavigation(step, snapshot);
@@ -12,28 +13,30 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 	const view = selected ? selected.id : defaultView;
 	const preview = view !== defaultView;
 	const pageTitle = preview ? selected.label : documentKey;
-	const history = preview && view !== step;
-	return h("div", { className: "ib-flow-layout", "aria-label": title },
+	const go = id => choose({ step, id });
+	const list = view === "research" || view === "materials";
+	const tools = actions(view, go);
+	const footer = h("div", { className: "ib-flow-group" },
+		view !== step && h("button", { type: "button", className: "ib-rw-btn", onClick: () => go(step) }, "返回当前阶段"),
+		h("button", { type: "button", className: "ib-rw-btn", onClick: onTalk, disabled: chatBusy }, "科研助手"),
+		h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"));
+	return h("div", { className: "ib-flow-layout", "data-list": list || undefined, "aria-label": title },
 		h("section", { className: "ib-flow-track", "aria-label": "综述进度" },
 			h("ol", null, stages.map(({ id, label, phase, enabled }, index) =>
 				h("li", { key: id, "aria-current": phase === "current" ? "step" : undefined, "data-phase": phase },
 					h("button", { type: "button", disabled: !enabled, "aria-pressed": view === id,
 						title: enabled ? label : phase === "next" ? "尚未到达此阶段" : "暂无可预览的内容",
-						onClick: () => choose({ step, id }) },
+						onClick: () => go(id) },
 						h("span", { className: "ib-flow-dot", "aria-hidden": true }, phase === "done" ? "✓" : index + 1),
 						h("span", { className: "ib-flow-label" }, label),
 						phase === "current" && status && h("span", { className: "ib-flow-status", role: "status" }, status)))))),
-		h("div", { key: pageTitle, className: "ib-flow-reader" },
+		list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools, footer }),
+		!list && h("div", { key: pageTitle, className: "ib-flow-reader" },
 			h("main", { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || undefined },
 				h("div", { className: "ib-flow-sheet" }, preview
 					? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)),
 			h(HeadingRail, { page })),
-		h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
-			history ? h("button", { type: "button", className: "ib-rw-btn", "data-primary": true,
-				onClick: () => choose({ step, id: step }) }, "返回当前阶段") : actions,
-			h("div", { className: "ib-flow-group" },
-				h("button", { type: "button", className: "ib-rw-btn", onClick: onTalk, disabled: chatBusy }, "科研助手"),
-				h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"))));
+		!list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools, footer));
 }
 
 function HeadingRail({ page }) {

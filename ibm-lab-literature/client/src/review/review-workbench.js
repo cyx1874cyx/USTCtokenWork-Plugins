@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { h, openReader, openExternalUrl } from "dsh-lab-agent/client-sdk";
 import { reviewErrorMessage, RUN_STATUS_LABELS } from "./review-api.js";
 import { citationNumberMap, globalNumberByPaperId, chapterSources, journalCover, hasFulltext, formatWordCount } from "./review-workbench-display.js";
+import { SearchSummary } from "./review-stage-preview.js";
 import { ChapterBody } from "./review-paper.js";
 import { ReviewReader } from "./review-reader.js";
 import { summarizeFulltextIntegration } from "./fulltext-integrate-model.js";
@@ -142,7 +143,10 @@ export function ReviewWorkbench({
 			button("文献来源", () => setModal("sources")),
 			button("缺失全文", () => setModal("backlog"))));
 	return h("div", { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
-		h(ReviewLayout, { step, status, title: review.title, snapshot, sections, writingProgress: chapterProgress.rows, documentKey: useIntegrated ? "全文预览" : "分章原稿", actions, onBack, onTalk, chatBusy },
+		h(ReviewLayout, { step, status, title: review.title, snapshot, sections, api, notify, onRefresh, writingProgress: chapterProgress.rows, documentKey: useIntegrated ? "全文预览" : "分章原稿",
+			actions: view => view === step ? actions : view === "materials" ? button("上传文献", () => setModal("backlog"))
+				: view === "research" ? button("调研报告", () => setModal("reports"))
+				: view === "writing" ? button("修订记录", () => setModal("history")) : null, onBack, onTalk, chatBusy },
 			useIntegrated ? h(ReviewReader, { review, send, notify, target: { kind: "全文", revision: integration.revisionId } },
 				h(ChapterBody, { body: integrated }))
 			: h("div", { className: "ib-flow-copy" }, h("h1", null, review.title),
@@ -153,6 +157,7 @@ export function ReviewWorkbench({
 					return h(ReviewReader, { key: id, review, send, notify, target: { kind: "全文", sectionId: id, title: section.title, revision: submitted.get(id)?.id } },
 						h("h2", null, section.title), h(ChapterBody, { body: bodies[id] }));
 				}))),
+		modal === "reports" && h(ReviewDialog, { title: "调研报告", close }, h(SearchSummary, { snapshot, sections })),
 		modal === "progress" && h(ReviewDialog, { title: "撰写进度", close },
 			h(ChapterProgressPanel, { summary: chapterProgress.summary }),
 			chapterProgress.rows.map(row => h("p", { key: row.id }, row.title, " · ", row.stage.label,
