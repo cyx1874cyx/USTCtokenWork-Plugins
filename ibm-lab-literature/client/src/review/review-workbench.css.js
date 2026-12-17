@@ -354,7 +354,7 @@ export const reviewWorkbenchCss = `
 
 /* 进度与操作独立滚动，正文从纸张顶部开始。 */
 .ib-review-root.ib-review-wb-root{min-height:380px;height:calc(100vh - 344px);margin-top:12px}
-.ib-flow-layout{display:grid;grid-template-columns:clamp(160px,13%,192px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.ib-flow-layout{display:grid;grid-template-columns:clamp(156px,12%,192px) minmax(0,1fr) clamp(170px,16%,238px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 .ib-flow-track,.ib-flow-actions,.ib-flow-page,.ib-flow-dialog-body{overflow:auto;scrollbar-width:thin;min-width:0}
 .ib-flow-track{--node:26px;--inset:9px;display:flex;flex-direction:column}
 .ib-flow-track>.ib-rw-back{align-self:flex-start;min-height:32px;margin:0 0 4px;white-space:nowrap}
@@ -376,8 +376,7 @@ export const reviewWorkbenchCss = `
 .ib-flow-actions,.ib-flow-tools,.ib-flow-group{display:flex;flex-direction:column;gap:7px}
 .ib-flow-actions,.ib-flow-tools{gap:14px}
 .ib-flow-actions{padding:2px}
-.ib-flow-layout[data-list]{grid-template-columns:clamp(156px,12%,192px) minmax(0,1fr) clamp(170px,16%,238px)}
-.ib-flow-layout[data-list] .ib-flow-tools:empty{display:none}
+.ib-flow-tools:empty{display:none}
 .ib-stage-directions select{display:none;width:100%;min-width:0;box-sizing:border-box;background:var(--ib-panel);color:var(--ib-text);border:1px solid var(--ib-line);border-radius:6px;height:34px;padding:0 5px}
 .ib-stage-directions strong{font-size:14px;padding:4px 8px}
 .ib-stage-directions button{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 8px;background:transparent;color:inherit;font:inherit;font-size:14px;line-height:1.45;text-align:left;border:0;border-radius:7px;cursor:pointer}
@@ -444,11 +443,9 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 	.ib-stage-papers>header{font-size:16px;padding:8px}
 }
 @container ib-literature (max-width:850px){
-	.ib-flow-layout[data-list]{grid-template-columns:116px minmax(0,1fr) 134px;gap:8px}
 	.ib-stage-directions button{font-size:13px;padding:6px 4px}
 }
 @container ib-literature (max-width:620px){
-	.ib-flow-layout[data-list]{grid-template-columns:64px minmax(0,1fr) 104px;gap:4px}
 	.ib-stage-directions button{font-size:12px}
 	.ib-list-scroll{padding:0 5px 8px}
 }
@@ -461,7 +458,7 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 }
 .ib-flow-group{flex:none}
 .ib-flow-group:not(:first-child){padding-top:14px;border-top:1px solid var(--ib-hair)}
-.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{justify-content:center;width:100%;height:34px;padding:0 4px;font-size:13px;border-radius:7px}
+.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{justify-content:center;white-space:normal;line-height:1.25;width:100%;height:34px;padding:0 4px;font-size:13px;border-radius:7px}
 .ib-flow-actions .ib-rw-btn:not([data-primary]){background:transparent;border-color:transparent}
 .ib-flow-actions .ib-rw-btn:disabled{color:var(--ib-muted);border-color:var(--ib-hair);background:var(--ib-hover);opacity:.78}
 .ib-flow-actions .ib-rw-btn:hover:enabled:not([data-primary]),.ib-flow-actions .ib-rw-back:hover{color:var(--rw-teal-ink);background:var(--rw-teal-soft)}
@@ -481,7 +478,7 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 .ib-flow-copy .ib-paper-list{margin:0;padding-left:1.35em}
 .ib-flow-copy .ib-paper-pre{white-space:pre-wrap}
 @container ib-literature (max-width:850px){
-	.ib-flow-layout{grid-template-columns:116px minmax(0,1fr) 100px;gap:8px}
+	.ib-flow-layout{grid-template-columns:116px minmax(0,1fr) 134px;gap:8px}
 	.ib-flow-track{--node:26px;--inset:4px}
 	.ib-flow-track li button{column-gap:6px;font-size:14px}
 	.ib-flow-track li button .ib-flow-status{font-size:11px}
@@ -489,7 +486,7 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 	.ib-flow-copy{font-size:15px}
 }
 @container ib-literature (max-width:620px){
-	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 90px;gap:4px}
+	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 104px;gap:4px}
 	.ib-flow-track>.ib-rw-back{white-space:normal;font-size:12px;padding:4px 0}
 	.ib-flow-track ol{min-height:508px}
 	.ib-flow-track li button{display:flex;flex-direction:column;font-size:12px;line-height:18px;padding:5px 0}
@@ -517,6 +514,12 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 .ib-flow-requirements dt{color:var(--ib-muted)}
 .ib-flow-requirements dd{margin:0;white-space:pre-wrap}
 .ib-flow-form{display:grid;gap:16px}
+.ib-flow-restart{width:min(580px,94vw);box-sizing:border-box}
+.ib-flow-restart .ib-flow-requirements{margin:0;overflow:auto;overflow-wrap:anywhere}
+.ib-flow-restart textarea,.ib-flow-restart select{box-sizing:border-box}
+.ib-flow-restart textarea{min-height:100px;resize:vertical}
+.ib-flow-restart select{max-width:100%}
+.ib-flow-restart .ib-rw-dialog-actions{flex-shrink:0}
 .ib-flow-form>div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
 .ib-flow-form label{display:grid;gap:5px;font-weight:500;min-width:0}
 

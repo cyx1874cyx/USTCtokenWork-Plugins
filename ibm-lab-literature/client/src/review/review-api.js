@@ -134,7 +134,7 @@ export const EVENT_TYPE_LABELS = Object.freeze({
 	"direction_report.submitted": "方向报告提交", "direction_report.deleted": "方向报告撤回",
 	"proposal.updated": "申请书更新", "proposal.state_changed": "申请书阶段变更",
 	"proposal.supplement_approved": "补检批准", "proposal.docx_attached": "自定义 DOCX 挂载",
-	"review.stage_changed": "进入全文写作", "worker.salvaged": "超时成果抢救"
+	"review.restarted": "重新开始", "review.stage_changed": "进入全文写作", "worker.salvaged": "超时成果抢救"
 });
 
 export const EXPORT_FORMATS = Object.freeze(["markdown", "docx", "ris", "bibtex"]);
@@ -177,6 +177,10 @@ export function downloadBase64File(fileName, mime, base64) {
 	const bytes = new Uint8Array(binary.length);
 	for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
 	const blob = new Blob([bytes], { type: mime || "application/octet-stream" });
+	downloadBlob(fileName, blob);
+}
+
+export function downloadBlob(fileName, blob) {
 	const url = URL.createObjectURL(blob);
 	const anchor = document.createElement("a");
 	anchor.href = url;
@@ -515,6 +519,9 @@ export function createReviewApi(call, projectId) {
 			return invoke("review_refresh_annotations", { reviewId, paperIds, batchSize });
 		},
 		/** 申请书定稿 → 全文写作：保存写作配置、映射文献与方向报告、初始化全文工作包并启动。 */
+		restart(reviewId, node, expectedRevision, options = {}) {
+			return invoke("review_restart", { ...options, reviewId, node, expectedRevision, panelConfirmed: true });
+		},
 		startFulltext(reviewId, config, expectedRevision) {
 			return invoke("review_start_fulltext", { reviewId, config, expectedRevision, panelConfirmed: true });
 		}

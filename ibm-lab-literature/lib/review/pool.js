@@ -447,8 +447,13 @@ export const reviewPoolMethods = {
 		const roundKey = idempotencyKey ?? `auto:${reviewId}:${task.id}:v${workPackage?.inputVersion ?? 1}:${source ?? "all"}:${limit ?? 0}:${page ?? 0}:${trimmedQuery}`;
 		const requirements = this.requireReview(preview, reviewId).requirements ?? {};
 		// 事务 #1：预写检索关联与 running 轮次（网络调用前落盘，中断可确认）；幂等键命中直接返回记录。
+		const currentReview = raw => {
+			const current = this.requireReview(raw, reviewId);
+			if (current.restartVersion !== preview.reviews[reviewId].restartVersion) throw new ReviewError("STALE_INPUT", "检索期间综述已重新开始");
+			return current;
+		};
 		const prelude = await this.reviewStore().mutate(projectId, raw => {
-			this.requireReview(raw, reviewId);
+			currentReview(raw);
 			const link = ensureSearchLink(raw, reviewId, projectId, { workPackageId, sectionIds: sections, searchTaskId: task.id, purpose: normalizedPurpose, gapId });
 			const prior = link.rounds.find(row => row.idempotencyKey === roundKey
 				&& (idempotencyKey ? true : row.status === "running"));
@@ -476,7 +481,7 @@ export const reviewPoolMethods = {
 		}
 		if (failure) {
 			await this.reviewStore().mutate(projectId, raw => {
-				this.requireReview(raw, reviewId);
+				currentReview(raw);
 				const link = ensureSearchLink(raw, reviewId, projectId, { workPackageId, sectionIds: sections, searchTaskId: task.id, purpose: normalizedPurpose, gapId });
 				updateRound(link, roundId, { status: "failed", error: failure.message, code: failure.code, fetched: 0, added: 0 });
 				bumpRevision(link);
@@ -501,7 +506,7 @@ export const reviewPoolMethods = {
 			topic: requirements.topic ?? "", requirement: trimmedQuery, sectionText
 		}).catch(() => new Map());
 		const linked = await this.reviewStore().mutate(projectId, raw => {
-			const review = this.requireReview(raw, reviewId);
+			const review = currentReview(raw);
 			const link = ensureSearchLink(raw, reviewId, projectId, { workPackageId, sectionIds: sections, searchTaskId: task.id, purpose: normalizedPurpose, gapId });
 			let added = 0;
 			let duplicateCount = 0;

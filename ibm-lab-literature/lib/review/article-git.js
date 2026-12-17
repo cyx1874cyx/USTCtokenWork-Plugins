@@ -118,6 +118,14 @@ export async function readIntegratedCommit(dir, hash) {
 	return execGit(await resolveGitCommand(), ["show", `${hash}:_integrated.md`], dir);
 }
 
+export async function readRevisionBody(dir, sectionId, revision, review) {
+	if (!review.restartVersion) return readSection(dir, sectionId);
+	if (!revision) return "";
+	// A late write from the previous run can still own the working tree.
+	if (!/^[0-9a-f]{40,64}$/i.test(revision.commitHash)) throw new ReviewError("INVALID_ARGUMENT", "章节版本无效");
+	return execGit(await resolveGitCommand(), ["show", `${revision.commitHash}:${sectionId}.md`], dir);
+}
+
 export async function readSection(dir, sectionId) {
 	try {
 		return await readFile(join(dir, `${sectionId}.md`), "utf8");

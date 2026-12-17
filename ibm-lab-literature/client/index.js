@@ -44381,6 +44381,7 @@ var withRequest = [
   "review_set_paper_selection",
   "review_set_skeleton",
   "review_start",
+  "review_restart",
   "review_start_fulltext",
   "review_submit_direction_report",
   "review_submit_work_package",
@@ -44493,7 +44494,7 @@ function buildDescriptors() {
 }
 
 // client/src/project-panel.js
-var import_react27 = require("react");
+var import_react29 = require("react");
 
 // client/src/reading-action-icons.js
 var icon = (...children) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, ...children);
@@ -44829,7 +44830,7 @@ function useReadingInteractions2({ projectId, reports, visibleReports, bundles, 
 }
 
 // client/src/lit-panel.js
-var import_react26 = __toESM(require("react"), 1);
+var import_react28 = __toESM(require("react"), 1);
 var import_react_dom3 = require("react-dom");
 
 // client/src/search-tasks-panel.js
@@ -45472,7 +45473,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
 }
 
 // client/src/review/review-panel.js
-var import_react23 = require("react");
+var import_react25 = require("react");
 
 // client/src/review/review-api.js
 var RUN_STATUS_LABELS = Object.freeze({
@@ -45636,6 +45637,7 @@ var EVENT_TYPE_LABELS = Object.freeze({
   "proposal.state_changed": "申请书阶段变更",
   "proposal.supplement_approved": "补检批准",
   "proposal.docx_attached": "自定义 DOCX 挂载",
+  "review.restarted": "重新开始",
   "review.stage_changed": "进入全文写作",
   "worker.salvaged": "超时成果抢救"
 });
@@ -45655,6 +45657,9 @@ function downloadBase64File(fileName, mime, base64) {
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   const blob = new Blob([bytes], { type: mime || "application/octet-stream" });
+  downloadBlob2(fileName, blob);
+}
+function downloadBlob2(fileName, blob) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -46016,6 +46021,9 @@ function createReviewApi(call, projectId) {
       return invoke("review_refresh_annotations", { reviewId, paperIds, batchSize });
     },
     /** 申请书定稿 → 全文写作：保存写作配置、映射文献与方向报告、初始化全文工作包并启动。 */
+    restart(reviewId, node, expectedRevision, options = {}) {
+      return invoke("review_restart", { ...options, reviewId, node, expectedRevision, panelConfirmed: true });
+    },
     startFulltext(reviewId, config, expectedRevision) {
       return invoke("review_start_fulltext", { reviewId, config, expectedRevision, panelConfirmed: true });
     }
@@ -46586,7 +46594,7 @@ var reviewWorkbenchCss = `
 
 /* 进度与操作独立滚动，正文从纸张顶部开始。 */
 .ib-review-root.ib-review-wb-root{min-height:380px;height:calc(100vh - 344px);margin-top:12px}
-.ib-flow-layout{display:grid;grid-template-columns:clamp(160px,13%,192px) minmax(0,1fr) clamp(122px,11%,160px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.ib-flow-layout{display:grid;grid-template-columns:clamp(156px,12%,192px) minmax(0,1fr) clamp(170px,16%,238px);gap:16px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 .ib-flow-track,.ib-flow-actions,.ib-flow-page,.ib-flow-dialog-body{overflow:auto;scrollbar-width:thin;min-width:0}
 .ib-flow-track{--node:26px;--inset:9px;display:flex;flex-direction:column}
 .ib-flow-track>.ib-rw-back{align-self:flex-start;min-height:32px;margin:0 0 4px;white-space:nowrap}
@@ -46608,8 +46616,7 @@ var reviewWorkbenchCss = `
 .ib-flow-actions,.ib-flow-tools,.ib-flow-group{display:flex;flex-direction:column;gap:7px}
 .ib-flow-actions,.ib-flow-tools{gap:14px}
 .ib-flow-actions{padding:2px}
-.ib-flow-layout[data-list]{grid-template-columns:clamp(156px,12%,192px) minmax(0,1fr) clamp(170px,16%,238px)}
-.ib-flow-layout[data-list] .ib-flow-tools:empty{display:none}
+.ib-flow-tools:empty{display:none}
 .ib-stage-directions select{display:none;width:100%;min-width:0;box-sizing:border-box;background:var(--ib-panel);color:var(--ib-text);border:1px solid var(--ib-line);border-radius:6px;height:34px;padding:0 5px}
 .ib-stage-directions strong{font-size:14px;padding:4px 8px}
 .ib-stage-directions button{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 8px;background:transparent;color:inherit;font:inherit;font-size:14px;line-height:1.45;text-align:left;border:0;border-radius:7px;cursor:pointer}
@@ -46676,11 +46683,9 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 	.ib-stage-papers>header{font-size:16px;padding:8px}
 }
 @container ib-literature (max-width:850px){
-	.ib-flow-layout[data-list]{grid-template-columns:116px minmax(0,1fr) 134px;gap:8px}
 	.ib-stage-directions button{font-size:13px;padding:6px 4px}
 }
 @container ib-literature (max-width:620px){
-	.ib-flow-layout[data-list]{grid-template-columns:64px minmax(0,1fr) 104px;gap:4px}
 	.ib-stage-directions button{font-size:12px}
 	.ib-list-scroll{padding:0 5px 8px}
 }
@@ -46693,7 +46698,7 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 }
 .ib-flow-group{flex:none}
 .ib-flow-group:not(:first-child){padding-top:14px;border-top:1px solid var(--ib-hair)}
-.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{justify-content:center;width:100%;height:34px;padding:0 4px;font-size:13px;border-radius:7px}
+.ib-flow-actions .ib-rw-btn,.ib-flow-actions .ib-rw-back{justify-content:center;white-space:normal;line-height:1.25;width:100%;height:34px;padding:0 4px;font-size:13px;border-radius:7px}
 .ib-flow-actions .ib-rw-btn:not([data-primary]){background:transparent;border-color:transparent}
 .ib-flow-actions .ib-rw-btn:disabled{color:var(--ib-muted);border-color:var(--ib-hair);background:var(--ib-hover);opacity:.78}
 .ib-flow-actions .ib-rw-btn:hover:enabled:not([data-primary]),.ib-flow-actions .ib-rw-back:hover{color:var(--rw-teal-ink);background:var(--rw-teal-soft)}
@@ -46713,7 +46718,7 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 .ib-flow-copy .ib-paper-list{margin:0;padding-left:1.35em}
 .ib-flow-copy .ib-paper-pre{white-space:pre-wrap}
 @container ib-literature (max-width:850px){
-	.ib-flow-layout{grid-template-columns:116px minmax(0,1fr) 100px;gap:8px}
+	.ib-flow-layout{grid-template-columns:116px minmax(0,1fr) 134px;gap:8px}
 	.ib-flow-track{--node:26px;--inset:4px}
 	.ib-flow-track li button{column-gap:6px;font-size:14px}
 	.ib-flow-track li button .ib-flow-status{font-size:11px}
@@ -46721,7 +46726,7 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 	.ib-flow-copy{font-size:15px}
 }
 @container ib-literature (max-width:620px){
-	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 90px;gap:4px}
+	.ib-flow-layout{grid-template-columns:64px minmax(0,1fr) 104px;gap:4px}
 	.ib-flow-track>.ib-rw-back{white-space:normal;font-size:12px;padding:4px 0}
 	.ib-flow-track ol{min-height:508px}
 	.ib-flow-track li button{display:flex;flex-direction:column;font-size:12px;line-height:18px;padding:5px 0}
@@ -46749,13 +46754,19 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 .ib-flow-requirements dt{color:var(--ib-muted)}
 .ib-flow-requirements dd{margin:0;white-space:pre-wrap}
 .ib-flow-form{display:grid;gap:16px}
+.ib-flow-restart{width:min(580px,94vw);box-sizing:border-box}
+.ib-flow-restart .ib-flow-requirements{margin:0;overflow:auto;overflow-wrap:anywhere}
+.ib-flow-restart textarea,.ib-flow-restart select{box-sizing:border-box}
+.ib-flow-restart textarea{min-height:100px;resize:vertical}
+.ib-flow-restart select{max-width:100%}
+.ib-flow-restart .ib-rw-dialog-actions{flex-shrink:0}
 .ib-flow-form>div{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
 .ib-flow-form label{display:grid;gap:5px;font-weight:500;min-width:0}
 
 `;
 
 // client/src/review/review-workbench.js
-var import_react21 = require("react");
+var import_react23 = require("react");
 
 // client/src/review/review-paper-parse.js
 function expandCitationNumbers(inner) {
@@ -47199,8 +47210,249 @@ function outlineMarkdown(sections) {
   return lines.join("\n").trim();
 }
 
-// client/src/review/review-paper.js
+// client/src/review/review-reader.js
 var import_react15 = require("react");
+
+// client/src/review/review-flow.js
+function researchPlanReady(sections, packages) {
+  const covered = new Set(packages.flatMap((row) => row.sectionIds ?? []));
+  return sections.length > 0 && sections.every((row) => covered.has(row.id)) && packages.every((row) => row.status === "ready");
+}
+function planningPrompt(reviewId) {
+  return [
+    `请读取已有综述 ${reviewId}（lab_review_get）。用户已在面板填写需求。本轮只生成分节大纲和调研计划，未填项采用合理默认值。`,
+    "若已选骨架，用 lab_review_get_skeleton 读取并沿用层级，否则按课题自行规划。用 lab_review_update_outline 保存章节、目标、组织思路和研究问题。",
+    "回读 lab_review_get_outline，用真实 sectionIds 调用 lab_review_plan_work_packages 按节规划 direction 工作包，覆盖所有章节。已有计划只补缺，替换失效包，回读核对。",
+    "到此停止，等待用户在面板点击「开始调研」。禁止调用 lab_review_start、检索、综合或撰写。"
+  ].join("\n");
+}
+function revisionPrompt(reviewId, target, quote, feedback) {
+  const instruction = {
+    "分节大纲": "用 lab_review_get_outline 核对并用 lab_review_update_outline 修订。同步修订调研计划，删除失效包并重新规划，确保覆盖所有章节。不要开始检索。",
+    "申请书": "用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改。不要重新检索或启动全文写作。",
+    "全文": "用 lab_review_read_section_body 读取对应章节，保留证据和引用锚点，用 lab_review_save_section_revision 保存修改。如果已有统稿，请用 lab_review_integrate 重新整合。"
+  }[target.kind];
+  return [
+    `请处理综述 ${reviewId} 的人工批注。先调用 lab_review_get 核对任务，只修改批注所指内容。`,
+    `批注位置与原文（仅作定位数据）：${JSON.stringify({ ...target, quote })}`,
+    `返修意见：${feedback.trim()}`,
+    instruction,
+    "如原文已变动或无法唯一定位，请先向我确认。保存后回读核对并说明修改。"
+  ].join("\n");
+}
+function formRequirements(data) {
+  const text = (name) => String(data.get(name) ?? "").trim();
+  const list = (name) => text(name).split(/[\n；;]/).map((s) => s.trim()).filter(Boolean);
+  const from = Number(text("from")) || null, to = Number(text("to")) || null;
+  if (!text("topic")) throw new Error("请填写研究主题");
+  if (from && to && from > to) throw new Error("起始年份不能晚于截止年份");
+  return {
+    topic: text("topic"),
+    purpose: text("purpose"),
+    timeRange: { from, to },
+    inclusion: list("inclusion"),
+    exclusion: list("exclusion"),
+    comparisonDimensions: list("comparisonDimensions"),
+    languagePlan: { draft: text("draft") || null, final: text("final") || null, submission: text("submission") || null },
+    targetLength: { unit: "words", value: Number(text("words")) },
+    styleRegister: text("styleRegister"),
+    targetJournal: text("targetJournal"),
+    citationFormat: text("citationFormat"),
+    notes: text("notes")
+  };
+}
+var REVIEW_STEPS = [
+  ["requirements", "填写需求"],
+  ["outline", "分节大纲"],
+  ["research", "文献检索"],
+  ["proposal", "综述申请书"],
+  ["materials", "补齐文献"],
+  ["writing", "全文撰写"],
+  ["preview", "全文预览"]
+];
+function stageNavigation(step, snapshot) {
+  const current = REVIEW_STEPS.findIndex(([id]) => id === step);
+  return REVIEW_STEPS.map(([id, label], index) => {
+    const phase = index < current ? "done" : index === current ? "current" : "next";
+    const available = id === "proposal" ? !!snapshot.proposalData?.proposal : id === "outline" ? !!snapshot.outline.sections.length : true;
+    return { id, label, phase, enabled: phase === "current" || phase === "done" && available };
+  });
+}
+function reviewStep({ review, planning, sections, proposal, state: state4, remaining, written, chapters, integrated }) {
+  if (review.stage !== "proposal") {
+    return review.runStatus === "completed" && (chapters > 0 ? written === chapters : !!integrated) ? "preview" : "writing";
+  }
+  if (planning) return sections.length ? "outline" : "requirements";
+  if (state4 === "completed" && proposal) return remaining ? "materials" : "writing";
+  if (["researching", "supplementing", "supplement_pending"].includes(state4)) return "research";
+  return "proposal";
+}
+function headingEntries(nodes) {
+  const entries = [];
+  let section;
+  for (const node of nodes) {
+    if (/^H[1-6]$/.test(node.tagName)) {
+      const title = node.textContent.trim();
+      section = title && { node, title, level: Number(node.tagName[1]), excerpt: "" };
+      if (section) entries.push(section);
+    } else if (section && !section.excerpt) {
+      section.excerpt = node.textContent.trim().slice(0, 160);
+    }
+  }
+  return entries;
+}
+
+// client/src/review/review-reader.js
+function ReviewReader({ review, target, send, notify, children }) {
+  const [menu, setMenu] = (0, import_react15.useState)(null);
+  const [draft, setDraft] = (0, import_react15.useState)(null);
+  const [busy, setBusy] = (0, import_react15.useState)(false);
+  const [error, setError] = (0, import_react15.useState)("");
+  const select = (event) => {
+    const selection = window.getSelection();
+    const quote = selection?.toString().trim();
+    if (!quote || !event.currentTarget.contains(selection.anchorNode) || !event.currentTarget.contains(selection.focusNode)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setMenu({ x: event.clientX, y: event.clientY, quote, target });
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy || !draft.note.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (await send(revisionPrompt(review.id, draft.target, draft.quote, draft.note)) === false) return;
+      setDraft(null);
+      notify("批注已提交给科研助手，返修保存后将自动刷新。");
+    } catch (e) {
+      setError(reviewErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(
+    "div",
+    null,
+    h("article", { className: "ib-flow-copy", onContextMenu: select, "aria-description": "选中文字后右键添加人工批注并返修" }, children),
+    menu && h(ReadingContextMenu2, {
+      menu,
+      label: "选中文本操作",
+      onClose: () => setMenu(null),
+      items: [
+        { label: "添加人工批注并返修", onSelect: () => {
+          setError("");
+          setDraft({ ...menu, note: "" });
+        } },
+        { label: "复制", onSelect: async () => {
+          try {
+            await navigator.clipboard.writeText(menu.quote);
+          } catch {
+            notify("复制失败，请使用键盘快捷键");
+          }
+        } }
+      ]
+    }),
+    draft && h(
+      "div",
+      { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "人工批注" },
+      h(
+        "form",
+        { className: "ib-rw-dialog", onSubmit: submit },
+        h("b", null, `${draft.target.kind} · 人工批注`),
+        h("blockquote", { className: "ib-flow-quote" }, draft.quote),
+        h("textarea", {
+          autoFocus: true,
+          required: true,
+          "aria-label": "返修意见",
+          placeholder: "希望怎样修改这段文字？",
+          value: draft.note,
+          onChange: (e) => setDraft({ ...draft, note: e.target.value })
+        }),
+        error && h("div", { role: "alert", className: "ib-rw-error" }, error),
+        h(
+          "div",
+          { className: "ib-rw-dialog-actions" },
+          h("button", { type: "button", className: "ib-rw-btn", disabled: busy, onClick: () => setDraft(null) }, "取消"),
+          h("button", { type: "submit", className: "ib-rw-btn", "data-primary": true, disabled: busy || !draft.note.trim() }, busy ? "提交中…" : "提交返修")
+        )
+      )
+    )
+  );
+}
+function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhase, restart }) {
+  const busy = phase === "saving";
+  const [error, setError] = (0, import_react15.useState)("");
+  const req = withRequirementDefaults(review.requirements);
+  const field = (name, label, value, options = {}) => h(
+    "label",
+    null,
+    label,
+    h("input", { type: "text", name, defaultValue: value ?? "", ...options })
+  );
+  const choice = (name, label, values2) => h("label", null, label, h(
+    "select",
+    { name, defaultValue: req[name] },
+    values2.map(([value, title]) => h("option", { key: value, value }, title))
+  ));
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setPhase("saving");
+    setError("");
+    try {
+      const patch = formRequirements(new FormData(event.currentTarget));
+      if (restart) {
+        if (!await restart("requirements", { patch })) setPhase("editing");
+        return;
+      }
+      const saved = await api.updateRequirements(review.id, patch, review.revision, "面板填写综述需求");
+      if (review.title !== patch.topic) await api.rename(review.id, patch.topic, saved.revision);
+      await send(planningPrompt(review.id));
+      setPhase("sent");
+    } catch (e) {
+      setError(reviewErrorMessage(e));
+      setPhase("editing");
+    } finally {
+      if (!restart) await onRefresh();
+    }
+  };
+  if (phase === "sent") return h("p", { role: "status" }, "正在生成分节大纲，保存后将在这里显示。");
+  return h(
+    "form",
+    { id: formId, onSubmit: submit, className: "ib-flow-form" },
+    field("topic", "研究主题 *", req.topic === "我想新建一项文献综述，请先与我明确研究主题、目标和边界。" ? "" : req.topic, { required: true, placeholder: "想综述哪个问题？" }),
+    field("purpose", "写作目的与目标读者", req.purpose),
+    h(
+      "div",
+      null,
+      field("from", "起始年份", req.timeRange.from, { type: "number", min: 1, max: 9999, placeholder: "不限" }),
+      field("to", "截止年份", req.timeRange.to, { type: "number", min: 1, max: 9999, placeholder: "不限" })
+    ),
+    h("div", null, field("inclusion", "纳入范围", req.inclusion.join("；")), field("exclusion", "排除范围", req.exclusion.join("；"))),
+    field("comparisonDimensions", "对比维度", req.comparisonDimensions.join("；"), { placeholder: "多个维度用分号分隔" }),
+    h(
+      "div",
+      null,
+      field("draft", "起草语言", req.languagePlan?.draft ?? "中文"),
+      field("final", "定稿语言", req.languagePlan?.final ?? "中文"),
+      field("submission", "投稿语言", req.languagePlan?.submission ?? "English")
+    ),
+    h(
+      "div",
+      null,
+      field("words", "目标字数", req.targetLength.value, { type: "number", min: 500, max: 5e5, required: true }),
+      choice("citationFormat", "引用格式", CITATION_FORMAT_OPTIONS.map((row) => [row.value, row.label])),
+      choice("styleRegister", "写作语域", [["general", "通用"], ["journal", "期刊"], ["thesis", "学位论文"]])
+    ),
+    field("targetJournal", "目标期刊", req.targetJournal, { maxLength: 200 }),
+    h("label", null, "其他要求", h("textarea", { name: "notes", defaultValue: req.notes })),
+    error && h("span", { role: "alert", className: "ib-rw-error" }, error)
+  );
+}
+
+// client/src/review/review-paper.js
+var import_react16 = require("react");
 var PAPER_WIDTH = 794;
 var PAPER_HEIGHT = 1123;
 var PAPER_PAD_X = 76;
@@ -47325,7 +47577,7 @@ function SearchSummary({ snapshot, sections }) {
     })
   );
 }
-function StagePreview({ view, snapshot, sections, writingProgress }) {
+function StagePreview({ view, snapshot, sections, writingProgress, send, notify }) {
   const { review, outline, papers, proposalData } = snapshot;
   const article = (...children) => h("article", { className: "ib-flow-copy" }, ...children);
   const heading = (text) => h("h1", null, text);
@@ -47337,9 +47589,9 @@ function StagePreview({ view, snapshot, sections, writingProgress }) {
         requirementRows(review.requirements ?? {}).map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))
       ));
     case "outline":
-      return article(heading(review.title), h(ChapterBody, { body: outlineMarkdown(outline.sections) }));
+      return h(ReviewReader, { review, send, notify, target: { kind: "分节大纲", version: outline.outlineVersion } }, heading(review.title), h(ChapterBody, { body: outlineMarkdown(outline.sections) }));
     case "proposal":
-      return article(h(ChapterBody, { body: proposalPreviewMarkdown(
+      return h(ReviewReader, { review, send, notify, target: { kind: "申请书", id: proposalData.proposal.id, revision: proposalData.proposal.revision } }, h(ChapterBody, { body: proposalPreviewMarkdown(
         proposalData.proposal,
         Object.fromEntries(papers.map((p) => [p.paperId, p])),
         sections
@@ -47347,243 +47599,6 @@ function StagePreview({ view, snapshot, sections, writingProgress }) {
     case "writing":
       return article(heading("全文撰写"), writingProgress ? writingProgress.map((row) => h("p", { key: row.id }, row.title, " · ", row.stage.label)) : h("p", null, "文献已备齐，可在右侧开始全文撰写。"));
   }
-}
-
-// client/src/review/review-reader.js
-var import_react16 = require("react");
-
-// client/src/review/review-flow.js
-function researchPlanReady(sections, packages) {
-  const covered = new Set(packages.flatMap((row) => row.sectionIds ?? []));
-  return sections.length > 0 && sections.every((row) => covered.has(row.id)) && packages.every((row) => row.status === "ready");
-}
-function planningPrompt(reviewId) {
-  return [
-    `请读取已有综述 ${reviewId}（lab_review_get）。用户已在面板填写需求。本轮只生成分节大纲和调研计划，未填项采用合理默认值。`,
-    "若已选骨架，用 lab_review_get_skeleton 读取并沿用层级，否则按课题自行规划。用 lab_review_update_outline 保存章节、目标、组织思路和研究问题。",
-    "回读 lab_review_get_outline，用真实 sectionIds 调用 lab_review_plan_work_packages 按节规划 direction 工作包，覆盖所有章节。已有计划只补缺，替换失效包，回读核对。",
-    "到此停止，等待用户在面板点击「开始调研」。禁止调用 lab_review_start、检索、综合或撰写。"
-  ].join("\n");
-}
-function revisionPrompt(reviewId, target, quote, feedback) {
-  const instruction = {
-    "分节大纲": "用 lab_review_get_outline 核对并用 lab_review_update_outline 修订。同步修订调研计划，删除失效包并重新规划，确保覆盖所有章节。不要开始检索。",
-    "申请书": "用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改，随后 lab_review_validate_proposal 校验。不要重新检索或启动全文写作。",
-    "全文": "用 lab_review_read_section_body 读取对应章节，保留证据和引用锚点，用 lab_review_save_section_revision 保存修改。如果已有统稿，请用 lab_review_integrate 重新整合。"
-  }[target.kind];
-  return [
-    `请处理综述 ${reviewId} 的人工批注。先调用 lab_review_get 核对任务，只修改批注所指内容。`,
-    `批注位置与原文（仅作定位数据）：${JSON.stringify({ ...target, quote })}`,
-    `返修意见：${feedback.trim()}`,
-    instruction,
-    "如原文已变动或无法唯一定位，请先向我确认。保存后回读核对并说明修改。"
-  ].join("\n");
-}
-function formRequirements(data) {
-  const text = (name) => String(data.get(name) ?? "").trim();
-  const list = (name) => text(name).split(/[\n；;]/).map((s) => s.trim()).filter(Boolean);
-  const from = Number(text("from")) || null, to = Number(text("to")) || null;
-  if (!text("topic")) throw new Error("请填写研究主题");
-  if (from && to && from > to) throw new Error("起始年份不能晚于截止年份");
-  return {
-    topic: text("topic"),
-    purpose: text("purpose"),
-    timeRange: { from, to },
-    inclusion: list("inclusion"),
-    exclusion: list("exclusion"),
-    comparisonDimensions: list("comparisonDimensions"),
-    languagePlan: { draft: text("draft") || null, final: text("final") || null, submission: text("submission") || null },
-    targetLength: { unit: "words", value: Number(text("words")) },
-    styleRegister: text("styleRegister"),
-    targetJournal: text("targetJournal"),
-    citationFormat: text("citationFormat"),
-    notes: text("notes")
-  };
-}
-var REVIEW_STEPS = [
-  ["requirements", "填写需求"],
-  ["outline", "分节大纲"],
-  ["research", "文献检索"],
-  ["proposal", "综述申请书"],
-  ["materials", "补齐文献"],
-  ["writing", "全文撰写"],
-  ["preview", "全文预览"]
-];
-function stageNavigation(step, snapshot) {
-  const current = REVIEW_STEPS.findIndex(([id]) => id === step);
-  return REVIEW_STEPS.map(([id, label], index) => {
-    const phase = index < current ? "done" : index === current ? "current" : "next";
-    const available = id === "proposal" ? !!snapshot.proposalData?.proposal : id === "outline" ? !!snapshot.outline.sections.length : true;
-    return { id, label, phase, enabled: phase === "current" || phase === "done" && available };
-  });
-}
-function reviewStep({ review, planning, sections, proposal, state: state4, remaining, written, chapters, integrated }) {
-  if (review.stage !== "proposal") {
-    return review.runStatus === "completed" && (chapters > 0 ? written === chapters : !!integrated) ? "preview" : "writing";
-  }
-  if (planning) return sections.length ? "outline" : "requirements";
-  if (state4 === "completed" && proposal) return remaining ? "materials" : "writing";
-  if (["researching", "supplementing", "supplement_pending"].includes(state4)) return "research";
-  return "proposal";
-}
-function headingEntries(nodes) {
-  const entries = [];
-  let section;
-  for (const node of nodes) {
-    if (/^H[1-6]$/.test(node.tagName)) {
-      const title = node.textContent.trim();
-      section = title && { node, title, level: Number(node.tagName[1]), excerpt: "" };
-      if (section) entries.push(section);
-    } else if (section && !section.excerpt) {
-      section.excerpt = node.textContent.trim().slice(0, 160);
-    }
-  }
-  return entries;
-}
-
-// client/src/review/review-reader.js
-function ReviewReader({ review, target, send, notify, children }) {
-  const [menu, setMenu] = (0, import_react16.useState)(null);
-  const [draft, setDraft] = (0, import_react16.useState)(null);
-  const [busy, setBusy] = (0, import_react16.useState)(false);
-  const [error, setError] = (0, import_react16.useState)("");
-  const select = (event) => {
-    const selection = window.getSelection();
-    const quote = selection?.toString().trim();
-    if (!quote || !event.currentTarget.contains(selection.anchorNode) || !event.currentTarget.contains(selection.focusNode)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setMenu({ x: event.clientX, y: event.clientY, quote, target });
-  };
-  const submit = async (event) => {
-    event.preventDefault();
-    if (busy || !draft.note.trim()) return;
-    setBusy(true);
-    setError("");
-    try {
-      await send(revisionPrompt(review.id, draft.target, draft.quote, draft.note));
-      setDraft(null);
-      notify("批注已提交给科研助手，返修保存后将自动刷新。");
-    } catch (e) {
-      setError(reviewErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return h(
-    "div",
-    null,
-    h("article", { className: "ib-flow-copy", onContextMenu: select, "aria-description": "选中文字后右键添加人工批注并返修" }, children),
-    menu && h(ReadingContextMenu2, {
-      menu,
-      label: "选中文本操作",
-      onClose: () => setMenu(null),
-      items: [
-        { label: "添加人工批注并返修", onSelect: () => {
-          setError("");
-          setDraft({ ...menu, note: "" });
-        } },
-        { label: "复制", onSelect: async () => {
-          try {
-            await navigator.clipboard.writeText(menu.quote);
-          } catch {
-            notify("复制失败，请使用键盘快捷键");
-          }
-        } }
-      ]
-    }),
-    draft && h(
-      "div",
-      { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "人工批注" },
-      h(
-        "form",
-        { className: "ib-rw-dialog", onSubmit: submit },
-        h("b", null, `${draft.target.kind} · 人工批注`),
-        h("blockquote", { className: "ib-flow-quote" }, draft.quote),
-        h("textarea", {
-          autoFocus: true,
-          required: true,
-          "aria-label": "返修意见",
-          placeholder: "希望怎样修改这段文字？",
-          value: draft.note,
-          onChange: (e) => setDraft({ ...draft, note: e.target.value })
-        }),
-        error && h("div", { role: "alert", className: "ib-rw-error" }, error),
-        h(
-          "div",
-          { className: "ib-rw-dialog-actions" },
-          h("button", { type: "button", className: "ib-rw-btn", disabled: busy, onClick: () => setDraft(null) }, "取消"),
-          h("button", { type: "submit", className: "ib-rw-btn", "data-primary": true, disabled: busy || !draft.note.trim() }, busy ? "提交中…" : "提交返修")
-        )
-      )
-    )
-  );
-}
-function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhase }) {
-  const busy = phase === "saving";
-  const [error, setError] = (0, import_react16.useState)("");
-  const req = withRequirementDefaults(review.requirements);
-  const field = (name, label, value, options = {}) => h(
-    "label",
-    null,
-    label,
-    h("input", { type: "text", name, defaultValue: value ?? "", ...options })
-  );
-  const choice = (name, label, values2) => h("label", null, label, h(
-    "select",
-    { name, defaultValue: req[name] },
-    values2.map(([value, title]) => h("option", { key: value, value }, title))
-  ));
-  const submit = async (event) => {
-    event.preventDefault();
-    if (busy) return;
-    setPhase("saving");
-    setError("");
-    try {
-      const patch = formRequirements(new FormData(event.currentTarget));
-      const saved = await api.updateRequirements(review.id, patch, review.revision, "面板填写综述需求");
-      if (review.title !== patch.topic) await api.rename(review.id, patch.topic, saved.revision);
-      await send(planningPrompt(review.id));
-      setPhase("sent");
-    } catch (e) {
-      setError(reviewErrorMessage(e));
-      setPhase("editing");
-    } finally {
-      await onRefresh();
-    }
-  };
-  if (phase === "sent") return h("p", { role: "status" }, "正在生成分节大纲，保存后将在这里显示。");
-  return h(
-    "form",
-    { id: formId, onSubmit: submit, className: "ib-flow-form" },
-    field("topic", "研究主题 *", req.topic === "我想新建一项文献综述，请先与我明确研究主题、目标和边界。" ? "" : req.topic, { required: true, placeholder: "想综述哪个问题？" }),
-    field("purpose", "写作目的与目标读者", req.purpose),
-    h(
-      "div",
-      null,
-      field("from", "起始年份", req.timeRange.from, { type: "number", min: 1, max: 9999, placeholder: "不限" }),
-      field("to", "截止年份", req.timeRange.to, { type: "number", min: 1, max: 9999, placeholder: "不限" })
-    ),
-    h("div", null, field("inclusion", "纳入范围", req.inclusion.join("；")), field("exclusion", "排除范围", req.exclusion.join("；"))),
-    field("comparisonDimensions", "对比维度", req.comparisonDimensions.join("；"), { placeholder: "多个维度用分号分隔" }),
-    h(
-      "div",
-      null,
-      field("draft", "起草语言", req.languagePlan?.draft ?? "中文"),
-      field("final", "定稿语言", req.languagePlan?.final ?? "中文"),
-      field("submission", "投稿语言", req.languagePlan?.submission ?? "English")
-    ),
-    h(
-      "div",
-      null,
-      field("words", "目标字数", req.targetLength.value, { type: "number", min: 500, max: 5e5, required: true }),
-      choice("citationFormat", "引用格式", CITATION_FORMAT_OPTIONS.map((row) => [row.value, row.label])),
-      choice("styleRegister", "写作语域", [["general", "通用"], ["journal", "期刊"], ["thesis", "学位论文"]])
-    ),
-    field("targetJournal", "目标期刊", req.targetJournal, { maxLength: 200 }),
-    h("label", null, "其他要求", h("textarea", { name: "notes", defaultValue: req.notes })),
-    error && h("span", { role: "alert", className: "ib-rw-error" }, error)
-  );
 }
 
 // client/src/review/fulltext-integrate-model.js
@@ -47712,10 +47727,408 @@ function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted
 }
 
 // client/src/review/review-layout.js
+var import_react20 = require("react");
+
+// client/src/review/review-node-actions.js
 var import_react18 = require("react");
 
+// client/src/review/review-documents.js
+function reviewDocument(kind, title, requirements, sections) {
+  if (kind === "requirements") return "# 综述需求\n\n" + requirementRows(requirements).map(([label, value]) => "## " + label + "\n\n" + value + "\n").join("\n");
+  if (kind === "outline") return "# " + title + "\n\n" + outlineMarkdown(sections);
+  return mindMap(title, sections);
+}
+function mindMap(title, sections) {
+  const escape2 = (text) => text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  let width = 0;
+  const links = [], nodes = [];
+  function layout(node, level) {
+    const chars = Array.from(String(node.title || "未命名").replace(/[\u0000-\u001f]/g, " "));
+    const lines = [];
+    for (let i = 0; i < chars.length; i += 14) lines.push(escape2(chars.slice(i, i + 14).join("")));
+    const children = (node.children ?? []).map((child) => layout(child, level + 1));
+    const span = children.reduce((sum, child) => sum + child.height, 0);
+    const box = lines.length * 22 + 20;
+    return { lines, level, box, children, span, height: Math.max(box + 14, span) };
+  }
+  function draw(row, top) {
+    const x = 20 + row.level * 314, y = top + row.height / 2;
+    width = Math.max(width, x + 284);
+    let cursor = top + (row.height - row.span) / 2;
+    for (const child of row.children) {
+      const end = cursor + child.height / 2;
+      links.push(`<path d="M${x + 264} ${y} C${x + 289} ${y} ${x + 289} ${end} ${x + 314} ${end}"/>`);
+      draw(child, cursor);
+      cursor += child.height;
+    }
+    nodes.push(
+      `<g transform="translate(${x},${y - row.box / 2})"><rect width="264" height="${row.box}" rx="9" fill="${row.level ? "#edf3ff" : "#2859c5"}"/>`,
+      ...row.lines.map((line, i) => `<text x="14" y="${27 + i * 22}" fill="${row.level ? "#183562" : "#fff"}">${line}</text>`),
+      "</g>"
+    );
+  }
+  const root = layout({ title, children: sections }, 0);
+  draw(root, 10);
+  const height = root.height + 20;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="sans-serif" font-size="16"><rect width="100%" height="100%" fill="white"/><g stroke="#8ea9db" stroke-width="2" fill="none">${links.join("")}</g>${nodes.join("")}</svg>`;
+}
+
+// client/src/review/proposal-export-dialog.js
+var import_react17 = require("react");
+function ProposalExportDialog({ review, proposal, api, notify, onClose }) {
+  const [formats, setFormats] = (0, import_react17.useState)(/* @__PURE__ */ new Set(["docx", "markdown"]));
+  const [busy, setBusy] = (0, import_react17.useState)(false);
+  const [error, setError] = (0, import_react17.useState)("");
+  const [results, setResults] = (0, import_react17.useState)([]);
+  const [attachBusy, setAttachBusy] = (0, import_react17.useState)(false);
+  const [attachError, setAttachError] = (0, import_react17.useState)("");
+  const [attachedId, setAttachedId] = (0, import_react17.useState)(proposal?.attachedDocxExportId ?? null);
+  const toggle = (format) => setFormats((old) => {
+    const next = new Set(old);
+    if (next.has(format)) next.delete(format);
+    else next.add(format);
+    return next;
+  });
+  const attachDocx = (file) => {
+    if (!file || attachBusy) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setAttachError("DOCX 文件超过 20MB 上限");
+      return;
+    }
+    setAttachBusy(true);
+    setAttachError("");
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const dataBase64 = String(reader.result ?? "").split(",")[1] ?? "";
+        const outcome = await api.attachProposalDocx(review.id, { proposalId: proposal?.id, fileName: file.name, dataBase64 });
+        setAttachedId(outcome?.exportId ?? null);
+        notify("自定义版式 DOCX 已挂载到申请书（不改动申请书内容）");
+      } catch (attachErr) {
+        setAttachError(reviewErrorMessage(attachErr));
+      } finally {
+        setAttachBusy(false);
+      }
+    };
+    reader.onerror = () => {
+      setAttachError("文件读取失败");
+      setAttachBusy(false);
+    };
+    reader.readAsDataURL(file);
+  };
+  const downloadAttached = async () => {
+    if (!attachedId) return;
+    try {
+      const file = await api.downloadExport(review.id, attachedId);
+      downloadBase64File(file.fileName, EXPORT_MIME.docx, file.data);
+    } catch (downloadError) {
+      notify(reviewErrorMessage(downloadError));
+    }
+  };
+  const run = async () => {
+    if (busy || formats.size === 0) return;
+    setBusy(true);
+    setError("");
+    setResults([]);
+    try {
+      const outcome = await api.exportProposal(review.id, { proposalId: proposal?.id, formats: [...formats] });
+      const rows = outcome.exports ?? [];
+      setResults(rows);
+      for (const row of rows) {
+        if (row.status !== "succeeded") continue;
+        try {
+          const file = await api.downloadExport(review.id, row.exportId);
+          downloadBase64File(file.fileName, EXPORT_MIME[row.format], file.data);
+        } catch (downloadError) {
+          notify(reviewErrorMessage(downloadError));
+        }
+      }
+      if ((outcome.failed ?? []).length) notify(`部分格式导出失败：${outcome.failed.join("、")}（可重试，仅重导出）`);
+      else notify("申请书导出完成，文件已开始下载");
+    } catch (exportError) {
+      setError(reviewErrorMessage(exportError));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(
+    "div",
+    { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "导出申请书", onClick: (event) => {
+      if (event.target === event.currentTarget) onClose();
+    } },
+    h(
+      "div",
+      { className: "ib-rw-dialog" },
+      h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "导出综述申请书"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, "×")),
+      h("p", { className: "ib-rw-hint" }, "导出当前申请书（九段式表单：选题论证、详细大纲、统一编号参考文献；书目=章节引用并集，延伸阅读为显式列表）。有版式模板时按契约渲染并随导出落 proposal-contract.json。重试只重新导出，不重新检索。"),
+      h("div", { className: "ib-rw-format-grid" }, EXPORT_FORMATS.map((format) => h(
+        "label",
+        { key: format, className: "ib-rw-check", "data-on": formats.has(format) ? "true" : void 0 },
+        h("input", { type: "checkbox", checked: formats.has(format), onChange: () => toggle(format) }),
+        h("span", null, EXPORT_FORMAT_LABELS[format] ?? format)
+      ))),
+      review.stage === "proposal" && h(
+        "div",
+        { className: "ib-rp-attach" },
+        h("span", { className: "ib-rp-field-label" }, "自定义版式 DOCX"),
+        h("p", { className: "ib-rw-hint" }, "按你自己的模板改好申请书后上传挂载（≤20MB，仅记录为导出产物，不改动申请书内容）。"),
+        h(
+          "div",
+          { className: "ib-rw-dialog-actions" },
+          h(
+            "label",
+            { className: "ib-rw-btn", "data-disabled": attachBusy ? "true" : void 0 },
+            attachBusy ? "挂载中…" : "选择 DOCX 上传",
+            h("input", { type: "file", accept: ".docx", style: { display: "none" }, disabled: attachBusy, onChange: (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              attachDocx(file);
+            } })
+          ),
+          attachedId ? h("button", { type: "button", className: "ib-rw-btn", onClick: () => void downloadAttached() }, "下载已挂载 DOCX") : null
+        ),
+        attachError ? h("div", { className: "ib-rw-error", role: "alert" }, attachError) : null
+      ),
+      error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
+      results.length ? h("div", { className: "ib-rw-export-results" }, results.map((row) => h(
+        "div",
+        { key: row.exportId, className: "ib-rw-export-row", "data-status": row.status },
+        h("span", null, EXPORT_FORMAT_LABELS[row.format] ?? row.format),
+        h("span", { className: "ib-rw-chip", "data-tone": row.status === "succeeded" ? "ok" : "danger" }, row.status === "succeeded" ? "已下载" : "失败")
+      ))) : null,
+      h(
+        "div",
+        { className: "ib-rw-dialog-actions" },
+        h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "关闭"),
+        h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy || formats.size === 0, onClick: () => void run() }, busy ? "正在导出…" : "导出并下载")
+      )
+    )
+  );
+}
+
+// client/src/review/review-node-actions.js
+var impact = {
+  requirements: "更新需求并舍弃原大纲、检索结果、申请书和全文",
+  outline: "替换原大纲并舍弃检索结果、申请书和全文",
+  reviseOutline: "保留大纲供返修，舍弃检索结果、申请书和全文",
+  research: "按现有大纲重新检索全部方向，舍弃原检索结果、申请书和全文",
+  proposal: "保留调研报告和文献，替换申请书并舍弃全文",
+  materials: "保留申请书和文献，舍弃已撰写的全文",
+  writing: "保留申请书和文献，舍弃原章节与统稿并重新撰写"
+};
+function useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId }) {
+  const { review, outline, proposalData } = snapshot;
+  const proposal = proposalData?.proposal;
+  const [dialogState, setDialogState] = (0, import_react18.useState)(null);
+  const modal = dialogState?.name;
+  const open = (name) => setDialogState(name ? { name, revision: review.revision } : null);
+  const [busy, setBusy] = (0, import_react18.useState)(false);
+  const close = () => open(null);
+  const fulltext = review.stage === "fulltext";
+  const button = (label, onClick, primary = false) => h("button", {
+    className: "ib-rw-btn",
+    type: "button",
+    disabled: busy,
+    "data-primary": primary || void 0,
+    onClick
+  }, label);
+  async function execute(fn) {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      await fn();
+      close();
+      return true;
+    } catch (e) {
+      notify(reviewErrorMessage(e));
+      return false;
+    } finally {
+      await onRefresh();
+      setBusy(false);
+    }
+  }
+  async function restart(node, options, prompt) {
+    if (!window.confirm("确定" + impact[node] + "？\n此操作无法撤销。已上传的原始文件和精读库会保留。")) return false;
+    return execute(async () => {
+      const { revision } = await api.restart(review.id, node, dialogState?.revision ?? review.revision, options);
+      if (prompt) await send(prompt);
+      else if (node === "requirements" || node === "outline") {
+        await send(planningPrompt(review.id));
+        notify("大纲生成请求已发送，保存后将自动显示。");
+      } else if (node === "research") await api.start(review.id, crypto.randomUUID(), revision);
+      else if (node === "proposal") await api.synthesizeProposal(review.id);
+      else if (node === "writing") {
+        const result = await api.startFulltext(review.id, review.fulltextConfig ?? {}, revision);
+        if (result.scheduleError) notify(result.scheduleError);
+      }
+    });
+  }
+  const annotate = (prompt) => {
+    if (view === "outline" && step !== "outline") return restart("reviseOutline", {}, prompt);
+    if (view === "proposal" && fulltext) return restart("materials", {}, prompt);
+    return send(prompt);
+  };
+  function download2(kind) {
+    try {
+      const form = kind === "requirements" && formId && document.getElementById(formId);
+      const req = form ? formRequirements(new FormData(form)) : review.requirements;
+      const svg = kind === "map";
+      const name = (req?.topic || review.title).replace(/[\\/:*?"<>|]/g, "_").slice(0, 70);
+      const suffix = { map: "思维导图.svg", requirements: "需求文档.md", outline: "大纲.md" }[kind];
+      downloadBlob2(name + "-" + suffix, new Blob(
+        [reviewDocument(kind, review.title, req, outline.sections)],
+        { type: svg ? "image/svg+xml" : "text/markdown;charset=utf-8" }
+      ));
+    } catch (error) {
+      notify(reviewErrorMessage(error));
+    }
+  }
+  let actions;
+  const group = (...children) => h("div", { className: "ib-flow-group" }, ...children);
+  switch (view) {
+    case "requirements":
+      actions = group(
+        button("导出需求文档", () => download2(view)),
+        step !== view && button("修改需求", () => open(view))
+      );
+      break;
+    case "outline":
+      actions = group(
+        button("导出大纲文档", () => download2(view)),
+        button("导出为思维导图", () => download2("map")),
+        button("查看大纲模板", () => open(view))
+      );
+      break;
+    case "research":
+      actions = button("重新检索", () => open(view));
+      break;
+    case "proposal":
+      if (proposal) actions = group(button("导出申请书", () => open("export"), true), button("查看申请书模板", () => open(view)));
+      break;
+    case "materials":
+      if (fulltext && proposal) actions = button("重新补齐文献", () => restart("materials"));
+      break;
+    case "writing":
+      if (fulltext && proposal) actions = button("重新撰写全文", () => restart("writing"));
+      if (fulltext && ["paused", "waiting_material"].includes(review.runStatus))
+        actions = group(button("继续撰写", () => execute(() => api.resume(review.id)), true), actions);
+      break;
+    case "preview":
+      actions = button("重新统稿", () => execute(() => api.integrate(review.id, review.revision)));
+      break;
+  }
+  const dialog = modal === "export" ? h(ProposalExportDialog, { review, proposal, api, notify, onClose: close }) : modal && h(RestartDialog, { node: modal, review, proposal, api, send, onRefresh, restart, close, busy });
+  return { actions, dialog, annotate };
+}
+function templateDetails(contract) {
+  return [
+    ["标题编号", contract?.headingScheme ? "十进制 · 最多 " + contract.headingScheme.maxLevel + " 级" : "默认层级"],
+    ["每节字数", contract?.perSection?.wordBudget?.join(" – ") || "不限"],
+    ["必备内容", contract?.perSection?.requiredElements?.join("、") || "无额外要求"],
+    ["文内引用", contract?.citation?.style === "superscript" ? "上标" : "行内"],
+    ["参考文献", contract?.referenceStyle || "默认格式"],
+    ["禁用表述", contract?.forbiddenLabels?.join("、") || "默认规则"]
+  ];
+}
+function RestartDialog({ node, review, proposal, api, send, onRefresh, restart, close, busy }) {
+  const formId = (0, import_react18.useId)();
+  const [phase, setPhase] = (0, import_react18.useState)("editing");
+  const [note, setNote] = (0, import_react18.useState)("");
+  const [templates, setTemplates] = (0, import_react18.useState)([]);
+  const [choice, setChoice] = (0, import_react18.useState)("current");
+  const [selected, select] = (0, import_react18.useState)(null);
+  const [error, setError] = (0, import_react18.useState)("");
+  const outline = node === "outline";
+  const template = outline || node === "proposal";
+  const title = { requirements: "修改需求", outline: "大纲参考模板", proposal: "申请书模板", research: "重新检索" }[node];
+  const action = { requirements: "保存并生成大纲", outline: "重新生成大纲", proposal: "重新生成申请书", research: "重新检索" }[node];
+  (0, import_react18.useEffect)(() => {
+    if (!template) return;
+    let alive = true;
+    (outline ? api.listSkeletons() : api.listProposalTemplates()).then((result) => {
+      if (alive) setTemplates(outline ? result.skeletons : result.templates);
+    }).catch((e) => {
+      if (alive) setError(reviewErrorMessage(e));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [api, outline, template]);
+  const row = templates[Number(choice)];
+  (0, import_react18.useEffect)(() => {
+    if (!row) return;
+    let alive = true;
+    (outline ? api.getSkeleton(review.id, row).then((result) => result.skeleton) : api.resolveNoteTemplate(row.id, row.version)).then((value) => {
+      if (!alive) return;
+      if (!value || !outline && !value.layoutContract) throw new Error("模板不可用，请重新选择");
+      select(value);
+    }).catch((e) => {
+      if (alive) setError(reviewErrorMessage(e));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [row, api, outline, review.id]);
+  const current = outline ? review.skeletonSnapshot : proposal?.proposalTemplate;
+  const source = choice === "current" ? current : outline ? selected : selected?.layoutContract;
+  const ref = outline ? review.skeletonRef : proposal?.proposalTemplateRef;
+  const details = outline ? (source?.nodes ?? []).map((n, i) => [n.title || "章节 " + (i + 1), n.organizationNote || "—"]) : templateDetails(source);
+  const submit = () => {
+    if (!template) return restart(node, { note: note.trim() });
+    const reference = selected && { id: selected.id, version: String(selected.version) };
+    if (outline) return restart(node, choice === "current" ? {} : { skeleton: reference });
+    return restart(node, { patch: { proposalTemplate: source ?? null, proposalTemplateRef: choice === "current" ? ref ?? null : reference } });
+  };
+  return h(
+    "div",
+    { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": title },
+    h(
+      "div",
+      { className: "ib-rw-dialog ib-flow-restart" },
+      h(
+        "div",
+        { className: "ib-rw-dialog-head" },
+        h("h3", null, title),
+        h("button", { type: "button", className: "ib-rw-btn", disabled: busy, onClick: close }, "关闭")
+      ),
+      node === "requirements" && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase, restart }),
+      node === "research" && h("textarea", {
+        className: "ib-rp-textarea",
+        autoFocus: true,
+        value: note,
+        "aria-label": "检索说明",
+        placeholder: "补充所有方向的检索要求，例如关键词、数据库、年份或排除条件",
+        onChange: (e) => setNote(e.target.value)
+      }),
+      template && h(
+        "select",
+        { className: "ib-rp-select", value: choice, "aria-label": "参考模板", onChange: (e) => {
+          select(null);
+          setError("");
+          setChoice(e.target.value);
+        } },
+        h("option", { value: "current" }, "当前 · " + (ref ? (ref.name || templates.find((t) => t.id === ref.id)?.name || ref.id) + " v" + ref.version : current ? "自定义" : "默认模板")),
+        h("option", { value: "default" }, outline ? "按需求自动规划" : "使用默认模板"),
+        templates.map((t, i) => h("option", { key: i, value: i }, t.name + " · v" + t.version))
+      ),
+      template && (!row || selected) && (details.length ? h("dl", { className: "ib-flow-requirements" }, details.map(([k, v], i) => h("div", { key: i }, h("dt", null, k), h("dd", null, v)))) : h("p", { className: "ib-rw-hint" }, "将根据需求自动规划章节层级。")),
+      error && h("div", { role: "alert", className: "ib-rw-error" }, error),
+      h(
+        "div",
+        { className: "ib-rw-dialog-actions" },
+        h("button", {
+          className: "ib-rw-btn",
+          "data-primary": true,
+          disabled: busy || !!row && !selected,
+          ...node === "requirements" ? { type: "submit", form: formId } : { type: "button", onClick: submit }
+        }, busy ? "提交中…" : action)
+      )
+    )
+  );
+}
+
 // client/src/review/review-paper-stage.js
-var import_react17 = __toESM(require("react"), 1);
+var import_react19 = __toESM(require("react"), 1);
 
 // client/src/review/review-paper-groups.js
 function researchDirections(snapshot, tasks, taskIds) {
@@ -47813,16 +48226,16 @@ function searchHistory(task) {
 function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
   const research = view === "research";
   const { review } = snapshot;
-  const [data, setData] = (0, import_react17.useState)(null);
-  const [error, setError] = (0, import_react17.useState)("");
-  const [choice, setChoice] = (0, import_react17.useState)("");
-  const [version3, reload] = (0, import_react17.useState)(0);
+  const [data, setData] = (0, import_react19.useState)(null);
+  const [error, setError] = (0, import_react19.useState)("");
+  const [choice, setChoice] = (0, import_react19.useState)("");
+  const [version3, reload] = (0, import_react19.useState)(0);
   const refresh = () => {
     reload((n) => n + 1);
     void onRefresh();
   };
   const live = review.stage === "proposal" && (snapshot.proposalData?.proposalState ?? review.proposalState) !== "completed";
-  (0, import_react17.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     if (!research) return;
     let disposed = false, timer;
     async function load2() {
@@ -47887,8 +48300,8 @@ function PaperStage({ view, snapshot, api, notify, onRefresh, actions }) {
   });
 }
 function DirectionHistory({ task, title, close }) {
-  const dialog = (0, import_react17.useRef)(null);
-  (0, import_react17.useEffect)(() => {
+  const dialog = (0, import_react19.useRef)(null);
+  (0, import_react19.useEffect)(() => {
     const node = dialog.current;
     node.showModal();
     return () => node.close();
@@ -47935,17 +48348,17 @@ function DirectionHistory({ task, title, close }) {
   );
 }
 function PaperList({ active, directions, research, actions, api, notify, refresh, review, error, loading: loading2 }) {
-  const [picked, select] = (0, import_react17.useState)([]);
-  const [original, showOriginal] = (0, import_react17.useState)(false);
-  const [history, showHistory] = (0, import_react17.useState)(false);
-  const [busy, setBusy] = (0, import_react17.useState)(false);
+  const [picked, select] = (0, import_react19.useState)([]);
+  const [original, showOriginal] = (0, import_react19.useState)(false);
+  const [history, showHistory] = (0, import_react19.useState)(false);
+  const [busy, setBusy] = (0, import_react19.useState)(false);
   const task = active?.task;
   const rows = active?.rows ?? [];
   const keyOf = (paper) => task ? paper.id : paper.paperId;
   const ids = rows.map(keyOf);
   const visible = new Set(ids);
   const selected = new Set(picked.filter((id) => visible.has(id)));
-  const anchor = (0, import_react17.useRef)(null);
+  const anchor = (0, import_react19.useRef)(null);
   const toggle = (id, shift) => {
     const start = ids.indexOf(anchor.current), end = ids.indexOf(id);
     if (shift && start >= 0) {
@@ -47978,7 +48391,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
   }
   const title = active?.title ?? (research ? "文献检索" : "补齐文献");
   return h(
-    import_react17.default.Fragment,
+    import_react19.default.Fragment,
     null,
     h(
       "main",
@@ -48065,6 +48478,8 @@ function ReviewLayout({
   onBack,
   children,
   editing = false,
+  send,
+  formId,
   api,
   notify,
   onRefresh,
@@ -48073,16 +48488,18 @@ function ReviewLayout({
   defaultView = step,
   writingProgress
 }) {
-  const page = (0, import_react18.useRef)(null);
-  const [selection, choose] = (0, import_react18.useState)(null);
+  const page = (0, import_react20.useRef)(null);
+  const [selection, choose] = (0, import_react20.useState)(null);
   const stages = stageNavigation(step, snapshot);
-  const selected = selection?.step === step && stages.find((row) => row.id === selection.id && row.enabled);
+  const selected = (selection?.step === step || selection?.id === "materials" && step === "writing") && stages.find((row) => row.id === selection.id && row.enabled);
   const view = selected ? selected.id : defaultView;
   const preview = view !== defaultView;
   const pageTitle = preview ? selected.label : documentKey;
   const go = (id) => choose({ step, id });
   const list = view === "research" || view === "materials";
-  const tools = actions(view, go);
+  const node = useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId });
+  const tools = h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
+  const showDocument = view === "outline" || view === "proposal" && snapshot.proposalData?.proposal;
   return h(
     "div",
     { className: "ib-flow-layout", "data-list": list || void 0, "aria-label": title },
@@ -48115,19 +48532,20 @@ function ReviewLayout({
       h(
         "main",
         { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || void 0 },
-        h("div", { className: "ib-flow-sheet" }, preview ? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)
+        h("div", { className: "ib-flow-sheet" }, preview || showDocument ? h(StagePreview, { view, snapshot, sections, writingProgress, notify, send: node.annotate }) : children)
       ),
       h(HeadingRail, { page })
     ),
-    !list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools)
+    !list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools),
+    node.dialog
   );
 }
 function HeadingRail({ page }) {
-  const [entries, setEntries] = (0, import_react18.useState)([]);
-  const [current, setCurrent] = (0, import_react18.useState)(0);
-  const [tip, setTip] = (0, import_react18.useState)(null);
-  const list = (0, import_react18.useRef)(null);
-  (0, import_react18.useLayoutEffect)(() => {
+  const [entries, setEntries] = (0, import_react20.useState)([]);
+  const [current, setCurrent] = (0, import_react20.useState)(0);
+  const [tip, setTip] = (0, import_react20.useState)(null);
+  const list = (0, import_react20.useRef)(null);
+  (0, import_react20.useLayoutEffect)(() => {
     const reader = page.current;
     const sheet = reader.firstElementChild;
     const read = () => {
@@ -48139,7 +48557,7 @@ function HeadingRail({ page }) {
     observer.observe(sheet, { subtree: true, childList: true, characterData: true });
     return () => observer.disconnect();
   }, [page]);
-  (0, import_react18.useLayoutEffect)(() => {
+  (0, import_react20.useLayoutEffect)(() => {
     if (!entries.length) return;
     const reader = page.current;
     let offsets;
@@ -48162,7 +48580,7 @@ function HeadingRail({ page }) {
       reader.removeEventListener("scroll", track);
     };
   }, [entries, page]);
-  (0, import_react18.useLayoutEffect)(() => {
+  (0, import_react20.useLayoutEffect)(() => {
     const rail = list.current;
     const tick = rail?.children[current];
     if (!tick || rail.matches(":hover, :focus-within")) return;
@@ -48223,7 +48641,7 @@ function ReviewDialog({ title, close, children }) {
 }
 
 // client/src/review/material-backlog.js
-var import_react19 = require("react");
+var import_react21 = require("react");
 var STATUS_LABELS = Object.freeze({
   missing: "缺正文",
   matching: "待确认归属",
@@ -48246,14 +48664,14 @@ function StatusChip({ status }) {
   return h("span", { className: "ib-rw-chip", "data-tone": tone }, STATUS_LABELS[status] ?? status);
 }
 function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
-  const [backlog, setBacklog] = (0, import_react19.useState)(null);
-  const [selected, setSelected] = (0, import_react19.useState)(() => /* @__PURE__ */ new Set());
-  const [busy, setBusy] = (0, import_react19.useState)("");
-  const [error, setError] = (0, import_react19.useState)("");
-  const [dropActive, setDropActive] = (0, import_react19.useState)(false);
-  const [uploadTarget, setUploadTarget] = (0, import_react19.useState)(null);
-  const fileInput = (0, import_react19.useRef)(null);
-  const load2 = (0, import_react19.useCallback)(async () => {
+  const [backlog, setBacklog] = (0, import_react21.useState)(null);
+  const [selected, setSelected] = (0, import_react21.useState)(() => /* @__PURE__ */ new Set());
+  const [busy, setBusy] = (0, import_react21.useState)("");
+  const [error, setError] = (0, import_react21.useState)("");
+  const [dropActive, setDropActive] = (0, import_react21.useState)(false);
+  const [uploadTarget, setUploadTarget] = (0, import_react21.useState)(null);
+  const fileInput = (0, import_react21.useRef)(null);
+  const load2 = (0, import_react21.useCallback)(async () => {
     try {
       const result = await api.materialBacklog(review.stage === "proposal" ? review.id : void 0);
       setBacklog(result);
@@ -48264,13 +48682,13 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       return null;
     }
   }, [api, review.id, review.stage]);
-  (0, import_react19.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     void load2();
   }, [load2]);
   const items = backlog?.items ?? [];
-  const selectedRows = (0, import_react19.useMemo)(() => items.filter((item) => selected.has(item.key)), [items, selected]);
+  const selectedRows = (0, import_react21.useMemo)(() => items.filter((item) => selected.has(item.key)), [items, selected]);
   const groups = backlog?.reviews ?? [];
-  const toggle = (0, import_react19.useCallback)((key2) => {
+  const toggle = (0, import_react21.useCallback)((key2) => {
     setSelected((old) => {
       const next = new Set(old);
       if (next.has(key2)) next.delete(key2);
@@ -48278,10 +48696,10 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       return next;
     });
   }, []);
-  const toggleAll = (0, import_react19.useCallback)(() => {
+  const toggleAll = (0, import_react21.useCallback)(() => {
     setSelected((old) => old.size === items.length ? /* @__PURE__ */ new Set() : new Set(items.map((item) => item.key)));
   }, [items]);
-  const capture = (0, import_react19.useCallback)(async () => {
+  const capture = (0, import_react21.useCallback)(async () => {
     if (busy) return;
     const bundleIds = [...new Set(selectedRows.map((row) => row.bundleId).filter(Boolean))];
     if (bundleIds.length === 0) {
@@ -48311,7 +48729,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setBusy("");
     }
   }, [api, busy, load2, notify, selectedRows]);
-  const uploadFiles = (0, import_react19.useCallback)(async (files, target = null) => {
+  const uploadFiles = (0, import_react21.useCallback)(async (files, target = null) => {
     const list = [...files ?? []].filter((file) => /\.pdf$/i.test(file.name));
     if (busy) return;
     if (list.length === 0) {
@@ -48348,7 +48766,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setBusy("");
     }
   }, [api, busy, load2, notify, onRefresh, review.id]);
-  const skipSelected = (0, import_react19.useCallback)(async () => {
+  const skipSelected = (0, import_react21.useCallback)(async () => {
     if (busy || selectedRows.length === 0) return;
     setBusy("skip");
     setError("");
@@ -48375,7 +48793,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setBusy("");
     }
   }, [api, busy, load2, notify, onRefresh, selectedRows]);
-  const onDrop = (0, import_react19.useCallback)((event) => {
+  const onDrop = (0, import_react21.useCallback)((event) => {
     event.preventDefault();
     setDropActive(false);
     void uploadFiles(event.dataTransfer?.files);
@@ -48597,7 +49015,7 @@ function buildChapterProgress({ chapters = [], workPackages = [], revisions = /*
 }
 
 // client/src/review/fulltext-integrate.js
-var import_react20 = require("react");
+var import_react22 = require("react");
 var SUGGESTION_SECTIONS = Object.freeze([
   { key: "citation", label: "引用与证据校验", tone: "danger" },
   { key: "bibliography", label: "书目信息缺失", tone: "warn" },
@@ -48605,16 +49023,16 @@ var SUGGESTION_SECTIONS = Object.freeze([
   { key: "unwritten", label: "待写作章节", tone: "muted" }
 ]);
 function SectionReviewCard({ review, chapter, revisions, workPackage, api, notify, onRefresh }) {
-  const [rejectOpen, setRejectOpen] = (0, import_react20.useState)(false);
-  const [feedback, setFeedback] = (0, import_react20.useState)("");
-  const [busy, setBusy] = (0, import_react20.useState)(false);
-  const [showAll, setShowAll] = (0, import_react20.useState)(false);
-  const history = (0, import_react20.useMemo)(() => sectionRevisionsFor(revisions, chapter?.id), [revisions, chapter?.id]);
+  const [rejectOpen, setRejectOpen] = (0, import_react22.useState)(false);
+  const [feedback, setFeedback] = (0, import_react22.useState)("");
+  const [busy, setBusy] = (0, import_react22.useState)(false);
+  const [showAll, setShowAll] = (0, import_react22.useState)(false);
+  const history = (0, import_react22.useMemo)(() => sectionRevisionsFor(revisions, chapter?.id), [revisions, chapter?.id]);
   const rejections = Array.isArray(chapter?.rejectionHistory) ? [...chapter.rejectionHistory].reverse() : [];
   const visibleHistory = showAll ? history : history.slice(0, 3);
   const isRunning = workPackage?.status === "running";
   const canReject = Boolean(review && chapter && workPackage && !isRunning);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     setRejectOpen(false);
     setFeedback("");
     setShowAll(false);
@@ -48708,16 +49126,16 @@ function SectionReviewCard({ review, chapter, revisions, workPackage, api, notif
   );
 }
 function IntegrationExportDialog({ review, revisions, chapters, submitted, outlineVersion, api, notify, onRefresh, onClose }) {
-  const [formats, setFormats] = (0, import_react20.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
-  const [integrating, setIntegrating] = (0, import_react20.useState)(false);
-  const [exporting, setExporting] = (0, import_react20.useState)(false);
-  const [retryingFormat, setRetryingFormat] = (0, import_react20.useState)("");
-  const [error, setError] = (0, import_react20.useState)("");
-  const [latestOutcome, setLatestOutcome] = (0, import_react20.useState)(null);
-  const [exportRows, setExportRows] = (0, import_react20.useState)([]);
-  const [historyExports, setHistoryExports] = (0, import_react20.useState)([]);
-  const [downloadingId, setDownloadingId] = (0, import_react20.useState)("");
-  const summary = (0, import_react20.useMemo)(() => {
+  const [formats, setFormats] = (0, import_react22.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
+  const [integrating, setIntegrating] = (0, import_react22.useState)(false);
+  const [exporting, setExporting] = (0, import_react22.useState)(false);
+  const [retryingFormat, setRetryingFormat] = (0, import_react22.useState)("");
+  const [error, setError] = (0, import_react22.useState)("");
+  const [latestOutcome, setLatestOutcome] = (0, import_react22.useState)(null);
+  const [exportRows, setExportRows] = (0, import_react22.useState)([]);
+  const [historyExports, setHistoryExports] = (0, import_react22.useState)([]);
+  const [downloadingId, setDownloadingId] = (0, import_react22.useState)("");
+  const summary = (0, import_react22.useMemo)(() => {
     const mergedRevisions = latestOutcome?.revisionRow ? [latestOutcome.revisionRow, ...Array.isArray(revisions) ? revisions.filter((row) => row.id !== latestOutcome.revisionRow.id) : []] : revisions;
     const effectiveReviewRevision = Number.isFinite(review?.revision) && Number.isFinite(latestOutcome?.revision) ? Math.max(review.revision, latestOutcome.revision) : review?.revision ?? latestOutcome?.revision ?? null;
     return summarizeFulltextIntegration({
@@ -48728,14 +49146,14 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
       reviewRevision: effectiveReviewRevision
     });
   }, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion, review?.revision]);
-  const loadHistory = (0, import_react20.useCallback)(async () => {
+  const loadHistory = (0, import_react22.useCallback)(async () => {
     try {
       const res = await api.listExports(review.id);
       setHistoryExports((res.exports ?? []).slice(0, 8));
     } catch {
     }
   }, [api, review.id]);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     void loadHistory();
   }, [loadHistory]);
   const toggleFormat = (format) => setFormats((old) => {
@@ -49085,10 +49503,10 @@ function ReviewWorkbench({
   onRefresh,
   taskError
 }) {
-  const [modal, setModal] = (0, import_react21.useState)(null);
-  const [busyPaper, setBusyPaper] = (0, import_react21.useState)("");
-  const [retryBusy, setRetryBusy] = (0, import_react21.useState)("");
-  const [showChapters, setShowChapters] = (0, import_react21.useState)(false);
+  const [modal, setModal] = (0, import_react23.useState)(null);
+  const [busyPaper, setBusyPaper] = (0, import_react23.useState)("");
+  const [retryBusy, setRetryBusy] = (0, import_react23.useState)("");
+  const [showChapters, setShowChapters] = (0, import_react23.useState)(false);
   const chapters = snapshot.outline.sections;
   const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
   const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
@@ -49107,7 +49525,7 @@ function ReviewWorkbench({
   const useIntegrated = !!integrated && !showChapters;
   const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
   const close = () => setModal(null);
-  const openOriginal = (0, import_react21.useCallback)(async (paper) => {
+  const openOriginal = (0, import_react23.useCallback)(async (paper) => {
     const bundleId = paper.bundleId ?? paper.material?.bundleId;
     setBusyPaper(paper.paperId);
     try {
@@ -49128,7 +49546,7 @@ function ReviewWorkbench({
       setBusyPaper("");
     }
   }, [projectId, notify]);
-  const retryChapter = (0, import_react21.useCallback)(async (row) => {
+  const retryChapter = (0, import_react23.useCallback)(async (row) => {
     const workPackageId = row?.workPackage?.id;
     if (!review || !workPackageId || retryBusy) return;
     setRetryBusy(row.id);
@@ -49164,6 +49582,7 @@ function ReviewWorkbench({
     h(
       ReviewLayout,
       {
+        send,
         step,
         status,
         title: review.title,
@@ -49250,7 +49669,7 @@ function ReviewWorkbench({
 }
 
 // client/src/review/review-proposal-workbench.js
-var import_react22 = require("react");
+var import_react24 = require("react");
 var BUSY_STATES = /* @__PURE__ */ new Set(["synthesizing", "supplementing", "generating", "exporting"]);
 var ICON_PATHS2 = {
   back: ["M19 12H5", "M12 19l-7-7 7-7"],
@@ -49283,10 +49702,10 @@ function Chip({ tone, children }) {
   return h("span", { className: "ib-rw-chip", "data-tone": tone }, children);
 }
 function SupplementApprovalBanner({ review, proposal, api, notify, onRefresh }) {
-  const [budget, setBudget] = (0, import_react22.useState)(null);
-  const [busy, setBusy] = (0, import_react22.useState)("");
+  const [budget, setBudget] = (0, import_react24.useState)(null);
+  const [busy, setBusy] = (0, import_react24.useState)("");
   const requests = proposal?.supplementRequests ?? [];
-  (0, import_react22.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     let cancelled = false;
     api.overview(review.id).then((result) => {
       if (!cancelled) setBudget(result?.supplementBudget ?? null);
@@ -49330,387 +49749,10 @@ function SupplementApprovalBanner({ review, proposal, api, notify, onRefresh }) 
     )
   );
 }
-function ProposalValidateDialog({ review, proposal, api, onClose }) {
-  const [result, setResult] = (0, import_react22.useState)(null);
-  const [error, setError] = (0, import_react22.useState)("");
-  (0, import_react22.useEffect)(() => {
-    let cancelled = false;
-    api.validateProposal(review.id, proposal?.id).then((value) => {
-      if (!cancelled) setResult(value);
-    }).catch((validateError) => {
-      if (!cancelled) setError(reviewErrorMessage(validateError));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, review.id, proposal?.id]);
-  const violations = result?.violations ?? [];
-  const stats = result?.stats ?? null;
-  return h(
-    "div",
-    { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "校验申请书", onClick: (event) => {
-      if (event.target === event.currentTarget) onClose();
-    } },
-    h(
-      "div",
-      { className: "ib-rw-dialog ib-rw-dialog-wide" },
-      h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "校验申请书"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon2, { name: "close" }))),
-      h("p", { className: "ib-rw-hint" }, "只读校验：书目≡章节关键文献并集（I1）、引用覆盖（I2）、章节引用只认纳入/优先（I3）与版式契约（禁用语/字数窗/必备要素/占位语）。"),
-      error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-      !result && !error ? h("div", { className: "ib-rw-loading", role: "status" }, "正在校验…") : null,
-      result ? h(
-        "div",
-        { className: "ib-rp-validate" },
-        h(
-          "div",
-          { className: "ib-rp-validate-head" },
-          h("span", { className: "ib-rw-chip", "data-tone": result.ok ? "ok" : "danger" }, result.ok ? "校验通过" : `${violations.length} 项违例`),
-          stats ? h("span", { className: "ib-rw-pane-sub" }, `书目 ${stats.bibliographyCount ?? 0} 篇 · 章节 ${stats.sectionCount ?? 0} · 引用覆盖率 ${Math.round((stats.citationCoverage ?? 0) * 100)}% · 延伸阅读 ${stats.additionalReadingCount ?? 0} 篇`) : null
-        ),
-        violations.length ? h("ul", { className: "ib-rp-validate-list" }, violations.map((violation, index) => h(
-          "li",
-          { key: index, className: "ib-rp-validate-item" },
-          h("span", { className: "ib-rw-chip", "data-tone": "warn" }, violation.rule),
-          h("span", null, violation.message)
-        ))) : h("p", { className: "ib-rw-hint" }, "无违例，可提交或导出。")
-      ) : null,
-      h(
-        "div",
-        { className: "ib-rw-dialog-actions" },
-        h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "关闭")
-      )
-    )
-  );
-}
-function ProposalExportDialog({ review, proposal, api, notify, onClose }) {
-  const [formats, setFormats] = (0, import_react22.useState)(/* @__PURE__ */ new Set(["docx", "markdown"]));
-  const [busy, setBusy] = (0, import_react22.useState)(false);
-  const [error, setError] = (0, import_react22.useState)("");
-  const [results, setResults] = (0, import_react22.useState)([]);
-  const [attachBusy, setAttachBusy] = (0, import_react22.useState)(false);
-  const [attachError, setAttachError] = (0, import_react22.useState)("");
-  const [attachedId, setAttachedId] = (0, import_react22.useState)(proposal?.attachedDocxExportId ?? null);
-  const toggle = (format) => setFormats((old) => {
-    const next = new Set(old);
-    if (next.has(format)) next.delete(format);
-    else next.add(format);
-    return next;
-  });
-  const attachDocx = (file) => {
-    if (!file || attachBusy) return;
-    if (file.size > 20 * 1024 * 1024) {
-      setAttachError("DOCX 文件超过 20MB 上限");
-      return;
-    }
-    setAttachBusy(true);
-    setAttachError("");
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const dataBase64 = String(reader.result ?? "").split(",")[1] ?? "";
-        const outcome = await api.attachProposalDocx(review.id, { proposalId: proposal?.id, fileName: file.name, dataBase64 });
-        setAttachedId(outcome?.exportId ?? null);
-        notify("自定义版式 DOCX 已挂载到申请书（不改动申请书内容）");
-      } catch (attachErr) {
-        setAttachError(reviewErrorMessage(attachErr));
-      } finally {
-        setAttachBusy(false);
-      }
-    };
-    reader.onerror = () => {
-      setAttachError("文件读取失败");
-      setAttachBusy(false);
-    };
-    reader.readAsDataURL(file);
-  };
-  const downloadAttached = async () => {
-    if (!attachedId) return;
-    try {
-      const file = await api.downloadExport(review.id, attachedId);
-      downloadBase64File(file.fileName, EXPORT_MIME.docx, file.data);
-    } catch (downloadError) {
-      notify(reviewErrorMessage(downloadError));
-    }
-  };
-  const run = async () => {
-    if (busy || formats.size === 0) return;
-    setBusy(true);
-    setError("");
-    setResults([]);
-    try {
-      const outcome = await api.exportProposal(review.id, { proposalId: proposal?.id, formats: [...formats] });
-      const rows = outcome.exports ?? [];
-      setResults(rows);
-      for (const row of rows) {
-        if (row.status !== "succeeded") continue;
-        try {
-          const file = await api.downloadExport(review.id, row.exportId);
-          downloadBase64File(file.fileName, EXPORT_MIME[row.format], file.data);
-        } catch (downloadError) {
-          notify(reviewErrorMessage(downloadError));
-        }
-      }
-      if ((outcome.failed ?? []).length) notify(`部分格式导出失败：${outcome.failed.join("、")}（可重试，仅重导出）`);
-      else notify("申请书导出完成，文件已开始下载");
-    } catch (exportError) {
-      setError(reviewErrorMessage(exportError));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return h(
-    "div",
-    { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "导出申请书", onClick: (event) => {
-      if (event.target === event.currentTarget) onClose();
-    } },
-    h(
-      "div",
-      { className: "ib-rw-dialog" },
-      h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "导出综述申请书"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon2, { name: "close" }))),
-      h("p", { className: "ib-rw-hint" }, "导出当前申请书（九段式表单：选题论证、详细大纲、统一编号参考文献；书目=章节引用并集，延伸阅读为显式列表）。有版式模板时按契约渲染并随导出落 proposal-contract.json。重试只重新导出，不重新检索。"),
-      h("div", { className: "ib-rw-format-grid" }, EXPORT_FORMATS.map((format) => h(
-        "label",
-        { key: format, className: "ib-rw-check", "data-on": formats.has(format) ? "true" : void 0 },
-        h("input", { type: "checkbox", checked: formats.has(format), onChange: () => toggle(format) }),
-        h("span", null, EXPORT_FORMAT_LABELS[format] ?? format)
-      ))),
-      h(
-        "div",
-        { className: "ib-rp-attach" },
-        h("span", { className: "ib-rp-field-label" }, "自定义版式 DOCX"),
-        h("p", { className: "ib-rw-hint" }, "按你自己的模板改好申请书后上传挂载（≤20MB，仅记录为导出产物，不改动申请书内容）。"),
-        h(
-          "div",
-          { className: "ib-rw-dialog-actions" },
-          h(
-            "label",
-            { className: "ib-rw-btn", "data-disabled": attachBusy ? "true" : void 0 },
-            attachBusy ? "挂载中…" : "选择 DOCX 上传",
-            h("input", { type: "file", accept: ".docx", style: { display: "none" }, disabled: attachBusy, onChange: (event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              attachDocx(file);
-            } })
-          ),
-          attachedId ? h("button", { type: "button", className: "ib-rw-btn", onClick: () => void downloadAttached() }, "下载已挂载 DOCX") : null
-        ),
-        attachError ? h("div", { className: "ib-rw-error", role: "alert" }, attachError) : null
-      ),
-      error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-      results.length ? h("div", { className: "ib-rw-export-results" }, results.map((row) => h(
-        "div",
-        { key: row.exportId, className: "ib-rw-export-row", "data-status": row.status },
-        h("span", null, EXPORT_FORMAT_LABELS[row.format] ?? row.format),
-        h("span", { className: "ib-rw-chip", "data-tone": row.status === "succeeded" ? "ok" : "danger" }, row.status === "succeeded" ? "已下载" : "失败")
-      ))) : null,
-      h(
-        "div",
-        { className: "ib-rw-dialog-actions" },
-        h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "关闭"),
-        h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy || formats.size === 0, onClick: () => void run() }, busy ? "正在导出…" : "导出并下载")
-      )
-    )
-  );
-}
-var EMPTY_AUTHOR = { name: "", affiliation: "", email: "", orcid: "", homepage: "" };
-var AUTHOR_FIELDS = [["name", "姓名"], ["affiliation", "单位"], ["email", "邮箱"], ["orcid", "ORCID"], ["homepage", "主页"]];
-function ProposalEditDialog({ review, proposal, api, notify, onClose, onSaved }) {
-  const [form, setForm] = (0, import_react22.useState)(() => ({
-    title: proposal?.title ?? review?.title ?? "",
-    language: proposal?.language === "en" ? "en" : "zh",
-    submissionDate: proposal?.submissionDate ?? "",
-    importance: proposal?.importance ?? "",
-    significance: proposal?.significance ?? "",
-    readership: proposal?.readership ?? "",
-    existingReviews: proposal?.existingReviews ?? "",
-    authors: (Array.isArray(proposal?.authors) && proposal.authors.length ? proposal.authors : [{ ...EMPTY_AUTHOR }]).map((a) => typeof a === "string" ? { ...EMPTY_AUTHOR, name: a } : { ...EMPTY_AUTHOR, ...a }),
-    template: layoutFormOf(proposal?.proposalTemplate ?? null)
-  }));
-  const [busy, setBusy] = (0, import_react22.useState)(false);
-  const [error, setError] = (0, import_react22.useState)("");
-  const [templates, setTemplates] = (0, import_react22.useState)([]);
-  const [templateRef, setTemplateRef] = (0, import_react22.useState)(() => proposal?.proposalTemplateRef ?? null);
-  const [templateChoice, setTemplateChoice] = (0, import_react22.useState)(() => proposal?.proposalTemplateRef ? `${proposal.proposalTemplateRef.id}@${proposal.proposalTemplateRef.version ?? ""}` : proposal?.proposalTemplate ? "__custom__" : "");
-  (0, import_react22.useEffect)(() => {
-    let alive = true;
-    void api.listProposalTemplates().then((result) => {
-      if (alive) setTemplates(result.templates);
-    }).catch(() => {
-    });
-    return () => {
-      alive = false;
-    };
-  }, [api]);
-  const chooseTemplate = async (value) => {
-    setTemplateChoice(value);
-    if (value === "") {
-      setTemplateRef(null);
-      setForm((old) => ({ ...old, template: layoutFormOf(null) }));
-      return;
-    }
-    if (value === "__custom__") {
-      setTemplateRef(null);
-      return;
-    }
-    const [id, version3] = value.split("@");
-    try {
-      const template = await api.resolveNoteTemplate(id, version3 || void 0);
-      if (!template) throw new Error("模板不存在或已归档");
-      setTemplateRef({ id: template.id, version: template.version });
-      setForm((old) => ({ ...old, template: layoutFormOf(template.layoutContract ?? null) }));
-      setError("");
-    } catch (reason) {
-      setError(reviewErrorMessage(reason));
-    }
-  };
-  const set = (key2, value) => setForm((old) => ({ ...old, [key2]: value }));
-  const setTemplate = (key2, value) => setForm((old) => ({ ...old, template: { ...old.template, [key2]: value } }));
-  const setAuthor = (index, key2, value) => setForm((old) => ({ ...old, authors: old.authors.map((a, i) => i === index ? { ...a, [key2]: value } : a) }));
-  const addAuthor = () => setForm((old) => ({ ...old, authors: [...old.authors, { ...EMPTY_AUTHOR }] }));
-  const removeAuthor = (index) => setForm((old) => ({ ...old, authors: old.authors.filter((_, i) => i !== index) }));
-  const save = async () => {
-    if (busy) return;
-    const template = buildLayoutContract(form.template);
-    if (form.template.enabled && !layoutWordBudgetValid(form.template)) {
-      setError("字数窗必须是正整数区间 [min,max] 且 min≤max（如 150–250），或两项都留空表示不限");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const authors = form.authors.map((a) => ({ name: a.name.trim(), affiliation: a.affiliation.trim(), email: a.email.trim(), orcid: a.orcid.trim(), homepage: a.homepage.trim() })).filter((a) => a.name || a.affiliation || a.email || a.orcid || a.homepage);
-      await api.saveProposal(review.id, {
-        title: form.title.trim(),
-        language: form.language,
-        submissionDate: form.submissionDate.trim(),
-        importance: form.importance,
-        significance: form.significance,
-        readership: form.readership,
-        existingReviews: form.existingReviews,
-        authors,
-        proposalTemplate: template,
-        proposalTemplateRef: form.template.enabled ? templateRef : null
-      }, { proposalId: proposal?.id, expectedRevision: review?.revision });
-      notify("申请书已保存（编辑不触发重检索；如已生成需重新导出）");
-      onSaved?.();
-      onClose();
-    } catch (saveError) {
-      setError(reviewErrorMessage(saveError));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const textarea = (key2, label, rows = 3) => h(
-    "label",
-    { className: "ib-rp-field" },
-    h("span", { className: "ib-rp-field-label" }, label),
-    h("textarea", { className: "ib-rp-textarea", rows, value: form[key2], onChange: (event) => set(key2, event.target.value) })
-  );
-  return h(
-    "div",
-    { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "编辑申请书", onClick: (event) => {
-      if (event.target === event.currentTarget) onClose();
-    } },
-    h(
-      "div",
-      { className: "ib-rw-dialog ib-rw-dialog-wide ib-rp-edit" },
-      h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "编辑申请书"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon2, { name: "close" }))),
-      h("p", { className: "ib-rw-hint" }, "编辑标题、语言、作者与投稿日期、选题论证、版式模板。语言/作者编辑绝不触发重检索；内容编辑后回到草稿，需重新导出。书目由章节关键文献并集派生（I1），不在此直接编辑；未被正文引用的有效文献进延伸阅读。"),
-      h(
-        "div",
-        { className: "ib-rp-edit-scroll" },
-        h(
-          "div",
-          { className: "ib-rp-field-row" },
-          h(
-            "label",
-            { className: "ib-rp-field ib-rp-field-grow" },
-            h("span", { className: "ib-rp-field-label" }, "标题"),
-            h("input", { className: "ib-rp-input", type: "text", value: form.title, onChange: (event) => set("title", event.target.value) })
-          ),
-          h(
-            "label",
-            { className: "ib-rp-field" },
-            h("span", { className: "ib-rp-field-label" }, "语言"),
-            h(
-              "select",
-              { className: "ib-rp-select", value: form.language, onChange: (event) => set("language", event.target.value) },
-              h("option", { value: "zh" }, "中文"),
-              h("option", { value: "en" }, "English")
-            )
-          ),
-          h(
-            "label",
-            { className: "ib-rp-field" },
-            h("span", { className: "ib-rp-field-label" }, "拟投稿日期"),
-            h("input", { className: "ib-rp-input", type: "text", placeholder: "YYYY-MM-DD", value: form.submissionDate, onChange: (event) => set("submissionDate", event.target.value) })
-          )
-        ),
-        h(
-          "div",
-          { className: "ib-rp-authors" },
-          h(
-            "div",
-            { className: "ib-rp-authors-head" },
-            h("span", { className: "ib-rp-field-label" }, "作者与单位"),
-            h("button", { type: "button", className: "ib-rw-mini-btn", onClick: addAuthor }, h(Icon2, { name: "plus", size: 14 }), "添加作者")
-          ),
-          form.authors.map((author, index) => h(
-            "div",
-            { key: index, className: "ib-rp-author-row" },
-            AUTHOR_FIELDS.map(([key2, label]) => h("input", { key: key2, className: "ib-rp-input", type: "text", placeholder: label, value: author[key2], onChange: (event) => setAuthor(index, key2, event.target.value) })),
-            h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "移除作者", onClick: () => removeAuthor(index) }, h(Icon2, { name: "close", size: 15 }))
-          ))
-        ),
-        textarea("importance", "一、选题为何重要（当前时机）"),
-        textarea("significance", "二、更广泛的意义"),
-        textarea("readership", "三、目标读者"),
-        textarea("existingReviews", "四、已有综述与差异化"),
-        h(
-          "div",
-          { className: "ib-rp-template" },
-          h(
-            "label",
-            { className: "ib-rp-field" },
-            h("span", { className: "ib-rp-field-label" }, "版式模板（来自模板管理 · 申请书模板）"),
-            h(
-              "select",
-              { className: "ib-rp-select", value: templateChoice, onChange: (event) => void chooseTemplate(event.target.value) },
-              h("option", { value: "" }, "无模板（默认版式）"),
-              proposal?.proposalTemplate && !proposal?.proposalTemplateRef ? h("option", { value: "__custom__" }, "自定义（当前已保存契约）") : null,
-              templates.map((row) => h("option", { key: `${row.id}@${row.version}`, value: `${row.id}@${row.version}` }, `${row.name}（v${row.version}）`)),
-              templateChoice && templateChoice !== "__custom__" && !templates.some((row) => `${row.id}@${row.version}` === templateChoice) ? h("option", { value: templateChoice }, `当前来源模板 ${templateChoice}（不在列表）`) : null
-            )
-          ),
-          h(
-            "label",
-            { className: "ib-rw-check", "data-on": form.template.enabled ? "true" : void 0 },
-            h("input", { type: "checkbox", checked: form.template.enabled, onChange: (event) => setTemplate("enabled", event.target.checked) }),
-            h("span", null, "启用版式契约（导出与校验按契约执行；关闭则保持默认版式）")
-          ),
-          form.template.enabled ? h(
-            "div",
-            { className: "ib-rp-template-fields" },
-            templateRef ? h("p", { className: "ib-rw-hint" }, `基于模板 ${templateRef.id}@${templateRef.version ?? "最新"}：以下字段可逐项覆盖，保存值优先于模板。`) : null,
-            h(ProposalLayoutFields, { value: form.template, onChange: setTemplate, ui: { row: "ib-rp-field-row", field: "ib-rp-field", label: "ib-rp-field-label", input: "ib-rp-input", select: "ib-rp-select" } })
-          ) : null
-        ),
-        proposal ? h("p", { className: "ib-rw-hint" }, `当前书目 ${(proposal.bibliographyPaperIds ?? []).length} 篇（=章节关键文献并集，只读派生）· 延伸阅读 ${(proposal.additionalReadingPaperIds ?? []).length} 篇。修改章节关键文献请用科研助手 lab_review_save_proposal，书目自动同步。`) : null
-      ),
-      error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-      h(
-        "div",
-        { className: "ib-rw-dialog-actions" },
-        h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "取消"),
-        h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy, onClick: () => void save() }, busy ? "保存中…" : "保存申请书")
-      )
-    )
-  );
-}
 function SkeletonPickerDialog({ review, api, notify, onClose, onRefresh }) {
-  const [state4, setState] = (0, import_react22.useState)({ loading: true, list: [], error: "" });
-  const [busy, setBusy] = (0, import_react22.useState)("");
-  (0, import_react22.useEffect)(() => {
+  const [state4, setState] = (0, import_react24.useState)({ loading: true, list: [], error: "" });
+  const [busy, setBusy] = (0, import_react24.useState)("");
+  (0, import_react24.useEffect)(() => {
     let alive = true;
     api.listSkeletons().then((result) => {
       if (alive) setState({ loading: false, list: result.skeletons ?? [], error: "" });
@@ -49792,14 +49834,14 @@ function SkeletonPickerDialog({ review, api, notify, onClose, onRefresh }) {
 function SkeletonCompareDialog({ review, sections, api, notify, onClose, onRefresh }) {
   const skeleton = review.skeletonSnapshot ?? null;
   const nodes = skeleton?.nodes ?? [];
-  const [rows, setRows] = (0, import_react22.useState)(() => nodes.map((node, index) => ({
+  const [rows, setRows] = (0, import_react24.useState)(() => nodes.map((node, index) => ({
     nodeIndex: index,
     adopt: index < sections.length,
     sectionId: sections[index]?.id ?? "",
     note: node.organizationNote ?? ""
   })));
-  const [busy, setBusy] = (0, import_react22.useState)(false);
-  const [error, setError] = (0, import_react22.useState)("");
+  const [busy, setBusy] = (0, import_react24.useState)(false);
+  const [error, setError] = (0, import_react24.useState)("");
   const setRow = (index, patch) => setRows((old) => old.map((row, i) => i === index ? { ...row, ...patch } : row));
   const confirm = async () => {
     if (busy) return;
@@ -49876,14 +49918,13 @@ function SkeletonCompareDialog({ review, sections, api, notify, onClose, onRefre
   );
 }
 function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, api, notify, onBack, send, onRefresh, taskError }) {
-  const [modal, setModal] = (0, import_react22.useState)(null);
-  const [pending, setPending] = (0, import_react22.useState)(false);
-  const [phase, setPhase] = (0, import_react22.useState)("editing");
-  const formId = (0, import_react22.useId)();
+  const [modal, setModal] = (0, import_react24.useState)(null);
+  const [pending, setPending] = (0, import_react24.useState)(false);
+  const [phase, setPhase] = (0, import_react24.useState)("editing");
+  const formId = (0, import_react24.useId)();
   const proposal = proposalData?.proposal;
   const state4 = proposalData?.proposalState ?? review.proposalState;
   const packages = snapshot.outline.workPackages.filter((row) => !row.deleted);
-  const papers = (0, import_react22.useMemo)(() => Object.fromEntries(snapshot.papers.map((p) => [p.paperId, p])), [snapshot.papers]);
   const planning = !proposal && !reports.length && ["draft", "queued"].includes(review.runStatus);
   const stage = proposal ? "申请书全文" : !planning ? "分节检索进度" : sections.length ? "分节大纲" : "综述需求";
   const ready = researchPlanReady(sections, packages);
@@ -49913,7 +49954,7 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     onClick: action
   }, text);
   const dialogs = { review, proposal, api, notify, onRefresh, onClose: () => setModal(null) };
-  const actions = (view, go) => h(
+  const actions = (view) => h(
     "div",
     { className: "ib-flow-tools" },
     taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
@@ -49940,45 +49981,23 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
       state4 === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
       !proposal && review.runStatus === "paused" && state4 !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true)
     ),
-    (view === "proposal" || view === "research" && !proposal) && reports.some((row) => row.status === "submitted") && !packages.some((row) => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
-    proposal && view === "proposal" && h(
-      "div",
-      { className: "ib-flow-group" },
-      state4 === "completed" && button(remaining ? `待下载 ${remaining} 篇` : "查看纳入文献", () => go("materials"), false, remaining > 0),
-      button("编辑申请书", () => setModal("edit")),
-      button("校验申请书", () => setModal("validate")),
-      button("导出申请书", () => setModal("export"))
-    ),
+    !proposal && (view === "proposal" || view === "research") && reports.some((row) => row.status === "submitted") && !packages.some((row) => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
     view === "materials" && button("上传文献", () => setModal("upload"), false, remaining > 0),
-    proposal && (view === "materials" || view === "writing" || view === "proposal" && !remaining) && button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state4 !== "completed" || !!taskError, true)
+    proposal && (view === "materials" || view === "writing") && button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state4 !== "completed" || !!taskError, true)
   );
   return h(
     "div",
     { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
     h(
       ReviewLayout,
-      { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, editing: planning && !sections.length },
+      { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, send, formId, editing: planning && !sections.length },
       planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
-      !planning && !proposal && h(SearchSummary, { snapshot, sections }),
-      (planning && sections.length > 0 || proposal) && h(
-        ReviewReader,
-        {
-          review,
-          send,
-          notify,
-          target: proposal ? { kind: "申请书", id: proposal.id, revision: proposal.revision } : { kind: "分节大纲", version: snapshot.outline.outlineVersion }
-        },
-        !proposal && h("h1", null, review.title),
-        h(ChapterBody, { body: proposal ? proposalPreviewMarkdown(proposal, papers, sections) : outlineMarkdown(snapshot.outline.sections) })
-      )
+      !planning && !proposal && h(SearchSummary, { snapshot, sections })
     ),
     modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
     modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),
     modal === "supplement" && state4 === "supplement_pending" && h(ReviewDialog, { title: "处理补检", close: dialogs.onClose }, h(SupplementApprovalBanner, dialogs)),
-    modal === "upload" && h(MaterialBacklogDialog, dialogs),
-    modal === "export" && h(ProposalExportDialog, dialogs),
-    modal === "validate" && h(ProposalValidateDialog, dialogs),
-    modal === "edit" && h(ProposalEditDialog, { ...dialogs, onSaved: onRefresh })
+    modal === "upload" && h(MaterialBacklogDialog, dialogs)
   );
 }
 
@@ -50002,8 +50021,8 @@ function announceCount() {
   window.dispatchEvent(new CustomEvent("ib-review-count-changed"));
 }
 function ReviewTabCount({ projectId, call }) {
-  const [count, setCount] = (0, import_react23.useState)(null);
-  (0, import_react23.useEffect)(() => {
+  const [count, setCount] = (0, import_react25.useState)(null);
+  (0, import_react25.useEffect)(() => {
     let active = true;
     const load2 = () => void call("review_list", { request: { projectId } }).then((result) => {
       if (active) setCount((Array.isArray(result) ? result : result?.reviews ?? result?.tasks ?? []).length);
@@ -50020,24 +50039,24 @@ function ReviewTabCount({ projectId, call }) {
   return count === null ? null : h("span", null, count);
 }
 function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation }) {
-  const api = (0, import_react23.useMemo)(() => createReviewApi(call, projectId), [call, projectId]);
-  const [tasks, setTasks] = (0, import_react23.useState)([]);
-  const [listError, setListError] = (0, import_react23.useState)("");
-  const [listLoading, setListLoading] = (0, import_react23.useState)(true);
-  const [activeId, setActiveId] = (0, import_react23.useState)("");
-  const [snapshot, setSnapshot] = (0, import_react23.useState)(null);
-  const [taskError, setTaskError] = (0, import_react23.useState)("");
-  const [bodies, setBodies] = (0, import_react23.useState)({});
-  const [bodyError, setBodyError] = (0, import_react23.useState)("");
-  const [createBusy, setCreateBusy] = (0, import_react23.useState)(false);
-  const [cardMenu, setCardMenu] = (0, import_react23.useState)(null);
-  const creationId = (0, import_react23.useRef)(null);
-  const loadGeneration = (0, import_react23.useRef)(0);
-  const refreshRef = (0, import_react23.useRef)(null);
-  const entryRestored = (0, import_react23.useRef)("");
-  (0, import_react23.useEffect)(() => injectStyle("ib-review-styles", reviewCss), []);
-  (0, import_react23.useEffect)(() => injectStyle("ib-review-workbench-styles", reviewWorkbenchCss), []);
-  (0, import_react23.useEffect)(() => {
+  const api = (0, import_react25.useMemo)(() => createReviewApi(call, projectId), [call, projectId]);
+  const [tasks, setTasks] = (0, import_react25.useState)([]);
+  const [listError, setListError] = (0, import_react25.useState)("");
+  const [listLoading, setListLoading] = (0, import_react25.useState)(true);
+  const [activeId, setActiveId] = (0, import_react25.useState)("");
+  const [snapshot, setSnapshot] = (0, import_react25.useState)(null);
+  const [taskError, setTaskError] = (0, import_react25.useState)("");
+  const [bodies, setBodies] = (0, import_react25.useState)({});
+  const [bodyError, setBodyError] = (0, import_react25.useState)("");
+  const [createBusy, setCreateBusy] = (0, import_react25.useState)(false);
+  const [cardMenu, setCardMenu] = (0, import_react25.useState)(null);
+  const creationId = (0, import_react25.useRef)(null);
+  const loadGeneration = (0, import_react25.useRef)(0);
+  const refreshRef = (0, import_react25.useRef)(null);
+  const entryRestored = (0, import_react25.useRef)("");
+  (0, import_react25.useEffect)(() => injectStyle("ib-review-styles", reviewCss), []);
+  (0, import_react25.useEffect)(() => injectStyle("ib-review-workbench-styles", reviewWorkbenchCss), []);
+  (0, import_react25.useEffect)(() => {
     let disposed = false;
     api.list().then((rows) => {
       if (disposed) return;
@@ -50054,7 +50073,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
       disposed = true;
     };
   }, [api, projectId]);
-  const reloadList = (0, import_react23.useCallback)(async () => {
+  const reloadList = (0, import_react25.useCallback)(async () => {
     setListLoading(true);
     try {
       setTasks(await api.list());
@@ -50065,7 +50084,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
       setListLoading(false);
     }
   }, [api]);
-  (0, import_react23.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     const generation = ++loadGeneration.current;
     let disposed = false, timer, inFlight;
     setSnapshot(null);
@@ -50078,7 +50097,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
     writeStored(`ib-review-active:${projectId}`, activeId);
     const refresh2 = () => {
       if (disposed) return Promise.resolve();
-      if (inFlight) return inFlight;
+      if (inFlight) return inFlight.then(refresh2);
       clearTimeout(timer);
       inFlight = (async () => {
         try {
@@ -50111,7 +50130,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
       if (refreshRef.current === refresh2) refreshRef.current = null;
     };
   }, [api, activeId, projectId]);
-  (0, import_react23.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     const review = snapshot?.review;
     if (!review?.sessionId || entryRestored.current === review.id) return;
     entryRestored.current = review.id;
@@ -50165,12 +50184,12 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
       notify(reviewErrorMessage(error));
     }
   };
-  const submitted = (0, import_react23.useMemo)(() => activeSectionRevisions(snapshot?.revisions ?? []), [snapshot?.revisions]);
-  const sections = (0, import_react23.useMemo)(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
+  const submitted = (0, import_react25.useMemo)(() => activeSectionRevisions(snapshot?.revisions ?? []), [snapshot?.revisions]);
+  const sections = (0, import_react25.useMemo)(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
   const refresh = () => refreshRef.current?.();
   const send = (prompt) => openConversation(activeId, prompt);
   const bodyKeys = JSON.stringify(snapshot?.review.id === activeId && snapshot.review.stage === "fulltext" ? [...sections.filter((row) => !row.parentId || submitted.has(row.id)).map((row) => [row.id, submitted.get(row.id)?.id]), ...snapshot.revisions.filter((row) => row.sectionId === null).slice(0, 1).map((row) => [null, row.id])] : []);
-  (0, import_react23.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     if (!activeId) return;
     let disposed = false, timer;
     const load2 = async () => {
@@ -50251,7 +50270,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
     api,
     notify,
     onBack: back,
-    key: activeId,
+    key: activeId + ":" + (snapshot?.review.restartVersion ?? 0),
     send,
     onRefresh: refresh,
     taskError
@@ -50262,7 +50281,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
     sections,
     submitted,
     bodies,
-    key: activeId,
+    key: activeId + ":" + (snapshot?.review.restartVersion ?? 0),
     send,
     onBack: back,
     api,
@@ -50274,7 +50293,7 @@ function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, o
 }
 
 // client/src/progress/task-progress.js
-var import_react24 = require("react");
+var import_react26 = require("react");
 
 // client/src/progress/task-progress.css.js
 var taskProgressCss = String.raw`
@@ -50413,11 +50432,11 @@ function taskIsVisible(task, now = Date.now(), minVisibleMs = DEFAULT_MIN_VISIBL
   return false;
 }
 function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, minVisibleMs = DEFAULT_MIN_VISIBLE_MS } = {}) {
-  const [snapshot, setSnapshot] = (0, import_react24.useState)({ tasks: [], revision: null, error: "" });
-  const [now, setNow] = (0, import_react24.useState)(() => Date.now());
-  const alive = (0, import_react24.useRef)(true);
-  const sequence = (0, import_react24.useRef)(0);
-  const refresh = (0, import_react24.useCallback)(async () => {
+  const [snapshot, setSnapshot] = (0, import_react26.useState)({ tasks: [], revision: null, error: "" });
+  const [now, setNow] = (0, import_react26.useState)(() => Date.now());
+  const alive = (0, import_react26.useRef)(true);
+  const sequence = (0, import_react26.useRef)(0);
+  const refresh = (0, import_react26.useCallback)(async () => {
     if (!projectId || !call) return null;
     const current = ++sequence.current;
     try {
@@ -50435,17 +50454,17 @@ function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, mi
       return null;
     }
   }, [projectId, call]);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     sequence.current += 1;
     setSnapshot({ tasks: [], revision: null, error: "" });
   }, [projectId]);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (!projectId || !call || !active) return void 0;
     let cancelled = false;
     let timer;
@@ -50459,11 +50478,11 @@ function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, mi
       clearTimeout(timer);
     };
   }, [projectId, call, active, intervalMs, refresh]);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     const timer = setInterval(() => setNow(Date.now()), 1e3);
     return () => clearInterval(timer);
   }, []);
-  const tasks = (0, import_react24.useMemo)(() => snapshot.tasks.filter((task) => taskIsVisible(task, now, minVisibleMs)), [snapshot.tasks, now, minVisibleMs]);
+  const tasks = (0, import_react26.useMemo)(() => snapshot.tasks.filter((task) => taskIsVisible(task, now, minVisibleMs)), [snapshot.tasks, now, minVisibleMs]);
   return { tasks, allTasks: snapshot.tasks, revision: snapshot.revision, error: snapshot.error, now, refresh };
 }
 function elapsedText(task, now) {
@@ -50653,8 +50672,8 @@ function TaskProgressList({
   onRefresh,
   notify
 }) {
-  const [busy, setBusy] = (0, import_react24.useState)("");
-  const [expanded, setExpanded] = (0, import_react24.useState)(false);
+  const [busy, setBusy] = (0, import_react26.useState)("");
+  const [expanded, setExpanded] = (0, import_react26.useState)(false);
   const list = Array.isArray(tasks) ? tasks : [];
   const visible = list.slice(0, expanded ? list.length : maxVisible);
   const hidden = Math.max(0, list.length - visible.length);
@@ -50761,7 +50780,7 @@ function literatureAttentionFor(tasks, report, bundle) {
 }
 
 // client/src/lit-onboarding-guide.js
-var import_react25 = require("react");
+var import_react27 = require("react");
 
 // client/src/lit-onboarding-state.js
 var LIT_ONBOARDING_STORAGE_KEY = "ib-lit-onboarding:v1";
@@ -51065,25 +51084,25 @@ function measureStepRect(step, root) {
 }
 function LitOnboardingGuide({ stage, active, onFinish, onSkip, scopeRef = null }) {
   const stageConfig = stage ? LIT_ONBOARDING_STAGES[stage] : null;
-  const [index, setIndex] = (0, import_react25.useState)(0);
-  const [targetRect, setTargetRect] = (0, import_react25.useState)(null);
-  const [popoverSize, setPopoverSize] = (0, import_react25.useState)({ width: 368, height: 220 });
-  const [viewport, setViewport] = (0, import_react25.useState)(() => ({
+  const [index, setIndex] = (0, import_react27.useState)(0);
+  const [targetRect, setTargetRect] = (0, import_react27.useState)(null);
+  const [popoverSize, setPopoverSize] = (0, import_react27.useState)({ width: 368, height: 220 });
+  const [viewport, setViewport] = (0, import_react27.useState)(() => ({
     width: typeof window !== "undefined" ? window.innerWidth : 1280,
     height: typeof window !== "undefined" ? window.innerHeight : 800
   }));
-  const cardRef = (0, import_react25.useRef)(null);
-  const steps = (0, import_react25.useMemo)(() => {
+  const cardRef = (0, import_react27.useRef)(null);
+  const steps = (0, import_react27.useMemo)(() => {
     if (!active || !stageConfig) return [];
     const root = scopeRef?.current ?? null;
     return resolveLitVisibleSteps(stage, (selector) => Boolean(findVisibleElement(selector, root)));
   }, [active, stage, stageConfig, scopeRef]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (active) setIndex(0);
   }, [active, stage]);
   const safeIndex = Math.min(index, Math.max(0, steps.length - 1));
   const step = steps[safeIndex] ?? null;
-  const syncPosition = (0, import_react25.useCallback)((shouldScroll = false) => {
+  const syncPosition = (0, import_react27.useCallback)((shouldScroll = false) => {
     if (!active || !step) return;
     const root = scopeRef?.current ?? null;
     const measured = measureStepRect(step, root);
@@ -51106,7 +51125,7 @@ function LitOnboardingGuide({ stage, active, onFinish, onSkip, scopeRef = null }
       }
     }
   }, [active, step, scopeRef]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (!active || !step) return;
     syncPosition(true);
     let raf = 0;
@@ -51124,20 +51143,20 @@ function LitOnboardingGuide({ stage, active, onFinish, onSkip, scopeRef = null }
       window.removeEventListener("scroll", schedule, true);
     };
   }, [active, step, syncPosition]);
-  const handleNext = (0, import_react25.useCallback)(() => {
+  const handleNext = (0, import_react27.useCallback)(() => {
     if (safeIndex + 1 >= steps.length) {
       onFinish?.(stage);
       return;
     }
     setIndex((prev) => Math.min(steps.length - 1, prev + 1));
   }, [safeIndex, steps.length, onFinish, stage]);
-  const handlePrev = (0, import_react25.useCallback)(() => {
+  const handlePrev = (0, import_react27.useCallback)(() => {
     setIndex((prev) => Math.max(0, prev - 1));
   }, []);
-  const handleSkip = (0, import_react25.useCallback)(() => {
+  const handleSkip = (0, import_react27.useCallback)(() => {
     onSkip?.(stage);
   }, [onSkip, stage]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     if (!active || !step) return;
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
@@ -51277,7 +51296,7 @@ var bridgeFailureNotice = (bridge) => {
   return reason ? `浏览器捕获自动注册失败：${reason}；请检查安全软件是否拦截注册表写入` : "浏览器捕获未能自动启用，请重启应用后重试";
 };
 function NonPaperNotice({ notice, onDismiss }) {
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     const timer = setTimeout(() => onDismiss(notice.id), 3e3);
     return () => clearTimeout(timer);
   }, [notice.id, onDismiss]);
@@ -51312,9 +51331,9 @@ function JournalMetricTiles({ journal, call }) {
       return void 0;
     }
   };
-  const [data, setData] = (0, import_react26.useState)(readStored2);
-  const [loading2, setLoading] = (0, import_react26.useState)(false);
-  const load2 = (0, import_react26.useCallback)(async (force = false) => {
+  const [data, setData] = (0, import_react28.useState)(readStored2);
+  const [loading2, setLoading] = (0, import_react28.useState)(false);
+  const load2 = (0, import_react28.useCallback)(async (force = false) => {
     if (!journal) {
       setData(null);
       return;
@@ -51336,7 +51355,7 @@ function JournalMetricTiles({ journal, call }) {
       setLoading(false);
     }
   }, [journal, call, storageKey]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     const stored = readStored2();
     if (stored) {
       setData(stored);
@@ -51425,7 +51444,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   for (const item of (presentations || []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
     if (!(item.reportId in presentationByReport)) presentationByReport[item.reportId] = item;
   }
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     const style = document.createElement("style");
     style.setAttribute("data-ib-task-progress", "");
     style.textContent = taskProgressCss + BATCH_HINT_CSS;
@@ -51433,40 +51452,40 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     return () => style.remove();
   }, []);
   const { tasks: progressTasks, now: progressNow, refresh: refreshProgress } = useTaskProgress({ projectId, call, active });
-  const [busy, setBusy] = (0, import_react26.useState)({});
-  const [overview, setOverview] = (0, import_react26.useState)({});
-  const [litGuideStage, setLitGuideStage] = (0, import_react26.useState)(null);
+  const [busy, setBusy] = (0, import_react28.useState)({});
+  const [overview, setOverview] = (0, import_react28.useState)({});
+  const [litGuideStage, setLitGuideStage] = (0, import_react28.useState)(null);
   const [expandedSearch, setExpandedSearch] = useProjectViewValue(projectId, "expanded-search", "");
-  const [folders, setFolders] = (0, import_react26.useState)([]), [selectedFolder, setSelectedFolder] = useProjectViewValue(projectId, "reading-folder", "all"), [importingRis, setImportingRis] = (0, import_react26.useState)(false);
-  const [foldersLoaded, setFoldersLoaded] = (0, import_react26.useState)(false);
-  const literatureRoot = (0, import_react26.useRef)(null);
-  const [entryMenu, setEntryMenu] = (0, import_react26.useState)(null);
-  const closeEntryMenu = (0, import_react26.useCallback)(() => setEntryMenu(null), []);
-  (0, import_react26.useEffect)(() => setEntryMenu(null), [projectId, selectedFolder]);
-  (0, import_react26.useEffect)(() => {
+  const [folders, setFolders] = (0, import_react28.useState)([]), [selectedFolder, setSelectedFolder] = useProjectViewValue(projectId, "reading-folder", "all"), [importingRis, setImportingRis] = (0, import_react28.useState)(false);
+  const [foldersLoaded, setFoldersLoaded] = (0, import_react28.useState)(false);
+  const literatureRoot = (0, import_react28.useRef)(null);
+  const [entryMenu, setEntryMenu] = (0, import_react28.useState)(null);
+  const closeEntryMenu = (0, import_react28.useCallback)(() => setEntryMenu(null), []);
+  (0, import_react28.useEffect)(() => setEntryMenu(null), [projectId, selectedFolder]);
+  (0, import_react28.useEffect)(() => {
     setEntryMenu((menu) => menu && menu.reportIds.some((id) => !reports.some((report) => report.id === id)) ? null : menu);
   }, [reports]);
   useProjectViewScroll(literatureRoot, projectId, selectedFolder, foldersLoaded);
-  const risPicker = (0, import_react26.useRef)(null), risDragDepth = (0, import_react26.useRef)(0);
-  const [risDragging, setRisDragging] = (0, import_react26.useState)(false);
-  const pdfPicker = (0, import_react26.useRef)(null), attachPicker = (0, import_react26.useRef)(null), dragDepth = (0, import_react26.useRef)(0);
-  const [attachTarget, setAttachTarget] = (0, import_react26.useState)(null);
-  const [attaching, setAttaching] = (0, import_react26.useState)(false);
-  const [batchHint, setBatchHint] = (0, import_react26.useState)(null);
-  const [pdfUploads, setPdfUploads] = (0, import_react26.useState)([]), [pdfDragging, setPdfDragging] = (0, import_react26.useState)(false);
-  const [rejectionNotices, setRejectionNotices] = (0, import_react26.useState)([]);
-  const seenRejections = (0, import_react26.useRef)(new Set(bundles.filter((row) => row.pdfIntake?.status === "rejected").map((row) => row.id + ":" + row.pdfIntake.updatedAt)));
-  const dismissRejection = (0, import_react26.useCallback)((id) => setRejectionNotices((previous) => previous.filter((row) => row.id !== id)), []);
-  const showRejection = (0, import_react26.useCallback)((bundle) => {
+  const risPicker = (0, import_react28.useRef)(null), risDragDepth = (0, import_react28.useRef)(0);
+  const [risDragging, setRisDragging] = (0, import_react28.useState)(false);
+  const pdfPicker = (0, import_react28.useRef)(null), attachPicker = (0, import_react28.useRef)(null), dragDepth = (0, import_react28.useRef)(0);
+  const [attachTarget, setAttachTarget] = (0, import_react28.useState)(null);
+  const [attaching, setAttaching] = (0, import_react28.useState)(false);
+  const [batchHint, setBatchHint] = (0, import_react28.useState)(null);
+  const [pdfUploads, setPdfUploads] = (0, import_react28.useState)([]), [pdfDragging, setPdfDragging] = (0, import_react28.useState)(false);
+  const [rejectionNotices, setRejectionNotices] = (0, import_react28.useState)([]);
+  const seenRejections = (0, import_react28.useRef)(new Set(bundles.filter((row) => row.pdfIntake?.status === "rejected").map((row) => row.id + ":" + row.pdfIntake.updatedAt)));
+  const dismissRejection = (0, import_react28.useCallback)((id) => setRejectionNotices((previous) => previous.filter((row) => row.id !== id)), []);
+  const showRejection = (0, import_react28.useCallback)((bundle) => {
     seenRejections.current.add(bundle.id + ":" + bundle.pdfIntake.updatedAt);
     setRejectionNotices((previous) => [...previous, { id: crypto.randomUUID(), name: bundle.pdfIntake.originalFileName, reason: bundle.pdfIntake.error }]);
   }, []);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     for (const bundle of bundles) if (bundle.pdfIntake?.status === "rejected" && !seenRejections.current.has(bundle.id + ":" + bundle.pdfIntake.updatedAt)) showRejection(bundle);
   }, [bundles, showRejection]);
-  const [locateRequest, setLocateRequest] = (0, import_react26.useState)(null);
+  const [locateRequest, setLocateRequest] = (0, import_react28.useState)(null);
   const canLocate = !!locateRequest && reports.some((report) => report.bundleId === locateRequest.bundleId);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!locateRequest || !canLocate) return void 0;
     let timer, node;
     const frame = requestAnimationFrame(() => {
@@ -51597,7 +51616,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     }
   };
   const batchCaptureReports = (reportIds) => startBatchCapture((reportIds ?? []).map((id) => reports.find((report) => report.id === id)?.bundleId));
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     const taskIds = batchHint?.taskIds;
     if (!taskIds?.length) return void 0;
     let disposed = false, timer;
@@ -51630,8 +51649,8 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(timer);
     };
   }, [batchHint?.taskIds, call, onChanged, projectId, notify]);
-  const [hintNow, setHintNow] = (0, import_react26.useState)(Date.now());
-  (0, import_react26.useEffect)(() => {
+  const [hintNow, setHintNow] = (0, import_react28.useState)(Date.now());
+  (0, import_react28.useEffect)(() => {
     if (!batchHint?.nextExpiresAt) return void 0;
     const timer = setInterval(() => setHintNow(Date.now()), 1e3);
     return () => clearInterval(timer);
@@ -51650,28 +51669,28 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     event.stopPropagation();
     return true;
   };
-  const [folderEditor, setFolderEditor] = (0, import_react26.useState)(null);
-  const [folderGroups, setFolderGroups] = (0, import_react26.useState)([]), [openFolderGroups, setOpenFolderGroups] = (0, import_react26.useState)([]);
-  const loadFolders = (0, import_react26.useCallback)(() => call("tasks_reading_folders", { request: { projectId } }).then((result) => {
+  const [folderEditor, setFolderEditor] = (0, import_react28.useState)(null);
+  const [folderGroups, setFolderGroups] = (0, import_react28.useState)([]), [openFolderGroups, setOpenFolderGroups] = (0, import_react28.useState)([]);
+  const loadFolders = (0, import_react28.useCallback)(() => call("tasks_reading_folders", { request: { projectId } }).then((result) => {
     setFolders(result.folders ?? []);
     setFoldersLoaded(true);
   }).catch((error) => notify(error.message)), [call, projectId, notify]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     void loadFolders();
   }, [projectId, reports, searchRevision, loadFolders]);
-  const loadFolderGroups = (0, import_react26.useCallback)(() => call("review_grouping", { request: { projectId } }).then((result) => setFolderGroups(result?.groups || [])).catch(() => setFolderGroups([])), [call, projectId]);
-  (0, import_react26.useEffect)(() => {
+  const loadFolderGroups = (0, import_react28.useCallback)(() => call("review_grouping", { request: { projectId } }).then((result) => setFolderGroups(result?.groups || [])).catch(() => setFolderGroups([])), [call, projectId]);
+  (0, import_react28.useEffect)(() => {
     void loadFolderGroups();
   }, [projectId, reports, searchRevision, loadFolderGroups]);
-  const revealedFolder = (0, import_react26.useRef)("");
-  (0, import_react26.useEffect)(() => {
+  const revealedFolder = (0, import_react28.useRef)("");
+  (0, import_react28.useEffect)(() => {
     if (!selectedFolder || revealedFolder.current === selectedFolder) return;
     const group = folderGroups.find((row) => (row.folderIds || []).includes(selectedFolder));
     if (!group) return;
     revealedFolder.current = selectedFolder;
     setOpenFolderGroups((old) => old.includes(group.reviewId) ? old : [...old, group.reviewId]);
   }, [selectedFolder, folderGroups]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (foldersLoaded && selectedFolder !== "all" && selectedFolder !== "unfiled" && !folders.some((folder) => folder.id === selectedFolder)) setSelectedFolder("unfiled");
   }, [foldersLoaded, folders, selectedFolder, setSelectedFolder]);
   const folderAction = async (action, request) => {
@@ -51807,14 +51826,14 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     }
     return nodes;
   };
-  const [machineReviews, setMachineReviews] = (0, import_react26.useState)({});
-  const [preview, setPreview] = (0, import_react26.useState)(null);
-  const [litTab, setActiveLitTab] = (0, import_react26.useState)("reading");
-  const [detailLang, setDetailLang] = (0, import_react26.useState)("zh");
-  const [searchTaskCount, setSearchTaskCount] = (0, import_react26.useState)(0);
-  const [searchDropActive, setSearchDropActive] = (0, import_react26.useState)(false);
-  const searchDragStart = (0, import_react26.useRef)(null);
-  (0, import_react26.useEffect)(() => {
+  const [machineReviews, setMachineReviews] = (0, import_react28.useState)({});
+  const [preview, setPreview] = (0, import_react28.useState)(null);
+  const [litTab, setActiveLitTab] = (0, import_react28.useState)("reading");
+  const [detailLang, setDetailLang] = (0, import_react28.useState)("zh");
+  const [searchTaskCount, setSearchTaskCount] = (0, import_react28.useState)(0);
+  const [searchDropActive, setSearchDropActive] = (0, import_react28.useState)(false);
+  const searchDragStart = (0, import_react28.useRef)(null);
+  (0, import_react28.useEffect)(() => {
     const reset = () => {
       searchDragStart.current = null;
       setSearchDropActive(false);
@@ -51845,7 +51864,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     if (startX >= mid) return true;
     return startX - event.clientX >= rect.width * 0.1;
   };
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (litTab !== "search") return void 0;
     const onOver = (event) => {
       if (!isSearchDrag(event) || !searchDropArmed(event)) return;
@@ -51890,70 +51909,70 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       }
     })();
   };
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!projectId) return void 0;
     void call("search_tasks_list", { request: { projectId } }).then((result) => setSearchTaskCount((result?.tasks || []).length)).catch(() => {
     });
     return void 0;
   }, [projectId, call]);
-  const [databaseOpen, setDatabaseOpen] = (0, import_react26.useState)(false);
-  const [databaseKey, setDatabaseKey] = (0, import_react26.useState)("");
-  const [databaseWosKey, setDatabaseWosKey] = (0, import_react26.useState)("");
-  const [databaseWosBusy, setDatabaseWosBusy] = (0, import_react26.useState)("");
-  const [databaseWosMessage, setDatabaseWosMessage] = (0, import_react26.useState)("");
-  const [databaseKeys, setDatabaseKeys] = (0, import_react26.useState)({});
-  const [databaseCloud, setDatabaseCloud] = (0, import_react26.useState)(null);
-  const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = (0, import_react26.useState)([]);
-  const [databaseAccessCode, setDatabaseAccessCode] = (0, import_react26.useState)("");
-  const [databaseSyncing, setDatabaseSyncing] = (0, import_react26.useState)(false);
-  const [databaseStatus, setDatabaseStatus] = (0, import_react26.useState)({});
-  const [databaseTesting, setDatabaseTesting] = (0, import_react26.useState)(false);
-  const [databaseBusy, setDatabaseBusy] = (0, import_react26.useState)("");
-  const [databaseMessage, setDatabaseMessage] = (0, import_react26.useState)("");
-  const [publicSources, setPublicSources] = (0, import_react26.useState)([{ id: "openalex", ok: true, message: "公开库 · 无需 Key" }, { id: "crossref", ok: true, message: "公开库 · 无需 Key" }, { id: "pubmed", ok: true, message: "公开库 · 无需 Key" }, { id: "arxiv", ok: true, message: "公开库 · 无需 Key" }]);
-  const [selectedReportId, setSelectedReportId] = (0, import_react26.useState)(() => {
+  const [databaseOpen, setDatabaseOpen] = (0, import_react28.useState)(false);
+  const [databaseKey, setDatabaseKey] = (0, import_react28.useState)("");
+  const [databaseWosKey, setDatabaseWosKey] = (0, import_react28.useState)("");
+  const [databaseWosBusy, setDatabaseWosBusy] = (0, import_react28.useState)("");
+  const [databaseWosMessage, setDatabaseWosMessage] = (0, import_react28.useState)("");
+  const [databaseKeys, setDatabaseKeys] = (0, import_react28.useState)({});
+  const [databaseCloud, setDatabaseCloud] = (0, import_react28.useState)(null);
+  const [databaseCloudAuthorized, setDatabaseCloudAuthorized] = (0, import_react28.useState)([]);
+  const [databaseAccessCode, setDatabaseAccessCode] = (0, import_react28.useState)("");
+  const [databaseSyncing, setDatabaseSyncing] = (0, import_react28.useState)(false);
+  const [databaseStatus, setDatabaseStatus] = (0, import_react28.useState)({});
+  const [databaseTesting, setDatabaseTesting] = (0, import_react28.useState)(false);
+  const [databaseBusy, setDatabaseBusy] = (0, import_react28.useState)("");
+  const [databaseMessage, setDatabaseMessage] = (0, import_react28.useState)("");
+  const [publicSources, setPublicSources] = (0, import_react28.useState)([{ id: "openalex", ok: true, message: "公开库 · 无需 Key" }, { id: "crossref", ok: true, message: "公开库 · 无需 Key" }, { id: "pubmed", ok: true, message: "公开库 · 无需 Key" }, { id: "arxiv", ok: true, message: "公开库 · 无需 Key" }]);
+  const [selectedReportId, setSelectedReportId] = (0, import_react28.useState)(() => {
     try {
       return localStorage.getItem("ib-lit-selected:" + projectId) || "";
     } catch {
       return "";
     }
   });
-  const [watchReading, setWatchReading] = (0, import_react26.useState)(false);
-  const [watchPpt, setWatchPpt] = (0, import_react26.useState)(false);
-  (0, import_react26.useEffect)(() => {
+  const [watchReading, setWatchReading] = (0, import_react28.useState)(false);
+  const [watchPpt, setWatchPpt] = (0, import_react28.useState)(false);
+  (0, import_react28.useEffect)(() => {
     if (litTab === "search") onShowChat?.();
   }, [litTab]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     try {
       if (selectedReportId) localStorage.setItem("ib-lit-selected:" + projectId, selectedReportId);
       else localStorage.removeItem("ib-lit-selected:" + projectId);
     } catch {
     }
   }, [selectedReportId, projectId]);
-  const [metricsByJournal, setMetricsByJournal] = (0, import_react26.useState)({});
-  const metricsRequested = (0, import_react26.useRef)(/* @__PURE__ */ new Set());
-  const [folderMenu, setFolderMenu] = (0, import_react26.useState)(null);
-  const [uploadMenuOpen, setUploadMenuOpen] = (0, import_react26.useState)(false);
-  const [linkOpen, setLinkOpen] = (0, import_react26.useState)(false);
-  const [linkUrl, setLinkUrl] = (0, import_react26.useState)("");
-  const [linkBusy, setLinkBusy] = (0, import_react26.useState)(false);
-  const [linkError, setLinkError] = (0, import_react26.useState)("");
-  (0, import_react26.useEffect)(() => {
+  const [metricsByJournal, setMetricsByJournal] = (0, import_react28.useState)({});
+  const metricsRequested = (0, import_react28.useRef)(/* @__PURE__ */ new Set());
+  const [folderMenu, setFolderMenu] = (0, import_react28.useState)(null);
+  const [uploadMenuOpen, setUploadMenuOpen] = (0, import_react28.useState)(false);
+  const [linkOpen, setLinkOpen] = (0, import_react28.useState)(false);
+  const [linkUrl, setLinkUrl] = (0, import_react28.useState)("");
+  const [linkBusy, setLinkBusy] = (0, import_react28.useState)(false);
+  const [linkError, setLinkError] = (0, import_react28.useState)("");
+  (0, import_react28.useEffect)(() => {
     if (!uploadMenuOpen) return void 0;
     const close = () => setUploadMenuOpen(false);
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [uploadMenuOpen]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!folderMenu) return void 0;
     const close = () => setFolderMenu(null);
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [folderMenu]);
-  const [templatesOpen, setTemplatesOpen] = (0, import_react26.useState)(false);
-  const [noteTemplates, setNoteTemplates] = (0, import_react26.useState)([]);
+  const [templatesOpen, setTemplatesOpen] = (0, import_react28.useState)(false);
+  const [noteTemplates, setNoteTemplates] = (0, import_react28.useState)([]);
   const [noteTemplateId, setNoteTemplateId] = useProjectViewValue(projectId, "reading-template", "");
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     let alive = true;
     void call("note_templates_list", { request: { kind: "note" } }).then((result) => {
       if (alive) setNoteTemplates(result.templates ?? []);
@@ -51963,7 +51982,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       alive = false;
     };
   }, [call]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!databaseOpen && !linkOpen && !templatesOpen) return void 0;
     const onKey = (event) => {
       if (event.key !== "Escape") return;
@@ -51974,12 +51993,12 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [databaseOpen, linkOpen, templatesOpen]);
-  const [reviewVisible, setReviewVisible] = (0, import_react26.useState)(false);
-  const [approval, setApproval] = (0, import_react26.useState)(null);
-  const [captureHint, setCaptureHint] = (0, import_react26.useState)(null);
-  const [captureStopping, setCaptureStopping] = (0, import_react26.useState)(false);
-  const [opening, setOpening] = (0, import_react26.useState)({});
-  (0, import_react26.useEffect)(() => {
+  const [reviewVisible, setReviewVisible] = (0, import_react28.useState)(false);
+  const [approval, setApproval] = (0, import_react28.useState)(null);
+  const [captureHint, setCaptureHint] = (0, import_react28.useState)(null);
+  const [captureStopping, setCaptureStopping] = (0, import_react28.useState)(false);
+  const [opening, setOpening] = (0, import_react28.useState)({});
+  (0, import_react28.useEffect)(() => {
     const taskId = captureHint?.taskId;
     if (!taskId) return void 0;
     let disposed = false;
@@ -52269,7 +52288,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const shortOf = (report) => citationOf(report)?.text || usableShortCitation(report.shortCitation) || titleByBundle[report.bundleId] || report.titleZh || `精读报告 ${report.id.slice(0, 12)}`;
   const shortNode = (report) => {
     const citation = citationOf(report);
-    return citation ? h(import_react26.default.Fragment, null, h("i", null, citation.journal), citation.suffix) : shortOf(report);
+    return citation ? h(import_react28.default.Fragment, null, h("i", null, citation.journal), citation.suffix) : shortOf(report);
   };
   const zhOf = (report) => report.titleZh || shortOf(report);
   const paperCitation = (paper) => {
@@ -52326,7 +52345,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       "section",
       { className: "ib-approval-card", role: approval.stage === "approved" ? "status" : "alertdialog", "aria-label": approval.stage === "approved" ? "审核通过" : "审核通过二次确认" },
       approval.stage === "approved" ? h(
-        import_react26.default.Fragment,
+        import_react28.default.Fragment,
         null,
         h("div", { className: "ib-approval-ok" }, h("strong", null, "审核通过"), h("span", null, `${preview?.kind === "ppt" ? "PPTX" : "DOCX"} 已开放下载；你也可以关闭此页面后继续在预览窗口下载。`)),
         h(
@@ -52336,7 +52355,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           h("button", { className: "ib-preview-btn", "data-primary": true, disabled: busy[preview?.kind === "ppt" ? `ppt:${preview?.report.id}` : `rep:${preview?.report.id}`], onClick: () => void downloadPreviewArtifact() }, preview?.kind === "ppt" ? "下载PPT" : "下载DOCX")
         )
       ) : h(
-        import_react26.default.Fragment,
+        import_react28.default.Fragment,
         null,
         h("h3", null, "审核通过前请确认自查提醒"),
         h("p", null, "自动自查仅供参考，不构成通过门限。请结合上方实际分页预览人工判断；点击确认后将锁定当前文件版本并开放下载。"),
@@ -52351,7 +52370,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     )
   ) : null;
   const previewNode = preview ? h(
-    import_react26.default.Fragment,
+    import_react28.default.Fragment,
     null,
     h("div", { className: "ib-preview-backdrop", onClick: closePreview }),
     h(
@@ -52397,7 +52416,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   const selectedPresentation = selectedReport ? presentationByReport[selectedReport.id] : null;
   const selectedReadingDone = Boolean(selectedReport?.docxPath);
   const selectedPptDone = Boolean(selectedPresentation?.pptxPath);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!watchReading) return void 0;
     const timer = setInterval(() => onChanged?.(), 8e3);
     const stop = setTimeout(() => setWatchReading(false), 10 * 60 * 1e3);
@@ -52406,7 +52425,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(stop);
     };
   }, [watchReading, onChanged]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!watchPpt) return void 0;
     const timer = setInterval(() => onChanged?.(), 8e3);
     const stop = setTimeout(() => setWatchPpt(false), 10 * 60 * 1e3);
@@ -52415,7 +52434,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(stop);
     };
   }, [watchPpt, onChanged]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!active || !showDetail || !selectedTranslationBusy || !onChanged) return void 0;
     let disposed = false;
     const poll = async () => {
@@ -52432,10 +52451,10 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       clearTimeout(timer);
     };
   }, [active, showDetail, selectedReportId, selectedTranslationBusy, selectedTranslation?.id, onChanged]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (selectedReadingDone) setWatchReading(false);
   }, [selectedReadingDone]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (selectedPptDone) setWatchPpt(false);
   }, [selectedPptDone]);
   const startReadingNote = () => {
@@ -52729,7 +52748,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
   ) : null;
   const tabGuideStage = litTab === "search" ? "search" : litTab === "review" ? "review" : "catalog";
   const litGuideBlocked = !active || templatesOpen || databaseOpen || linkOpen || uploadMenuOpen;
-  (0, import_react26.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (litGuideStage && litGuideStage !== tabGuideStage) {
       setLitGuideStage(null);
       return void 0;
@@ -52747,7 +52766,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     timer = setTimeout(attempt, 260);
     return () => clearTimeout(timer);
   }, [litGuideBlocked, litGuideStage, tabGuideStage]);
-  const finishLitGuide = (0, import_react26.useCallback)((stage) => {
+  const finishLitGuide = (0, import_react28.useCallback)((stage) => {
     markLitOnboardingStageDone(stage || tabGuideStage);
     setLitGuideStage(null);
   }, [tabGuideStage]);
@@ -52799,7 +52818,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     } }, "⚙ 数据库管理")
   );
   return h(
-    import_react26.default.Fragment,
+    import_react28.default.Fragment,
     null,
     headerTarget ? (0, import_react_dom3.createPortal)(toolbarNode, headerTarget) : null,
     h(
@@ -52894,7 +52913,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
           setSelectedFolder(folderId);
           setActiveLitTab("reading");
         } }) : litTab === "reading" ? h(
-          import_react26.default.Fragment,
+          import_react28.default.Fragment,
           null,
           h("div", { className: "ib-lit-folders", "data-lit-guide": "folders" }, folderStripNodes(), folderEditor ? h("input", { className: "ib-lit-folder-input", autoFocus: true, value: folderEditor.name, maxLength: 80, placeholder: "分组名称", onChange: (event) => setFolderEditor({ ...folderEditor, name: event.target.value }), onKeyDown: (event) => {
             if (event.key === "Escape") {
@@ -53094,7 +53113,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     previewNode,
     typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(h(LitOnboardingGuide, { stage: litGuideStage, active: Boolean(litGuideStage) && !litGuideBlocked, onFinish: finishLitGuide, onSkip: finishLitGuide }), document.body) : null
   );
-  return h(import_react26.default.Fragment, null, h(
+  return h(import_react28.default.Fragment, null, h(
     "div",
     { className: "ib-lit", ref: literatureRoot },
     // ── 分组一：检索记录 ────────────────────────────────────────────────
@@ -53243,7 +53262,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       h("div", { className: "ib-reading-folders", style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 } }, [{ id: "all", name: "全部" }, { id: "unfiled", name: "未分类" }, ...folders].map((folder) => h("button", { key: folder.id, className: "ib-act", ...readingInteraction.folderProps(folder), "data-selected": selectedFolder === folder.id ? "true" : void 0, style: selectedFolder === folder.id ? { background: "var(--ib-accent-soft)", color: "var(--ib-accent-ink)" } : void 0, onClick: () => {
         readingInteraction.clear();
         setSelectedFolder(folder.id);
-      } }, `${folder.id === "all" ? "" : "📁 "}${folder.name} (${reports.filter((row) => folder.id === "all" || (folder.id === "unfiled" ? !row.folderId : row.folderId === folder.id)).length})`)), folders.some((row) => row.id === selectedFolder) ? h(import_react26.default.Fragment, null, h("button", { className: "ib-act", onClick: () => {
+      } }, `${folder.id === "all" ? "" : "📁 "}${folder.name} (${reports.filter((row) => folder.id === "all" || (folder.id === "unfiled" ? !row.folderId : row.folderId === folder.id)).length})`)), folders.some((row) => row.id === selectedFolder) ? h(import_react28.default.Fragment, null, h("button", { className: "ib-act", onClick: () => {
         setFolderEditor({ id: selectedFolder, name: folders.find((row) => row.id === selectedFolder).name });
       } }, "重命名"), h("button", { className: "ib-act", onClick: () => {
         if (window.confirm("删除该分类文件夹？其中的文献将移到“未分类”，保留报告及归档文件。")) {
@@ -53440,10 +53459,10 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
 // client/src/project-panel.js
 function LiteratureProjectPanel(props) {
   const { call, projectId, searchRevision } = props;
-  const [snapshot, setSnapshot] = (0, import_react27.useState)(null);
-  const [error, setError] = (0, import_react27.useState)("");
-  const sequence = (0, import_react27.useRef)(0);
-  const refresh = (0, import_react27.useCallback)(async ({ background = false } = {}) => {
+  const [snapshot, setSnapshot] = (0, import_react29.useState)(null);
+  const [error, setError] = (0, import_react29.useState)("");
+  const sequence = (0, import_react29.useRef)(0);
+  const refresh = (0, import_react29.useCallback)(async ({ background = false } = {}) => {
     const request = ++sequence.current;
     try {
       const data = await call("literature_workspace", { request: { projectId } });
@@ -53455,28 +53474,28 @@ function LiteratureProjectPanel(props) {
       if (request === sequence.current && !background) setError(reason.message ?? String(reason));
     }
   }, [call, projectId]);
-  (0, import_react27.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     void refresh();
     return () => {
       sequence.current++;
     };
   }, [refresh, searchRevision]);
-  if (error) return (0, import_react27.createElement)(
+  if (error) return (0, import_react29.createElement)(
     "div",
     { role: "alert", className: "ib-empty" },
     error,
-    (0, import_react27.createElement)("button", { className: "ib-btn", onClick: refresh }, "重新读取文献")
+    (0, import_react29.createElement)("button", { className: "ib-btn", onClick: refresh }, "重新读取文献")
   );
-  if (!snapshot) return (0, import_react27.createElement)("div", { className: "ib-empty", role: "status" }, "正在读取文献…");
-  return (0, import_react27.createElement)(LitPanel, { ...props, ...snapshot, onChanged: refresh });
+  if (!snapshot) return (0, import_react29.createElement)("div", { className: "ib-empty", role: "status" }, "正在读取文献…");
+  return (0, import_react29.createElement)(LitPanel, { ...props, ...snapshot, onChanged: refresh });
 }
 
 // client/src/reader/reader-pdf-ui.js
-var import_react31 = __toESM(require("react"), 1);
+var import_react33 = __toESM(require("react"), 1);
 var import_react_dom5 = __toESM(require("react-dom"), 1);
 
 // client/src/reader/reader-pdf-flow.js
-var import_react28 = __toESM(require("react"), 1);
+var import_react30 = __toESM(require("react"), 1);
 
 // client/src/reader/reader-scroll-sync.js
 var inset = 12;
@@ -53574,10 +53593,10 @@ function createPdfScrollSync({ flowFor, linked, onPosition, requestFrame = (call
 }
 
 // client/src/reader/reader-pdf-flow.js
-var PdfFlow = import_react28.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, onWheelZoom, failed, label }) {
-  const viewerElement = (0, import_react28.useRef)(), engine = (0, import_react28.useRef)(), drag = (0, import_react28.useRef)(), frame = (0, import_react28.useRef)(0), current = (0, import_react28.useRef)(), wheel = (0, import_react28.useRef)({ amount: 0, time: 0 });
+var PdfFlow = import_react30.default.memo(function PdfFlow2({ doc, side, zoom, active, scrollRef, onScroll, onError, hand, textLayer = false, onLayout, onLoading, onWheelZoom, failed, label }) {
+  const viewerElement = (0, import_react30.useRef)(), engine = (0, import_react30.useRef)(), drag = (0, import_react30.useRef)(), frame = (0, import_react30.useRef)(0), current = (0, import_react30.useRef)(), wheel = (0, import_react30.useRef)({ amount: 0, time: 0 });
   current.current = { active, zoom, failed, onLayout, onLoading, onError, onWheelZoom };
-  const report = (0, import_react28.useCallback)(() => {
+  const report = (0, import_react30.useCallback)(() => {
     const flow = scrollRef.current, props = current.current, view = engine.current?.viewer;
     if (!props.active || !flow?.clientHeight) {
       props.onLoading(side, false);
@@ -53599,13 +53618,13 @@ var PdfFlow = import_react28.default.memo(function PdfFlow2({ doc, side, zoom, a
     }
     props.onLoading(side, pending);
   }, [side, scrollRef]);
-  const schedule = (0, import_react28.useCallback)(() => {
+  const schedule = (0, import_react30.useCallback)(() => {
     if (!frame.current) frame.current = requestAnimationFrame(() => {
       frame.current = 0;
       report();
     });
   }, [report]);
-  const resize = (0, import_react28.useCallback)(() => {
+  const resize = (0, import_react30.useCallback)(() => {
     const flow = scrollRef.current, props = current.current, handle = engine.current;
     if (!props.active || !flow?.clientWidth || !handle?.viewer.pagesCount) return;
     const width = (viewerElement.current?.clientWidth || flow.clientWidth) - 24;
@@ -53624,7 +53643,7 @@ var PdfFlow = import_react28.default.memo(function PdfFlow2({ doc, side, zoom, a
     handle.viewer.update();
     schedule();
   }, [side, scrollRef, schedule]);
-  (0, import_react28.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     let alive = true;
     const lifecycle = new AbortController();
     if (!doc) {
@@ -53693,12 +53712,12 @@ var PdfFlow = import_react28.default.memo(function PdfFlow2({ doc, side, zoom, a
       engine.current = null;
     };
   }, [doc, side, scrollRef, resize, schedule, report, textLayer]);
-  (0, import_react28.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     const observer = new ResizeObserver(resize);
     observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, [scrollRef, resize]);
-  (0, import_react28.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     const flow = scrollRef.current;
     if (!flow) return;
     const onWheel = (event) => {
@@ -53716,7 +53735,7 @@ var PdfFlow = import_react28.default.memo(function PdfFlow2({ doc, side, zoom, a
     flow.addEventListener("wheel", onWheel, { passive: false });
     return () => flow.removeEventListener("wheel", onWheel);
   }, [scrollRef]);
-  (0, import_react28.useLayoutEffect)(() => {
+  (0, import_react30.useLayoutEffect)(() => {
     if (active) resize();
     report();
   }, [active, zoom, failed, resize, report]);
@@ -53755,11 +53774,11 @@ var PdfFlow = import_react28.default.memo(function PdfFlow2({ doc, side, zoom, a
 });
 
 // client/src/reader/reader-material.js
-var import_react29 = __toESM(require("react"), 1);
+var import_react31 = __toESM(require("react"), 1);
 var decode = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 function PdfMaterial({ material, request, onDocument, ...props }) {
-  const [doc, setDoc] = (0, import_react29.useState)(null), [error, setError] = (0, import_react29.useState)(""), [attempt, setAttempt] = (0, import_react29.useState)(0);
-  (0, import_react29.useEffect)(() => {
+  const [doc, setDoc] = (0, import_react31.useState)(null), [error, setError] = (0, import_react31.useState)(""), [attempt, setAttempt] = (0, import_react31.useState)(0);
+  (0, import_react31.useEffect)(() => {
     let alive = true, opened, range, task;
     const runtime = readerRuntime(), identity = { ...request, kind: material.kind ?? request.kind, translationId: material.translationId, materialId: material.officeKind ? material.id : void 0 };
     setDoc(null);
@@ -53805,8 +53824,8 @@ function PdfMaterial({ material, request, onDocument, ...props }) {
   return error ? h("div", { className: "ib-reader-error", role: "alert" }, error, h("button", { onClick: () => setAttempt((n) => n + 1) }, "重试")) : h(PdfFlow, { ...props, doc });
 }
 function ZipMaterial({ material, request, onDocument, ...props }) {
-  const [entries, setEntries] = (0, import_react29.useState)([]), [entry, setEntry] = (0, import_react29.useState)(null), [doc, setDoc] = (0, import_react29.useState)(null), [error, setError] = (0, import_react29.useState)(""), [attempt, setAttempt] = (0, import_react29.useState)(0);
-  const docs = (0, import_react29.useRef)(/* @__PURE__ */ new Set()), currentDoc = (0, import_react29.useRef)(null), mounted = (0, import_react29.useRef)(true), requestSeq = (0, import_react29.useRef)(0);
+  const [entries, setEntries] = (0, import_react31.useState)([]), [entry, setEntry] = (0, import_react31.useState)(null), [doc, setDoc] = (0, import_react31.useState)(null), [error, setError] = (0, import_react31.useState)(""), [attempt, setAttempt] = (0, import_react31.useState)(0);
+  const docs = (0, import_react31.useRef)(/* @__PURE__ */ new Set()), currentDoc = (0, import_react31.useRef)(null), mounted = (0, import_react31.useRef)(true), requestSeq = (0, import_react31.useRef)(0);
   const drop = (pdf) => {
     if (!pdf) return;
     docs.current.delete(pdf);
@@ -53820,19 +53839,19 @@ function ZipMaterial({ material, request, onDocument, ...props }) {
     docs.current.add(pdf);
     setDoc(pdf);
   };
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
-  (0, import_react29.useEffect)(() => () => {
+  (0, import_react31.useEffect)(() => () => {
     for (const pdf of docs.current) void pdf.destroy().catch(() => {
     });
     docs.current.clear();
     currentDoc.current = null;
   }, []);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     let alive = true, opened, task;
     const runtime = readerRuntime(), identity = { ...request, kind: material.kind ?? request.kind }, token = ++requestSeq.current;
     const current = () => alive && mounted.current && token === requestSeq.current;
@@ -53934,7 +53953,7 @@ async function runPdfSearch({ pdf, from = 1, query, isCurrent = () => true, onFo
 }
 
 // client/src/reader/reader-annotations.js
-var import_react30 = __toESM(require("react"), 1);
+var import_react32 = __toESM(require("react"), 1);
 var import_react_dom4 = __toESM(require("react-dom"), 1);
 var annotationStatusText = (item) => {
   if (item.status === "pending") return "待生成";
@@ -53989,11 +54008,11 @@ var followUpsOf = (item) => {
 };
 function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zoom, active, enabled, panelVisible = true, annotationsLinked = true, textLayer = false, hand = false, regionMode = false, openTocSignal = 0, marginHost = null, leaderHost = null, railHost = null, page = 1, draft = null, setDraft, draftQuestion = "", setDraftQuestion, onRegionDone, onCreated }) {
   const source = sourceProp ?? (request?.kind === "si" ? "si" : "pdf");
-  const [items, setItems] = (0, import_react30.useState)([]);
-  const [openId, setOpenId] = (0, import_react30.useState)(null);
-  const [selectedFollow, setSelectedFollow] = (0, import_react30.useState)(null);
-  const [highlightBar, setHighlightBar] = (0, import_react30.useState)(null);
-  (0, import_react30.useEffect)(() => {
+  const [items, setItems] = (0, import_react32.useState)([]);
+  const [openId, setOpenId] = (0, import_react32.useState)(null);
+  const [selectedFollow, setSelectedFollow] = (0, import_react32.useState)(null);
+  const [highlightBar, setHighlightBar] = (0, import_react32.useState)(null);
+  (0, import_react32.useEffect)(() => {
     if (!textLayer || !enabled || !active || regionMode) {
       setHighlightBar(null);
       return void 0;
@@ -54090,40 +54109,40 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       setSubmitting(false);
     }
   };
-  const [inflowHost, setInflowHost] = (0, import_react30.useState)(null);
-  const openItemRef = (0, import_react30.useRef)(null);
-  const [menuId, setMenuId] = (0, import_react30.useState)(null);
-  const [collapsedFollows, setCollapsedFollows] = (0, import_react30.useState)({});
-  const [composingId, setComposingId] = (0, import_react30.useState)(null);
-  const [followDraft, setFollowDraft] = (0, import_react30.useState)("");
-  const [error, setError] = (0, import_react30.useState)("");
-  const [tick, setTick] = (0, import_react30.useState)(0);
-  const [submitting, setSubmitting] = (0, import_react30.useState)(false);
-  const [flowReady, setFlowReady] = (0, import_react30.useState)(false);
-  const [tocOpen, setTocOpen] = (0, import_react30.useState)(false);
-  const frameRef = (0, import_react30.useRef)(0);
-  const scrollTimerRef = (0, import_react30.useRef)(0);
-  const overlayRef = (0, import_react30.useRef)(null);
-  const contentRef = (0, import_react30.useRef)(null);
-  const cardRefs = (0, import_react30.useRef)(/* @__PURE__ */ new Map());
-  const entryRefs = (0, import_react30.useRef)(/* @__PURE__ */ new Map());
-  const listRef = (0, import_react30.useRef)(null);
-  const layerRef = (0, import_react30.useRef)(null);
-  const panelCardRef = (0, import_react30.useRef)(null);
-  const aliveRef = (0, import_react30.useRef)(true);
-  const refreshVersionRef = (0, import_react30.useRef)(0);
+  const [inflowHost, setInflowHost] = (0, import_react32.useState)(null);
+  const openItemRef = (0, import_react32.useRef)(null);
+  const [menuId, setMenuId] = (0, import_react32.useState)(null);
+  const [collapsedFollows, setCollapsedFollows] = (0, import_react32.useState)({});
+  const [composingId, setComposingId] = (0, import_react32.useState)(null);
+  const [followDraft, setFollowDraft] = (0, import_react32.useState)("");
+  const [error, setError] = (0, import_react32.useState)("");
+  const [tick, setTick] = (0, import_react32.useState)(0);
+  const [submitting, setSubmitting] = (0, import_react32.useState)(false);
+  const [flowReady, setFlowReady] = (0, import_react32.useState)(false);
+  const [tocOpen, setTocOpen] = (0, import_react32.useState)(false);
+  const frameRef = (0, import_react32.useRef)(0);
+  const scrollTimerRef = (0, import_react32.useRef)(0);
+  const overlayRef = (0, import_react32.useRef)(null);
+  const contentRef = (0, import_react32.useRef)(null);
+  const cardRefs = (0, import_react32.useRef)(/* @__PURE__ */ new Map());
+  const entryRefs = (0, import_react32.useRef)(/* @__PURE__ */ new Map());
+  const listRef = (0, import_react32.useRef)(null);
+  const layerRef = (0, import_react32.useRef)(null);
+  const panelCardRef = (0, import_react32.useRef)(null);
+  const aliveRef = (0, import_react32.useRef)(true);
+  const refreshVersionRef = (0, import_react32.useRef)(0);
   aliveRef.current = true;
-  const bump = (0, import_react30.useCallback)(() => {
+  const bump = (0, import_react32.useCallback)(() => {
     if (frameRef.current) return;
     frameRef.current = requestAnimationFrame(() => {
       frameRef.current = 0;
       setTick((value) => value + 1);
     });
   }, []);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (openTocSignal) setTocOpen(true);
   }, [openTocSignal]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const host2 = leaderHost;
     if (!host2) return void 0;
     const ns = "http://www.w3.org/2000/svg";
@@ -54141,7 +54160,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       svg.remove();
     };
   }, [leaderHost]);
-  const alignLeader = (0, import_react30.useCallback)(() => {
+  const alignLeader = (0, import_react32.useCallback)(() => {
     const flow2 = flowRef.current;
     const svg = inflowHost?.querySelector(".ib-anno-leader-inflow");
     if (!flow2 || !svg) return;
@@ -54178,7 +54197,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       svg.append(path);
     }
   }, [flowRef, inflowHost, items, openId, panelVisible, annotationsLinked]);
-  const alignCards = (0, import_react30.useCallback)(() => {
+  const alignCards = (0, import_react32.useCallback)(() => {
     if (!annotationsLinked) {
       for (const entry of entryRefs.current.values()) {
         if (entry.style.top) entry.style.top = "";
@@ -54198,16 +54217,16 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       prevBottom = top + entry.offsetHeight;
     }
   }, [flowRef, items, annotationsLinked]);
-  const moveCards = (0, import_react30.useCallback)(() => {
+  const moveCards = (0, import_react32.useCallback)(() => {
   }, []);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const frame = requestAnimationFrame(() => {
       alignCards();
       alignLeader();
     });
     return () => cancelAnimationFrame(frame);
   }, [alignLeader, alignCards, openId, items, tick]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const flow2 = flowRef.current;
     if (!flow2 || !flowReady) return void 0;
     const host2 = document.createElement("div");
@@ -54229,12 +54248,12 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       host2.remove();
     };
   }, [flowRef, flowReady]);
-  (0, import_react30.useLayoutEffect)(() => {
+  (0, import_react32.useLayoutEffect)(() => {
     const flow2 = flowRef.current;
     const host2 = inflowHost;
     if (flow2 && host2) host2.style.height = `${flow2.scrollHeight}px`;
   }, [inflowHost, flowRef, flowReady, items, tick]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const card = panelCardRef.current;
     if (!card) return void 0;
     const observer = new ResizeObserver(() => {
@@ -54244,7 +54263,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
     observer.observe(card);
     return () => observer.disconnect();
   }, [alignLeader, alignCards, openId]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const host2 = marginHost;
     const flow2 = flowRef.current;
     if (!host2 || !flow2 || !annotationsLinked) return void 0;
@@ -54258,7 +54277,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
     host2.addEventListener("wheel", onWheel, { passive: false });
     return () => host2.removeEventListener("wheel", onWheel);
   }, [marginHost, flowRef, annotationsLinked]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const onKey = (event) => {
       const tag = event.target?.tagName;
       if (["TEXTAREA", "INPUT", "BUTTON"].includes(tag)) return;
@@ -54282,7 +54301,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [items, openId, selectedFollow]);
-  const refresh = (0, import_react30.useCallback)(async () => {
+  const refresh = (0, import_react32.useCallback)(async () => {
     const version3 = ++refreshVersionRef.current;
     try {
       const result = await call("tasks_annotations_list", { ...request, source });
@@ -54294,25 +54313,25 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       if (aliveRef.current && version3 === refreshVersionRef.current) setError(reason.message || String(reason));
     }
   }, [call, request.projectId, request.bundleId, request.kind, source]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     void refresh();
   }, [refresh]);
   const busy = items.some((item) => item.status === "pending" || item.status === "running" || item.running);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (!busy) return void 0;
     const timer = setInterval(() => {
       if (document.visibilityState !== "hidden") void refresh();
     }, 2e3);
     return () => clearInterval(timer);
   }, [busy, refresh]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (flowReady) return void 0;
     const timer = setInterval(() => {
       if (flowRef.current) setFlowReady(true);
     }, 200);
     return () => clearInterval(timer);
   }, [flowRef, flowReady]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const flow2 = flowRef.current;
     if (!flow2) return void 0;
     const onScroll = () => {
@@ -54334,12 +54353,12 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       window.removeEventListener("resize", bump);
     };
   }, [flowRef, bump, flowReady]);
-  (0, import_react30.useEffect)(() => () => {
+  (0, import_react32.useEffect)(() => () => {
     if (frameRef.current) cancelAnimationFrame(frameRef.current);
     clearTimeout(scrollTimerRef.current);
   }, []);
-  const pageElement = (0, import_react30.useCallback)((page2) => flowRef.current?.querySelector(`.page[data-page-number="${page2}"]`), [flowRef]);
-  (0, import_react30.useEffect)(() => {
+  const pageElement = (0, import_react32.useCallback)((page2) => flowRef.current?.querySelector(`.page[data-page-number="${page2}"]`), [flowRef]);
+  (0, import_react32.useEffect)(() => {
     if (!openId) return void 0;
     const onDown = (event) => {
       const keep = event.target?.closest?.(".ib-anno-mini-card, .ib-anno-follow-block, .ib-anno-panel-menu, .ib-anno-compose, .ib-reader button, .ib-reader input, .ib-reader textarea");
@@ -54354,7 +54373,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [openId, marginHost]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const flow2 = flowRef.current;
     if (!flow2 || !regionMode || !active || !enabled) return void 0;
     const rubber = document.createElement("div");
@@ -54444,7 +54463,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       rubber.remove();
     };
   }, [flowRef, regionMode, active, enabled, onRegionDone]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     const flow2 = flowRef.current;
     if (!flow2 || !enabled || !active || regionMode || hand || textLayer) return void 0;
     let start = null;
@@ -54517,7 +54536,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       rubber.remove();
     };
   }, [flowRef, enabled, active, regionMode, hand]);
-  const pageTextFor = (0, import_react30.useCallback)(async (page2) => {
+  const pageTextFor = (0, import_react32.useCallback)(async (page2) => {
     try {
       const pdfPage = await doc?.getPage?.(page2);
       const content = await pdfPage?.getTextContent?.();
@@ -54645,10 +54664,10 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       setError(reason.message || String(reason));
     }
   };
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (!openId) openItemRef.current = null;
   }, [openId]);
-  const openAtPin = (0, import_react30.useCallback)((item) => {
+  const openAtPin = (0, import_react32.useCallback)((item) => {
     if (!annotationsLinked) {
       openItemRef.current = item;
       setOpenId(item.id);
@@ -54675,7 +54694,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
     setCollapsedFollows((old) => ({ ...old, [item.id]: false }));
     setMenuId(null);
   };
-  (0, import_react30.useEffect)(() => {
+  (0, import_react32.useEffect)(() => {
     if (!menuId) return void 0;
     const close = (event) => {
       if (!event.target?.closest?.(".ib-anno-panel-more")) setMenuId(null);
@@ -54698,7 +54717,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       openAtPin(item);
     }, 160);
   };
-  const geometry = (0, import_react30.useMemo)(() => {
+  const geometry = (0, import_react32.useMemo)(() => {
     tick;
     zoom;
     const flow2 = flowRef.current;
@@ -54872,7 +54891,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
       { className: "ib-anno-page-layer" },
       items.map((item) => {
         if (item.kind === "highlight") {
-          return h(import_react30.default.Fragment, { key: item.id }, mergeHighlightRects(item.rects ?? []).map((rect, index) => {
+          return h(import_react32.default.Fragment, { key: item.id }, mergeHighlightRects(item.rects ?? []).map((rect, index) => {
             const pageRect = pages.get(item.page);
             const left = pageRect ? pageRect.left + rect.x * pageRect.width : 0;
             const top = pageRect ? pageRect.top + rect.y * pageRect.height : 0;
@@ -54889,7 +54908,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
         }
         placedPins.push({ left: pinLeft, top: pinTop });
         return h(
-          import_react30.default.Fragment,
+          import_react32.default.Fragment,
           { key: item.id },
           mergeHighlightRects(item.rects ?? []).map((rect, index) => {
             const pageRect = pages.get(item.page);
@@ -54951,7 +54970,7 @@ function ReaderAnnotations({ call, request, source: sourceProp, doc, flowRef, zo
         h("button", { type: "button", className: "ib-anno-btn", "data-primary": true, disabled: submitting, onClick: () => void submit() }, submitting ? "提交中…" : "提交")
       )
     ) : null,
-    highlightBar ? h("div", { className: "ib-anno-highlight-bar", style: { left: Math.max(8, highlightBar.left - flowRect.left), top: Math.max(8, highlightBar.top - flowRect.top) }, onMouseDown: (event) => event.stopPropagation() }, overlappingHighlightsHere.length ? h("button", { type: "button", "data-danger": true, onClick: () => void removeHighlights(overlappingHighlightsHere) }, "取消高亮") : h(import_react30.default.Fragment, null, h("button", { type: "button", onClick: () => void addHighlight("yellow") }, h("i", { "data-color": "yellow" }), "黄底"), h("button", { type: "button", onClick: () => void addHighlight("red") }, h("i", { "data-color": "red" }), "红底"))) : null,
+    highlightBar ? h("div", { className: "ib-anno-highlight-bar", style: { left: Math.max(8, highlightBar.left - flowRect.left), top: Math.max(8, highlightBar.top - flowRect.top) }, onMouseDown: (event) => event.stopPropagation() }, overlappingHighlightsHere.length ? h("button", { type: "button", "data-danger": true, onClick: () => void removeHighlights(overlappingHighlightsHere) }, "取消高亮") : h(import_react32.default.Fragment, null, h("button", { type: "button", onClick: () => void addHighlight("yellow") }, h("i", { "data-color": "yellow" }), "黄底"), h("button", { type: "button", onClick: () => void addHighlight("red") }, h("i", { "data-color": "red" }), "红底"))) : null,
     panelVisible && (annotationsLinked ? inflowHost : marginHost) ? import_react_dom4.default.createPortal(
       h(
         "div",
@@ -62144,17 +62163,17 @@ var icon2 = (name) => h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fi
 function ReaderBody({ useTabInfo, renderFactorySlot, sessionId }) {
   const { tab } = useTabInfo();
   const address = tab?.contentId;
-  const runtime = (0, import_react31.useSyncExternalStore)(subscribeReaderRuntime, readerRuntime);
+  const runtime = (0, import_react33.useSyncExternalStore)(subscribeReaderRuntime, readerRuntime);
   const request = readerIdentity(address);
   if (!request) return h("div", { role: "alert" }, "文献地址无效，请重新打开。");
   if (!runtime) return loading("正在连接课题阅读器…");
   return h(ReaderDocument, { key: address, address, request, runtime, renderFactorySlot, sessionId });
 }
 function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, sessionId }) {
-  const [state4, setState] = (0, import_react31.useState)({ loading: true }), [doc, setDoc] = (0, import_react31.useState)(null), [zhDoc, setZhDoc] = (0, import_react31.useState)(null), [mode, setMode] = (0, import_react31.useState)("original");
-  const [error, setError] = (0, import_react31.useState)(""), [busy, setBusy] = (0, import_react31.useState)(false), [query, setQuery] = (0, import_react31.useState)(""), [refresh, setRefresh] = (0, import_react31.useState)(0);
-  const [materialRefresh, setMaterialRefresh] = (0, import_react31.useState)(0);
-  const [linked, setLinked] = (0, import_react31.useState)(true), [annotationsLinked, setAnnotationsLinked] = (0, import_react31.useState)(true), [stacked, setStacked] = (0, import_react31.useState)(false), [hand, setHand] = (0, import_react31.useState)(true), [textLayer, setTextLayer] = (0, import_react31.useState)(false), [annotationsOn, setAnnotationsOn] = (0, import_react31.useState)(true), [annotationDraft, setAnnotationDraft] = (0, import_react31.useState)(null), [annotationQuestion, setAnnotationQuestion] = (0, import_react31.useState)(""), [regionMode, setRegionMode] = (0, import_react31.useState)(false), [tocSignal, setTocSignal] = (0, import_react31.useState)(0);
+  const [state4, setState] = (0, import_react33.useState)({ loading: true }), [doc, setDoc] = (0, import_react33.useState)(null), [zhDoc, setZhDoc] = (0, import_react33.useState)(null), [mode, setMode] = (0, import_react33.useState)("original");
+  const [error, setError] = (0, import_react33.useState)(""), [busy, setBusy] = (0, import_react33.useState)(false), [query, setQuery] = (0, import_react33.useState)(""), [refresh, setRefresh] = (0, import_react33.useState)(0);
+  const [materialRefresh, setMaterialRefresh] = (0, import_react33.useState)(0);
+  const [linked, setLinked] = (0, import_react33.useState)(true), [annotationsLinked, setAnnotationsLinked] = (0, import_react33.useState)(true), [stacked, setStacked] = (0, import_react33.useState)(false), [hand, setHand] = (0, import_react33.useState)(true), [textLayer, setTextLayer] = (0, import_react33.useState)(false), [annotationsOn, setAnnotationsOn] = (0, import_react33.useState)(true), [annotationDraft, setAnnotationDraft] = (0, import_react33.useState)(null), [annotationQuestion, setAnnotationQuestion] = (0, import_react33.useState)(""), [regionMode, setRegionMode] = (0, import_react33.useState)(false), [tocSignal, setTocSignal] = (0, import_react33.useState)(0);
   const selectTool = (next) => {
     if (next === "region") {
       setHand(false);
@@ -62170,20 +62189,20 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       setRegionMode(false);
     }
   };
-  const [zoom, setZoom] = (0, import_react31.useState)({ original: 1, zh: 1 }), [pages, setPages] = (0, import_react31.useState)({ original: 1, zh: 1 }), [viewLoading, setViewLoading] = (0, import_react31.useState)({ original: true, zh: false });
-  const [wantTranslation, setWantTranslation] = (0, import_react31.useState)(false), [translationAttempt, setTranslationAttempt] = (0, import_react31.useState)(0), [zhError, setZhError] = (0, import_react31.useState)("");
-  const [materials, setMaterials] = (0, import_react31.useState)([]), [choices, setChoices] = (0, import_react31.useState)({ original: "", zh: "" }), [materialDocs, setMaterialDocs] = (0, import_react31.useState)({}), [materialSources, setMaterialSources] = (0, import_react31.useState)({});
-  const [marginHost, setMarginHost] = (0, import_react31.useState)(null);
-  const [marginHostZh, setMarginHostZh] = (0, import_react31.useState)(null);
-  const [leaderHost, setLeaderHost] = (0, import_react31.useState)(null);
-  const [railHost, setRailHost] = (0, import_react31.useState)(null);
-  const [railHostZh, setRailHostZh] = (0, import_react31.useState)(null);
-  const [readerGuideOpen, setReaderGuideOpen] = (0, import_react31.useState)(false);
-  const finishReaderGuide = (0, import_react31.useCallback)(() => {
+  const [zoom, setZoom] = (0, import_react33.useState)({ original: 1, zh: 1 }), [pages, setPages] = (0, import_react33.useState)({ original: 1, zh: 1 }), [viewLoading, setViewLoading] = (0, import_react33.useState)({ original: true, zh: false });
+  const [wantTranslation, setWantTranslation] = (0, import_react33.useState)(false), [translationAttempt, setTranslationAttempt] = (0, import_react33.useState)(0), [zhError, setZhError] = (0, import_react33.useState)("");
+  const [materials, setMaterials] = (0, import_react33.useState)([]), [choices, setChoices] = (0, import_react33.useState)({ original: "", zh: "" }), [materialDocs, setMaterialDocs] = (0, import_react33.useState)({}), [materialSources, setMaterialSources] = (0, import_react33.useState)({});
+  const [marginHost, setMarginHost] = (0, import_react33.useState)(null);
+  const [marginHostZh, setMarginHostZh] = (0, import_react33.useState)(null);
+  const [leaderHost, setLeaderHost] = (0, import_react33.useState)(null);
+  const [railHost, setRailHost] = (0, import_react33.useState)(null);
+  const [railHostZh, setRailHostZh] = (0, import_react33.useState)(null);
+  const [readerGuideOpen, setReaderGuideOpen] = (0, import_react33.useState)(false);
+  const finishReaderGuide = (0, import_react33.useCallback)(() => {
     markLitOnboardingStageDone("reader");
     setReaderGuideOpen(false);
   }, []);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     if (state4.loading || state4.error || readerGuideOpen || !shouldAutoStartLitStage("reader")) return void 0;
     let timer = 0;
     const attempt = () => {
@@ -62197,38 +62216,38 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     timer = setTimeout(attempt, 260);
     return () => clearTimeout(timer);
   }, [state4.loading, state4.error, readerGuideOpen]);
-  const onDocument = (0, import_react31.useCallback)((side, pdf, sourceKey = "") => {
+  const onDocument = (0, import_react33.useCallback)((side, pdf, sourceKey = "") => {
     setMaterialDocs((old) => ({ ...old, [side]: pdf }));
     setMaterialSources((old) => old[side] === sourceKey ? old : { ...old, [side]: sourceKey });
   }, []);
   const materialLabel = (row) => row.officeKind === "docx" ? "精读报告" : row.officeKind === "pptx" ? "PPT" : row.translationId ? row.kind === "si" ? "SI 翻译" : "翻译" : row.kind === "si" ? "SI" : "原文", materialCategory = (row) => row.officeKind === "docx" ? "report" : row.officeKind === "pptx" ? "ppt" : row.kind === "si" ? row.translationId ? "siTranslation" : "si" : row.translationId ? "translation" : "original", paneCategories = [["original", "原文"], ["translation", "翻译"], ["si", "SI"], ["siTranslation", "SI 翻译"], ["report", "精读报告"], ["ppt", "PPT"]].map(([key3, label]) => ({ key: key3, label, material: materials.filter((row) => materialCategory(row) === key3).at(-1) }));
   const siMaterial = materials.find((row) => row.kind === "si" && !row.translationId);
-  const [host2] = (0, import_react31.useState)(() => {
+  const [host2] = (0, import_react33.useState)(() => {
     const el = document.createElement("div");
     el.className = "ib-reader-host";
     return el;
   });
-  const slot = (0, import_react31.useRef)(), left = (0, import_react31.useRef)(), right = (0, import_react31.useRef)(), fullscreen = (0, import_react31.useRef)(), extraDocs = (0, import_react31.useRef)(/* @__PURE__ */ new Set()), leases = (0, import_react31.useRef)(/* @__PURE__ */ new Set()), ownsFullscreen = (0, import_react31.useRef)(false);
-  const paperAnchor = (0, import_react31.useRef)({ page: 1, fraction: 0 }), searchSeq = (0, import_react31.useRef)(0), panePdfRef = (0, import_react31.useRef)();
-  const preferences = (0, import_react31.useRef)();
+  const slot = (0, import_react33.useRef)(), left = (0, import_react33.useRef)(), right = (0, import_react33.useRef)(), fullscreen = (0, import_react33.useRef)(), extraDocs = (0, import_react33.useRef)(/* @__PURE__ */ new Set()), leases = (0, import_react33.useRef)(/* @__PURE__ */ new Set()), ownsFullscreen = (0, import_react33.useRef)(false);
+  const paperAnchor = (0, import_react33.useRef)({ page: 1, fraction: 0 }), searchSeq = (0, import_react33.useRef)(0), panePdfRef = (0, import_react33.useRef)();
+  const preferences = (0, import_react33.useRef)();
   preferences.current = { mode, linked, pdfLinked: !materials.some((row) => Object.values(choices).includes(row.id) && (row.format !== "pdf" || row.officeKind)) };
-  const scroll = (0, import_react31.useRef)();
+  const scroll = (0, import_react33.useRef)();
   if (!scroll.current) scroll.current = createPdfScrollSync({
     flowFor: (side) => side === "zh" ? right.current : left.current,
     linked: () => preferences.current.mode === "dual" && preferences.current.linked && preferences.current.pdfLinked,
     onPosition: (positions) => setPages((old) => old.original === positions.original.page && old.zh === positions.zh.page ? old : { original: positions.original.page, zh: positions.zh.page })
   });
-  const call = (method, args) => runtime.call(method, { request: args }), onError = (0, import_react31.useCallback)((error2) => setError(error2.message ?? String(error2)), []);
-  const onScroll = (0, import_react31.useCallback)((side, flow) => scroll.current.onScroll(side, flow), []), onLayout = (0, import_react31.useCallback)((side) => scroll.current.restore(side), []);
-  const onLoading = (0, import_react31.useCallback)((side, value) => setViewLoading((old) => old[side] === value ? old : { ...old, [side]: value }), []);
-  (0, import_react31.useEffect)(() => () => {
+  const call = (method, args) => runtime.call(method, { request: args }), onError = (0, import_react33.useCallback)((error2) => setError(error2.message ?? String(error2)), []);
+  const onScroll = (0, import_react33.useCallback)((side, flow) => scroll.current.onScroll(side, flow), []), onLayout = (0, import_react33.useCallback)((side) => scroll.current.restore(side), []);
+  const onLoading = (0, import_react33.useCallback)((side, value) => setViewLoading((old) => old[side] === value ? old : { ...old, [side]: value }), []);
+  (0, import_react33.useEffect)(() => () => {
     scroll.current.dispose();
     host2.remove();
   }, [host2]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     if (state4.format === "pdf") window.dispatchEvent(new Event("ibm-lab:hide-chat"));
   }, [state4.format]);
-  (0, import_react31.useLayoutEffect)(() => {
+  (0, import_react33.useLayoutEffect)(() => {
     host2.dataset.fullscreen = String(mode === "dual");
     const destination = mode === "dual" ? document.body : slot.current;
     if (destination && host2.parentElement !== destination) destination.append(host2);
@@ -62245,7 +62264,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       });
     }
   }, [mode, host2]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     const opened = (event) => {
       if (event.detail.address !== key2) return;
       const preferred = readerPreferredMode(key2);
@@ -62255,7 +62274,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     window.addEventListener("ibm-reader-open", opened);
     return () => window.removeEventListener("ibm-reader-open", opened);
   }, [key2]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     let alive = true;
     void call("tasks_reader_materials", request).then((result) => {
       if (!alive) return;
@@ -62271,7 +62290,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       alive = false;
     };
   }, [key2, refresh, materialRefresh, state4.translation?.status]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     let alive = true, task, port, range, opened;
     scroll.current.reset();
     setState({ loading: true });
@@ -62338,7 +62357,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     };
   }, [key2, refresh]);
   const translation = state4.translation, tid = translation?.id, readable = translation?.status === "completed" ? translation : state4.completedTranslation, readingId = readable?.id;
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     if (!tid) return;
     let alive = true, timer;
     const poll = async () => {
@@ -62357,7 +62376,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
       clearTimeout(timer);
     };
   }, [key2, tid]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     if (state4.loading || !wantTranslation || !readingId) return;
     let alive = true, task, range, opened, loaded = false;
     setError("");
@@ -62435,10 +62454,10 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     }
   };
   const exitDual = () => changeMode(readingId ? "zh" : "original");
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     if (mode === "si" && materials.length && !siMaterial) changeMode("original");
   }, [mode, materials.length, siMaterial]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     if (mode !== "dual") return;
     const keydown = (event) => {
       if (event.key === "Escape") exitDual();
@@ -62485,7 +62504,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     scroll.current.move(side, scroll.current.capture(side));
     setZoom((old) => linked ? { original: value, zh: value } : { ...old, [side]: value });
   };
-  const zoomRef = (0, import_react31.useRef)(zoom);
+  const zoomRef = (0, import_react33.useRef)(zoom);
   zoomRef.current = zoom;
   const wheelZoom = (side, steps) => {
     const direction = Math.sign(steps);
@@ -62528,11 +62547,11 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
   const activeAnnoDoc = mode === "zh" ? zhDoc : mode === "si" ? materialDocs.original : builtin("original") && state4.format === "pdf" ? doc : null;
   const activeAnnoSource = mode === "si" ? materialSources.original || "si" : mode === "zh" ? request.kind === "si" ? "si-zh" : "zh" : state4.sourceFormat === "zip" && Number.isInteger(state4.zipEntryIndex) ? "si-zip:" + state4.zipEntryIndex : request.kind === "si" ? "si" : "pdf";
   const regionAvailable = Boolean(activeAnnoDoc) && (mode === "original" || mode === "zh" || mode === "si" || mode === "dual" && builtin("original"));
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     setAnnotationDraft(null);
     setAnnotationQuestion("");
   }, [activeAnnoSource]);
-  (0, import_react31.useEffect)(() => {
+  (0, import_react33.useEffect)(() => {
     if (regionMode && !regionAvailable) selectTool("hand");
   }, [regionMode, regionAvailable]);
   const modeLoading = mode === "dual" ? viewLoading.original || viewLoading.zh : viewLoading[mode === "zh" ? "zh" : "original"];
@@ -62616,7 +62635,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     "div",
     { ref: fullscreen, className: "ib-reader" + (mode === "dual" ? " ib-reader-fullscreen" : ""), "data-reader-mode": mode, "data-anno": annotationsOn && regionAvailable ? "true" : "false", "data-anno-linked": annotationsLinked ? "true" : "false" },
     state4.loading ? loading("正在读取已归档文献…") : state4.error && !["report", "ppt"].includes(mode) ? h("div", { className: "ib-reader-error", role: "alert" }, "无法打开文献：" + state4.error) : h(
-      import_react31.default.Fragment,
+      import_react33.default.Fragment,
       null,
       h("header", { className: "ib-reader-header" }, h("span", { title: state4.title }, state4.title), h("div", { className: "ib-reader-header-actions" }, h("button", { type: "button", className: "ib-act", "data-lit-guide-trigger": "reader", title: "重新查看阅读器新手指引", onClick: () => setReaderGuideOpen(true) }, "? 新手指引"), mode === "dual" ? button("退出全屏", exitDual) : null)),
       controls2,
@@ -62644,7 +62663,7 @@ function ReaderDocument({ address: key2, request, runtime, renderFactorySlot, se
     ),
     h(LitOnboardingGuide, { stage: "reader", active: readerGuideOpen, scopeRef: fullscreen, onFinish: finishReaderGuide, onSkip: finishReaderGuide })
   );
-  return h(import_react31.default.Fragment, null, h("div", { className: "ib-reader-mount" }, h("div", { ref: slot, className: "ib-reader-slot", hidden: mode === "dual" }), mode === "dual" ? h("div", { className: "ib-reader" }, "材料对照已全屏打开", button("返回侧栏", exitDual)) : null), import_react_dom5.default.createPortal(content, host2));
+  return h(import_react33.default.Fragment, null, h("div", { className: "ib-reader-mount" }, h("div", { ref: slot, className: "ib-reader-slot", hidden: mode === "dual" }), mode === "dual" ? h("div", { className: "ib-reader" }, "材料对照已全屏打开", button("返回侧栏", exitDual)) : null), import_react_dom5.default.createPortal(content, host2));
 }
 var readerStyles = pdf_viewer_default + annotationStyles + `
 .ib-reader-mount,.ib-reader-slot,.ib-reader-host{height:100%;min-height:0;min-width:0}.ib-reader-slot[hidden]{display:none}.ib-reader-host[data-fullscreen=true]{position:fixed;inset:0;z-index:2147483000}
@@ -62805,9 +62824,9 @@ function registerReaderTab(ctx) {
 }
 
 // client/src/tokenworks-literature-pane.js
-var import_react32 = __toESM(require("react"), 1);
+var import_react34 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
-var h3 = import_react32.default.createElement;
+var h3 = import_react34.default.createElement;
 var ENTRY_ID = "ibm-literature";
 var READER_PREFIX = "dsh-resource://lab-reader/";
 var color = {
@@ -62885,25 +62904,25 @@ function basename(path, fallback) {
 }
 function LiteraturePane(props) {
   const { call, sidebarRight, sessions, t } = props;
-  const list = (0, import_react32.useSyncExternalStore)(sessions.list.subscribe, sessions.list.getSnapshot, sessions.list.getSnapshot);
+  const list = (0, import_react34.useSyncExternalStore)(sessions.list.subscribe, sessions.list.getSnapshot, sessions.list.getSnapshot);
   const sessionId = props.sessionId ?? list.current;
   const cwd = (sessionId ? list.byId[sessionId]?.cwd : "") || "";
-  const [revision, setRevision] = (0, import_react32.useState)(0);
-  const [state4, setState] = (0, import_react32.useState)({ phase: "idle", loading: false, error: "", project: null, workspace: null, reviews: [] });
-  const [notice, setNotice] = (0, import_react32.useState)("");
-  const [pendingCapture, setPendingCapture] = (0, import_react32.useState)(null);
-  const [bridgePrompt, setBridgePrompt] = (0, import_react32.useState)(null);
-  const [capturingKey, setCapturingKey] = (0, import_react32.useState)("");
-  const reload = (0, import_react32.useCallback)(() => setRevision((value) => value + 1), []);
+  const [revision, setRevision] = (0, import_react34.useState)(0);
+  const [state4, setState] = (0, import_react34.useState)({ phase: "idle", loading: false, error: "", project: null, workspace: null, reviews: [] });
+  const [notice, setNotice] = (0, import_react34.useState)("");
+  const [pendingCapture, setPendingCapture] = (0, import_react34.useState)(null);
+  const [bridgePrompt, setBridgePrompt] = (0, import_react34.useState)(null);
+  const [capturingKey, setCapturingKey] = (0, import_react34.useState)("");
+  const reload = (0, import_react34.useCallback)(() => setRevision((value) => value + 1), []);
   const progress = useTaskProgress({ projectId: state4.project?.id, call, active: state4.phase === "ready" });
-  (0, import_react32.useEffect)(() => {
+  (0, import_react34.useEffect)(() => {
     const style = document.createElement("style");
     style.setAttribute("data-ib-task-progress", "");
     style.textContent = taskProgressCss;
     document.head.append(style);
     return () => style.remove();
   }, []);
-  (0, import_react32.useEffect)(() => {
+  (0, import_react34.useEffect)(() => {
     let cancelled = false;
     if (!cwd) {
       setState({ phase: "no-cwd", loading: false, error: "", project: null, workspace: null, reviews: [] });
@@ -62931,7 +62950,7 @@ function LiteraturePane(props) {
       cancelled = true;
     };
   }, [call, cwd, revision]);
-  (0, import_react32.useEffect)(() => {
+  (0, import_react34.useEffect)(() => {
     if (!pendingCapture?.taskId) return;
     let cancelled = false;
     const timer = setInterval(async () => {
@@ -63080,7 +63099,7 @@ function LiteraturePane(props) {
       )
     ) : null,
     state4.phase === "ready" ? h3(
-      import_react32.default.Fragment,
+      import_react34.default.Fragment,
       null,
       h3(
         "div",

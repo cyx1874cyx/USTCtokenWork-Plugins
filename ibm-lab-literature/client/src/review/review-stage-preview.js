@@ -1,6 +1,7 @@
 import { h } from "dsh-lab-agent/client-sdk";
 import { WORK_STATUS_LABELS } from "./review-api.js";
 import { directionReportMarkdown, outlineMarkdown, proposalPreviewMarkdown, requirementRows } from "./review-display.js";
+import { ReviewReader } from "./review-reader.js";
 import { ChapterBody } from "./review-paper.js";
 
 export function SearchSummary({ snapshot, sections }) {
@@ -29,8 +30,7 @@ export function SearchSummary({ snapshot, sections }) {
 		}));
 }
 
-// Earlier stages are read-only projections of the latest saved task.
-export function StagePreview({ view, snapshot, sections, writingProgress }) {
+export function StagePreview({ view, snapshot, sections, writingProgress, send, notify }) {
 	const { review, outline, papers, proposalData } = snapshot;
 	const article = (...children) => h("article", { className: "ib-flow-copy" }, ...children);
 	const heading = text => h("h1", null, text);
@@ -40,9 +40,9 @@ export function StagePreview({ view, snapshot, sections, writingProgress }) {
 				requirementRows(review.requirements ?? {}).map(([label, value]) =>
 					h("div", { key: label }, h("dt", null, label), h("dd", null, value)))));
 		case "outline":
-			return article(heading(review.title), h(ChapterBody, { body: outlineMarkdown(outline.sections) }));
+			return h(ReviewReader, { review, send, notify, target: { kind: "分节大纲", version: outline.outlineVersion } }, heading(review.title), h(ChapterBody, { body: outlineMarkdown(outline.sections) }));
 		case "proposal":
-			return article(h(ChapterBody, { body: proposalPreviewMarkdown(proposalData.proposal,
+			return h(ReviewReader, { review, send, notify, target: { kind: "申请书", id: proposalData.proposal.id, revision: proposalData.proposal.revision } }, h(ChapterBody, { body: proposalPreviewMarkdown(proposalData.proposal,
 				Object.fromEntries(papers.map(p => [p.paperId, p])), sections) }));
 		case "writing":
 			return article(heading("全文撰写"), writingProgress

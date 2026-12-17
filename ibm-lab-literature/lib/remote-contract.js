@@ -94,6 +94,7 @@ const withRequest = [
 	"review_set_paper_selection",
 	"review_set_skeleton",
 	"review_start",
+	"review_restart",
 	"review_start_fulltext",
 	"review_submit_direction_report",
 	"review_submit_work_package",

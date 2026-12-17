@@ -1,16 +1,9 @@
-import { useEffect, useId, useMemo, useState } from "react";
-import { h, layoutFormOf, buildLayoutContract, layoutWordBudgetValid, ProposalLayoutFields } from "dsh-lab-agent/client-sdk";
-import {
-	PROPOSAL_STATE_LABELS,
-	EXPORT_FORMATS, EXPORT_FORMAT_LABELS, EXPORT_MIME,
-	downloadBase64File, reviewErrorMessage
-} from "./review-api.js";
-import { outlineMarkdown, proposalPreviewMarkdown } from "./review-display.js";
-
-import { RequirementsForm, ReviewReader } from "./review-reader.js";
+import { useEffect, useId, useState } from "react";
+import { h } from "dsh-lab-agent/client-sdk";
+import { PROPOSAL_STATE_LABELS, reviewErrorMessage } from "./review-api.js";
+import { RequirementsForm } from "./review-reader.js";
 import { ReviewLayout, ReviewDialog } from "./review-layout.js";
 import { SearchSummary } from "./review-stage-preview.js";
-import { ChapterBody } from "./review-paper.js";
 import { planningPrompt, researchPlanReady, reviewStep } from "./review-flow.js";
 import { MaterialBacklogDialog } from "./material-backlog.js";
 
@@ -74,237 +67,6 @@ function SupplementApprovalBanner({ review, proposal, api, notify, onRefresh }) 
 			h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => void decide(false) }, busy === "skip" ? "定稿中…" : "跳过补检，直接定稿")));
 }
 
-/** 交付前校验对话框（只读）：I1/I2/I3 与版式契约违例清单 + 统计。 */
-function ProposalValidateDialog({ review, proposal, api, onClose }) {
-	const [result, setResult] = useState(null);
-	const [error, setError] = useState("");
-	useEffect(() => {
-		let cancelled = false;
-		api.validateProposal(review.id, proposal?.id)
-			.then(value => { if (!cancelled) setResult(value); })
-			.catch(validateError => { if (!cancelled) setError(reviewErrorMessage(validateError)); });
-		return () => { cancelled = true; };
-	}, [api, review.id, proposal?.id]);
-	const violations = result?.violations ?? [];
-	const stats = result?.stats ?? null;
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "校验申请书", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
-		h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
-			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "校验申请书"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon, { name: "close" }))),
-			h("p", { className: "ib-rw-hint" }, "只读校验：书目≡章节关键文献并集（I1）、引用覆盖（I2）、章节引用只认纳入/优先（I3）与版式契约（禁用语/字数窗/必备要素/占位语）。"),
-			error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-			!result && !error ? h("div", { className: "ib-rw-loading", role: "status" }, "正在校验…") : null,
-			result ? h("div", { className: "ib-rp-validate" },
-				h("div", { className: "ib-rp-validate-head" },
-					h("span", { className: "ib-rw-chip", "data-tone": result.ok ? "ok" : "danger" }, result.ok ? "校验通过" : `${violations.length} 项违例`),
-					stats ? h("span", { className: "ib-rw-pane-sub" }, `书目 ${stats.bibliographyCount ?? 0} 篇 · 章节 ${stats.sectionCount ?? 0} · 引用覆盖率 ${Math.round((stats.citationCoverage ?? 0) * 100)}% · 延伸阅读 ${stats.additionalReadingCount ?? 0} 篇`) : null),
-				violations.length ? h("ul", { className: "ib-rp-validate-list" }, violations.map((violation, index) =>
-					h("li", { key: index, className: "ib-rp-validate-item" },
-						h("span", { className: "ib-rw-chip", "data-tone": "warn" }, violation.rule),
-						h("span", null, violation.message)))) : h("p", { className: "ib-rw-hint" }, "无违例，可提交或导出。")) : null,
-			h("div", { className: "ib-rw-dialog-actions" },
-				h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "关闭"))));
-}
-
-function ProposalExportDialog({ review, proposal, api, notify, onClose }) {
-	const [formats, setFormats] = useState(new Set(["docx", "markdown"]));
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
-	const [results, setResults] = useState([]);
-	const [attachBusy, setAttachBusy] = useState(false);
-	const [attachError, setAttachError] = useState("");
-	const [attachedId, setAttachedId] = useState(proposal?.attachedDocxExportId ?? null);
-	const toggle = format => setFormats(old => { const next = new Set(old); if (next.has(format)) next.delete(format); else next.add(format); return next; });
-	const attachDocx = file => {
-		if (!file || attachBusy) return;
-		if (file.size > 20 * 1024 * 1024) { setAttachError("DOCX 文件超过 20MB 上限"); return; }
-		setAttachBusy(true); setAttachError("");
-		const reader = new FileReader();
-		reader.onload = async () => {
-			try {
-				const dataBase64 = String(reader.result ?? "").split(",")[1] ?? "";
-				const outcome = await api.attachProposalDocx(review.id, { proposalId: proposal?.id, fileName: file.name, dataBase64 });
-				setAttachedId(outcome?.exportId ?? null);
-				notify("自定义版式 DOCX 已挂载到申请书（不改动申请书内容）");
-			} catch (attachErr) { setAttachError(reviewErrorMessage(attachErr)); }
-			finally { setAttachBusy(false); }
-		};
-		reader.onerror = () => { setAttachError("文件读取失败"); setAttachBusy(false); };
-		reader.readAsDataURL(file);
-	};
-	const downloadAttached = async () => {
-		if (!attachedId) return;
-		try {
-			const file = await api.downloadExport(review.id, attachedId);
-			downloadBase64File(file.fileName, EXPORT_MIME.docx, file.data);
-		} catch (downloadError) { notify(reviewErrorMessage(downloadError)); }
-	};
-	const run = async () => {
-		if (busy || formats.size === 0) return;
-		setBusy(true); setError(""); setResults([]);
-		try {
-			const outcome = await api.exportProposal(review.id, { proposalId: proposal?.id, formats: [...formats] });
-			const rows = outcome.exports ?? [];
-			setResults(rows);
-			for (const row of rows) {
-				if (row.status !== "succeeded") continue;
-				try {
-					const file = await api.downloadExport(review.id, row.exportId);
-					downloadBase64File(file.fileName, EXPORT_MIME[row.format], file.data);
-				} catch (downloadError) { notify(reviewErrorMessage(downloadError)); }
-			}
-			if ((outcome.failed ?? []).length) notify(`部分格式导出失败：${outcome.failed.join("、")}（可重试，仅重导出）`);
-			else notify("申请书导出完成，文件已开始下载");
-		} catch (exportError) { setError(reviewErrorMessage(exportError)); }
-		finally { setBusy(false); }
-	};
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "导出申请书", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
-		h("div", { className: "ib-rw-dialog" },
-			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "导出综述申请书"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon, { name: "close" }))),
-			h("p", { className: "ib-rw-hint" }, "导出当前申请书（九段式表单：选题论证、详细大纲、统一编号参考文献；书目=章节引用并集，延伸阅读为显式列表）。有版式模板时按契约渲染并随导出落 proposal-contract.json。重试只重新导出，不重新检索。"),
-			h("div", { className: "ib-rw-format-grid" }, EXPORT_FORMATS.map(format =>
-				h("label", { key: format, className: "ib-rw-check", "data-on": formats.has(format) ? "true" : undefined },
-					h("input", { type: "checkbox", checked: formats.has(format), onChange: () => toggle(format) }),
-					h("span", null, EXPORT_FORMAT_LABELS[format] ?? format)))),
-			h("div", { className: "ib-rp-attach" },
-				h("span", { className: "ib-rp-field-label" }, "自定义版式 DOCX"),
-				h("p", { className: "ib-rw-hint" }, "按你自己的模板改好申请书后上传挂载（≤20MB，仅记录为导出产物，不改动申请书内容）。"),
-				h("div", { className: "ib-rw-dialog-actions" },
-					h("label", { className: "ib-rw-btn", "data-disabled": attachBusy ? "true" : undefined },
-						attachBusy ? "挂载中…" : "选择 DOCX 上传",
-						h("input", { type: "file", accept: ".docx", style: { display: "none" }, disabled: attachBusy, onChange: event => { const file = event.target.files?.[0]; event.target.value = ""; attachDocx(file); } })),
-					attachedId ? h("button", { type: "button", className: "ib-rw-btn", onClick: () => void downloadAttached() }, "下载已挂载 DOCX") : null),
-				attachError ? h("div", { className: "ib-rw-error", role: "alert" }, attachError) : null),
-			error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-			results.length ? h("div", { className: "ib-rw-export-results" }, results.map(row =>
-				h("div", { key: row.exportId, className: "ib-rw-export-row", "data-status": row.status },
-					h("span", null, EXPORT_FORMAT_LABELS[row.format] ?? row.format),
-					h("span", { className: "ib-rw-chip", "data-tone": row.status === "succeeded" ? "ok" : "danger" }, row.status === "succeeded" ? "已下载" : "失败")))) : null,
-			h("div", { className: "ib-rw-dialog-actions" },
-				h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "关闭"),
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy || formats.size === 0, onClick: () => void run() }, busy ? "正在导出…" : "导出并下载"))));
-}
-
-const EMPTY_AUTHOR = { name: "", affiliation: "", email: "", orcid: "", homepage: "" };
-const AUTHOR_FIELDS = [["name", "姓名"], ["affiliation", "单位"], ["email", "邮箱"], ["orcid", "ORCID"], ["homepage", "主页"]];
-
-function ProposalEditDialog({ review, proposal, api, notify, onClose, onSaved }) {
-	const [form, setForm] = useState(() => ({
-		title: proposal?.title ?? review?.title ?? "",
-		language: proposal?.language === "en" ? "en" : "zh",
-		submissionDate: proposal?.submissionDate ?? "",
-		importance: proposal?.importance ?? "",
-		significance: proposal?.significance ?? "",
-		readership: proposal?.readership ?? "",
-		existingReviews: proposal?.existingReviews ?? "",
-		authors: (Array.isArray(proposal?.authors) && proposal.authors.length ? proposal.authors : [{ ...EMPTY_AUTHOR }]).map(a => typeof a === "string" ? { ...EMPTY_AUTHOR, name: a } : { ...EMPTY_AUTHOR, ...a }),
-		template: layoutFormOf(proposal?.proposalTemplate ?? null)
-	}));
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
-	// 版式模板来源：下拉选模板管理里的申请书模板；选中后逐字段可覆盖，保存值优先。
-	const [templates, setTemplates] = useState([]);
-	const [templateRef, setTemplateRef] = useState(() => proposal?.proposalTemplateRef ?? null);
-	const [templateChoice, setTemplateChoice] = useState(() => proposal?.proposalTemplateRef
-		? `${proposal.proposalTemplateRef.id}@${proposal.proposalTemplateRef.version ?? ""}`
-		: (proposal?.proposalTemplate ? "__custom__" : ""));
-	useEffect(() => {
-		let alive = true;
-		void api.listProposalTemplates()
-			.then(result => { if (alive) setTemplates(result.templates); })
-			.catch(() => {});
-		return () => { alive = false; };
-	}, [api]);
-	const chooseTemplate = async (value) => {
-		setTemplateChoice(value);
-		if (value === "") {
-			setTemplateRef(null);
-			setForm(old => ({ ...old, template: layoutFormOf(null) }));
-			return;
-		}
-		if (value === "__custom__") { setTemplateRef(null); return; }
-		const [id, version] = value.split("@");
-		try {
-			const template = await api.resolveNoteTemplate(id, version || undefined);
-			if (!template) throw new Error("模板不存在或已归档");
-			setTemplateRef({ id: template.id, version: template.version });
-			setForm(old => ({ ...old, template: layoutFormOf(template.layoutContract ?? null) }));
-			setError("");
-		} catch (reason) { setError(reviewErrorMessage(reason)); }
-	};
-	const set = (key, value) => setForm(old => ({ ...old, [key]: value }));
-	const setTemplate = (key, value) => setForm(old => ({ ...old, template: { ...old.template, [key]: value } }));
-	const setAuthor = (index, key, value) => setForm(old => ({ ...old, authors: old.authors.map((a, i) => i === index ? { ...a, [key]: value } : a) }));
-	const addAuthor = () => setForm(old => ({ ...old, authors: [...old.authors, { ...EMPTY_AUTHOR }] }));
-	const removeAuthor = index => setForm(old => ({ ...old, authors: old.authors.filter((_, i) => i !== index) }));
-	const save = async () => {
-		if (busy) return;
-		const template = buildLayoutContract(form.template);
-		if (form.template.enabled && !layoutWordBudgetValid(form.template)) {
-			setError("字数窗必须是正整数区间 [min,max] 且 min≤max（如 150–250），或两项都留空表示不限");
-			return;
-		}
-		setBusy(true); setError("");
-		try {
-			const authors = form.authors.map(a => ({ name: a.name.trim(), affiliation: a.affiliation.trim(), email: a.email.trim(), orcid: a.orcid.trim(), homepage: a.homepage.trim() })).filter(a => a.name || a.affiliation || a.email || a.orcid || a.homepage);
-			await api.saveProposal(review.id, {
-				title: form.title.trim(), language: form.language, submissionDate: form.submissionDate.trim(),
-				importance: form.importance, significance: form.significance, readership: form.readership, existingReviews: form.existingReviews, authors,
-				proposalTemplate: template,
-				proposalTemplateRef: form.template.enabled ? templateRef : null
-			}, { proposalId: proposal?.id, expectedRevision: review?.revision });
-			notify("申请书已保存（编辑不触发重检索；如已生成需重新导出）");
-			onSaved?.(); onClose();
-		} catch (saveError) { setError(reviewErrorMessage(saveError)); }
-		finally { setBusy(false); }
-	};
-	const textarea = (key, label, rows = 3) => h("label", { className: "ib-rp-field" },
-		h("span", { className: "ib-rp-field-label" }, label),
-		h("textarea", { className: "ib-rp-textarea", rows, value: form[key], onChange: event => set(key, event.target.value) }));
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "编辑申请书", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
-		h("div", { className: "ib-rw-dialog ib-rw-dialog-wide ib-rp-edit" },
-			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "编辑申请书"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon, { name: "close" }))),
-			h("p", { className: "ib-rw-hint" }, "编辑标题、语言、作者与投稿日期、选题论证、版式模板。语言/作者编辑绝不触发重检索；内容编辑后回到草稿，需重新导出。书目由章节关键文献并集派生（I1），不在此直接编辑；未被正文引用的有效文献进延伸阅读。"),
-			h("div", { className: "ib-rp-edit-scroll" },
-				h("div", { className: "ib-rp-field-row" },
-					h("label", { className: "ib-rp-field ib-rp-field-grow" }, h("span", { className: "ib-rp-field-label" }, "标题"),
-						h("input", { className: "ib-rp-input", type: "text", value: form.title, onChange: event => set("title", event.target.value) })),
-					h("label", { className: "ib-rp-field" }, h("span", { className: "ib-rp-field-label" }, "语言"),
-						h("select", { className: "ib-rp-select", value: form.language, onChange: event => set("language", event.target.value) },
-							h("option", { value: "zh" }, "中文"), h("option", { value: "en" }, "English"))),
-					h("label", { className: "ib-rp-field" }, h("span", { className: "ib-rp-field-label" }, "拟投稿日期"),
-						h("input", { className: "ib-rp-input", type: "text", placeholder: "YYYY-MM-DD", value: form.submissionDate, onChange: event => set("submissionDate", event.target.value) }))),
-				h("div", { className: "ib-rp-authors" },
-					h("div", { className: "ib-rp-authors-head" }, h("span", { className: "ib-rp-field-label" }, "作者与单位"),
-						h("button", { type: "button", className: "ib-rw-mini-btn", onClick: addAuthor }, h(Icon, { name: "plus", size: 14 }), "添加作者")),
-					form.authors.map((author, index) => h("div", { key: index, className: "ib-rp-author-row" },
-						AUTHOR_FIELDS.map(([key, label]) => h("input", { key, className: "ib-rp-input", type: "text", placeholder: label, value: author[key], onChange: event => setAuthor(index, key, event.target.value) })),
-						h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "移除作者", onClick: () => removeAuthor(index) }, h(Icon, { name: "close", size: 15 }))))),
-				textarea("importance", "一、选题为何重要（当前时机）"),
-				textarea("significance", "二、更广泛的意义"),
-				textarea("readership", "三、目标读者"),
-				textarea("existingReviews", "四、已有综述与差异化"),
-				h("div", { className: "ib-rp-template" },
-					h("label", { className: "ib-rp-field" }, h("span", { className: "ib-rp-field-label" }, "版式模板（来自模板管理 · 申请书模板）"),
-						h("select", { className: "ib-rp-select", value: templateChoice, onChange: event => void chooseTemplate(event.target.value) },
-							h("option", { value: "" }, "无模板（默认版式）"),
-							proposal?.proposalTemplate && !proposal?.proposalTemplateRef ? h("option", { value: "__custom__" }, "自定义（当前已保存契约）") : null,
-							templates.map(row => h("option", { key: `${row.id}@${row.version}`, value: `${row.id}@${row.version}` }, `${row.name}（v${row.version}）`)),
-							templateChoice && templateChoice !== "__custom__" && !templates.some(row => `${row.id}@${row.version}` === templateChoice)
-								? h("option", { value: templateChoice }, `当前来源模板 ${templateChoice}（不在列表）`) : null)),
-					h("label", { className: "ib-rw-check", "data-on": form.template.enabled ? "true" : undefined },
-						h("input", { type: "checkbox", checked: form.template.enabled, onChange: event => setTemplate("enabled", event.target.checked) }),
-						h("span", null, "启用版式契约（导出与校验按契约执行；关闭则保持默认版式）")),
-					form.template.enabled ? h("div", { className: "ib-rp-template-fields" },
-						templateRef ? h("p", { className: "ib-rw-hint" }, `基于模板 ${templateRef.id}@${templateRef.version ?? "最新"}：以下字段可逐项覆盖，保存值优先于模板。`) : null,
-						h(ProposalLayoutFields, { value: form.template, onChange: setTemplate, ui: { row: "ib-rp-field-row", field: "ib-rp-field", label: "ib-rp-field-label", input: "ib-rp-input", select: "ib-rp-select" } })) : null),
-				proposal ? h("p", { className: "ib-rw-hint" }, `当前书目 ${(proposal.bibliographyPaperIds ?? []).length} 篇（=章节关键文献并集，只读派生）· 延伸阅读 ${(proposal.additionalReadingPaperIds ?? []).length} 篇。修改章节关键文献请用科研助手 lab_review_save_proposal，书目自动同步。`) : null),
-			error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-			h("div", { className: "ib-rw-dialog-actions" },
-				h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "取消"),
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy, onClick: () => void save() }, busy ? "保存中…" : "保存申请书"))));
-}
-
-/** 骨架版本选择：从模板管理已保存的「综述骨架参考」中选一个，任务冻结快照但不改大纲。 */
 function SkeletonPickerDialog({ review, api, notify, onClose, onRefresh }) {
 	const [state, setState] = useState({ loading: true, list: [], error: "" });
 	const [busy, setBusy] = useState("");
@@ -423,7 +185,6 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 	const proposal = proposalData?.proposal;
 	const state = proposalData?.proposalState ?? review.proposalState;
 	const packages = snapshot.outline.workPackages.filter(row => !row.deleted);
-	const papers = useMemo(() => Object.fromEntries(snapshot.papers.map(p => [p.paperId, p])), [snapshot.papers]);
 	const planning = !proposal && !reports.length && ["draft", "queued"].includes(review.runStatus);
 	const stage = proposal ? "申请书全文" : !planning ? "分节检索进度" : sections.length ? "分节大纲" : "综述需求";
 	const ready = researchPlanReady(sections, packages);
@@ -448,7 +209,7 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 		className: "ib-rw-btn", type: "button", disabled, "data-primary": primary || undefined, onClick: action
 	}, text);
 	const dialogs = { review, proposal, api, notify, onRefresh, onClose: () => setModal(null) };
-	const actions = (view, go) => h("div", { className: "ib-flow-tools" },
+	const actions = view => h("div", { className: "ib-flow-tools" },
 		taskError && h("div", { role: "alert", className: "ib-rw-error" }, taskError, button("重试", onRefresh)),
 		review.proposalError && h("div", { className: "ib-rw-error" }, review.proposalError.message || "综合失败"),
 		view === "requirements" && planning && !sections.length && (phase === "sent" ? button("返回填写", () => setPhase("editing")) :
@@ -465,31 +226,18 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 					onClick: () => run(() => api.retryStep(review.id, { workPackageId: row.id })) }, "重试检索 · " + row.title)),
 			state === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
 			!proposal && review.runStatus === "paused" && state !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true)),
-		(view === "proposal" || view === "research" && !proposal) && reports.some(row => row.status === "submitted") &&
+		!proposal && (view === "proposal" || view === "research") && reports.some(row => row.status === "submitted") &&
 			!packages.some(row => ["pending", "running", "ready"].includes(row.status)) &&
 			button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
-		proposal && view === "proposal" && h("div", { className: "ib-flow-group" },
-			state === "completed" && button(remaining ? `待下载 ${remaining} 篇` : "查看纳入文献", () => go("materials"), false, remaining > 0),
-			button("编辑申请书", () => setModal("edit")),
-			button("校验申请书", () => setModal("validate")),
-			button("导出申请书", () => setModal("export"))),
 		view === "materials" && button("上传文献", () => setModal("upload"), false, remaining > 0),
-		proposal && (view === "materials" || view === "writing" || view === "proposal" && !remaining) &&
+		proposal && (view === "materials" || view === "writing") &&
 			button("全文撰写", () => run(() => api.startFulltext(review.id, {}, review.revision)), busy || remaining > 0 || state !== "completed" || !!taskError, true));
 	return h("div", { className: "ib-review-root ib-review-wb-root ib-rp-root", "aria-label": "综述申请书工作台" },
-		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, editing: planning && !sections.length },
+		h(ReviewLayout, { step, status, title: review.title, documentKey: stage, snapshot, sections, api, notify, onRefresh, defaultView: proposal && step !== "research" ? "proposal" : step, actions, onBack, send, formId, editing: planning && !sections.length },
 			planning && !sections.length && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase }),
-			!planning && !proposal && h(SearchSummary, { snapshot, sections }),
-			(planning && sections.length > 0 || proposal) && h(ReviewReader, { review, send, notify,
-				target: proposal ? { kind: "申请书", id: proposal.id, revision: proposal.revision } : { kind: "分节大纲", version: snapshot.outline.outlineVersion } },
-				!proposal && h("h1", null, review.title),
-				h(ChapterBody, { body: proposal ? proposalPreviewMarkdown(proposal, papers, sections) : outlineMarkdown(snapshot.outline.sections) }))),
+			!planning && !proposal && h(SearchSummary, { snapshot, sections })),
 		modal === "skeleton" && h(SkeletonPickerDialog, dialogs),
 		modal === "compare" && h(SkeletonCompareDialog, { ...dialogs, sections }),
 		modal === "supplement" && state === "supplement_pending" && h(ReviewDialog, { title: "处理补检", close: dialogs.onClose }, h(SupplementApprovalBanner, dialogs)),
-		modal === "upload" && h(MaterialBacklogDialog, dialogs),
-		modal === "export" && h(ProposalExportDialog, dialogs),
-		modal === "validate" && h(ProposalValidateDialog, dialogs),
-		modal === "edit" && h(ProposalEditDialog, { ...dialogs, onSaved: onRefresh }));
-
+		modal === "upload" && h(MaterialBacklogDialog, dialogs));
 }

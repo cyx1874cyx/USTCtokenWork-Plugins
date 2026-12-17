@@ -15,7 +15,7 @@ export function planningPrompt(reviewId) {
 export function revisionPrompt(reviewId, target, quote, feedback) {
 	const instruction = {
 		"分节大纲": "用 lab_review_get_outline 核对并用 lab_review_update_outline 修订。同步修订调研计划，删除失效包并重新规划，确保覆盖所有章节。不要开始检索。",
-		"申请书": "用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改，随后 lab_review_validate_proposal 校验。不要重新检索或启动全文写作。",
+		"申请书": "用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改。不要重新检索或启动全文写作。",
 		"全文": "用 lab_review_read_section_body 读取对应章节，保留证据和引用锚点，用 lab_review_save_section_revision 保存修改。如果已有统稿，请用 lab_review_integrate 重新整合。"
 	}[target.kind];
 	return [

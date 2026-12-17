@@ -23,7 +23,7 @@ import { setTimeout, clearTimeout } from "node:timers";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createReviewRevision, paperIdentityKey, ReviewError } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
-import { saveSection, readSection } from "./article-git.js";
+import { saveSection, readRevisionBody } from "./article-git.js";
 import { buildExportDocument, dedupBibliography, serializeMarkdown } from "./export.js";
 import { styleGuideFor } from "./style-guide.js";
 
@@ -373,7 +373,7 @@ export const reviewIntegrateMethods = {
 		// 章节正文以 git md 为唯一来源：事务外读取（readSection 对未写作章节返回空串）。
 		const dir = await this.reviewArticleDir(projectId);
 		const bodyBySectionId = {};
-		for (const sectionId of sectionIds) bodyBySectionId[sectionId] = await readSection(dir, sectionId);
+		for (const sectionId of sectionIds) bodyBySectionId[sectionId] = await readRevisionBody(dir, sectionId, latestSectionRevision(raw, reviewId, sectionId), raw.reviews[reviewId]);
 		const inputs = collectSectionInputs(raw, reviewId, bodyBySectionId);
 		const preview = renumberCitations({ sections: inputs, papers: raw.papers ?? {} });
 		if (preview.sectionOrder.length === 0) {
@@ -404,6 +404,7 @@ export const reviewIntegrateMethods = {
 
 		return this.reviewStore().mutate(projectId, disk => {
 			const diskReview = this.requireReview(disk, reviewId);
+			if (diskReview.restartVersion !== review.restartVersion) throw new ReviewError("STALE_INPUT", "综述已重新开始");
 			expectRevision(diskReview, expectedRevision, "综述任务");
 			const row = createReviewRevision(projectId, {
 				reviewId,
