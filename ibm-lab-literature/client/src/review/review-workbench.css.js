@@ -508,6 +508,19 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 .ib-flow-tip{position:absolute;right:32px;top:clamp(64px,calc(var(--y) - 14px),100% - 64px);transform:translateY(-50%);width:min(256px,100% - 36px);box-sizing:border-box;border:1px solid var(--ib-line);border-radius:9px;padding:11px 12px;background:var(--ib-panel);box-shadow:0 5px 16px #0002;overflow-wrap:anywhere}
 .ib-flow-tip>*{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;font-size:14px;line-height:20px}
 .ib-flow-tip span{margin-top:4px;-webkit-line-clamp:3;font-size:12px;line-height:19px;color:var(--ib-muted)}
+.ib-flow-copy::highlight(ib-review-notes),.ib-flow-copy *::highlight(ib-review-notes){background-color:rgba(255,193,48,.37);text-decoration:underline #d69a20}
+.ib-revise-dialog{padding:0;border:0;border-radius:14px;background:var(--ib-bg);color:var(--ib-text);max-width:94vw}
+.ib-revise-dialog::backdrop{background:rgba(15,23,42,.3)}
+.ib-revise-dialog .ib-rw-dialog{box-sizing:border-box}
+.ib-revise-dialog textarea{box-sizing:border-box}
+.ib-revise-tools{min-width:0;overflow-wrap:anywhere}
+.ib-revise-tools>strong{font-size:14px;margin-top:7px}
+.ib-revise-tools>small{color:var(--ib-muted);line-height:1.6}
+.ib-revise-note{border:1px solid var(--ib-hair);border-radius:9px;padding:9px;margin-top:4px;font-size:13px;line-height:1.55}
+.ib-revise-note>button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;background:none;color:var(--rw-teal-ink);border:0;text-align:left;font:inherit;font-weight:600;padding:0;cursor:pointer;overflow-wrap:anywhere}
+.ib-revise-note>p{margin:6px 0;white-space:pre-wrap}
+.ib-revise-note>div{display:flex}
+.ib-revise-note .ib-rw-btn{height:26px;width:50%;font-size:12px}
 .ib-flow-quote{margin:0;max-height:24vh;overflow:auto;padding:10px 14px;border-left:3px solid var(--rw-teal);background:var(--rw-teal-soft);white-space:pre-wrap;overflow-wrap:anywhere}
 .ib-flow-requirements>div{display:grid;grid-template-columns: minmax(130px,23%) minmax(0,1fr);gap:4px 18px;padding:11px 0;border-bottom:1px solid var(--ib-hair)}
 @container ib-literature (max-width:700px){.ib-flow-requirements>div{grid-template-columns:1fr}}

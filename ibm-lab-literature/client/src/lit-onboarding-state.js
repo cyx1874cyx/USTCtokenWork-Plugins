@@ -101,7 +101,7 @@ export const LIT_ONBOARDING_STAGES = Object.freeze({
 				target: '[data-lit-guide="review-list"]',
 				fallbackTarget: '[data-lit-guide="review-root"]',
 				title: '从大纲、文献池到分章撰写与导出',
-				body: '点击综述卡片（可先打开预置范例条目体验）进入工作台：从分节大纲、检索进度、申请书到全文预览，在同一面板中查看。选中文字后右键可添加批注并提交返修。',
+				body: '点击综述卡片（可先打开预置范例条目体验）进入工作台：从分节大纲、检索进度、申请书到全文预览，在同一面板中查看。在右侧进入修改模式，划词保存多条意见后统一提交返修。',
 				placement: 'top',
 			}),
 		]),
