@@ -155,6 +155,39 @@ async function smiSimulationRow(overrides = {}) {
 	});
 }
 
+test("排队中的模拟允许首次识图并保留模拟任务", async () => {
+	const service = fakeService(simulationRow({
+		structurePath: imagePath,
+		structureSha256: hash(imageBuffer),
+		compound: { name: "图片结构" },
+		simulationJob: { id: "job-1", status: "queued", attempt: 1, parameters: { nucleus: "1H" } },
+		simulationArtifact: undefined,
+		simulationId: undefined,
+		journalData: undefined
+	}));
+	const result = await LabNmrTasksService.prototype.recognizeStructure.call(service, "task-1", "proj-1", { smiles: "CCO" });
+	assert.equal(result.formula, "C2H6O");
+	const task = service.current();
+	assert.equal(task.simulationJob.id, "job-1");
+	assert.equal(task.simulationJob.status, "queued");
+	assert.match(task.structurePath, /target-[a-f0-9]{12}\.smi$/);
+	assert.equal(task.compound.smiles, "CCO");
+});
+
+test("排队中的模拟仍拒绝替换已解析结构", async () => {
+	const service = fakeService(await smiSimulationRow({
+		simulationJob: { id: "job-2", status: "queued", attempt: 1, parameters: { nucleus: "1H" } },
+		simulationArtifact: undefined,
+		simulationId: undefined,
+		journalData: undefined
+	}));
+	await assert.rejects(
+		LabNmrTasksService.prototype.recognizeStructure.call(service, "task-1", "proj-1", { smiles: "CC(=O)O" }),
+		/模拟任务正在运行/
+	);
+	assert.equal(service.current().compound.smiles, "CCO");
+});
+
 test("模拟任务运行时拒绝替换已识别的结构", async () => {
 	const service = fakeService(simulationRow({
 		structurePath: imagePath,
