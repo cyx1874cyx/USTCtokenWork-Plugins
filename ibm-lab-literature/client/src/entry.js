@@ -1,3 +1,4 @@
+import { createElement as h } from "react";
 import { registerProjectPanel } from "dsh-lab-agent/client-sdk";
 import { buildDescriptors } from "../../lib/remote-contract.js";
 import { LiteratureProjectPanel } from "./project-panel.js";
@@ -6,7 +7,7 @@ import { registerLiteratureEntry } from "./tokenworks-literature-pane.js";
 import { NS, dictionaries } from "./tokenworks-locale.js";
 import { litOnboardingCss } from "./lit-onboarding.css.js";
 
-export const inject = ["remote", "sidebarRightTabs", "slots"];
+export const inject = ["remote", "sidebarRightTabs", "slots", "sessions"];
 
 export async function apply(ctx) {
 	const unmount = await ctx.remote.$mount({ package: "@ibm-lab/literature", descriptors: buildDescriptors() });
@@ -20,7 +21,7 @@ export async function apply(ctx) {
 		return () => style.remove();
 	}, "literature.onboarding-css");
 	registerReaderTab(ctx);
-	ctx.effect(() => registerProjectPanel({ id: "literature", label: "文献资料", render: LiteratureProjectPanel }), "literature.panel");
+	ctx.effect(() => registerProjectPanel({ id: "literature", label: "文献资料", render: props => h(LiteratureProjectPanel, { ...props, sessionList: ctx.sessions.list }) }), "literature.panel");
 	ctx.inject(["remote.lab", "accountMenuEntries", "sessions", "sidebarRight", "locale"], surface => {
 		surface.effect(() => surface.locale.register(NS, dictionaries));
 		const call = async (method, request) => {

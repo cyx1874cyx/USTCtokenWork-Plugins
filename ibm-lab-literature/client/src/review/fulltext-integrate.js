@@ -1,3 +1,4 @@
+import { ReviewModal } from "./review-modal.js";
 /**
  * iBM Lab 文献综述 — 全文统稿、引用完整性校验、多格式导出与章节退回重写（B6）。
  */
@@ -233,7 +234,7 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 
 	const integrity = summary.citationIntegrity;
 
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "全文统稿与导出", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
+	return h(ReviewModal, { close: onClose, "aria-modal": true, "aria-label": "全文统稿与导出", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
 		h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 			h("div", { className: "ib-rw-dialog-head" },
 				h("h3", null, "全文统稿与多格式导出"),

@@ -1,3 +1,5 @@
+import { draftKey, loadDrafts, saveDrafts } from "../client/src/review/review-drafts.js";
+import { createReviewApi, reviewErrorMessage } from "../client/src/review/review-api.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { reviewDocument } from "../client/src/review/review-documents.js";
@@ -127,4 +129,41 @@ test("Markdown and SVG exports keep requirement text, three levels and escape XM
 	const svg = reviewDocument("map", "主题", {}, tree);
 	assert.match(svg, /三 &lt;script&gt; &amp;/);
 	assert.equal(svg.match(/<path /g).length, 3);
+});
+
+test("restart check does not authorize a mutation and translates missing routes only", async () => {
+	const { service, raw } = fixture();
+	const before = structuredClone(raw);
+	const api = createReviewApi(async (method, { request }) => {
+		assert.equal(method, "review_restart");
+		assert.deepEqual(request, { projectId: "p", checkOnly: true });
+		return service.reviewRestart(request);
+	}, "p");
+	await api.checkRestart();
+	assert.deepEqual(raw, before);
+	const message = "client api: lab/review_restart failed: transport failure for /api/lab/review_restart: HTTP 404";
+	assert.match(reviewErrorMessage(new Error(message)), /完整退出/);
+	assert.equal(reviewErrorMessage(new Error("unrelated HTTP 404")), "unrelated HTTP 404");
+	const old = createReviewApi(async () => { throw new Error("请在面板确认重启范围"); }, "p");
+	await old.checkRestart();
+});
+
+test("migrate session annotations and restore after a restart, isolated by review and cleared on success", t => {
+	const storage = () => {
+		const map = new Map();
+		return { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) };
+	};
+	const previous = globalThis.window;
+	t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; });
+	globalThis.window = { localStorage: storage(), sessionStorage: storage() };
+	const key = draftKey("p", "r");
+	const notes = { outline: [{ target: { kind: "分节大纲", version: 1 }, quote: "背景", note: "增加编号", offset: 0 }] };
+	window.sessionStorage.setItem(key, JSON.stringify(notes));
+	assert.equal(saveDrafts(key, loadDrafts(key)), true);
+	assert.equal(window.sessionStorage.getItem(key), null);
+	window.sessionStorage = storage();
+	assert.deepEqual(loadDrafts(key), notes);
+	assert.deepEqual(loadDrafts(draftKey("p", "r2")), {});
+	saveDrafts(key, { outline: [] });
+	assert.deepEqual(loadDrafts(key), {});
 });

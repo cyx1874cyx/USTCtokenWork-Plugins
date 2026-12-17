@@ -236,6 +236,9 @@ export function reviewErrorCode(error) {
 export function reviewErrorMessage(error) {
 	const code = reviewErrorCode(error);
 	const message = String(error?.message ?? error ?? "未知错误");
+	if (message.includes("review_restart") && (/HTTP 404/i.test(message) || code === "NOT_IMPLEMENTED")) {
+		return "当前后台尚未加载综述重启接口。请完整退出并重新打开词元工坊，返回此节点后再提交。";
+	}
 	if (code === "NOT_IMPLEMENTED" || code === "FEATURE_UNAVAILABLE") {
 		return `综述服务暂不可用（后端方法尚未就绪或插件未启用）：${message}`;
 	}
@@ -518,7 +521,13 @@ export function createReviewApi(call, projectId) {
 		refreshAnnotations(reviewId, { paperIds, batchSize } = {}) {
 			return invoke("review_refresh_annotations", { reviewId, paperIds, batchSize });
 		},
-		/** 申请书定稿 → 全文写作：保存写作配置、映射文献与方向报告、初始化全文工作包并启动。 */
+		async checkRestart() {
+			try { await invoke("review_restart", { checkOnly: true }); }
+			catch (error) {
+				// Older implementations require a confirmation and reject this non-mutating probe.
+				if (!String(error?.message ?? error).includes("请在面板确认重启范围")) throw error;
+			}
+		},
 		restart(reviewId, node, expectedRevision, options = {}) {
 			return invoke("review_restart", { ...options, reviewId, node, expectedRevision, panelConfirmed: true });
 		},

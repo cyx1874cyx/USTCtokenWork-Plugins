@@ -1,3 +1,4 @@
+import { ReviewModal } from "./review-modal.js";
 /**
  * iBM Lab 文献综述 — 缺失全文批量补全弹窗（B4）。
  *
@@ -186,7 +187,7 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 			group.reviewId === review.id ? h("span", { className: "ib-rw-chip", "data-tone": "ok" }, "当前综述") : null),
 		group.items.map(renderItem));
 
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "缺失全文批量补全", onClick: (event) => { if (event.target === event.currentTarget) onClose(); } },
+	return h(ReviewModal, { close: onClose, "aria-modal": true, "aria-label": "缺失全文批量补全", onClick: (event) => { if (event.target === event.currentTarget) onClose(); } },
 		h("div", { className: "ib-rw-dialog", style: { maxWidth: 900, width: "min(900px, 94vw)" } },
 			h("div", { className: "ib-rw-dialog-head" },
 				h("h3", null, "缺失全文批量补全"),

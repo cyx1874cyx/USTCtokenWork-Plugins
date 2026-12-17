@@ -297,7 +297,7 @@ header:has([data-conversation-header-corner]) span[class*='_label']{display:none
 
 // client/src/workbench.css.js
 var workbenchCss = `
-html[data-windows-titlebar] .ib-wb{padding-top:var(--dsh-windows-titlebar-height,40px);box-sizing:border-box}
+html[data-windows-titlebar] .ib-wb{background-image:linear-gradient(var(--dsw-specific-sidebar-fill,#f9fafb),var(--dsw-specific-sidebar-fill,#f9fafb));background-repeat:no-repeat;background-size:100% var(--dsh-windows-titlebar-height,40px);padding-top:var(--dsh-windows-titlebar-height,40px);box-sizing:border-box}
 .ib-wb-titlebar{display:none}
 html[data-windows-titlebar] .ib-wb-titlebar{display:block;position:absolute;top:0;left:env(titlebar-area-x,0px);width:env(titlebar-area-width,calc(100% - 138px));height:var(--dsh-windows-titlebar-height,40px);z-index:20;-webkit-app-region:drag;user-select:none}
 .ib-wb-top{-webkit-app-region:drag;user-select:none}

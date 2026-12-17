@@ -1,3 +1,4 @@
+import { ReviewModal } from "./review-modal.js";
 import { useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { EXPORT_FORMATS, EXPORT_FORMAT_LABELS, EXPORT_MIME, downloadBase64File, reviewErrorMessage } from "./review-api.js";
@@ -54,7 +55,7 @@ export function ProposalExportDialog({ review, proposal, api, notify, onClose })
 		} catch (exportError) { setError(reviewErrorMessage(exportError)); }
 		finally { setBusy(false); }
 	};
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "导出申请书", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
+	return h(ReviewModal, { close: onClose, "aria-modal": true, "aria-label": "导出申请书", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
 		h("div", { className: "ib-rw-dialog" },
 			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "导出综述申请书"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, "×")),
 			h("p", { className: "ib-rw-hint" }, "导出当前申请书（九段式表单：选题论证、详细大纲、统一编号参考文献；书目=章节引用并集，延伸阅读为显式列表）。有版式模板时按契约渲染并随导出落 proposal-contract.json。重试只重新导出，不重新检索。"),

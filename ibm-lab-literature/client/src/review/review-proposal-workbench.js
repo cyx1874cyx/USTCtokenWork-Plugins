@@ -1,3 +1,4 @@
+import { ReviewModal } from "./review-modal.js";
 import { useEffect, useId, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { PROPOSAL_STATE_LABELS, reviewErrorMessage } from "./review-api.js";
@@ -99,7 +100,7 @@ function SkeletonPickerDialog({ review, api, notify, onClose, onRefresh }) {
 		} catch (error) { notify(reviewErrorMessage(error)); }
 		finally { setBusy(""); }
 	};
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "选择综述骨架参考", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
+	return h(ReviewModal, { close: onClose, "aria-modal": true, "aria-label": "选择综述骨架参考", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
 		h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "选择骨架参考"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon, { name: "close" }))),
 			h("p", { className: "ib-rw-hint" }, "骨架只借鉴章节组织方式，不是申请书/全文的格式限制。选择后任务冻结该版本快照；大纲与检索不会自动变化。"),
@@ -149,7 +150,7 @@ function SkeletonCompareDialog({ review, sections, api, notify, onClose, onRefre
 		} catch (reason) { setError(reviewErrorMessage(reason)); }
 		finally { setBusy(false); }
 	};
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": "骨架对照大纲", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
+	return h(ReviewModal, { close: onClose, "aria-modal": true, "aria-label": "骨架对照大纲", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
 		h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "骨架对照：范文怎么组织 / 本课题准备怎么写"), h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, h(Icon, { name: "close" }))),
 			h("p", { className: "ib-rw-hint" }, `骨架「${skeleton?.name ?? ""}」v${skeleton?.version ?? ""} · ${nodes.length} 个节点。可只采用需要的章节；本课题已有但范文没有的章节保持原样，不需要匹配。`),
@@ -186,6 +187,9 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 	const state = proposalData?.proposalState ?? review.proposalState;
 	const packages = snapshot.outline.workPackages.filter(row => !row.deleted);
 	const planning = !proposal && !reports.length && ["draft", "queued"].includes(review.runStatus);
+	useEffect(() => {
+		if (!snapshot.generation && planning && !sections.length && phase === "sent") setPhase("editing");
+	}, [snapshot.generation, planning, sections.length, phase]);
 	const stage = proposal ? "申请书全文" : !planning ? "分节检索进度" : sections.length ? "分节大纲" : "综述需求";
 	const ready = researchPlanReady(sections, packages);
 	const remaining = snapshot.download.items.length;

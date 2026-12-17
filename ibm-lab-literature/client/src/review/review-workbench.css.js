@@ -220,7 +220,10 @@ export const reviewWorkbenchCss = `
 .ib-rw-waiting .ib-rw-btn[data-primary=true]:hover:enabled{background:var(--rw-teal-soft);color:var(--rw-teal-ink)}
 
 /* ── 弹层 ───────────────────────────────────────────────────────── */
-.ib-rw-modal{position:fixed;inset:0;z-index:9200;display:grid;place-items:center;background:rgba(15,23,42,.4);padding:24px}
+dialog.ib-rw-modal{padding:0;border:0;background:transparent;color:inherit;overflow:visible;max-width:96vw;max-height:90vh}
+dialog.ib-rw-modal>.ib-rw-dialog{box-sizing:border-box}
+:is(.ib-rw-modal,.ib-direction-history,.ib-revise-dialog)::backdrop{background:rgba(15,23,42,.38)}
+html[data-windows-titlebar] :is(.ib-rw-modal,.ib-direction-history,.ib-revise-dialog)::backdrop{top:var(--dsh-windows-titlebar-height,40px)}
 .ib-rw-dialog{width:min(520px,94vw);max-height:86vh;overflow:auto;background:var(--ib-bg);border:1px solid var(--ib-line);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .ib-rw-dialog-wide{width:min(860px,96vw)}
 .ib-rw-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -393,7 +396,6 @@ export const reviewWorkbenchCss = `
 .ib-flow-actions .ib-rw-btn.ib-flow-retry{height:auto;white-space:normal;padding:8px;overflow-wrap:anywhere}
 dialog.ib-direction-history{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(560px,92vw);max-height:min(70vh,600px);padding:0;border:1px solid var(--ib-line);border-radius:14px;background:var(--ib-panel);color:var(--ib-text);box-shadow:0 16px 56px #10234430;overflow:hidden}
 dialog.ib-direction-history[open]{display:flex;flex-direction:column}
-.ib-direction-history::backdrop{background:#14233642}
 .ib-direction-history header{display:flex;align-items:center;gap:12px;padding:14px 16px 14px 20px;border-bottom:1px solid var(--ib-hair)}
 .ib-direction-history h3{margin:0;font-size:17px;white-space:nowrap}
 .ib-direction-history header span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ib-muted)}
@@ -463,6 +465,13 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 .ib-flow-actions .ib-rw-btn:disabled{color:var(--ib-muted);border-color:var(--ib-hair);background:var(--ib-hover);opacity:.78}
 .ib-flow-actions .ib-rw-btn:hover:enabled:not([data-primary]),.ib-flow-actions .ib-rw-back:hover{color:var(--rw-teal-ink);background:var(--rw-teal-soft)}
 .ib-flow-actions .ib-rw-error{display:block;overflow-wrap:anywhere}
+.ib-flow-page.ib-flow-wait{display:grid;place-items:center;text-align:center;color:var(--ib-text);padding:18px}
+.ib-flow-wait [role=status]{display:grid;justify-items:center;gap:10px}
+.ib-flow-wait strong{font-size:18px;font-weight:600}
+.ib-flow-wait p{margin:0;font-size:14px;color:var(--ib-muted)}
+.ib-flow-wait span{width:30px;height:30px;margin-bottom:6px;border-radius:50%;border:3px solid var(--rw-teal-soft);border-top-color:var(--rw-teal);animation:ib-review-turn 1s linear infinite}
+@keyframes ib-review-turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ib-flow-wait span{animation:none}}
 .ib-flow-reader{position:relative;min-width:0;min-height:0}
 .ib-flow-page{box-sizing:border-box;height:100%;border:1px solid var(--ib-line);border-radius:10px;background:var(--ib-panel)}
 .ib-flow-sheet{max-width:900px;margin:auto;padding:26px clamp(22px,3vw,44px) 50px;line-height:1.8}
@@ -510,7 +519,6 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 .ib-flow-tip span{margin-top:4px;-webkit-line-clamp:3;font-size:12px;line-height:19px;color:var(--ib-muted)}
 .ib-flow-copy::highlight(ib-review-notes),.ib-flow-copy *::highlight(ib-review-notes){background-color:rgba(255,193,48,.37);text-decoration:underline #d69a20}
 .ib-revise-dialog{padding:0;border:0;border-radius:14px;background:var(--ib-bg);color:var(--ib-text);max-width:94vw}
-.ib-revise-dialog::backdrop{background:rgba(15,23,42,.3)}
 .ib-revise-dialog .ib-rw-dialog{box-sizing:border-box}
 .ib-revise-dialog textarea{box-sizing:border-box}
 .ib-revise-tools{min-width:0;overflow-wrap:anywhere}
