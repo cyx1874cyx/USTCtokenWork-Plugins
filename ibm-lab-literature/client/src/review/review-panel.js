@@ -4,6 +4,9 @@ import { PHASE_LABELS, RUN_STATUS_LABELS, STAGE_LABELS, createReviewApi, flatten
 import { reviewCss } from './review.css.js';
 import { reviewWorkbenchCss } from './review-workbench.css.js';
 import { ReviewWorkbench } from './review-workbench.js';
+import { draftKey, saveDrafts } from "./review-drafts.js";
+import { generationState } from './review-generation.js';
+import { useReviewGeneration } from './use-review-generation.js';
 import { RevisionProvider } from './review-annotations.js';
 import { ProposalWorkbench } from './review-proposal-workbench.js';
 import { activeSectionRevisions } from './review-display.js';
@@ -28,7 +31,7 @@ export function ReviewTabCount({ projectId, call }) {
 	return count === null ? null : h('span', null, count);
 }
 
-export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation }) {
+export function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation }) {
 	const api = useMemo(() => createReviewApi(call, projectId), [call, projectId]);
 	const [tasks, setTasks] = useState([]);
 	const [listError, setListError] = useState('');
@@ -36,7 +39,7 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 	const [activeId, setActiveId] = useState('');
 	const [snapshot, setSnapshot] = useState(null);
 	const [taskError, setTaskError] = useState('');
-	const [bodies, setBodies] = useState({});
+	const [loaded, setLoaded] = useState(null);
 	const [bodyError, setBodyError] = useState("");
 
 	const [createBusy, setCreateBusy] = useState(false);
@@ -72,7 +75,7 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 	useEffect(() => {
 		const generation = ++loadGeneration.current;
 		let disposed = false, timer, inFlight;
-		setSnapshot(null); setTaskError(''); setBodies({});
+		setSnapshot(null); setTaskError(''); setLoaded(null);
 		if (!activeId) { refreshRef.current = null; return undefined; }
 		writeStored(`ib-review-active:${projectId}`, activeId);
 		const refresh = () => {
@@ -135,6 +138,7 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 		if (!window.confirm(`确定删除综述「${task.title}」吗？\n将删除其大纲、正文、证据、关联的检索条目及其候选文献，以及绑定的精读文件夹；文件夹内的精读条目转为未分类。\n精读报告与已下载文件保留；仍被其他综述使用的检索条目与文件夹不会删除。`)) return;
 		try {
 			const result = await api.delete(task.id);
+			saveDrafts(draftKey(projectId, task.id), {});
 			if (activeId === task.id) { setActiveId(''); writeStored(`ib-review-active:${projectId}`, ''); }
 			announceCount(); onChanged?.();
 			await reloadList();
@@ -146,7 +150,15 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 	const submitted = useMemo(() => activeSectionRevisions(snapshot?.revisions ?? []), [snapshot?.revisions]);
 	const sections = useMemo(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
 	const refresh = () => refreshRef.current?.();
-	const send = prompt => openConversation(activeId, prompt);
+	const { job, track } = useReviewGeneration(projectId, activeId, sessionList, refreshRef, notify);
+	const send = (prompt, document = "outline", action = "生成") =>
+		track(document, action, () => openConversation(activeId, prompt), true);
+	const workbenchApi = useMemo(() => ({
+		...api,
+		synthesizeProposal: (...args) => track("proposal", "生成", () => api.synthesizeProposal(...args)),
+		startFulltext: (...args) => track("writing", "生成", () => api.startFulltext(...args)),
+		integrate: (...args) => track("writing", "整合", () => api.integrate(...args))
+	}), [api, track]);
 	// 仅在正文版本或章节变化时读 Git，避免轮询打断连续选区。
 	const bodyKeys = JSON.stringify(snapshot?.review.id === activeId && snapshot.review.stage === 'fulltext'
 		? [...sections.filter(row => !row.parentId || submitted.has(row.id)).map(row => [row.id, submitted.get(row.id)?.id]), ...snapshot.revisions.filter(row => row.sectionId === null).slice(0, 1).map(row => [null, row.id])]
@@ -159,7 +171,7 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 				[id ?? '_integrated', await api.readSectionBody(activeId, id ?? undefined)]));
 			if (disposed) return;
 			const failure = rows.find(row => row.status === 'rejected');
-			setBodies(Object.fromEntries(rows.filter(row => row.status === 'fulfilled').map(row => row.value)));
+			setLoaded({ activeId, bodyKeys, bodies: Object.fromEntries(rows.filter(row => row.status === 'fulfilled').map(row => row.value)) });
 			setBodyError(failure ? reviewErrorMessage(failure.reason) : '');
 			if (failure) timer = setTimeout(load, 5000);
 		};
@@ -193,12 +205,15 @@ export function ReviewPanel({ projectId, call, notify, onStartReviewChat, onShow
 
 	if (!snapshot || snapshot.review.id !== activeId) return h('div', { className: 'ib-review-root' },
 		h('button', { type: 'button', className: 'ib-review-btn', onClick: back }, '返回任务列表'), taskError || '正在读取综述…');
+	const loadedCurrent = loaded?.activeId === activeId && loaded.bodyKeys === bodyKeys;
+	const bodies = loadedCurrent ? loaded.bodies : {};
+	const generation = generationState(snapshot, job);
 	return h(RevisionProvider, { key: JSON.stringify([projectId, activeId]), projectId, reviewId: activeId },
 		h(snapshot.review.stage === 'proposal' ? ProposalWorkbench : ReviewWorkbench, {
 			key: activeId + ":" + (snapshot.review.restartVersion ?? 0),
-			review: snapshot.review, snapshot, sections, submitted, bodies, projectId,
+			review: snapshot.review, snapshot: { ...snapshot, generation, loadingBodies: !loadedCurrent && bodyKeys !== "[]" }, sections, submitted, bodies, projectId,
 			proposalData: snapshot.proposalData ?? null, reports: snapshot.reports ?? [],
-			api, notify, send, onBack: back, onRefresh: refresh,
+			api: workbenchApi, notify, send, onBack: back, onRefresh: refresh,
 			taskError: taskError || (snapshot.review.stage === 'fulltext' ? bodyError : '')
 		}));
 }

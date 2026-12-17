@@ -1,3 +1,4 @@
+import { ReviewModal } from "./review-modal.js";
 import { useEffect, useId, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { downloadBlob, reviewErrorMessage } from "./review-api.js";
@@ -27,19 +28,20 @@ export function useNodeActions({ view, step, snapshot, api, notify, send, onRefr
 	const fulltext = review.stage === "fulltext";
 	const button = (label, onClick, primary = false) => h("button", { className: "ib-rw-btn", type: "button",
 		disabled: busy, "data-primary": primary || undefined, onClick }, label);
-	async function execute(fn) {
+	async function execute(fn, propagate = false) {
 		if (busy) return false;
 		setBusy(true);
 		try { await fn(); close(); return true; }
-		catch (e) { notify(reviewErrorMessage(e)); return false; }
+		catch (e) { if (propagate) throw e; notify(reviewErrorMessage(e)); return false; }
 		finally { await onRefresh(); setBusy(false); }
 	}
+	const revise = prompt => send(prompt, view === "preview" ? "writing" : view, "返修");
 	async function restart(node, options, prompt) {
 		if (!window.confirm("确定" + impact[node] + "？\n此操作无法撤销。已上传的原始文件和精读库会保留。")) return false;
 		return execute(async () => {
 			const { revision } = await api.restart(review.id, node, dialogState?.revision ?? review.revision, options);
 			if (prompt) {
-				if (await send(prompt) === false) throw new Error("修改意见未发出，已保留待提交意见。");
+				if (await revise(prompt) === false) throw new Error("修改意见未发出，已保留待提交意见。");
 			}
 			else if (node === "requirements" || node === "outline") {
 				await send(planningPrompt(review.id));
@@ -51,12 +53,12 @@ export function useNodeActions({ view, step, snapshot, api, notify, send, onRefr
 				const result = await api.startFulltext(review.id, review.fulltextConfig ?? {}, revision);
 				if (result.scheduleError) notify(result.scheduleError);
 			}
-		});
+		}, !!prompt);
 	}
 	const annotate = prompt => {
 		if (view === "outline" && step !== "outline") return restart("reviseOutline", {}, prompt);
 		if (view === "proposal" && fulltext) return restart("materials", {}, prompt);
-		return send(prompt);
+		return revise(prompt);
 	};
 	function download(kind) {
 		try {
@@ -158,7 +160,7 @@ function RestartDialog({ node, review, proposal, api, send, onRefresh, restart, 
 		if (outline) return restart(node, choice === "current" ? {} : { skeleton: reference });
 		return restart(node, { patch: { proposalTemplate: source ?? null, proposalTemplateRef: choice === "current" ? ref ?? null : reference } });
 	};
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-modal": true, "aria-label": title },
+	return h(ReviewModal, { close: () => { if (!busy) close(); }, "aria-modal": true, "aria-label": title },
 		h("div", { className: "ib-rw-dialog ib-flow-restart" },
 			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, title),
 				h("button", { type: "button", className: "ib-rw-btn", disabled: busy, onClick: close }, "关闭")),

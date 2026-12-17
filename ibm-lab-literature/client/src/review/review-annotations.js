@@ -1,3 +1,4 @@
+import { draftKey, loadDrafts, saveDrafts } from "./review-drafts.js";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { reviewErrorMessage } from "./review-api.js";
@@ -10,18 +11,12 @@ const selector = "article[data-review-target]";
 // The workbench remounts when a historical document is reopened for revision.
 // Keep the queue above it so that cancelling or failing a submission loses nothing.
 export function RevisionProvider({ reviewId, projectId, children }) {
-	const key = "ib-review-notes:" + JSON.stringify([projectId, reviewId]);
-	const [batches, setBatches] = useState(() => {
-		try { return JSON.parse(sessionStorage.getItem(key)) || {}; } catch { return {}; }
-	});
+	const key = draftKey(projectId, reviewId);
+	const [batches, setBatches] = useState(() => loadDrafts(key));
 	const [submitting, setSubmitting] = useState(false);
-	useEffect(() => {
-		try {
-			if (Object.values(batches).some(rows => rows.length)) sessionStorage.setItem(key, JSON.stringify(batches));
-			else sessionStorage.removeItem(key);
-		} catch { /* Keep drafts in memory when browser storage is unavailable. */ }
-	}, [key, batches]);
-	return h(Batches.Provider, { value: { batches, setBatches, submitting, setSubmitting } }, children);
+	const [stored, setStored] = useState(true);
+	useEffect(() => { setStored(saveDrafts(key, batches)); }, [key, batches]);
+	return h(Batches.Provider, { value: { batches, setBatches, submitting, setSubmitting, stored } }, children);
 }
 
 function selectedText(page) {
@@ -88,14 +83,22 @@ function NoteDialog({ item, save, close }) {
 				h("button", { type: "submit", className: "ib-rw-btn", "data-primary": true, disabled: !text.trim() }, "保存意见"))));
 }
 
-export function RevisionTools({ documentId, page, review, send, notify, children }) {
-	const { batches, setBatches, submitting, setSubmitting } = useContext(Batches);
+export function RevisionTools({ documentId, page, review, send, notify, checkRestart, children }) {
+	const { batches, setBatches, submitting, setSubmitting, stored } = useContext(Batches);
 	const items = batches[documentId] ?? empty;
 	const update = rows => setBatches(old => ({ ...old, [documentId]: rows }));
 	const [active, toggle] = useState(false);
 	const [draft, edit] = useState(null);
 	const [error, report] = useState("");
 	const [available, setAvailable] = useState(false);
+	const [serviceError, setServiceError] = useState("");
+	useEffect(() => {
+		if (!active || !checkRestart) { setServiceError(""); return; }
+		let alive = true;
+		checkRestart().then(() => { if (alive) setServiceError(""); })
+			.catch(e => { if (alive) setServiceError(reviewErrorMessage(e)); });
+		return () => { alive = false; };
+	}, [active, checkRestart]);
 	useLayoutEffect(() => {
 		const el = page.current;
 		const refresh = () => {
@@ -161,9 +164,10 @@ export function RevisionTools({ documentId, page, review, send, notify, children
 		button("退出修改模式", () => toggle(false)),
 		h("strong", null, "修改意见 · " + items.length),
 		h("small", null, "划选正文即可添加意见，保存后可继续划词。"),
-		h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: !items.length || submitting,
+		h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: !items.length || submitting || !!serviceError,
 			onClick: submit }, submitting ? "提交中…" : "统一提交 (" + items.length + ")"),
-		error && h("div", { className: "ib-rw-error", role: "alert" }, error),
+		items.length > 0 && h("small", null, stored ? "未提交的意见已保存在本机" : "本机存储不可用，请在退出前复制意见"),
+		(serviceError || error) && h("div", { className: "ib-rw-error", role: "alert" }, serviceError || error),
 		items.map((item, i) => h("section", { key: i, className: "ib-revise-note" },
 			h("button", { type: "button", title: item.quote, onClick: () => jump(item) }, (i + 1) + ". " + item.quote),
 			h("p", null, item.note),

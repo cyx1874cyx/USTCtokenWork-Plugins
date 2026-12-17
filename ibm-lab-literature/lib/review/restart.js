@@ -33,7 +33,8 @@ function researchPlan(review, sections, directions, note) {
 }
 
 export const reviewRestartMethods = {
-	async reviewRestart({ projectId, reviewId, node, expectedRevision, panelConfirmed, patch, note, skeleton } = {}) {
+	async reviewRestart({ projectId, reviewId, node, expectedRevision, panelConfirmed, patch, note, skeleton, checkOnly } = {}) {
+		if (checkOnly === true) return { available: true };
 		requireInput(projectId && reviewId && panelConfirmed === true && Number.isInteger(expectedRevision), "请在面板确认重启范围");
 		requireInput(["requirements", "outline", "reviseOutline", "research", "proposal", "materials", "writing"].includes(node), "未知综述节点");
 		const change = patch ?? {};

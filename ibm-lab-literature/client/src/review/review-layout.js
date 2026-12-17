@@ -1,6 +1,8 @@
+import { ReviewModal } from "./review-modal.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { headingEntries, stageNavigation } from "./review-flow.js";
+import { showsGeneration } from "./review-generation.js";
 import { useNodeActions } from "./review-node-actions.js";
 import { RevisionTools } from "./review-annotations.js";
 import { PaperStage } from "./review-paper-stage.js";
@@ -10,15 +12,23 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 	editing = false, send, formId, api, notify, onRefresh, snapshot, sections, defaultView = step, writingProgress }) {
 	const page = useRef(null);
 	const [selection, choose] = useState(null);
+	const job = snapshot.generation;
+	useLayoutEffect(() => { if (job?.label) choose(null); }, [job?.label]);
+	if (job) {
+		step = defaultView = job.document;
+		status = job.action + "中";
+	}
 	const stages = stageNavigation(step, snapshot);
-	const selected = (selection?.step === step || (selection?.id === "materials" && step === "writing")) && stages.find(row => row.id === selection.id && row.enabled);
+	const selected = selection?.job === job?.label && (selection?.step === step || (selection?.id === "materials" && step === "writing")) && stages.find(row => row.id === selection.id && row.enabled);
 	const view = selected ? selected.id : defaultView;
 	const preview = view !== defaultView;
 	const pageTitle = preview ? selected.label : documentKey;
-	const go = id => choose({ step, id });
+	const go = id => choose({ step, id, job: job?.label });
+	const waiting = showsGeneration(job, view) ? job.label :
+		snapshot.loadingBodies && !preview && snapshot.review.stage === "fulltext" ? "正在加载最新全文" : "";
 	const list = view === "research" || view === "materials";
 	const node = useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId });
-	const tools = h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
+	const tools = !waiting && h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
 	const showDocument = view === "outline" || (view === "proposal" && snapshot.proposalData?.proposal);
 	const canRevise = showDocument || (snapshot.review.stage === "fulltext" && !preview);
 	const documentId = showDocument ? view : documentKey;
@@ -34,14 +44,19 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 						h("span", { className: "ib-flow-label" }, label),
 						phase === "current" && status && h("span", { className: "ib-flow-status", role: "status" }, status)))))),
 		list && h(PaperStage, { key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
-		!list && h("div", { key: pageTitle, className: "ib-flow-reader" },
+		waiting && h("main", { className: "ib-flow-page ib-flow-wait", "aria-label": waiting, "aria-busy": true },
+			h("div", { role: "status" }, h("span", { "aria-hidden": true }), h("strong", null, waiting),
+				h("p", null, "完成后将自动显示最新文档"))),
+		!list && !waiting && h("div", { key: pageTitle, className: "ib-flow-reader" },
 			h("main", { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || undefined },
 				h("div", { className: "ib-flow-sheet" }, preview || showDocument
 					? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)),
 			h(HeadingRail, { page })),
-		!list && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
-			canRevise ? h(RevisionTools, { key: documentId, documentId, page, review: snapshot.review, send: node.annotate, notify }, tools) : tools),
-		node.dialog);
+		!list && !waiting && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
+			canRevise ? h(RevisionTools, { key: documentId, documentId, page, review: snapshot.review, send: node.annotate, notify,
+				checkRestart: (view === "outline" && step !== "outline") || (view === "proposal" && snapshot.review.stage === "fulltext")
+					? api.checkRestart : null }, tools) : tools),
+		!waiting && node.dialog);
 }
 
 function HeadingRail({ page }) {
@@ -117,7 +132,7 @@ function HeadingRail({ page }) {
 }
 
 export function ReviewDialog({ title, close, children }) {
-	return h("div", { className: "ib-rw-modal", role: "dialog", "aria-label": title, "aria-modal": true },
+	return h(ReviewModal, { close: close, "aria-label": title, "aria-modal": true },
 		h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, title),
 				h("button", { type: "button", className: "ib-rw-btn", onClick: close }, "关闭")),
