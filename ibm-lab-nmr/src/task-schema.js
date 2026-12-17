@@ -12,6 +12,8 @@ export const taskSchema = z.object({
   inputSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   structurePath: z.string().min(1).optional(),
   structureSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  structureImagePath: z.string().min(1).optional(),
+  structureImageSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   instructions: z.string().trim().min(1),
   compound: z.object({ name: z.string(), smiles: z.string().optional(), casNumber: z.string().optional(), formula: z.string().optional() }).optional(),
   nucleus: z.string().optional(),
@@ -39,11 +41,15 @@ export const taskSchema = z.object({
   if(row.status==='draft'&&row.kind!=='nmr')ctx.addIssue({code:'custom',path:['status'],message:'仅核磁条目支持待补全状态'});
 });
 export function taskPrompt(task) {
+  const imageStructure = task.kind === "nmr" && /\.(?:png|jpe?g|webp|bmp|gif|svg)$/i.test(task.structurePath || "");
+  const recognitionNote = imageStructure
+    ? `\n结构图片识别：当前目标结构是图片。必须先使用 read_image 读取 ${task.structurePath}，准确识别其中的单一化学结构（元素、键级、环、电荷、立体化学）；若图片模糊、截断、无法确定或包含多个不相关分子，不要猜测，调用 lab_characterization_update(taskId, attempt, status=failed, error) 说明无法识别的原因。识别后必须调用 lab_nmr_recognize_structure(taskId=${task.id}, smiles="...", name="...") 保存 SMILES；该工具会校验结构、生成机器可读结构文件并保留原图。只有返回 ok=true 后，才能使用其返回的 structurePath 调用 lab_characterization_preflight 与 Mnova；禁止把图片路径直接传给 Mnova。`
+    : "";
   return `执行${task.kind === "nmr" ? "核磁分析（使用 Mnova）" : "科研绘图（使用 Origin）"}任务。
 课题：${task.projectId}
 任务 ID：${task.id}；尝试：${task.attempt}
 输入：${task.inputPath}
-${task.kind === "nmr" ? `结构文件：${task.structurePath || "缺失"}\n结构 SHA-256：${task.structureSha256 || "待计算"}` : ""}
+${task.kind === "nmr" ? `结构文件：${task.structurePath || "缺失"}\n结构 SHA-256：${task.structureSha256 || "待计算"}${recognitionNote}` : ""}
 主题：${task.title}
 日期：${task.date}
 要求：${task.instructions}
