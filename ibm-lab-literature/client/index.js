@@ -45869,6 +45869,7 @@ function createReviewApi(call, projectId) {
       const result = await invoke("review_get_download_list", { reviewId, includeUnavailable });
       return {
         items: asArray(result?.items),
+        scope: result?.scope,
         total: result?.total ?? 0,
         runStatus: result?.runStatus ?? null,
         includeUnavailable: Boolean(result?.includeUnavailable),
@@ -48570,6 +48571,22 @@ function researchDirections(snapshot, tasks, taskIds) {
 function materialGroups({ download: download2, papers }) {
   const byId = new Map(papers.map((p) => [p.paperId, p]));
   const missing = new Map(download2.items.map((item) => [item.paperId, { ...byId.get(item.paperId), ...item }]));
+  if (download2.scope) {
+    const groups = [
+      { id: "missing", title: "申请书待下载", rows: [...missing.values()] },
+      { id: "core", title: "申请书已就绪", rows: [] },
+      { id: "verify", title: "需核实 · 非必需", rows: [] },
+      { id: "additional", title: "延伸阅读 · 可选", rows: [] },
+      { id: "skipped", title: "已跳过", rows: [] }
+    ];
+    for (const paper of papers) {
+      if (missing.has(paper.paperId)) continue;
+      const entry = download2.scope[paper.paperId];
+      const group = groups.find((g) => g.id === entry?.group);
+      if (group) group.rows.push({ ...paper, type: entry.type, publicationIssue: entry.issue });
+    }
+    return groups;
+  }
   const included = papers.filter((p) => !missing.has(p.paperId) && ["included", "priority"].includes(p.selection));
   return [
     { id: "missing", title: "待下载", rows: [...missing.values()] },
@@ -48780,6 +48797,20 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
   };
   const request = { reviewId: review.id, taskId: task?.id, candidateIds: [...selected] };
   const button = (label, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", onClick, disabled }, label);
+  async function skipSelected() {
+    if (busy || !selected.size || !window.confirm("跳过选中的 " + selected.size + " 篇？保留题录并记录缺口，不作为全文证据，也不再阻塞撰写。")) return;
+    setBusy(true);
+    try {
+      const result = await api.batchSkipMaterials(review.id, [...selected], { reason: "全文无法获取，跳过精读，不作全文证据" });
+      notify("已跳过 " + result.skippedPaperIds.length + " 篇");
+      select([]);
+      refresh();
+    } catch (e) {
+      notify(reviewErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function run(exporting) {
     if (busy || !selected.size) return;
     setBusy(true);
@@ -48819,6 +48850,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
             select(selected.size === ids.length ? [] : ids);
           }, !ids.length),
           button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
+          !research && active?.id === "missing" && review.stage === "proposal" && review.proposalState === "completed" && button("无法获取，跳过", skipSelected, busy || !selected.size),
           task && button("导出 RIS", () => run(true), busy || !selected.size),
           button("刷新列表", refresh),
           research && h("button", {
@@ -48840,7 +48872,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
           const id = keyOf(paper);
           const checked = selected.has(id);
           const reason = paper.selectionReason || paper.purpose || paper.summaryZh || paper.matchReason || paper.abstract;
-          const status = MATERIAL_STATUS_LABELS[paper.material?.status] ?? "待核对";
+          const status = active?.id === "verify" ? paper.publicationIssue : MATERIAL_STATUS_LABELS[paper.material?.status] ?? "待核对";
           return h(
             "article",
             {
@@ -50909,7 +50941,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
             api.get(activeId),
             api.getOutline(activeId),
             api.listRevisions(activeId),
-            api.getDownloadList(activeId, true),
+            api.getDownloadList(activeId, false),
             api.listPapers(activeId),
             api.getProposal(activeId),
             api.listDirectionReports(activeId)

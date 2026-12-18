@@ -96,6 +96,17 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 	};
 	const request = { reviewId: review.id, taskId: task?.id, candidateIds: [...selected] };
 	const button = (label, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", onClick, disabled }, label);
+	async function skipSelected() {
+		if (busy || !selected.size || !window.confirm("跳过选中的 " + selected.size + " 篇？保留题录并记录缺口，不作为全文证据，也不再阻塞撰写。")) return;
+		setBusy(true);
+		try {
+			const result = await api.batchSkipMaterials(review.id, [...selected], { reason: "全文无法获取，跳过精读，不作全文证据" });
+			notify("已跳过 " + result.skippedPaperIds.length + " 篇");
+			select([]);
+			refresh();
+		} catch (e) { notify(reviewErrorMessage(e)); }
+		finally { setBusy(false); }
+	}
 	async function run(exporting) {
 		if (busy || !selected.size) return;
 		setBusy(true);
@@ -121,6 +132,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 				button(original ? "显示中文标题" : "显示原始标题", () => showOriginal(!original), !rows.length),
 				button(selected.size && selected.size === ids.length ? "取消全选" : "全选", () => { anchor.current = null; select(selected.size === ids.length ? [] : ids); }, !ids.length),
 				button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
+				!research && active?.id === "missing" && review.stage === "proposal" && review.proposalState === "completed" && button("无法获取，跳过", skipSelected, busy || !selected.size),
 				task && button("导出 RIS", () => run(true), busy || !selected.size),
 				button("刷新列表", refresh),
 				research && h("button", { type: "button", className: "ib-rw-btn ib-history-toggle",
@@ -133,7 +145,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 				const id = keyOf(paper);
 				const checked = selected.has(id);
 				const reason = paper.selectionReason || paper.purpose || paper.summaryZh || paper.matchReason || paper.abstract;
-				const status = MATERIAL_STATUS_LABELS[paper.material?.status] ?? "待核对";
+				const status = active?.id === "verify" ? paper.publicationIssue : MATERIAL_STATUS_LABELS[paper.material?.status] ?? "待核对";
 				return h("article", { key: id, className: "ib-st-paper", "data-selected": checked,
 					onClick: e => { if (!e.target.closest("button,input,label,.ib-paper-cover")) toggle(id, e.shiftKey); } },
 					h("label", { className: "ib-st-check" }, h("input", { type: "checkbox", checked, "aria-label": "勾选 " + (paper.titleZh || paper.title || id),

@@ -380,7 +380,7 @@ export function createReviewApi(call, projectId) {
 		async getDownloadList(reviewId, includeUnavailable = false) {
 			const result = await invoke("review_get_download_list", { reviewId, includeUnavailable });
 			return {
-				items: asArray(result?.items), total: result?.total ?? 0,
+				items: asArray(result?.items), scope: result?.scope, total: result?.total ?? 0,
 				runStatus: result?.runStatus ?? null, includeUnavailable: Boolean(result?.includeUnavailable),
 				waitingWorkPackageIds: asArray(result?.waitingWorkPackageIds)
 			};

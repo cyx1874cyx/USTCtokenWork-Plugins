@@ -86,7 +86,7 @@ export function ReviewPanel({ projectId, call, sessionList, notify, onStartRevie
 			inFlight = (async () => {
 				try {
 					const [review, outline, revisions, download, papers, proposalData, directionReports] = await Promise.all([
-						api.get(activeId), api.getOutline(activeId), api.listRevisions(activeId), api.getDownloadList(activeId, true), api.listPapers(activeId),
+						api.get(activeId), api.getOutline(activeId), api.listRevisions(activeId), api.getDownloadList(activeId, false), api.listPapers(activeId),
 						api.getProposal(activeId), api.listDirectionReports(activeId)
 					]);
 					if (disposed || generation !== loadGeneration.current) return;

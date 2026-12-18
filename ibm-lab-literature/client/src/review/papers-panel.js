@@ -60,7 +60,7 @@ export function PapersPanel({ review, api, notify, sections = [], onRefresh, dow
 		try {
 			const [poolResult, downloadResult] = await Promise.all([
 				downloadOnly ? Promise.resolve(null) : api.listPapers(review.id, sectionFilter || undefined),
-				api.getDownloadList(review.id, review.stage === "proposal")
+				api.getDownloadList(review.id, false)
 			]);
 			if (poolResult) setPapers(poolResult.papers ?? []);
 			setDownload({

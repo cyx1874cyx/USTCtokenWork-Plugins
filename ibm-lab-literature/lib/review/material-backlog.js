@@ -53,7 +53,7 @@ export function buildMaterialBacklog(raw, projectId, { reviewId = null } = {}) {
 	const groups = [];
 	const byStatus = {};
 	for (const review of reviews) {
-		const rows = downloadListRows(raw, review.id, { includeUnavailable: true });
+		const rows = downloadListRows(raw, review.id, { includeUnavailable: !review.config?.panelPlanning });
 		const waitingWorkPackages = Object.values(raw?.workPackages ?? {})
 			.filter((wp) => wp.reviewId === review.id && !wp.deleted)
 			.filter((wp) => wp.status === "waiting_material")
@@ -168,9 +168,13 @@ export const reviewMaterialBacklogMethods = {
 		const text = String(reason ?? "").trim() || DEFAULT_SKIP_REASON;
 		const preview = await this.reviewStore().snapshot(projectId);
 		const review = this.requireReview(preview, reviewId);
-		if (reviewStage(review) !== "fulltext") throw new ReviewError("INVALID_ARGUMENT", "摘要降级仅用于全文写作阶段");
+		const beforeWriting = reviewStage(review) === "proposal" && review.proposalState === "completed";
+		if (reviewStage(review) !== "fulltext" && !beforeWriting) throw new ReviewError("INVALID_ARGUMENT", "请先完成申请书");
 		const result = await this.reviewStore().mutate(projectId, (raw) => {
 			const diskReview = this.requireReview(raw, reviewId);
+			if (reviewStage(diskReview) !== reviewStage(review) || (beforeWriting && diskReview.proposalState !== "completed"))
+				throw new ReviewError("STALE_INPUT", "综述状态已更新，请刷新");
+			const allowed = beforeWriting ? new Set(downloadListRows(raw, reviewId).map(row => row.paperId)) : null;
 			const status = skip ? "skipped" : "unavailable";
 			const skippedPaperIds = [];
 			const alreadyReadyPaperIds = [];
@@ -180,6 +184,7 @@ export const reviewMaterialBacklogMethods = {
 			for (const paperId of ids) {
 				const paper = isPoolPaper(raw, reviewId, paperId);
 				if (!paper) { missingPaperIds.push(paperId); continue; }
+				if (allowed && !allowed.has(paperId)) { missingPaperIds.push(paperId); continue; }
 				const previous = paper.material && typeof paper.material === "object" ? paper.material : {};
 				// 已经拿到全文的论文不能被降级覆盖；前端清单也不会列出它们。
 				if (isMaterialFullyReady(previous, normalizeMaterialRequirement(paperLink(raw, reviewId, paperId)?.materialRequirement))) {
@@ -208,7 +213,7 @@ export const reviewMaterialBacklogMethods = {
 						sectionId: sectionIds[0] ?? null,
 						description,
 						type: "material_missing",
-						searchObjective: `寻找《${paper.title || paper.doi || paperId}》的替代全文或可获取版本`
+						searchObjective: beforeWriting ? "" : `寻找《${paper.title || paper.doi || paperId}》的替代全文或可获取版本`
 					});
 					gap.paperId = paperId;
 					raw.gaps[gap.id] = gap;
@@ -244,7 +249,7 @@ export const reviewMaterialBacklogMethods = {
 				revision: diskReview.revision
 			};
 		});
-		if (result.skippedPaperIds.length > 0) {
+		if (!beforeWriting && result.skippedPaperIds.length > 0) {
 			try { await this.reviewSchedule(projectId, reviewId); } catch { /* 调度异常不撤销已落盘的降级决定。 */ }
 		}
 		return result;

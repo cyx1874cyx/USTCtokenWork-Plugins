@@ -1,3 +1,4 @@
+import { publicationIssue, eligiblePublication } from "./publication.js";
 /**
  * iBM Lab 文献综述 — 共享检索与文献池（M04，批次 B）。
  *
@@ -303,7 +304,7 @@ function appendSources(paper, sources) {
 
 /** 只补齐缺失元数据；身份字段（标题/DOI/年份）与已有内容一律不覆盖。 */
 function fillMissingMetadata(paper, candidate) {
-	for (const key of ["abstract", "journal", "volume", "issue", "pages", "sourceUrl", "titleZh", "summaryZh"]) {
+	for (const key of ["type", "abstract", "journal", "volume", "issue", "pages", "sourceUrl", "titleZh", "summaryZh"]) {
 		if ((paper[key] === undefined || paper[key] === null || paper[key] === "") && candidate[key]) paper[key] = candidate[key];
 	}
 	if ((!Array.isArray(paper.authors) || paper.authors.length === 0) && Array.isArray(candidate.authors) && candidate.authors.length > 0) {
@@ -647,8 +648,9 @@ export const reviewPoolMethods = {
 			};
 		});
 		if (active) {
-			linked.papers = linked.papers.map(({ id, title, year, journal, abstract }) => ({
-				id, title, year, journal, abstract: abstract?.slice(0, 900)
+			linked.unsuitableCount = linked.papers.filter(p => !eligiblePublication(p)).length;
+			linked.papers = linked.papers.filter(eligiblePublication).map(({ id, title, year, journal, abstract, type, doi }) => ({
+				id, title, year, journal, type, doi, abstract: abstract?.slice(0, 900), basis: abstract ? "abstract" : "title"
 			}));
 		}
 		return linked;
@@ -859,6 +861,7 @@ export const reviewPoolMethods = {
 			for (const ref of link?.candidateRefs ?? []) if (!candidateRefs.some(row => refKey(row) === refKey(ref))) candidateRefs.push(ref);
 			return {
 				...paper,
+				publicationIssue: publicationIssue(paper),
 				material: paper.material ?? defaultMaterial(),
 				paperLinkId: link?.id ?? null,
 				selection: link?.selection ?? "pending",
@@ -874,6 +877,7 @@ export const reviewPoolMethods = {
 		});
 		if (sectionId !== undefined && sectionId !== null) papers = papers.filter(paper => paper.sectionIds.includes(sectionId));
 		if (scopedWorkPackageId) papers = papers.filter(paper => linkByPaper.get(paper.id)?.workPackageIds?.includes(scopedWorkPackageId));
+		if (callerSessionId && scopedWorkPackageId && Object.values(raw.workerRuns ?? {}).some(run => run.sessionId === callerSessionId && run.screeningOnly)) papers = papers.filter(eligiblePublication);
 		const total = papers.length;
 		if (sort === "priority") {
 			const rank = { priority: 0, included: 1, pending: 2, excluded: 3 };
@@ -887,7 +891,7 @@ export const reviewPoolMethods = {
 		const start = Math.floor(offset);
 		const pageRows = Number.isFinite(limit) ? papers.slice(start, start + Math.floor(limit)) : papers.slice(start);
 		const rows = view === "compact" ? pageRows.map(paper => ({
-			id: paper.id, title: paper.title ?? "", titleZh: paper.titleZh ?? null,
+			id: paper.id, title: paper.title ?? "", titleZh: paper.titleZh ?? null, type: paper.type, publicationIssue: paper.publicationIssue,
 			journal: paper.journal ?? null, year: paper.year ?? null, doi: paper.doi ?? null,
 			selection: paper.selection, selectionReason: paper.selectionReason, priority: paper.priority,
 			relevance: paper.relevance, materialStatus: paper.material?.status ?? "missing",

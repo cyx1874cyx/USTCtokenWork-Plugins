@@ -1,3 +1,4 @@
+import { eligiblePublication } from "./publication.js";
 /**
  * iBM Lab 文献综述 — 共享精读与章节证据（M06，批次 C）。契约见 contracts.js。
  *
@@ -341,6 +342,7 @@ export const reviewEvidenceMethods = {
 		const requirementsVersion = review.requirementsVersion ?? 1;
 		const rows = [];
 		for (const paper of papers) {
+			if (isolatedSearch && !eligiblePublication(paper)) continue;
 			const material = paper.material ?? null;
 			const readingState = paper.reading ?? null;
 			const level = effectiveSourceLevel(material);
@@ -360,6 +362,7 @@ export const reviewEvidenceMethods = {
 				title: paper.title ?? "",
 				doi: paper.doi ?? null,
 				year: paper.year ?? null,
+				type: paper.type, journal: paper.journal,
 				sourceLevel: level,
 				materialStatus: material?.status ?? "missing",
 				materialHash,

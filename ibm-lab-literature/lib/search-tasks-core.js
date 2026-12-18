@@ -465,6 +465,12 @@ async function openLibraryAbstract(doi, timeoutMs = ABSTRACT_TIMEOUT_MS) {
 	return null;
 }
 
+// One parallel wave per page. No model invocation or per-paper serial retries.
+async function enrichScreeningPage(papers) {
+	const candidates = papers.filter(p => p.doi && !p.abstract && !/meeting|abstract|conference|proceedings|retract/i.test(p.type ?? ""));
+	await enrichPapersWithAbstracts(candidates.slice(0, ABSTRACT_CONCURRENCY), 1800);
+}
+
 async function enrichPapersWithAbstracts(papers, timeoutMs = ABSTRACT_TIMEOUT_MS, concurrency = ABSTRACT_CONCURRENCY) {
 	await mapLimit(papers, concurrency, async paper => {
 		if (paper.abstract) return;
@@ -571,6 +577,7 @@ function scopusEntry(entry) {
 	return {
 		id: eid || doi || `scopus-${randomUUID()}`,
 		source: "scopus",
+		type: safeText(entry.subtypeDescription || entry["prism:aggregationType"]) || undefined,
 		eid: eid || undefined,
 		doi: doi || undefined,
 		title,
@@ -681,7 +688,8 @@ export async function runScopusSearch(core, projectId, request = {}) {
 	}
 	const entries = value?.["search-results"]?.entry;
 	const papers = (Array.isArray(entries) ? entries : entries ? [entries] : []).map(scopusEntry).filter(validPaper);
-	if (!request.screening) await mapLimit(papers, 4, async paper => {
+	if (request.screening) await enrichScreeningPage(papers);
+	else await mapLimit(papers, 4, async paper => {
 		if (paper.abstract) return;
 		if (!paper.doi) { paper.abstractStatus = "missing"; return; }
 		try {
@@ -862,6 +870,7 @@ export async function runWosSearch(core, projectId, request = {}) {
 	}
 	const papers = hits.map(wosEntry).filter(validPaper);
 	if (!request.screening) await enrichPapersWithAbstracts(papers);
+	else await enrichScreeningPage(papers);
 	return mutateSearchTaskStore(core, projectId, (store) => {
 		const task = store.tasks.find((row) => row.id === snapshotTask.id);
 		if (!task) throw new Error("检索任务不存在");

@@ -125,6 +125,7 @@ test("reviewStartFulltext persists config, maps papers, retires proposal package
 		reviewId: review.id,
 		// 编辑后的申请书会回到 draft，但 proposalState=completed 仍代表定稿阶段。
 		status: "draft",
+		existingReviewPaperIds: [paperB.id],
 		sections: [{ sectionId: root.id, keyPaperIds: [paperA.id] }]
 	});
 	const raw = {
@@ -166,7 +167,7 @@ test("reviewStartFulltext persists config, maps papers, retires proposal package
 	assert.equal(review.stage, "proposal");
 	assert.equal(scheduled, 0);
 	paperA.material = { status: "ready" };
-	paperB.material = { status: "skipped" };
+	paperB.material = { status: "missing" };
 	await assert.rejects(() => service.reviewStartFulltext({ projectId: PROJECT, reviewId: review.id }), /1 篇文献未就绪/);
 	paperB.material = { status: "ready" };
 	review.config.panelPlanning = true;

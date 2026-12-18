@@ -259,6 +259,7 @@ export function createReviewPaper(projectId, fields = {}) {
 		pmid: fields.pmid ?? undefined,
 		arxivId: fields.arxivId ?? undefined,
 		title: String(fields.title ?? "").trim(),
+		type: fields.type ?? undefined,
 		titleZh: fields.titleZh ?? undefined,
 		summaryZh: fields.summaryZh ?? undefined,
 		authors: Array.isArray(fields.authors) ? fields.authors : [],

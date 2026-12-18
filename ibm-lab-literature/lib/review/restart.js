@@ -1,3 +1,4 @@
+import { legacyTypes } from "./publication.js";
 import { createReviewTask, createReviewWorkPackage, ReviewError, reviewStage } from "./contracts.js";
 import { bumpRevision, expectRevision } from "./store.js";
 import { mergeRequirements, validateRequirementPatch } from "./tasks.js";
@@ -83,6 +84,8 @@ export const reviewRestartMethods = {
 		validateRequirementPatch(change);
 		requireInput(node === "requirements" ? change.topic?.trim() : Object.keys(change).every(k =>
 			node === "proposal" && ["proposalTemplate", "proposalTemplateRef"].includes(k)), "请检查节点与变更内容");
+		const types = node === "writing" ? await legacyTypes(this, projectId,
+			Object.values((await this.reviewStore().snapshot(projectId)).papers).filter(p => p.reviewId === reviewId)) : new Map();
 		const selected = node === "outline" && skeleton
 			? (await this.reviewGetSkeleton({ projectId, reviewId, id: skeleton.id, version: skeleton.version })).skeleton : null;
 		const result = await this.reviewStore().mutate(projectId, raw => {
@@ -114,7 +117,10 @@ export const reviewRestartMethods = {
 				requireInput(!directions.some(w => ["pending", "running", "ready"].includes(w.status)), "请先完成调研");
 			}
 			if (keepProposal) requireInput(rows("proposals").length && (fulltext || old.proposalState === "completed"), "请先完成申请书");
-			if (node === "writing") requireInput(!downloadListRows(raw, reviewId, { includeUnavailable: true }).length, "请先补齐文献");
+			if (node === "writing") {
+				for (const [id, type] of types) if (raw.papers[id] && !raw.papers[id].type) raw.papers[id].type = type;
+				requireInput(!downloadListRows(raw, reviewId).length, "请先补齐文献");
+			}
 			const requirements = mergeRequirements(old.requirements, change);
 			if ("proposalTemplate" in change) requirements.proposalTemplate = change.proposalTemplate;
 			if ("proposalTemplateRef" in change) requirements.proposalTemplateRef = change.proposalTemplateRef;

@@ -139,7 +139,7 @@ test("screening rejects unrelated papers, preserves exclusions and records uncov
 
 test("screening list_papers only exposes the current work package and search can re-link shared papers", async () => {
 	const f = fixture({
-		search: { papers: [{ id: "c-shared", title: "Shared paper", doi: "10.1/shared" }], round: { source: "wos" } }
+		search: { papers: [{ id: "c-shared", title: "Shared paper", doi: "10.1/shared", abstract: "Measured clot structure" }], round: { source: "wos" } }
 	});
 	f.raw.workPackages.wp2 = { id: "wp2", reviewId: "r", title: "旧方向", objective: "旧", sectionIds: ["s"], deleted: false, status: "succeeded", inputVersion: 1 };
 	f.raw.papers.shared = { id: "shared", reviewId: "r", title: "Shared paper", doi: "10.1/shared" };

@@ -369,7 +369,7 @@ test("screened papers and reasons flow into proposal synthesis without any repor
 	raw.directionReports = {};
 	const script = {};
 	for (const [id, wp] of Object.entries(raw.workPackages)) {
-		raw.papers[id] = { id, title: wp.title, reviewId: REVIEW };
+		raw.papers[id] = { id, title: wp.title, abstract: "摘要核实", reviewId: REVIEW };
 		raw.paperLinks[id] = { paperId: id, reviewId: REVIEW, workPackageIds: [id], selection: "pending" };
 		script[id] = { kind: "submit", outputs: { screening: [{ paperId: id, selection: "priority", reason: "题录匹配" }] } };
 	}

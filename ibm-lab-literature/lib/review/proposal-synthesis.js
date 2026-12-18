@@ -1,3 +1,4 @@
+import { eligiblePublication, legacyTypes } from "./publication.js";
 /**
  * iBM Lab 文献综述 — 申请书主综合流水线（U07/U09）。契约见 contracts.js。
  *
@@ -146,7 +147,7 @@ export function buildSynthesisBrief({ review, sections, reports, papers, validPa
 		.filter(isPlainObject)
 		.map(paper => {
 			const row = {
-				id: paper.id, title: paper.title ?? "",
+				id: paper.id, title: paper.title ?? "", type: paper.type,
 				year: paper.year ?? null, journal: paper.journal ?? "", doi: paper.doi ?? ""
 			};
 			const abstract = String(paper.abstract ?? "").slice(0, limit);
@@ -199,7 +200,7 @@ export function collectValidPaperIds({ raw, reviewId, reports }) {
 	for (const link of Object.values(raw?.paperLinks ?? {})) {
 		if (link.reviewId === reviewId && ["included", "priority"].includes(link.selection)) ids.add(String(link.paperId ?? "").trim());
 	}
-	return [...ids].filter(id => id && inPool(raw, reviewId, id));
+	return [...ids].filter(id => id && inPool(raw, reviewId, id) && eligiblePublication(raw.papers[id]));
 }
 
 /**
@@ -215,7 +216,7 @@ export function normalizeGeneratedProposal(parsed, { raw, reviewId, sections, fa
 	const title = String(parsed.title ?? "").trim() || fallbackTitle;
 	const text = key => String(parsed[key] ?? "").trim();
 	const language = ["zh", "en"].includes(parsed.language) ? parsed.language : fallbackLanguage;
-	const poolIds = value => [...new Set(stringArray(value))].filter(id => inPool(raw, reviewId, id));
+	const poolIds = value => [...new Set(stringArray(value))].filter(id => inPool(raw, reviewId, id) && eligiblePublication(raw.papers[id]));
 	const selectedIds = selectedPaperIdSet(raw, reviewId);
 	const sectionsOut = (Array.isArray(parsed.sections) ? parsed.sections : [])
 		.filter(isPlainObject)
@@ -383,8 +384,16 @@ export const reviewProposalSynthesisMethods = {
 			return this._reviewFinishProposalExport(projectId, reviewId, existing.id);
 		}
 
-		const reports = submittedReports(raw, reviewId);
-		if (reports.length === 0) return { skipped: "no_reports" };
+		const submitted = submittedReports(raw, reviewId);
+		if (submitted.length === 0) return { skipped: "no_reports" };
+		const types = await legacyTypes(this, projectId, Object.values(raw.papers).filter(p => p.reviewId === reviewId));
+		for (const [id, type] of types) raw.papers[id].type = type;
+		const allowed = id => raw.papers[id] && eligiblePublication(raw.papers[id]);
+		const reports = submitted.map(row => ({
+			...row, paperIds: (row.paperIds ?? []).filter(allowed),
+			keyPapers: (row.keyPapers ?? []).filter(item => allowed(item.paperId)),
+			comparison: (row.comparison ?? []).filter(item => !item.paperId || allowed(item.paperId))
+		}));
 		const sections = activeSectionsOrdered(raw, reviewId);
 		const budgetBefore = supplementBudgetStatus(review, raw);
 		const previousQueries = [];
@@ -832,6 +841,7 @@ export const reviewProposalSynthesisMethods = {
 					"只输出下面列出的章节，按给定顺序逐项输出，不得增删、合并或改写 sectionId。",
 					"章节列表（sectionId/title/organizationNote）：",
 					JSON.stringify(batch.map(section => ({ sectionId: section.sectionId, title: section.title, organizationNote: section.organizationNote || "" }))),
+					"每节只列直接支撑该节内容的关键论文，优先有摘要或全文可核实的正式研究，预印本、来信仅作线索，避免同一队列重复引用。证据不足可留空，不要填满上限。",
 					"每章字段：sectionId、title、contentNote（该章将覆盖什么、如何综合各方向，≤60 词）、keyPaperIds（≤8 个，只从简报 papers 的真实 id 中选）。若提供 organizationNote，contentNote 必须遵守它，不得改用未确认的范文结构。",
 					`只返回 JSON 对象，键为：${SECTION_KEYS.join(", ")}。每章只含 sectionId/title/contentNote/keyPaperIds 四个字段，不要输出 parentId；不要输出 JSON 以外的任何文字。优先保证 JSON 完整闭合。`
 				].join("\n\n");

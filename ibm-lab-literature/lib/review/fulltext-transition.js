@@ -1,3 +1,4 @@
+import { legacyTypes, materialGroup, proposalSources } from "./publication.js";
 /**
  * iBM Lab 文献综述 — 申请书 → 全文写作平滑转场（B3）。
  *
@@ -264,6 +265,7 @@ export const reviewFulltextTransitionMethods = {
 		if (!previewProposal) {
 			throw new ReviewError("INVALID_ARGUMENT", "尚无申请书；请先完成跨方向综合生成申请书");
 		}
+		const types = await legacyTypes(this, projectId, Object.values(preview.papers).filter(p => p.reviewId === reviewId));
 		const normalized = normalizeFulltextConfig(config, previewReview.requirements ?? {});
 		const startedAt = new Date().toISOString();
 		const result = await this.reviewStore().mutate(projectId, (raw) => {
@@ -275,7 +277,9 @@ export const reviewFulltextTransitionMethods = {
 			if (!proposal) throw new ReviewError("INVALID_ARGUMENT", "尚无申请书，不能进入全文写作");
 			if (review.config?.panelPlanning && panelConfirmed !== true)
 				throw new ReviewError("INVALID_ARGUMENT", "请在综述面板点击全文撰写");
-			const missing = downloadListRows(raw, reviewId, { includeUnavailable: true });
+			for (const [id, type] of types) if (raw.papers[id] && !raw.papers[id].type) raw.papers[id].type = type;
+			const sources = proposalSources(raw, reviewId);
+			const missing = downloadListRows(raw, reviewId);
 			if (missing.length) throw new ReviewError("MATERIAL_MISSING", `还有 ${missing.length} 篇文献未就绪，请上传并等待解析完成。`);
 			const sections = Object.values(raw.sections ?? {}).filter((row) => row.reviewId === reviewId && !row.deleted);
 			const reports = Object.values(raw.directionReports ?? {}).filter((row) => row.reviewId === reviewId && row.status === "submitted");
@@ -336,7 +340,7 @@ export const reviewFulltextTransitionMethods = {
 			}
 			const linkedPaperIds = new Set(Object.values(raw.paperLinks ?? {}).filter((link) => link.reviewId === reviewId).map((link) => link.paperId));
 			const poolPaperIds = Object.values(raw.papers ?? {})
-				.filter((paper) => paper.reviewId === reviewId || linkedPaperIds.has(paper.id))
+				.filter((paper) => (paper.reviewId === reviewId || linkedPaperIds.has(paper.id)) && materialGroup(paper, sources) === "core")
 				.map((paper) => paper.id);
 			const mapping = planFulltextMapping({ sections, reports, workPackages: existingWorkPackages, proposal, paperSelections, paperIds: poolPaperIds });
 			let createdSectionLinkCount = 0;
@@ -367,8 +371,9 @@ export const reviewFulltextTransitionMethods = {
 
 			if (chain) {
 				const readers = [];
+				const required = new Set(poolPaperIds);
 				for (const [paperId, selection] of Object.entries(paperSelections)) {
-					if (!["included", "priority"].includes(selection)) continue;
+					if (!required.has(paperId) || !["included", "priority"].includes(selection)) continue;
 					const paper = raw.papers[paperId];
 					if (!paper) throw new ReviewError("NOT_FOUND", "纳入文献不存在");
 					const targets = new Set(Object.values(raw.sectionPaperLinks)

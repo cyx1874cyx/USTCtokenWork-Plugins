@@ -35,6 +35,22 @@ export function researchDirections(snapshot, tasks, taskIds) {
 export function materialGroups({ download, papers }) {
 	const byId = new Map(papers.map(p => [p.paperId, p]));
 	const missing = new Map(download.items.map(item => [item.paperId, { ...byId.get(item.paperId), ...item }]));
+	if (download.scope) {
+		const groups = [
+			{ id: "missing", title: "申请书待下载", rows: [...missing.values()] },
+			{ id: "core", title: "申请书已就绪", rows: [] },
+			{ id: "verify", title: "需核实 · 非必需", rows: [] },
+			{ id: "additional", title: "延伸阅读 · 可选", rows: [] },
+			{ id: "skipped", title: "已跳过", rows: [] }
+		];
+		for (const paper of papers) {
+			if (missing.has(paper.paperId)) continue;
+			const entry = download.scope[paper.paperId];
+			const group = groups.find(g => g.id === entry?.group);
+			if (group) group.rows.push({ ...paper, type: entry.type, publicationIssue: entry.issue });
+		}
+		return groups;
+	}
 	const included = papers.filter(p => !missing.has(p.paperId) && ["included", "priority"].includes(p.selection));
 	return [
 		{ id: "missing", title: "待下载", rows: [...missing.values()] },
