@@ -4289,38 +4289,36 @@ function NmrStructure({ row, projectId, call, large = false }) {
   return h("div", { className: "ib-nmr-molecule", "data-large": large || void 0, "data-state": preview.loading ? "loading" : preview.image ? "loaded" : "missing" }, preview.image ? h("img", { src: preview.image, alt: row.compound?.name || row.title || "输入结构式" }) : preview.loading ? h(SpinSvg, null) : h("span", null, preview.message));
 }
 function NmrSpectrumPreview({ row, projectId, large = false }) {
-  const [state2, setState] = (0, import_react16.useState)({ loading: false, kind: "empty", url: "" });
+  const [state2, setState] = (0, import_react16.useState)({ loading: false, kind: "empty", url: "", message: "" });
   const hasSpectrum = Boolean(row?.artifacts?.spectrum || row?.spectrumPath);
   const hasReport = Boolean(row?.artifacts?.report || row?.reportPath);
   const version = encodeURIComponent(row?.updatedAt || row?.artifacts?.spectrum?.sha256 || row?.artifacts?.report?.sha256 || "current");
   (0, import_react16.useEffect)(() => {
     let alive = true;
     const controller = new AbortController();
-    if (!hasSpectrum && !hasReport) {
-      setState({ loading: false, kind: "empty", url: "" });
+    if (!hasSpectrum) {
+      setState({ loading: false, kind: hasReport ? "missing" : "empty", url: "", message: hasReport ? "当前条目未归档标峰谱图，可点击下方「标峰报告预览」查看分析报告。" : "" });
       return () => {
         controller.abort();
       };
     }
     const spectrumPreviewUrl = artifactUrl(projectId, row, "spectrum-preview") + "&v=" + version;
-    const reportPreviewUrl = artifactUrl(projectId, row, "report") + "&preview=1&v=" + version;
-    setState({ loading: true, kind: "loading", url: "" });
+    setState({ loading: true, kind: "loading", url: "", message: "" });
     const probe = async () => {
-      if (hasSpectrum) {
-        try {
-          const response = await fetch(spectrumPreviewUrl, { method: "GET", cache: "no-store", signal: controller.signal });
-          if (response.ok) {
-            const mime = String(response.headers.get("content-type") || "").toLowerCase();
-            if (alive) setState({ loading: false, kind: mime.startsWith("image/") ? "image" : "pdf", url: spectrumPreviewUrl });
-            return;
-          }
-        } catch {
+      let kind = "";
+      try {
+        const response = await fetch(spectrumPreviewUrl, { method: "GET", cache: "no-store", signal: controller.signal });
+        if (response.ok) {
+          const mime = String(response.headers.get("content-type") || "").toLowerCase();
+          if (mime.startsWith("image/")) kind = "image";
+          else if (mime.startsWith("application/pdf")) kind = "pdf";
         }
+      } catch {
       }
-      if (alive) {
-        if (hasReport) setState({ loading: false, kind: "report", url: reportPreviewUrl });
-        else setState({ loading: false, kind: "mnova-only", url: "" });
-      }
+      if (!alive) return;
+      if (kind) setState({ loading: false, kind, url: spectrumPreviewUrl, message: "" });
+      else if (hasReport) setState({ loading: false, kind: "missing", url: "", message: "未找到标峰谱图预览文件，可点击下方「标峰报告预览」查看分析报告。" });
+      else setState({ loading: false, kind: "mnova-only", url: "", message: "" });
     };
     void probe();
     return () => {
@@ -4330,7 +4328,8 @@ function NmrSpectrumPreview({ row, projectId, large = false }) {
   }, [projectId, row?.id, hasSpectrum, hasReport, version]);
   if (state2.loading) return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loading" }, h(SpinSvg, null), h("span", null, "正在加载标峰谱图预览…"));
   if (state2.kind === "image") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loaded" }, h("img", { src: state2.url, alt: "标峰后核磁谱图" }));
-  if (state2.kind === "pdf" || state2.kind === "report") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loaded" }, h("iframe", { title: state2.kind === "pdf" ? "标峰后核磁谱图预览" : "标峰报告与谱图预览", src: state2.url + (state2.kind === "pdf" ? "#toolbar=0&navpanes=0&view=FitH" : "") }));
+  if (state2.kind === "pdf") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loaded" }, h("iframe", { title: "标峰后核磁谱图预览", src: state2.url + "#toolbar=0&navpanes=0&view=FitH" }));
+  if (state2.kind === "missing") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "empty" }, h("span", null, state2.message));
   if (state2.kind === "mnova-only") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "empty" }, h("span", null, "标峰后 .mnova 已归档，可点击下方按钮在 Mnova 中打开查看。"));
   return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "empty" }, h("span", null, "完成核磁分析后，将在此显示标峰谱图与报告预览。"));
 }
@@ -4691,7 +4690,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged
         h("b", null, "结构预览"),
         h("button", { type: "button", className: "ib-nmr-mini-link", onClick: () => openStructure(selectedRow) }, !selectedRow.structurePath && !selectedRow.compound?.smiles && selectedRow.status === "draft" ? "补充结构" : "放大查看")
       ),
-      h("div", { className: "ib-nmr-detail-card", onClick: () => openStructure(selectedRow) }, h(NmrStructure, { row: selectedRow, projectId, call, large: true }))
+      h("div", { className: "ib-nmr-detail-card", onClick: () => openStructure(selectedRow) }, h(NmrStructure, { row: selectedRow, projectId, call }))
     ),
     h(
       "div",
@@ -4700,7 +4699,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged
         "div",
         { className: "ib-nmr-detail-section-head" },
         h("b", null, "标峰谱图预览"),
-        selectedRow.artifacts?.spectrum || selectedRow.artifacts?.report ? h("button", { type: "button", className: "ib-nmr-mini-link", onClick: () => setPreview({ row: selectedRow, kind: selectedRow.artifacts?.spectrum ? "spectrum" : "report" }) }, "放大查看") : null
+        selectedRow.artifacts?.spectrum ? h("button", { type: "button", className: "ib-nmr-mini-link", onClick: () => setPreview({ row: selectedRow, kind: "spectrum" }) }, "放大查看") : null
       ),
       h(NmrSpectrumPreview, { row: selectedRow, projectId })
     ),
@@ -4923,7 +4922,7 @@ var nmrCss = `
 .ib-overlay .ib-nmr-attention-badge{position:absolute;top:8px;left:8px;z-index:2;width:20px;height:20px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;line-height:1;color:#fff;box-shadow:0 2px 6px #0003}
 .ib-overlay .ib-nmr-attention-badge[data-tone=warn]{background:#d97706}
 .ib-overlay .ib-nmr-attention-badge[data-tone=danger]{background:#dc2626}
-.ib-overlay .ib-nmr-molecule{display:grid;place-items:center;min-width:0;min-height:92px;max-height:130px;padding:8px;background:#fff;border:1px solid var(--ib-hair,#edf0f5);border-radius:8px;color:var(--ib-muted,#64748b);font-size:12.5px;text-align:center}
+.ib-overlay .ib-nmr-molecule{display:grid;place-items:center;min-width:0;min-height:92px;max-height:130px;padding:8px;background:#fff;border:1px solid var(--ib-hair,#edf0f5);border-radius:8px;color:var(--ib-muted,#64748b);font-size:12.5px;text-align:center;overflow:hidden;box-sizing:border-box}
 .ib-overlay .ib-nmr-molecule img{display:block;max-width:100%;max-height:112px;object-fit:contain}
 .ib-overlay .ib-nmr-identity{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
 .ib-overlay .ib-nmr-identity-head{display:flex;align-items:center;gap:8px;min-width:0}
@@ -5006,7 +5005,7 @@ var nmrCss = `
 .ib-overlay .ib-nmr-preview header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 18px;border-bottom:1px solid var(--ib-hair);font-size:18px}
 .ib-overlay .ib-nmr-preview iframe{flex:1;min-height:0;width:100%;border:0}
 .ib-overlay .ib-nmr-preview .ib-nmr-molecule{flex:1;max-height:none;min-height:0;border-radius:0}
-.ib-overlay .ib-nmr-molecule[data-large] img{width:100%;height:100%;max-height:100%;max-width:100%;object-fit:contain;padding:30px;box-sizing:border-box}
+.ib-overlay .ib-nmr-preview .ib-nmr-molecule[data-large] img{width:100%;height:100%;max-height:100%;max-width:100%;object-fit:contain;padding:30px;box-sizing:border-box}
 .ib-overlay.ib-nmr-drawing{position:fixed;inset:0;z-index:9500;background:transparent;pointer-events:none}
 .ib-nmr-drawing>*{pointer-events:auto}
 @container(max-width:650px){.ib-overlay .ib-nmr-entry{grid-template-columns:130px minmax(0,1fr);gap:12px}.ib-overlay .ib-nmr-actions{grid-column:2}.ib-overlay .ib-nmr-molecule{grid-row:span 2}}
