@@ -15,7 +15,9 @@ export function generationState(snapshot, job) {
 			for (const [unit, name] of [["read", "精读文献"], ["write", "分节撰写"]]) {
 				const rows = packages.filter(w => w.unit === unit);
 				const done = rows.filter(w => w.status === "succeeded").length;
-				if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length };
+				const failed = rows.filter(w => w.status === "failed").length;
+				if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length
+					+ (failed ? " · 失败 " + failed : "") };
 			}
 			return documentJob("writing");
 		}

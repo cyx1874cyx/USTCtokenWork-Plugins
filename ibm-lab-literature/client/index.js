@@ -45836,8 +45836,8 @@ function createReviewApi(call, projectId) {
     cancel(reviewId) {
       return invoke("review_cancel", { reviewId });
     },
-    retryStep(reviewId, { stepId, workPackageId, force } = {}) {
-      return invoke("review_retry_step", { reviewId, stepId, workPackageId, force });
+    retryStep(reviewId, { stepId, workPackageId, force, failedReaders } = {}) {
+      return invoke("review_retry_step", { reviewId, stepId, workPackageId, force, failedReaders });
     },
     async events(reviewId, afterSequence = 0) {
       const result = await invoke("review_events", { reviewId, afterSequence });
@@ -47764,7 +47764,8 @@ function generationState(snapshot, job) {
       for (const [unit, name] of [["read", "精读文献"], ["write", "分节撰写"]]) {
         const rows = packages.filter((w) => w.unit === unit);
         const done = rows.filter((w) => w.status === "succeeded").length;
-        if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length };
+        const failed = rows.filter((w) => w.status === "failed").length;
+        if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length + (failed ? " · 失败 " + failed : "") };
       }
       return documentJob("writing");
     }
@@ -50036,13 +50037,28 @@ function ReviewWorkbench({
       setBusyPaper("");
     }
   }, [projectId, notify]);
+  const failedReaders = snapshot.outline.workPackages.filter((w) => w.unit === "read" && w.status === "failed");
+  const retryReaders = async () => {
+    if (retryBusy) return;
+    setRetryBusy("readers");
+    try {
+      const result = await api.retryStep(review.id, { failedReaders: true });
+      notify("已重新排队精读 " + result.retried + " 篇文献");
+      close();
+      await onRefresh?.();
+    } catch (error) {
+      notify(reviewErrorMessage(error));
+    } finally {
+      setRetryBusy("");
+    }
+  };
   const retryChapter = (0, import_react25.useCallback)(async (row) => {
     const workPackageId = row?.workPackage?.id;
     if (!review || !workPackageId || retryBusy) return;
     setRetryBusy(row.id);
     try {
       await api.retryStep(review.id, { workPackageId });
-      notify(`已重试章节「${row.title}」的失败步骤；超时包会从检查点继续`);
+      notify(row.unit === "read" ? "已重新排队精读" : `已重试章节「${row.title}」的失败步骤；超时包会从检查点继续`);
       await onRefresh?.();
     } catch (error) {
       notify(reviewErrorMessage(error));
@@ -50059,6 +50075,7 @@ function ReviewWorkbench({
     h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
     !!integrated && button(showChapters ? "查看统稿" : "分章原稿", () => setShowChapters(!showChapters)),
     button("撰写进度", () => setModal("progress")),
+    failedReaders.length > 0 && review.runStatus === "failed" && button("重试失败精读（" + failedReaders.length + " 篇）", retryReaders, !!retryBusy),
     button("修订记录", () => setModal("history")),
     audit?.length > 0 && button("审校报告", () => setModal("audit")),
     h(
@@ -50130,7 +50147,7 @@ function ReviewWorkbench({
       ReviewDialog,
       { title: "撰写进度", close },
       h(ChapterProgressPanel, { summary: chapterProgress.summary }),
-      snapshot.outline.workPackages.filter((w) => w.unit === "read" && w.status === "failed").map((w) => h("p", { key: w.id }, w.title, " · ", w.error?.message, button("重试精读", () => retryChapter({ ...w, workPackage: w }), !!retryBusy))),
+      failedReaders.map((w) => h("p", { key: w.id }, w.title, " · ", w.error?.message, button("重试精读", () => retryChapter({ ...w, workPackage: w }), !!retryBusy))),
       chapterProgress.rows.map((row) => h(
         "p",
         { key: row.id },
