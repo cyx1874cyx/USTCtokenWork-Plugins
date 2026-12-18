@@ -1,9 +1,10 @@
 /**
  * Lossless Office preview pipeline: render the actual staged DOCX/PPTX with
- * LibreOffice and serve the resulting PDF. There is deliberately no text-only
- * or approximate fallback — a missing renderer is an environment error.
+ * DSH's bundled LibreOffice kit (preferred) or host LibreOffice (fallback) and
+ * serve the resulting PDF. There is deliberately no text-only or approximate
+ * fallback — a missing renderer is an environment error.
  *
- * P1-3: [resolveSofficeExecutable] resolves the renderer from explicit config
+ * P1-3: [resolveSofficeExecutable] resolves a host renderer from explicit config
  * → typical absolute install paths → PATH, so a clean Windows machine without
  * soffice on PATH is still detected when LibreOffice is installed in the
  * default location. Missing renderers degrade with an actionable diagnostic.
@@ -16,6 +17,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { resolveOfficeKit } from "./libreoffice-kit.js";
 
 const OFFICE_KINDS = new Set(["docx", "pptx"]);
 
@@ -140,9 +143,39 @@ export async function resolveSofficeExecutable({ explicit, platform = process.pl
 	};
 }
 
-function run(command, args, { timeoutMs = 120000 } = {}) {
+/**
+ * Office 预览的渲染器解析：默认优先使用 DSH 自带的 LibreOffice kit，
+ * 没有 kit 时再回退到宿主 soffice。显式配置的 soffice 路径仍是最高优先级
+ * 逃生门；`IBM_LAB_AGENT_OFFICE_KIT=off` 可关闭 kit 并强制走宿主路径。
+ */
+export async function resolveOfficePreviewRenderer({
+	explicit,
+	platform = process.platform,
+	env = process.env,
+	kitResolver = resolveOfficeKit,
+	sofficeResolver = resolveSofficeExecutable
+} = {}) {
+	if (explicit && !isBareCommand(explicit)) {
+		return { kind: "soffice", ...(await sofficeResolver({ explicit, platform })) };
+	}
+	const kit = await kitResolver({ env });
+	if (kit.cliPath) {
+		return {
+			kind: "kit",
+			command: kit.cliPath,
+			source: "dsh-kit",
+			version: kit.version ?? "DSH LibreOffice kit",
+			detail: `DSH 自带 LibreOffice kit: ${kit.cliPath}`,
+			hint: "使用 DSH 自带 LibreOffice kit 生成 PDF 预览。",
+			backend: kit.backend
+		};
+	}
+	return { kind: "soffice", ...(await sofficeResolver({ explicit, platform })) };
+}
+
+function run(command, args, { timeoutMs = 120000, env = process.env } = {}) {
 	return new Promise((resolve, reject) => {
-		const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+		const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 		let stdout = "";
 		let stderr = "";
 		const timer = setTimeout(() => {
@@ -161,12 +194,15 @@ function run(command, args, { timeoutMs = 120000 } = {}) {
 }
 
 export class OfficePreviewRenderer {
-	constructor({ cacheDir, sofficePath, timeoutMs = 120000, platform = process.platform } = {}) {
+	constructor({ cacheDir, sofficePath, timeoutMs = 120000, platform = process.platform, env = process.env, kitResolver = resolveOfficeKit, sofficeResolver = resolveSofficeExecutable } = {}) {
 		if (!cacheDir) throw new Error("Office preview cacheDir is required");
 		this.cacheDir = cacheDir;
-		this.explicit = sofficePath ?? process.env.LAB_OFFICE_RENDERER ?? null;
+		this.explicit = sofficePath ?? env.LAB_OFFICE_RENDERER ?? null;
 		this.timeoutMs = timeoutMs;
 		this.platform = platform;
+		this.env = env;
+		this.kitResolver = kitResolver;
+		this.sofficeResolver = sofficeResolver;
 		this.inFlight = new Map();
 		this._resolved = null;
 	}
@@ -174,7 +210,13 @@ export class OfficePreviewRenderer {
 	/** 惰性解析渲染器（结果缓存；缺失时返回诊断结构而非抛错）。 */
 	async resolveRenderer() {
 		if (!this._resolved) {
-			this._resolved = await resolveSofficeExecutable({ explicit: this.explicit, platform: this.platform });
+			this._resolved = await resolveOfficePreviewRenderer({
+				explicit: this.explicit,
+				platform: this.platform,
+				env: this.env,
+				kitResolver: this.kitResolver,
+				sofficeResolver: this.sofficeResolver
+			});
 		}
 		return this._resolved;
 	}
@@ -227,17 +269,24 @@ export class OfficePreviewRenderer {
 		const work = await mkdtemp(join(tmpdir(), "dsh-office-preview-"));
 		try {
 			const input = join(work, `source.${kind}`);
-			const profile = join(work, "libreoffice-profile");
-			await mkdir(profile, { recursive: true });
-			await writeFile(input, buffer);
-			await run(command, [
-				`-env:UserInstallation=${pathToFileURL(profile).href}`,
-				"--headless",
-				"--convert-to", "pdf",
-				"--outdir", work,
-				input
-			], { timeoutMs: this.timeoutMs });
 			const rendered = join(work, "source.pdf");
+			await writeFile(input, buffer);
+			if (resolved.kind === "kit") {
+				await run(process.execPath, [command, "convert", "--input", input, "--output", rendered], {
+					timeoutMs: this.timeoutMs,
+					env: { ...process.env, ...this.env, ELECTRON_RUN_AS_NODE: "1" }
+				});
+			} else {
+				const profile = join(work, "libreoffice-profile");
+				await mkdir(profile, { recursive: true });
+				await run(command, [
+					`-env:UserInstallation=${pathToFileURL(profile).href}`,
+					"--headless",
+					"--convert-to", "pdf",
+					"--outdir", work,
+					input
+				], { timeoutMs: this.timeoutMs });
+			}
 			if (!existsSync(rendered)) throw new Error("Office preview renderer completed without producing a PDF");
 			const pdf = await readFile(rendered);
 			if (pdf.length < 8 || pdf.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("Office preview renderer produced an invalid PDF");

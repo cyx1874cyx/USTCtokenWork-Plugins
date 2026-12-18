@@ -37,7 +37,7 @@ import {
 	venvDir
 } from "../src/paths.js";
 import { readVendorLock, writeVendorLock } from "../src/lockfile.js";
-import { resolveSofficeExecutable } from "../lib/office-preview.js";
+import { resolveOfficePreviewRenderer } from "../lib/office-preview.js";
 import { bootLite } from "../tests/helpers/boot-lite.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -51,20 +51,20 @@ const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
  * 警告，剩下的如实报错由运行期负责；把它们都当成安装失败反而让「形态① 即插即用」
  * 在没装 LibreOffice 的机器上完全无法安装。
  *
- * 这里**复用** lib/office-preview.js 的 resolveSofficeExecutable，而不是自己跑
+ * 这里**复用** lib/office-preview.js 的 resolveOfficePreviewRenderer，而不是自己跑
  * `soffice --headless --version`：后者的发现顺序没有覆盖典型安装路径，而且在
  * Windows 上会误判（soffice.exe 是 GUI 启动器，stdout 被管道化时常常不输出版本，
  * 必须用同目录的 soffice.com）。该解析器已有自己的单元测试。
  */
 async function probeOfficePreviewRuntime() {
-	const resolved = await resolveSofficeExecutable({ explicit: process.env.LAB_OFFICE_RENDERER });
+	const resolved = await resolveOfficePreviewRenderer({ explicit: process.env.LAB_OFFICE_RENDERER });
 	if (resolved.command) {
 		console.log(`Office preview renderer ready: ${resolved.version ?? resolved.detail} (${resolved.source})`);
 		return resolved;
 	}
 	console.warn(
 		[
-			"警告：未找到 Office 预览渲染器（LibreOffice / soffice）——安装继续，但「文档预览」在此机器上不可用。",
+			"警告：未找到 Office 预览渲染器（DSH 自带 LibreOffice kit / 宿主 soffice）——安装继续，但「文档预览」在此机器上不可用。",
 			`  详情：${resolved.detail}`,
 			`  处理：${resolved.hint}`,
 			"  Ubuntu/Debian：sudo apt-get install -y libreoffice-core libreoffice-writer libreoffice-impress（见 runtime/apt-packages.txt）"
