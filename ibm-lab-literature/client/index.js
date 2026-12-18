@@ -47348,6 +47348,9 @@ function stageNavigation(step, snapshot) {
     return { id, label, phase, enabled: phase === "current" || phase === "done" && available };
   });
 }
+function canResumeResearch(runStatus, state4) {
+  return runStatus === "paused" && ["researching", "supplementing"].includes(state4);
+}
 function reviewStep({ review, planning, sections, proposal, state: state4, remaining, written, chapters, integrated }) {
   if (review.stage !== "proposal") {
     return review.runStatus === "completed" && (chapters > 0 ? written === chapters : !!integrated) ? "preview" : "writing";
@@ -50810,7 +50813,7 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
         onClick: () => run(() => api.retryStep(review.id, { workPackageId: row.id }))
       }, "重试检索 · " + row.title)),
       state4 === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
-      !proposal && review.runStatus === "paused" && state4 !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true)
+      canResumeResearch(review.runStatus, state4) && button("继续调研", () => run(() => api.resume(review.id)), pending, true)
     ),
     !proposal && (view === "proposal" || view === "research") && reports.some((row) => row.status === "submitted") && !packages.some((row) => ["pending", "running", "ready"].includes(row.status)) && button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
     view === "materials" && button("上传文献", () => setModal("upload"), false, remaining > 0),

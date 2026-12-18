@@ -72,6 +72,10 @@ export function stageNavigation(step, snapshot) {
 	});
 }
 
+export function canResumeResearch(runStatus, state) {
+	return runStatus === "paused" && ["researching", "supplementing"].includes(state);
+}
+
 export function reviewStep({ review, planning, sections, proposal, state, remaining, written, chapters, integrated }) {
 	if (review.stage !== "proposal") {
 		return review.runStatus === "completed" && (chapters > 0 ? written === chapters : !!integrated) ? "preview" : "writing";

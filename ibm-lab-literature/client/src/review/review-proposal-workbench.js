@@ -5,7 +5,7 @@ import { PROPOSAL_STATE_LABELS, reviewErrorMessage } from "./review-api.js";
 import { RequirementsForm } from "./review-reader.js";
 import { ReviewLayout, ReviewDialog } from "./review-layout.js";
 import { SearchSummary } from "./review-stage-preview.js";
-import { planningPrompt, researchPlanReady, reviewStep } from "./review-flow.js";
+import { canResumeResearch, planningPrompt, researchPlanReady, reviewStep } from "./review-flow.js";
 import { MaterialBacklogDialog } from "./material-backlog.js";
 import { DirectionProgressPanel } from "./review-direction-progress.js";
 
@@ -246,7 +246,7 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 				h("button", { type: "button", key: row.id, className: "ib-rw-btn ib-flow-retry", disabled: busy,
 					onClick: () => run(() => api.retryStep(review.id, { workPackageId: row.id })) }, "重试检索 · " + row.title)),
 			state === "supplement_pending" && button("处理补检", () => setModal("supplement"), pending, true),
-			!proposal && review.runStatus === "paused" && state !== "supplement_pending" && button("继续调研", () => run(() => api.resume(review.id)), pending, true)),
+			canResumeResearch(review.runStatus, state) && button("继续调研", () => run(() => api.resume(review.id)), pending, true)),
 		!proposal && (view === "proposal" || view === "research") && reports.some(row => row.status === "submitted") &&
 			!packages.some(row => ["pending", "running", "ready"].includes(row.status)) &&
 			button(review.proposalError ? "重试汇总" : "重新汇总", () => run(() => api.synthesizeProposal(review.id)), busy),
