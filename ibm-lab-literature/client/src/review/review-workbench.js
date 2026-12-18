@@ -92,11 +92,11 @@ export function ReviewWorkbench({
 	const [busyPaper, setBusyPaper] = useState("");
 	const [retryBusy, setRetryBusy] = useState("");
 	const [showChapters, setShowChapters] = useState(false);
-	const chapters = snapshot.outline.sections;
+	const chapters = review.fulltextTransition && snapshot.outline.workPackages.some(w => w.unit === "write") ? sections : snapshot.outline.sections;
 	const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
 	const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
 	const chapterProgress = buildChapterProgress({
-		chapters, workPackages: snapshot.outline.workPackages, revisions: submitted, bodies,
+		chapters, workPackages: snapshot.outline.workPackages.filter(w => w.unit !== "read"), revisions: submitted, bodies,
 		papers: snapshot.papers, download: snapshot.download, now: Date.now()
 	});
 	const papers = Object.fromEntries(snapshot.papers.map(row => [row.paperId, row]));
@@ -104,6 +104,7 @@ export function ReviewWorkbench({
 	const status = step === "preview" ? "已完成" : review.runStatus === "running"
 		? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
 	const useIntegrated = !!integrated && !showChapters;
+	const audit = snapshot.revisions.find(row => row.id === integration.revisionId)?.audit;
 	const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
 	const close = () => setModal(null);
 	const openOriginal = useCallback(async paper => {
@@ -134,11 +135,13 @@ export function ReviewWorkbench({
 
 	const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
 	const actions = h("div", { className: "ib-flow-tools" },
+		review.editingError && h("div", { role: "alert", className: "ib-rw-error" }, "统稿未完成 · " + review.editingError),
 		taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
 		h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
 		!!integrated && button(showChapters ? "查看统稿" : "分章原稿", () => setShowChapters(!showChapters)),
 		button("撰写进度", () => setModal("progress")),
 		button("修订记录", () => setModal("history")),
+		audit?.length > 0 && button("审校报告", () => setModal("audit")),
 		h("div", { className: "ib-flow-group" },
 			button("文献来源", () => setModal("sources")),
 			button("缺失全文", () => setModal("backlog"))));
@@ -158,8 +161,17 @@ export function ReviewWorkbench({
 						h("h2", null, section.title), h(ChapterBody, { body: bodies[id] }));
 				}))),
 		modal === "reports" && h(ReviewDialog, { title: "调研报告", close }, h(SearchSummary, { snapshot, sections })),
+		modal === "audit" && h(ReviewDialog, { title: "审校报告", close },
+			audit.map((report, i) => h("details", { key: i },
+				h("summary", null, report.chapter),
+				report.checks.map(check => h("div", { key: check.focus }, h("strong", null, check.focus),
+					h("p", null, check.issues.length ? check.issues.map(String).join("；") : "未发现问题"))),
+				[...report.changes ?? [], ...report.corrections ?? []].map((edit, j) =>
+					h("p", { key: j }, edit.applied ? "已应用 · " : "待核对 · ", String(edit.reason ?? ""), " ", String(edit.before ?? ""), " → ", String(edit.after ?? "")))))),
 		modal === "progress" && h(ReviewDialog, { title: "撰写进度", close },
 			h(ChapterProgressPanel, { summary: chapterProgress.summary }),
+			snapshot.outline.workPackages.filter(w => w.unit === "read" && w.status === "failed").map(w =>
+				h("p", { key: w.id }, w.title, " · ", w.error?.message, button("重试精读", () => retryChapter({ ...w, workPackage: w }), !!retryBusy))),
 			chapterProgress.rows.map(row => h("p", { key: row.id }, row.title, " · ", row.stage.label,
 				row.retryable && button("重试撰写", () => retryChapter(row), !!retryBusy)))),
 		modal === "history" && h(ReviewDialog, { title: "修订记录", close },

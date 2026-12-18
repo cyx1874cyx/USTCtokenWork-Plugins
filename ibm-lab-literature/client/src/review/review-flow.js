@@ -3,6 +3,11 @@ export function researchPlanReady(sections, packages) {
 	return sections.length > 0 && sections.every(row => covered.has(row.id)) && packages.every(row => row.status === "ready");
 }
 
+export function requirementsPrompt(reviewId) {
+	return "任务 0 · 明确需求。用 lab_review_get 读取综述 " + reviewId +
+		" 的需求表，针对缺失或要修改的信息与用户分轮对话，每轮只问相关问题，等待真实回复。核对主题、目的、读者、时间范围、纳排标准、对比维度、篇幅、语言和期刊。用户确认后仅调用 lab_review_update_requirements（带最新 expectedRevision）保存结构化需求表，提示用户在面板确认并生成大纲。不要生成大纲、检索或启动后续任务。";
+}
+
 export function planningPrompt(reviewId) {
 	return [
 		`请读取已有综述 ${reviewId}（lab_review_get）。用户已在面板填写需求。本轮只生成分节大纲和调研计划，未填项采用合理默认值。`,
@@ -22,7 +27,7 @@ export function batchRevisionPrompt(reviewId, items) {
 		throw new Error("请选择同一份文档的有效修改意见");
 	const instruction = {
 		"分节大纲": "用 lab_review_get_outline 核对并用 lab_review_update_outline 修订。同步修订调研计划，删除失效包并重新规划，确保覆盖所有章节。不要开始检索。",
-		"申请书": "用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改。不要重新检索或启动全文写作。",
+		"申请书": "读取当前需求和模板、lab_review_list_direction_reports 中已提交的报告和相关文献条目，用 lab_review_get_proposal 读取并用 lab_review_save_proposal 保存修改。不要重新检索或启动全文写作。",
 		"全文": "用 lab_review_read_section_body 读取对应章节，保留证据和引用锚点，用 lab_review_save_section_revision 保存修改。如果已有统稿，请用 lab_review_integrate 重新整合。"
 	}[kind];
 	if (!instruction) throw new Error("未知的预览文档");
@@ -65,6 +70,10 @@ export function stageNavigation(step, snapshot) {
 			: id === "outline" ? !!snapshot.outline.sections.length : true;
 		return { id, label, phase, enabled: phase === "current" || (phase === "done" && available) };
 	});
+}
+
+export function canResumeResearch(runStatus, state) {
+	return runStatus === "paused" && ["researching", "supplementing"].includes(state);
 }
 
 export function reviewStep({ review, planning, sections, proposal, state, remaining, written, chapters, integrated }) {

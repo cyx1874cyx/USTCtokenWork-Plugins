@@ -29,6 +29,7 @@ import { provenanceMethods } from "./tasks/provenance.js";
 import { stagingMethods } from "./tasks/staging.js";
 import { entryAdminMethods } from "./tasks/entry-admin.js";
 import { reviewMethods } from "./tasks/reviews.js";
+import { guardReviewTasks } from "./review/task-budget.js";
 import { reviewMethods as literatureReviewMethods } from "./review/index.js";
 import { organizationMethods } from './tasks/organization.js';
 import {readerMethods} from './tasks/reader.js';
@@ -88,6 +89,7 @@ export class LabLiteratureTasksService extends Service {
 	async [Service.init]() {
 		this.tables = this.ctx.ibmCore.repositories.scope("literature");
 		this.executor = this.ctx.ibmRuntime.createExecutor(this.config);
+		guardReviewTasks(this.ctx);
 		await this.migrateLegacyReviewGates();
 		for(const id of this.ctx.ibmCore.table('projects').keys())await this.reconcileDuplicateReadingEntries(id);
 		await this.reconcileReadingEntries();
@@ -97,6 +99,27 @@ export class LabLiteratureTasksService extends Service {
 		await this.readerResume();
 		await this.pdfIntakeResume();
 		await this.readingUploadCleanup();
+		// Software startup must not depend on opening the review panel.
+		this.ctx.effect(() => {
+			let disposed = false;
+			const resume = async () => {
+				if (disposed) return;
+				const selection = this.ctx.get("agentDefaultModel")?.currentSelection?.();
+				if (!this.ctx.get("agents") || !selection?.provider || !selection?.model) {
+					timer = setTimeout(resume, 5000);
+					timer.unref?.();
+					return;
+				}
+				for (const id of this.ctx.ibmCore.table("projects").keys()) {
+					if (disposed) return;
+					try { await this.reviewRecoverSearches(id); }
+					catch (error) { this.ctx.logger?.warn?.(`恢复综述检索失败 ${id}: ${error?.message ?? error}`); }
+				}
+			};
+			let timer = setTimeout(resume, 3000);
+			timer.unref?.();
+			return () => { disposed = true; clearTimeout(timer); };
+		}, "lab-literature.resumeSearches");
 	}
 
 

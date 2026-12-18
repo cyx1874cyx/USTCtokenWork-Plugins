@@ -81,7 +81,6 @@ test("an old search cannot restore a paper or search link after restart", async 
 		createOrLinkTask: async () => ({ id: "external" }),
 		search: async () => { await restart("research"); return { papers: [{ id: "late", title: "Late paper" }] }; }
 	} });
-	service._reviewAnnotateCandidates = async () => new Map();
 	await assert.rejects(service.reviewLinkSearch({ projectId: "p", reviewId: "r", query: "thrombosis",
 		workPackageId: Object.keys(raw.workPackages)[0] }), { code: "STALE_INPUT" });
 	assert.deepEqual(raw.searchLinks, {});
@@ -166,4 +165,18 @@ test("migrate session annotations and restore after a restart, isolated by revie
 	assert.deepEqual(loadDrafts(draftKey("p", "r2")), {});
 	saveDrafts(key, { outline: [] });
 	assert.deepEqual(loadDrafts(key), {});
+});
+
+test("repeating a direction retains its search history and other directions", async () => {
+	const { raw, service, restart } = fixture();
+	raw.directionReports.other = { id: "other", reviewId: "r", workPackageId: "b", status: "submitted" };
+	const { revision } = await restart("research", { workPackageId: "a", note: "近五年" });
+	assert.equal(raw.workPackages.a.status, "ready");
+	assert.equal(raw.workPackages.b.status, "succeeded");
+	assert.match(raw.workPackages.a.objective, /近五年/);
+	assert.equal(raw.searchLinks.search.searchTaskId, "original");
+	assert.deepEqual(Object.keys(raw.directionReports), ["other"]);
+	assert.equal(raw.reviewHistory.r[0].reports.length, 2);
+	await service.reviewStart({ projectId: "p", reviewId: "r", expectedRevision: revision });
+	assert.equal(raw.reviews.r.runStatus, "running");
 });

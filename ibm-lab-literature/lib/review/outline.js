@@ -8,6 +8,7 @@
 
 import { createReviewSection, createReviewWorkPackage, ReviewError, reviewStage } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
+import { buildDirectionProgress } from "./direction-progress.js";
 
 const SECTION_EDITABLE_FIELDS = ["title", "goal", "questions", "organizationNote", "scope", "comparisonDimensions", "targetLength", "searchTopics", "parentId", "order", "deleted"];
 /** 标题/排序之外的内容字段变化才算结构变化（重命名不触发 stale）。 */
@@ -117,7 +118,13 @@ function listWorkPackages(raw, reviewId) {
 		.map(wp => {
 			const latest = runs.filter(run => run.workPackageId === wp.id)
 				.sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0) || String(b.createdAt).localeCompare(String(a.createdAt)))[0] ?? null;
-			return { ...wp, runId: latest?.id ?? null, runStatus: latest?.status ?? null, leaseUntil: latest?.leaseUntil ?? null, sessionId: latest?.sessionId ?? null };
+			return {
+				...wp,
+				runId: latest?.id ?? null, runStatus: latest?.status ?? null, leaseUntil: latest?.leaseUntil ?? null, sessionId: latest?.sessionId ?? null,
+				lastProgressAt: wp.lastProgressAt ?? latest?.lastProgressAt ?? null,
+				runError: latest?.error ?? null,
+				progress: buildDirectionProgress(raw, reviewId, wp, latest)
+			};
 		});
 }
 

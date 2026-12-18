@@ -10,7 +10,7 @@
  */
 
 import {
-	readSearchTaskStore, listSearchTasks, upsertSearchTask, importRisTask,
+	readSearchTaskStore, reviewSearchCore, readLegacySearches, mutateSearchTaskStore, upsertSearchTask, importRisTask,
 	runScopusSearch, runWosSearch, runSearchTaskWithFallback, taskRis, enrichTaskAbstracts, patchTaskCandidate, deleteSearchTask
 } from "../search-tasks-core.js";
 import { ReviewError, paperIdentityKey } from "./contracts.js";
@@ -27,22 +27,44 @@ export function classifySearchError(error) {
 
 export class RealSearchAdapter {
 	constructor(core, lab) {
-		this.core = core;
+		this.projectCore = core;
+		this.core = reviewSearchCore(core);
 		this.lab = lab;
 	}
 
-	async listTasks(projectId) {
-		return listSearchTasks(this.core, projectId);
+	async listTasks(projectId, taskIds) {
+		const store = await readSearchTaskStore(this.core, projectId);
+		if (!taskIds) return store;
+		const missing = new Set(taskIds);
+		const tasks = store.tasks.filter(row => missing.delete(row.id));
+		if (missing.size) tasks.push(...await readLegacySearches(this.projectCore, projectId, missing));
+		return { tasks };
 	}
 
 	async readTask(projectId, taskId) {
+		return (await this.listTasks(projectId, [taskId])).tasks[0] ?? null;
+	}
+
+	// Copy-on-write keeps older review links usable without updating the original
+	// search record. Recheck under the store lock in case another worker copied it.
+	async ensurePrivateTask(projectId, taskId) {
+		if (!taskId) return null;
 		const store = await readSearchTaskStore(this.core, projectId);
-		return store.tasks.find(row => row.id === taskId) ?? null;
+		const existing = store.tasks.find(row => row.id === taskId);
+		if (existing) return existing;
+		const [legacy] = await readLegacySearches(this.projectCore, projectId, new Set([taskId]));
+		if (!legacy) return null;
+		return mutateSearchTaskStore(this.core, projectId, disk => {
+			const current = disk.tasks.find(row => row.id === taskId);
+			if (current) return current;
+			disk.tasks.unshift(legacy);
+			return legacy;
+		});
 	}
 
 	async createOrLinkTask(projectId, { taskId, title, requirement } = {}) {
 		if (taskId) {
-			const existing = await this.readTask(projectId, taskId);
+			const existing = await this.ensurePrivateTask(projectId, taskId);
 			if (existing) return existing;
 		}
 		const task = await upsertSearchTask(this.core, projectId, {
@@ -55,7 +77,7 @@ export class RealSearchAdapter {
 	/** 执行一轮检索；显式 source 走单库，缺省按 WoS → Scopus → 开放库 → 网页搜索降级。 */
 	async search(projectId, { taskId, query, source, limit = 25, page } = {}) {
 		const task = await this.createOrLinkTask(projectId, { taskId });
-		const request = { taskId: task.id, query, limit, page };
+		const request = { taskId: task.id, query, limit: Math.min(limit, 50), page: page ?? 1, screening: true };
 		try {
 			const result = source === "scopus"
 				? await runScopusSearch(this.core, projectId, request)
@@ -66,8 +88,8 @@ export class RealSearchAdapter {
 						fetchImpl: this.lab?.executor?.fetchImpl,
 						web: this.lab?.ctx?.get?.("web")
 					});
-			const fresh = await this.readTask(projectId, task.id);
-			const round = (fresh?.rounds ?? []).at(-1);
+			const fresh = result.task ?? await this.readTask(projectId, task.id);
+			const round = result.round ?? (fresh?.rounds ?? []).at(-1);
 			const papers = (fresh?.candidates ?? []).filter(row => (round?.candidateIds ?? []).includes(row.id));
 			return { searchTaskId: task.id, roundId: round?.id, papers, total: result.total, fetched: result.fetched, added: result.added, round };
 		} catch (error) {
@@ -76,6 +98,7 @@ export class RealSearchAdapter {
 	}
 
 	async importRis(projectId, { text, title, taskId } = {}) {
+		await this.ensurePrivateTask(projectId, taskId);
 		return importRisTask(this.core, projectId, { text, title, taskId });
 	}
 
@@ -89,11 +112,13 @@ export class RealSearchAdapter {
 
 	/** 开放库补齐摘要（OpenAlex → Europe PMC → Semantic Scholar → Crossref），与检索面板同一实现。 */
 	async enrichAbstracts(projectId, taskId) {
+		await this.ensurePrivateTask(projectId, taskId);
 		return enrichTaskAbstracts(this.core, projectId, { taskId });
 	}
 
 	/** 候选标注写回检索任务：中文标题/摘要简述/匹配理由/优先阅读建议。 */
 	async updateCandidate(projectId, taskId, candidateId, patch) {
+		await this.ensurePrivateTask(projectId, taskId);
 		return patchTaskCandidate(this.core, projectId, { taskId, candidateId, patch });
 	}
 
@@ -180,6 +205,15 @@ export class TestReadingAdapter {
 	}
 }
 
+function waitDelay(ms, signal) {
+	return new Promise((resolve, reject) => {
+		if (signal?.aborted) { reject(new ReviewError("CANCELLED", "已取消")); return; }
+		const timer = setTimeout(() => { signal?.removeEventListener?.("abort", onAbort); resolve(); }, ms);
+		const onAbort = () => { clearTimeout(timer); reject(new ReviewError("CANCELLED", "已取消")); };
+		signal?.addEventListener?.("abort", onAbort, { once: true });
+	});
+}
+
 /** 确定性子智能体替身：按工作包脚本提交成果，可模拟等待/失败/晚到。 */
 export class TestWorkerAdapter {
 	constructor(script = {}) {
@@ -194,7 +228,7 @@ export class TestWorkerAdapter {
 		const execute = async () => {
 			if (behavior.kind === "wait_material") { this.runs.get(run.id).status = "waiting_material"; return { status: "waiting_material" }; }
 			if (behavior.kind === "fail") { this.runs.get(run.id).status = "failed"; throw new ReviewError(behavior.code || "DEPENDENCY_UNAVAILABLE", behavior.message || "测试失败"); }
-			if (behavior.delayMs) await new Promise(resolve => setTimeout(resolve, behavior.delayMs));
+			if (behavior.delayMs) await waitDelay(behavior.delayMs, signal);
 			if (signal?.aborted) throw new ReviewError("CANCELLED", "已取消");
 			const outputs = behavior.outputs ?? { evidence: [], gaps: [], summary: "测试成果" };
 			if (submit) await submit(outputs);
@@ -204,6 +238,29 @@ export class TestWorkerAdapter {
 		const done = execute();
 		this.runs.get(run.id).done = done;
 		return { sessionId: `session-test-${run.id}`, done };
+	}
+	async startGroup({ runs = [], workPackages = [], context, submitFor, signal }) {
+		this.calls.push({ kind: "startGroup", runIds: runs.map(run => run.id), workPackageIds: workPackages.map(wp => wp.id), context });
+		const sessionId = `session-test-group-${runs[0]?.id ?? "none"}`;
+		for (const run of runs) this.runs.set(run.id, { status: "running", workPackageId: run.workPackageId });
+		const execute = async () => {
+			for (let index = 0; index < runs.length; index += 1) {
+				const run = runs[index];
+				const workPackage = workPackages[index] ?? workPackages.find(wp => wp.id === run.workPackageId);
+				const behavior = this.script[workPackage?.id] ?? this.script.default ?? { kind: "submit" };
+				if (behavior.kind === "wait_material") { this.runs.get(run.id).status = "waiting_material"; continue; }
+				if (behavior.kind === "fail") { this.runs.get(run.id).status = "failed"; continue; }
+				if (behavior.delayMs) await waitDelay(behavior.delayMs, signal);
+				if (signal?.aborted) throw new ReviewError("CANCELLED", "已取消");
+				const outputs = behavior.outputs ?? { summary: "测试成果" };
+				if (submitFor) await submitFor(run.id, outputs);
+				this.runs.get(run.id).status = "succeeded";
+			}
+			return { status: "succeeded" };
+		};
+		const done = execute();
+		for (const run of runs) this.runs.get(run.id).done = done;
+		return { sessionId, done };
 	}
 	async cancel(runId) {
 		this.calls.push({ kind: "cancel", runId });

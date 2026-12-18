@@ -3,6 +3,7 @@ export { normalizeDoi };
 /** Public academic-search providers with a canonical result contract. */
 import { XMLParser } from "fast-xml-parser";
 import { userAgent } from "./user-agent.js";
+import { discardResponseBody } from "../http-body.js";
 
 export const DEFAULT_SOURCES = ["openalex", "crossref", "pubmed", "arxiv"];
 const STOPWORDS = new Set(["a", "an", "the", "in", "of", "for", "on", "to", "and", "with", "by", "et", "al"]);
@@ -342,7 +343,10 @@ async function response(fetchImpl, url, accept = "application/json") {
 	const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15000);
 	try {
 		const result = await fetchImpl(url, { headers: { Accept: accept, "User-Agent": userAgent("academic-search") }, signal: controller.signal, redirect: "follow" });
-		if (!result.ok) throw new Error(`HTTP ${result.status}`);
+		if (!result.ok) {
+			await discardResponseBody(result);
+			throw new Error(`HTTP ${result.status}`);
+		}
 		return result;
 	} finally { clearTimeout(timer); }
 }

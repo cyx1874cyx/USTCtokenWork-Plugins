@@ -1,3 +1,4 @@
+import { legacyTypes, materialGroup, proposalSources } from "./publication.js";
 /**
  * iBM Lab 文献综述 — 申请书 → 全文写作平滑转场（B3）。
  *
@@ -138,11 +139,17 @@ function sectionQuestions(section) {
  * - 字数按章节 targetLength 权重分配，其余均分；
  * - 不设依赖，按优先级保持大纲顺序，允许并行起草（整合阶段统一跨章编号）。
  */
-export function buildFulltextWorkPackageSpecs({ sections = [], config } = {}) {
+export function buildFulltextWorkPackageSpecs({ sections = [], config, splitSections = false } = {}) {
 	if (!isPlainObject(config)) throw new ReviewError("INVALID_ARGUMENT", "缺少规范化后的全文写作配置");
 	const active = (Array.isArray(sections) ? sections : []).filter((section) => section && !section.deleted);
 	if (active.length === 0) throw new ReviewError("INVALID_ARGUMENT", "大纲为空，无法初始化全文工作包；请先提交章节大纲");
-	const roots = buildSectionTree(active);
+	const chapters = buildSectionTree(active);
+	// Keep the chapter lead with its first subsection. No two writers own the same heading.
+	const roots = splitSections ? chapters.flatMap(chapter => {
+		const children = chapter.children ?? [];
+		if (children.length < 2) return [chapter];
+		return [{ ...chapter, children: children.slice(0, 1) }, ...children.slice(1)];
+	}) : chapters;
 	const weights = roots.map(subtreeWeight);
 	const weightTotal = weights.reduce((sum, value) => sum + value, 0) || roots.length;
 	const language = languagePlanLabel(config.languagePlan);
@@ -258,6 +265,7 @@ export const reviewFulltextTransitionMethods = {
 		if (!previewProposal) {
 			throw new ReviewError("INVALID_ARGUMENT", "尚无申请书；请先完成跨方向综合生成申请书");
 		}
+		const types = await legacyTypes(this, projectId, Object.values(preview.papers).filter(p => p.reviewId === reviewId));
 		const normalized = normalizeFulltextConfig(config, previewReview.requirements ?? {});
 		const startedAt = new Date().toISOString();
 		const result = await this.reviewStore().mutate(projectId, (raw) => {
@@ -269,12 +277,15 @@ export const reviewFulltextTransitionMethods = {
 			if (!proposal) throw new ReviewError("INVALID_ARGUMENT", "尚无申请书，不能进入全文写作");
 			if (review.config?.panelPlanning && panelConfirmed !== true)
 				throw new ReviewError("INVALID_ARGUMENT", "请在综述面板点击全文撰写");
-			const missing = downloadListRows(raw, reviewId, { includeUnavailable: true });
+			for (const [id, type] of types) if (raw.papers[id] && !raw.papers[id].type) raw.papers[id].type = type;
+			const sources = proposalSources(raw, reviewId);
+			const missing = downloadListRows(raw, reviewId);
 			if (missing.length) throw new ReviewError("MATERIAL_MISSING", `还有 ${missing.length} 篇文献未就绪，请上传并等待解析完成。`);
 			const sections = Object.values(raw.sections ?? {}).filter((row) => row.reviewId === reviewId && !row.deleted);
 			const reports = Object.values(raw.directionReports ?? {}).filter((row) => row.reviewId === reviewId && row.status === "submitted");
 			const existingWorkPackages = Object.values(raw.workPackages ?? {}).filter((row) => row.reviewId === reviewId && !row.deleted);
-			const specs = buildFulltextWorkPackageSpecs({ sections, config: normalized });
+			const chain = review.config?.panelPlanning === true;
+			const specs = buildFulltextWorkPackageSpecs({ sections, config: normalized, splitSections: chain });
 
 			// 1) 配置持久化 + 需求卡同步（保留变更历史）。
 			const previousRequirements = review.requirements ?? {};
@@ -329,7 +340,7 @@ export const reviewFulltextTransitionMethods = {
 			}
 			const linkedPaperIds = new Set(Object.values(raw.paperLinks ?? {}).filter((link) => link.reviewId === reviewId).map((link) => link.paperId));
 			const poolPaperIds = Object.values(raw.papers ?? {})
-				.filter((paper) => paper.reviewId === reviewId || linkedPaperIds.has(paper.id))
+				.filter((paper) => (paper.reviewId === reviewId || linkedPaperIds.has(paper.id)) && materialGroup(paper, sources) === "core")
 				.map((paper) => paper.id);
 			const mapping = planFulltextMapping({ sections, reports, workPackages: existingWorkPackages, proposal, paperSelections, paperIds: poolPaperIds });
 			let createdSectionLinkCount = 0;
@@ -356,6 +367,39 @@ export const reviewFulltextTransitionMethods = {
 				};
 				raw.sectionPaperLinks[link.id] = link;
 				createdSectionLinkCount += 1;
+			}
+
+			if (chain) {
+				const readers = [];
+				const required = new Set(poolPaperIds);
+				for (const [paperId, selection] of Object.entries(paperSelections)) {
+					if (!required.has(paperId) || !["included", "priority"].includes(selection)) continue;
+					const paper = raw.papers[paperId];
+					if (!paper) throw new ReviewError("NOT_FOUND", "纳入文献不存在");
+					const targets = new Set(Object.values(raw.sectionPaperLinks)
+						.filter(link => link.reviewId === reviewId && link.paperId === paperId)
+						.map(link => link.sectionId));
+					const sectionsForPaper = sections.filter(s => targets.has(s.id)).map(s => s.id);
+					const reader = createReviewWorkPackage(reviewId, projectId, {
+						title: "精读 · " + paper.title, sectionIds: sectionsForPaper, priority: 2000,
+						objective: "提取全文证据、研究条件、原文定位及局限"
+					});
+					Object.assign(reader, { unit: "read", paperId, status: "ready" });
+					raw.workPackages[reader.id] = reader;
+					readers.push(reader);
+				}
+				for (const writer of createdWorkPackages) {
+					writer.unit = "write";
+					writer.dependencies = readers.map(r => r.id);
+					const scope = new Set(writer.sectionIds);
+					for (const id of scope) {
+						const parent = raw.sections[id]?.parentId;
+						if (parent) scope.add(parent);
+					}
+					writer.paperIds = readers.filter(r => !r.sectionIds.length ||
+						r.sectionIds.some(id => scope.has(id))).map(r => r.paperId);
+				}
+				createdWorkPackages.push(...readers);
 			}
 
 			// 5) 阶段切换并启动既有调度。

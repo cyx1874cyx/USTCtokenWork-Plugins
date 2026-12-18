@@ -25,6 +25,9 @@ import { createReviewRevision, paperIdentityKey, ReviewError } from "./contracts
 import { expectRevision, bumpRevision } from "./store.js";
 import { saveSection, readRevisionBody } from "./article-git.js";
 import { buildExportDocument, dedupBibliography, serializeMarkdown } from "./export.js";
+import { buildSectionTree } from "./outline.js";
+import { editChapters, auditChapters } from "./editorial.js";
+import { INPUT_BYTES } from "./task-budget.js";
 import { styleGuideFor } from "./style-guide.js";
 
 /** 前言/摘要/结论三项（M09-02）；status 为数据值：generated/placeholder/absent。 */
@@ -50,9 +53,12 @@ function isPlainObject(value) {
 
 /** 章节排序（纯函数）：order 升序 → id 稳定；只取本综述未删除章节。 */
 export function orderSections(raw, reviewId) {
-	return Object.values(raw?.sections ?? {})
-		.filter(section => section.reviewId === reviewId && !section.deleted)
-		.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+	const rows = Object.values(raw?.sections ?? {}).filter(section => section.reviewId === reviewId && !section.deleted);
+	if (raw.reviews?.[reviewId]?.config?.panelPlanning) {
+		const visit = nodes => nodes.flatMap(n => [n, ...visit(n.children ?? [])]);
+		return visit(buildSectionTree(rows));
+	}
+	return rows.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
 }
 
 /** 章节最新版本行（git 模型无状态机）：createdAt/revision/id 最新。 */
@@ -361,11 +367,25 @@ export const reviewIntegrateMethods = {
 	 * 全文版本元数据行（sectionId=null，authorType=agent，固化 blocks/bibliography/frontMatter
 	 * 供导出固定版本绑定），发 section.revision_created。无状态机/候选/锁定。
 	 */
-	async reviewIntegrate({ projectId, reviewId, expectedRevision } = {}) {
+	async reviewIntegrate(request = {}) {
+		const key = JSON.stringify([request.projectId, request.reviewId]);
+		this._reviewEditing ??= new Map();
+		if (this._reviewEditing.has(key)) throw new ReviewError("INVALID_ARGUMENT", "正在统稿，请等待当前任务完成");
+		const progress = { label: "Agent 正在统稿" };
+		this._reviewEditing.set(key, progress);
+		try {
+			return await this._integrateDocument(request, progress);
+		} finally {
+			this._reviewEditing.delete(key);
+		}
+	},
+
+	async _integrateDocument({ projectId, reviewId, expectedRevision }, progress) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const raw = await this.reviewStore().snapshot(projectId);
 		const review = this.requireReview(raw, reviewId);
+		expectRevision(review, expectedRevision, "综述任务");
 		const snapshotReviewRevision = review.revision;
 		const snapshotOutlineVersion = review.outlineVersion ?? 0;
 		const sectionIds = orderSections(raw, reviewId).map(section => section.id);
@@ -375,19 +395,33 @@ export const reviewIntegrateMethods = {
 		const bodyBySectionId = {};
 		for (const sectionId of sectionIds) bodyBySectionId[sectionId] = await readRevisionBody(dir, sectionId, latestSectionRevision(raw, reviewId, sectionId), raw.reviews[reviewId]);
 		const inputs = collectSectionInputs(raw, reviewId, bodyBySectionId);
+		const chain = review.config?.panelPlanning && review.fulltextTransition && this.ctx?.get?.("agents")?.create;
+		if (chain && review.runStatus !== "completed")
+			throw new ReviewError("INVALID_ARGUMENT", "请先完成精读和分节撰写再统稿");
+		const reports = chain ? await editChapters(this, review, raw, inputs, progress) : [];
 		const preview = renumberCitations({ sections: inputs, papers: raw.papers ?? {} });
+		preview.chapterSummaries = reports.map(({ chapter, summary }) => ({ chapter, summary }));
 		if (preview.sectionOrder.length === 0) {
 			throw new ReviewError("INVALID_ARGUMENT", "尚无任何章节正文，请先完成章节写作再整合全文");
 		}
 		// M09-02：真实宿主生成前言（模型调用在事务外，内部先取模型槽、finally 释放）；
 		// lite 无 agents/模型配置时返回 null，不取模型槽，随后存诚实占位。
+		progress.label = "Agent 正在整合全文";
 		const generated = await this._reviewGenerateFrontMatter(projectId, review, preview);
+		if (chain && !generated) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "全文统稿未完成，已保留分节正文，可重新统稿");
 		const frontMatter = generated ?? placeholderFrontMatter({
 			topic: review.requirements?.topic || review.title,
 			sectionTitles: inputs.filter(item => item.revisionId).map(item => item.title),
 			sectionCount: preview.sectionOrder.length,
 			bibliographyCount: preview.bibliography.length
 		});
+		if (chain) {
+			const front = FRONT_MATTER_KEYS.map(key => ({ sectionId: key, title: key, content: frontMatter[key].text,
+				blocks: [{ text: frontMatter[key].text }], citationRefs: [] }));
+			reports.push({ chapter: "摘要、引言与结论", part: front, body: () => front.map(r => ({ id: r.sectionId, text: r.content })) });
+		}
+		const audit = await auditChapters(this, review, raw, reports, progress);
+		if (chain) for (const row of reports.at(-1).part) frontMatter[row.sectionId].text = row.content;
 		const assembled = assembleFullDocument({
 			review, sections: inputs, papers: raw.papers ?? {},
 			frontMatter, sectionsById: raw.sections ?? {}
@@ -423,6 +457,13 @@ export const reviewIntegrateMethods = {
 				}
 			});
 			// M09 扩展字段（契约工厂不含，落盘前补齐）：前言/书目/检查提示/章节顺序/引用完整性。
+			if (chain) {
+				if (diskReview.outlineVersion !== review.outlineVersion || diskReview.requirementsVersion !== review.requirementsVersion ||
+					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== r.revisionId))
+					throw new ReviewError("STALE_INPUT", "统稿期间上游产物已改变，请重新统稿");
+				row.audit = audit;
+				diskReview.editingError = null;
+			}
 			row.frontMatter = frontMatter;
 			row.bibliography = assembled.bibliography;
 			row.suggestions = suggestions;
@@ -500,7 +541,9 @@ export const reviewIntegrateMethods = {
 				`研究主题：${review.requirements?.topic || review.title || "（未填写）"}`,
 				"只返回 JSON 对象 {\"intro\":\"…\",\"abstract\":\"…\",\"conclusion\":\"…\"}。",
 				"全文正文：",
-				body.slice(0, 60000)
+				Buffer.byteLength(body) <= INPUT_BYTES - 8192 ? body :
+					JSON.stringify(assembled.chapterSummaries?.length ? assembled.chapterSummaries :
+						assembled.blocks.map(b => ({ title: b.sectionTitle, summary: b.text?.slice(0, 600) })))
 			].join("\n\n");
 			handle.agent.followup(createUserMessage({ content: [{ type: "text", text: prompt }], source: { kind: "user" } }));
 			await Promise.race([

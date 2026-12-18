@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { projectRegisteredSearches } from "./search-registration-projection.js";
 import { DEFAULT_SOURCES, normalizeDoi, searchAcademicLiterature, attemptedSources, allAttemptedSourcesFailed } from "./literature/search-engine.js";
 import { userAgent } from "./literature/user-agent.js";
+import { discardResponseBody } from "./http-body.js";
 import { tokenizeRisLenient } from "./literature/ris-tokenize.js";
 import { stampTaskProgress } from "./progress/model.js";
 import { buildSearchChain } from "./progress/scenarios.js";
@@ -124,7 +125,24 @@ async function recordSearchChain(core, projectId, taskId, state) {
 	await markTaskProgress(core, projectId, taskId, { meta: { searchChain } }).catch(() => {});
 }
 function safeText(value) { return String(value ?? "").replace(/\s+/g, " ").trim(); }
-function projectStorePath(workspace) { return join(workspace, "search-tasks.json"); }
+// Review searches share the project's credentials and provider implementations, but
+// never project ordinary registrations or change the ordinary panel's active task.
+const reviewStore = Symbol("reviewSearch");
+export function reviewSearchCore(core) {
+	return {
+		[reviewStore]: true,
+		ensureProjectWorkspace: id => core.ensureProjectWorkspace(id),
+		get projectsRoot() { return core.projectsRoot; },
+		get projectUpdates() { return core.projectUpdates; },
+		get ctx() { return core.ctx; }
+	};
+}
+function projectStorePath(workspace, core) {
+	return join(workspace, core[reviewStore] ? "review-search-tasks.json" : "search-tasks.json");
+}
+function newSearchId(core) {
+	return core[reviewStore] ? "review-search-" + randomUUID() : "search-" + Date.now().toString(36);
+}
 function scopusConfigPath(workspace) { return join(workspace, "search-tasks.config.json"); }
 
 // API key 是机器级凭据，所有课题共用，切换课题不得清空。旧版本按课题存放
@@ -186,15 +204,23 @@ async function writeJson(path, value) {
 
 async function readStoreRaw(core, projectId) {
 	const workspace = (await core.ensureProjectWorkspace(projectId)).path;
-	const store = await readJson(projectStorePath(workspace), { version: 1, activeTaskId: "", tasks: [] });
+	const store = await readJson(projectStorePath(workspace, core), { version: 1, activeTaskId: "", tasks: [] });
 	if (!Array.isArray(store.tasks)) store.tasks = [];
 	return store;
+}
+
+// Read only linked legacy rows. No ordinary registration or active-task change.
+export function readLegacySearches(core, projectId, ids) {
+	return withStoreLock(projectId, async () => {
+		const store = await readStoreRaw(core, projectId);
+		return store.tasks.filter(task => ids.has(task.id));
+	});
 }
 
 export async function readSearchTaskStore(core, projectId) {
 	return withStoreLock(projectId, async () => {
 		const store = await readStoreRaw(core, projectId);
-		if (projectRegisteredSearches(core, projectId, store)) await saveSearchTaskStore(core, projectId, store);
+		if (!core[reviewStore] && projectRegisteredSearches(core, projectId, store)) await saveSearchTaskStore(core, projectId, store);
 		return store;
 	});
 }
@@ -205,7 +231,7 @@ export async function readSearchTaskStore(core, projectId) {
 export async function mutateSearchTaskStore(core, projectId, fn) {
 	return withStoreLock(projectId, async () => {
 		const store = await readStoreRaw(core, projectId);
-		projectRegisteredSearches(core, projectId, store);
+		if (!core[reviewStore]) projectRegisteredSearches(core, projectId, store);
 		const result = await fn(store);
 		await saveSearchTaskStore(core, projectId, store);
 		return result;
@@ -215,7 +241,7 @@ export async function mutateSearchTaskStore(core, projectId, fn) {
 export async function saveSearchTaskStore(core, projectId, store) {
 	const workspace = (await core.ensureProjectWorkspace(projectId)).path;
 	store.updatedAt = now();
-	await writeJson(projectStorePath(workspace), store);
+	await writeJson(projectStorePath(workspace, core), store);
 	core.projectUpdates?.publish(projectId);
 	return store;
 }
@@ -279,7 +305,9 @@ async function probeDatabase(id, key) {
 	const check = async (url, options = {}) => {
 		try {
 			const response = await fetch(url, { ...options, signal: timeout });
-			return { ok: response.ok, message: response.ok ? "可用" : `HTTP ${response.status}` };
+			const result = { ok: response.ok, message: response.ok ? "可用" : `HTTP ${response.status}` };
+			await discardResponseBody(response);
+			return result;
 		} catch (error) { return { ok: false, message: error.message }; }
 	};
 	if (id === "scopus") {
@@ -348,6 +376,7 @@ async function resilientJsonRequest(url, { headers, timeoutMs, retries = 3, cach
 		try {
 			const response = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
 			if (response.status === 429 || response.status >= 500) {
+				await discardResponseBody(response);
 				lastError = errorForStatus(response.status);
 				if (attempt < retries - 1) { await delay(800 * (attempt + 1)); continue; }
 				throw lastError;
@@ -373,14 +402,14 @@ async function resilientJsonRequest(url, { headers, timeoutMs, retries = 3, cach
 	throw lastError;
 }
 
-export async function scopusRequest(path, { apiKey, params = {} } = {}) {
+export async function scopusRequest(path, { apiKey, params = {}, timeoutMs = 25000 } = {}) {
 	const query = new URLSearchParams(params).toString();
 	const url = path + (query ? `?${query}` : "");
 	const key = String(apiKey || "").trim();
 	if (!key) throw Object.assign(new Error("未配置 Scopus API Key"), { code: "missing-key" });
 	return resilientJsonRequest(url, {
 		headers: { "X-ELS-APIKey": key, Accept: "application/json" },
-		timeoutMs: 25000,
+		timeoutMs,
 		cacheKey: url,
 		errorForStatus: scopusError,
 		isFatal: (error) => Boolean(error?.code && error.code !== "http"),
@@ -411,10 +440,57 @@ function findAbstract(value, depth = 0) {
 	}
 	return "";
 }
-async function openAlexAbstract(doi) {
+const ABSTRACT_TIMEOUT_MS = 4000;
+const ABSTRACT_CONCURRENCY = 6;
+
+async function mapLimit(items, limit, worker) {
+	let index = 0;
+	const width = Math.min(Math.max(1, limit), items.length);
+	await Promise.all(Array.from({ length: width }, async () => {
+		while (index < items.length) {
+			const current = index;
+			index += 1;
+			await worker(items[current], current);
+		}
+	}));
+}
+
+async function openLibraryAbstract(doi, timeoutMs = ABSTRACT_TIMEOUT_MS) {
+	const [openAlex, pmc] = await Promise.all([
+		openAlexAbstract(doi, timeoutMs),
+		europePmcAbstract(doi, timeoutMs)
+	]);
+	if (openAlex) return { text: openAlex, source: "openalex" };
+	if (pmc) return { text: pmc, source: "europepmc" };
+	return null;
+}
+
+// One parallel wave per page. No model invocation or per-paper serial retries.
+async function enrichScreeningPage(papers) {
+	const candidates = papers.filter(p => p.doi && !p.abstract && !/meeting|abstract|conference|proceedings|retract/i.test(p.type ?? ""));
+	await enrichPapersWithAbstracts(candidates.slice(0, ABSTRACT_CONCURRENCY), 1800);
+}
+
+async function enrichPapersWithAbstracts(papers, timeoutMs = ABSTRACT_TIMEOUT_MS, concurrency = ABSTRACT_CONCURRENCY) {
+	await mapLimit(papers, concurrency, async paper => {
+		if (paper.abstract) return;
+		if (!paper.doi) { paper.abstractStatus = "missing"; return; }
+		const found = await openLibraryAbstract(paper.doi, timeoutMs);
+		if (found) {
+			paper.abstract = found.text;
+			paper.abstractStatus = "available";
+			paper.reasonBasis = "abstract";
+			paper.abstractSource = found.source;
+		} else {
+			paper.abstractStatus = "missing";
+		}
+	});
+}
+
+async function openAlexAbstract(doi, timeoutMs = 12000) {
 	try {
-		const response = await fetch(`https://api.openalex.org/works/https://doi.org/${doi}?mailto=ibm-lab@example.org`, { signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		const response = await fetch(`https://api.openalex.org/works/https://doi.org/${doi}?mailto=ibm-lab@example.org`, { signal: AbortSignal.timeout(timeoutMs) });
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const work = await response.json();
 		const index = work?.abstract_inverted_index;
 		if (!index || typeof index !== "object") return "";
@@ -423,32 +499,32 @@ async function openAlexAbstract(doi) {
 		return words.filter(Boolean).join(" ").trim();
 	} catch { return ""; }
 }
-async function semanticScholarAbstract(doi) {
+async function semanticScholarAbstract(doi, timeoutMs = 12000) {
 	try {
-		const response = await fetch(`https://api.semanticscholar.org/graph/v1/paper/DOI:${encodeURIComponent(doi)}?fields=abstract,tldr`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		const response = await fetch(`https://api.semanticscholar.org/graph/v1/paper/DOI:${encodeURIComponent(doi)}?fields=abstract,tldr`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const value = await response.json();
 		return String(value?.abstract || value?.tldr?.text || "").trim();
 	} catch { return ""; }
 }
-async function crossrefAbstract(doi) {
+async function crossrefAbstract(doi, timeoutMs = 12000) {
 	try {
-		const response = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, { headers: { "user-agent": userAgent("(mailto:ibm-lab@example.org)"), Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		const response = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, { headers: { "user-agent": userAgent("(mailto:ibm-lab@example.org)"), Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const value = await response.json();
 		return String(value?.message?.abstract || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 	} catch { return ""; }
 }
-export async function abstractForDoi(doi) {
+export async function abstractForDoi(doi, { timeoutMs = 12000 } = {}) {
 	const value = String(doi || "").trim();
 	if (!value) return null;
-	const openAlex = await openAlexAbstract(value);
+	const openAlex = await openAlexAbstract(value, timeoutMs);
 	if (openAlex) return { text: openAlex, source: "openalex" };
-	const pmc = await europePmcAbstract(value);
+	const pmc = await europePmcAbstract(value, timeoutMs);
 	if (pmc) return { text: pmc, source: "europepmc" };
-	const semantic = await semanticScholarAbstract(value);
+	const semantic = await semanticScholarAbstract(value, timeoutMs);
 	if (semantic) return { text: semantic, source: "semanticscholar" };
-	const crossref = await crossrefAbstract(value);
+	const crossref = await crossrefAbstract(value, timeoutMs);
 	if (crossref) return { text: crossref, source: "crossref" };
 	return null;
 }
@@ -456,15 +532,15 @@ export async function enrichTaskAbstracts(core, projectId, request = {}) {
 	const snapshot = await readSearchTaskStore(core, projectId);
 	const snapshotTask = snapshot.tasks.find((row) => row.id === request.taskId) || snapshot.tasks[0];
 	if (!snapshotTask) throw new Error("检索任务不存在");
+	const wanted = Array.isArray(request.candidateIds) ? new Set(request.candidateIds) : null;
+	const targets = (snapshotTask.candidates || []).filter((paper) => !paper.abstract && paper.doi && (!wanted || wanted.has(paper.id)));
 	const patches = [];
-	let checked = 0;
-	for (const paper of snapshotTask.candidates || []) {
-		if (paper.abstract || !paper.doi) continue;
-		checked += 1;
-		const found = await abstractForDoi(paper.doi);
+	await mapLimit(targets, ABSTRACT_CONCURRENCY, async (paper) => {
+		const found = await abstractForDoi(paper.doi, { timeoutMs: ABSTRACT_TIMEOUT_MS });
 		if (found) patches.push({ id: paper.id, abstract: found.text, abstractStatus: "available", reasonBasis: "abstract", abstractSource: found.source });
 		else patches.push({ id: paper.id, abstractStatus: "missing" });
-	}
+	});
+	const checked = targets.length;
 	return mutateSearchTaskStore(core, projectId, (store) => {
 		const task = store.tasks.find((row) => row.id === snapshotTask.id);
 		if (!task) throw new Error("检索任务不存在");
@@ -479,10 +555,10 @@ export async function enrichTaskAbstracts(core, projectId, request = {}) {
 		return { taskId: task.id, checked, filled, missing: checked - filled, total: (task.candidates || []).length };
 	});
 }
-async function europePmcAbstract(doi) {
+async function europePmcAbstract(doi, timeoutMs = 12000) {
 	try {
-		const response = await fetch(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:${encodeURIComponent(doi)}&format=json&resultType=core`, { signal: AbortSignal.timeout(12000) });
-		if (!response.ok) return "";
+		const response = await fetch(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:${encodeURIComponent(doi)}&format=json&resultType=core`, { signal: AbortSignal.timeout(timeoutMs) });
+		if (!response.ok) { await discardResponseBody(response); return ""; }
 		const value = await response.json();
 		const abstract = value?.resultList?.result?.[0]?.abstractText;
 		return typeof abstract === "string" ? abstract.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
@@ -501,6 +577,7 @@ function scopusEntry(entry) {
 	return {
 		id: eid || doi || `scopus-${randomUUID()}`,
 		source: "scopus",
+		type: safeText(entry.subtypeDescription || entry["prism:aggregationType"]) || undefined,
 		eid: eid || undefined,
 		doi: doi || undefined,
 		title,
@@ -611,23 +688,26 @@ export async function runScopusSearch(core, projectId, request = {}) {
 	}
 	const entries = value?.["search-results"]?.entry;
 	const papers = (Array.isArray(entries) ? entries : entries ? [entries] : []).map(scopusEntry).filter(validPaper);
-	for (const paper of papers) {
-		if (paper.abstract || !paper.doi) continue;
+	if (request.screening) await enrichScreeningPage(papers);
+	else await mapLimit(papers, 4, async paper => {
+		if (paper.abstract) return;
+		if (!paper.doi) { paper.abstractStatus = "missing"; return; }
 		try {
-			const detail = await scopusRequest(`https://api.elsevier.com/content/abstract/doi/${encodeURIComponent(paper.doi)}`, { apiKey });
+			const detail = await scopusRequest(`https://api.elsevier.com/content/abstract/doi/${encodeURIComponent(paper.doi)}`, { apiKey, timeoutMs: ABSTRACT_TIMEOUT_MS });
 			const abstract = findAbstract(detail);
 			if (abstract) { paper.abstract = abstract; paper.abstractStatus = "available"; paper.reasonBasis = "abstract"; paper.abstractSource = "scopus"; }
 		} catch { /* open libraries below */ }
-		if (!paper.abstract) {
-			const openAlex = await openAlexAbstract(paper.doi);
-			if (openAlex) { paper.abstract = openAlex; paper.abstractStatus = "available"; paper.reasonBasis = "abstract"; paper.abstractSource = "openalex"; }
+		if (paper.abstract) return;
+		const found = await openLibraryAbstract(paper.doi);
+		if (found) {
+			paper.abstract = found.text;
+			paper.abstractStatus = "available";
+			paper.reasonBasis = "abstract";
+			paper.abstractSource = found.source;
+		} else {
+			paper.abstractStatus = "missing";
 		}
-		if (!paper.abstract) {
-			const pmc = await europePmcAbstract(paper.doi);
-			if (pmc) { paper.abstract = pmc; paper.abstractStatus = "available"; paper.reasonBasis = "abstract"; paper.abstractSource = "europepmc"; }
-		}
-		if (!paper.abstract) paper.abstractStatus = "missing";
-	}
+	});
 	const totalAvailable = Number(value?.["search-results"]?.["opensearch:totalResults"] || 0);
 	return mutateSearchTaskStore(core, projectId, (store) => {
 		const task = store.tasks.find((row) => row.id === snapshotTask.id);
@@ -715,7 +795,11 @@ export async function wosTest(core, projectId) {
 	const started = Date.now();
 	try {
 		const response = await fetch(`${WOS_SEARCH}?q=${encodeURIComponent("TS=(science)")}&limit=1`, { headers: { "X-ApiKey": apiKey, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
-		if (!response.ok) return { ok: false, message: response.status === 401 ? "WoS API Key 无效" : `WoS 请求失败（HTTP ${response.status}）` };
+		if (!response.ok) {
+			const message = response.status === 401 ? "WoS API Key 无效" : `WoS 请求失败（HTTP ${response.status}）`;
+			await discardResponseBody(response);
+			return { ok: false, message };
+		}
 		const value = await response.json();
 		return { ok: true, message: `WoS 可用（命中 ${value?.metadata?.total ?? 0} 条）`, ms: Date.now() - started };
 	} catch (error) { return { ok: false, message: error.message }; }
@@ -785,13 +869,8 @@ export async function runWosSearch(core, projectId, request = {}) {
 		throw error;
 	}
 	const papers = hits.map(wosEntry).filter(validPaper);
-	for (const paper of papers) {
-		if (!paper.doi) { paper.abstractStatus = "missing"; continue; }
-		const openAlex = await openAlexAbstract(paper.doi);
-		if (openAlex) { paper.abstract = openAlex; paper.abstractStatus = "available"; paper.reasonBasis = "abstract"; paper.abstractSource = "openalex"; continue; }
-		const pmc = await europePmcAbstract(paper.doi);
-		if (pmc) { paper.abstract = pmc; paper.abstractStatus = "available"; paper.reasonBasis = "abstract"; paper.abstractSource = "europepmc"; }
-	}
+	if (!request.screening) await enrichPapersWithAbstracts(papers);
+	else await enrichScreeningPage(papers);
 	return mutateSearchTaskStore(core, projectId, (store) => {
 		const task = store.tasks.find((row) => row.id === snapshotTask.id);
 		if (!task) throw new Error("检索任务不存在");
@@ -951,7 +1030,8 @@ export async function runOpenLibrarySearch(core, projectId, request = {}) {
 		await appendFailedRound(core, projectId, snapshotTask.id, { roundId, source: "open", query, limit, error });
 		throw error;
 	}
-	const papers = results.map(openLibraryEntry).filter(validPaper);
+	const entries = results.map(openLibraryEntry).filter(validPaper);
+	const papers = request.screening ? entries.slice(0, limit) : entries;
 	const providers = selected.filter((id) => !failures.some((row) => row.source === id));
 	const extra = { providers, identifier: meta.identifier ?? undefined };
 	if (failures.length) extra.failures = failures;
@@ -1107,7 +1187,7 @@ export async function importRisTask(core, projectId, request = {}) {
 	return mutateSearchTaskStore(core, projectId, (store) => {
 		let task = request.taskId ? store.tasks.find((row) => row.id === request.taskId) : null;
 		if (!task) {
-			task = { id: `search-${Date.now().toString(36)}`, title: safeText(request.title || request.fileName || "RIS 导入"), requirement: "", rounds: [], candidates: [], messages: [], createdAt: now(), updatedAt: now(), status: "ready" };
+			task = { id: newSearchId(core), title: safeText(request.title || request.fileName || "RIS 导入"), requirement: "", rounds: [], candidates: [], messages: [], createdAt: now(), updatedAt: now(), status: "ready" };
 			store.tasks.unshift(task);
 		}
 		const round = { id: `round-${Date.now().toString(36)}`, index: (task.rounds?.length || 0) + 1, label: `第${(task.rounds?.length || 0) + 1}轮`, query: "RIS 导入", queries: [], source: "ris", createdAt: now(), status: "succeeded", fetched: parsed.length, candidateIds: [], totalAvailable: parsed.length };
@@ -1160,7 +1240,9 @@ export async function publicSourcesTest() {
 		const started = Date.now();
 		try {
 			const response = await fetch(url, { headers: { "user-agent": userAgent() }, signal: AbortSignal.timeout(8000) });
-			return { id, ok: response.ok, status: response.status, ms: Date.now() - started, message: response.ok ? "可用" : `HTTP ${response.status}` };
+			const result = { id, ok: response.ok, status: response.status, ms: Date.now() - started, message: response.ok ? "可用" : `HTTP ${response.status}` };
+			await discardResponseBody(response);
+			return result;
 		} catch (error) {
 			return { id, ok: false, status: 0, ms: Date.now() - started, message: error.message };
 		}
@@ -1211,7 +1293,7 @@ export async function upsertSearchTask(core, projectId, task) {
 			...task,
 			taskProgress: task.taskProgress ?? existing?.taskProgress,
 			sessionId: task.sessionId ?? existing?.sessionId ?? null,
-			id: task.id || `search-${Date.now().toString(36)}`,
+			id: task.id || newSearchId(core),
 			createdAt: task.createdAt || now(),
 			updatedAt: now()
 		};

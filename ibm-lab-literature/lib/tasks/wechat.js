@@ -3,6 +3,7 @@
  */
 
 import { rankDoiCandidates } from "../literature/search-engine.js";
+import { discardResponseBody } from "../http-body.js";
 import { cleanStringList, inferredPublicationYear } from "./shared.js";
 
 
@@ -143,6 +144,7 @@ export const wechatMethods = {
 			});
 			if (response.status >= 300 && response.status < 400) {
 				const location = response.headers.get("location");
+				await discardResponseBody(response);
 				if (!location) throw new Error(`WeChat article redirect ${response.status} has no location`);
 				if (hop === 3) throw new Error("WeChat article redirected too many times");
 				const redirected = new URL(location, currentUrl);
@@ -152,9 +154,10 @@ export const wechatMethods = {
 				currentUrl = normalizeWechatArticleUrl(redirected.href);
 				continue;
 			}
-			if (!response.ok) throw new Error(`WeChat article returned HTTP ${response.status}`);
+			if (!response.ok) { await discardResponseBody(response); throw new Error(`WeChat article returned HTTP ${response.status}`); }
 			const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
 			if (contentType && !contentType.includes("text/html") && !contentType.includes("application/xhtml+xml") && !contentType.startsWith("text/")) {
+				await discardResponseBody(response);
 				throw new Error(`WeChat article returned unsupported content type: ${contentType}`);
 			}
 			const page = extractWechatArticlePage(await boundedResponseText(response));

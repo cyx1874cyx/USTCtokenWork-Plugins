@@ -17,6 +17,7 @@ test("background jobs release the preview on completion or failure", () => {
 	const state = review => generationState({ review });
 	assert.equal(state({ proposalPending: true }).document, "proposal");
 	assert.equal(state({ proposalState: "synthesizing" }).document, "proposal");
+	assert.equal(state({ proposalState: "synthesizing", proposalProgress: { label: "阶段 2/2：生成详细大纲" } }).label, "Agent 正在阶段 2/2：生成详细大纲");
 	assert.equal(state({ proposalPending: true, proposalError: "failed" }), null);
 	assert.equal(state({ stage: "fulltext", runStatus: "running" }).document, "writing");
 	for (const runStatus of ["completed", "failed", "paused", "cancelled"])

@@ -1,3 +1,4 @@
+import { legacyTypes, materialGroup, proposalSources, publicationIssue } from "./publication.js";
 /**
  * iBM Lab 文献综述 — 人工全文准备与上传唤醒（M05，批次 B）。契约见 contracts.js。
  *
@@ -368,6 +369,7 @@ export function affectedWaitingWorkPackages(raw, reviewId, paper) {
 
 /** 待下载清单行（纯函数）：纳入/优先/待定且未完全就绪的唯一论文；排序 priority 降序 + createdAt。 */
 export function downloadListRows(raw, reviewId, { includeUnavailable = false } = {}) {
+	const sources = proposalSources(raw, reviewId);
 	const sectionLinks = Object.values(raw.sectionPaperLinks ?? {}).filter(link => link.reviewId === reviewId);
 	const rows = [];
 	for (const paper of poolPapers(raw, reviewId)) {
@@ -375,6 +377,8 @@ export function downloadListRows(raw, reviewId, { includeUnavailable = false } =
 		const selection = link?.selection ?? "pending";
 		// Raw search hits are not a request for the user to obtain a paper.
 		if (!["included", "priority"].includes(selection)) continue;
+		const group = materialGroup(paper, sources);
+		if (group !== "core" && !(includeUnavailable && group === "skipped" && (!sources || sources.has(paper.id)))) continue;
 		const requirement = normalizeMaterialRequirement(link?.materialRequirement);
 		const material = isPlainObject(paper.material) ? paper.material : emptyMaterial();
 		if (isMaterialFullyReady(material, requirement)) continue;
@@ -444,7 +448,14 @@ export const reviewMaterialMethods = {
 		const items = downloadListRows(raw, reviewId, { includeUnavailable });
 		const waitingWorkPackageIds = Object.values(raw.workPackages ?? {})
 			.filter(wp => wp.reviewId === reviewId && !wp.deleted && wp.status === "waiting_material").map(wp => wp.id);
-		return { reviewId, runStatus: review.runStatus, items, total: items.length, includeUnavailable, waitingWorkPackageIds };
+		const sources = proposalSources(raw, reviewId);
+		const scope = {};
+		for (const link of Object.values(raw.paperLinks ?? {})) {
+			const paper = raw.papers[link.paperId];
+			if (paper && link.reviewId === reviewId && ["priority", "included"].includes(link.selection))
+				scope[paper.id] = { group: materialGroup(paper, sources), issue: publicationIssue(paper), type: paper.type };
+		}
+		return { reviewId, runStatus: review.runStatus, items, scope, total: items.length, includeUnavailable, waitingWorkPackageIds };
 	},
 
 	/**
@@ -468,7 +479,8 @@ export const reviewMaterialMethods = {
 		const review = this.requireReview(raw, reviewId);
 		const selected = paperIds?.length ? new Set(paperIds) : null;
 		const all = poolPapers(raw, reviewId);
-		const papers = selected ? all.filter(paper => selected.has(paper.id)) : all;
+		const requested = selected ?? (proposalSources(raw, reviewId) ? new Set(downloadListRows(raw, reviewId).map(item => item.paperId)) : null);
+		const papers = requested ? all.filter(paper => requested.has(paper.id)) : all;
 		if (selected && papers.length !== selected.size) {
 			throw new ReviewError("NOT_FOUND", "部分论文不属于该综述的待获取文献");
 		}
@@ -783,6 +795,7 @@ export const reviewMaterialMethods = {
 		this.requireReview(preview, reviewId);
 		const papers = poolPapers(preview, reviewId);
 		if (papers.length === 0) return { updated: 0, readyPaperIds: [], failedPaperIds: [], readyWorkPackageIds: [] };
+		const types = await legacyTypes(this, projectId, papers);
 		const reading = this.reviewAdapters().reading;
 		const projectBundles = this.listBundles(projectId);
 		const inputs = [];
@@ -820,7 +833,7 @@ export const reviewMaterialMethods = {
 			});
 		});
 		const hasOverride = inputs.some(input => input.override?.bundleId !== undefined || input.override?.reportId !== undefined || input.backfillBundleId != null);
-		if (!hasOverride && preliminary.every((material, index) => material === preview.papers[inputs[index].paperId]?.material)) {
+		if (!types.size && !hasOverride && preliminary.every((material, index) => material === preview.papers[inputs[index].paperId]?.material)) {
 			return { updated: 0, readyPaperIds: [], failedPaperIds: [], readyWorkPackageIds: [] };
 		}
 		const result = await this.reviewStore().mutate(projectId, raw => {
@@ -832,6 +845,7 @@ export const reviewMaterialMethods = {
 			for (const input of inputs) {
 				const paper = raw.papers[input.paperId];
 				if (!paper) continue;
+				if (!paper.type && types.has(paper.id)) paper.type = types.get(paper.id);
 				const link = findPaperLink(raw, reviewId, paper.id);
 				const requirement = link?.materialRequirement;
 				const current = isPlainObject(paper.material) ? paper.material : null;

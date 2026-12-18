@@ -1,3 +1,4 @@
+import { requirementsPrompt } from "./review-flow.js";
 import { ReviewModal } from "./review-modal.js";
 import { useEffect, useId, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
@@ -17,7 +18,7 @@ const impact = {
 	writing: "保留申请书和文献，舍弃原章节与统稿并重新撰写"
 };
 
-export function useNodeActions({ view, step, snapshot, api, notify, send, onRefresh, formId }) {
+export function useNodeActions({ direction, view, step, snapshot, api, notify, send, onRefresh, formId }) {
 	const { review, outline, proposalData } = snapshot;
 	const proposal = proposalData?.proposal;
 	const [dialogState, setDialogState] = useState(null);
@@ -37,10 +38,12 @@ export function useNodeActions({ view, step, snapshot, api, notify, send, onRefr
 	}
 	const revise = prompt => send(prompt, view === "preview" ? "writing" : view, "返修");
 	async function restart(node, options, prompt) {
-		if (!window.confirm("确定" + impact[node] + "？\n此操作无法撤销。已上传的原始文件和精读库会保留。")) return false;
+		const impactText = options?.discuss ? "保留需求表并将后续产物移入历史，开始对话修改需求" : options?.workPackageId ? "仅重检当前方向并重新生成申请书，原全文将失效" : impact[node];
+		if (!window.confirm("确定" + impactText + "？\n此操作无法撤销。已上传的原始文件和精读库会保留。")) return false;
 		return execute(async () => {
 			const { revision } = await api.restart(review.id, node, dialogState?.revision ?? review.revision, options);
-			if (prompt) {
+			if (options?.discuss) await send(requirementsPrompt(review.id), "requirements");
+			else if (prompt) {
 				if (await revise(prompt) === false) throw new Error("修改意见未发出，已保留待提交意见。");
 			}
 			else if (node === "requirements" || node === "outline") {
@@ -55,7 +58,16 @@ export function useNodeActions({ view, step, snapshot, api, notify, send, onRefr
 			}
 		}, !!prompt);
 	}
-	const annotate = prompt => {
+	const annotate = (prompt, items) => {
+		if (items?.length && fulltext && items[0].target.kind === "全文" && outline.workPackages.some(w => w.unit === "write")) {
+			const changes = items.map(({ target, quote, note }) => {
+				const source = snapshot.revisions.find(r => r.id === target.revision);
+				const ids = new Set(source?.blocks?.filter(b => b.text?.includes(quote)).map(b => b.sectionId));
+				return { revision: target.revision, quote, note, sectionId: target.sectionId || (ids.size === 1 && [...ids][0]) };
+			});
+			if (changes.every(c => c.sectionId))
+				return execute(() => api.restart(review.id, "reviseSections", review.revision, { changes }), true);
+		}
 		if (view === "outline" && step !== "outline") return restart("reviseOutline", {}, prompt);
 		if (view === "proposal" && fulltext) return restart("materials", {}, prompt);
 		return revise(prompt);
@@ -75,8 +87,10 @@ export function useNodeActions({ view, step, snapshot, api, notify, send, onRefr
 	const group = (...children) => h("div", { className: "ib-flow-group" }, ...children);
 	switch (view) {
 		case "requirements":
-			actions = group(button("导出需求文档", () => download(view)),
-				step !== view && button("修改需求", () => open(view)));
+			actions = group(step === view && button("对话完善需求", () => execute(() => send(requirementsPrompt(review.id), "requirements"))),
+				button("导出需求文档", () => download(view)),
+				step !== view && button("修改需求", () => open(view)),
+				step !== view && button("对话修改需求", () => restart("requirements", { discuss: true, patch: { topic: review.requirements.topic } })));
 			break;
 		case "outline":
 			actions = group(button("导出大纲文档", () => download(view)), button("导出为思维导图", () => download("map")),
@@ -100,9 +114,37 @@ export function useNodeActions({ view, step, snapshot, api, notify, send, onRefr
 			actions = button("重新统稿", () => execute(() => api.integrate(review.id, review.revision)));
 			break;
 	}
-	const dialog = modal === "export" ? h(ProposalExportDialog, { review, proposal, api, notify, onClose: close })
-		: modal && h(RestartDialog, { node: modal, review, proposal, api, send, onRefresh, restart, close, busy });
+	if (review.history?.length && view === "requirements") actions = group(actions, button("历史产物", () => open("versions")));
+	const dialog = modal === "versions" ? h(History, { review, api, close }) : modal === "export" ? h(ProposalExportDialog, { review, proposal, api, notify, onClose: close })
+		: modal && h(RestartDialog, { direction, node: modal, review, proposal, api, send, onRefresh, restart, close, busy });
 	return { actions, dialog, annotate };
+}
+
+function History({ review, api, close }) {
+	const [version, choose] = useState(review.history.at(-1).version);
+	const [past, show] = useState(null);
+	const [error, fail] = useState("");
+	useEffect(() => {
+		let active = true;
+		show(null); fail("");
+		api.invoke("review_get", { reviewId: review.id, historyVersion: version })
+			.then(result => { if (active) show(result.previous); })
+			.catch(e => { if (active) fail(reviewErrorMessage(e)); });
+		return () => { active = false; };
+	}, [version, api, review.id]);
+	return h(ReviewModal, { close, "aria-label": "历史产物" }, h("div", { className: "ib-rw-dialog ib-flow-restart" },
+		h("div", { className: "ib-rw-dialog-head" }, h("h3", null, "历史产物"),
+			h("button", { className: "ib-rw-btn", onClick: close }, "关闭")),
+		h("select", { value: version, className: "ib-rp-select", onChange: e => choose(Number(e.target.value)) },
+			[...review.history].reverse().map(row => h("option", { key: row.version, value: row.version }, "v" + row.version + " · " + new Date(row.at).toLocaleString()))),
+		past ? h("div", { style: { overflow: "auto", maxHeight: "55vh", whiteSpace: "pre-wrap", overflowWrap: "anywhere" } },
+			h("h4", null, past.requirements.topic),
+			[["需求表", reviewDocument("requirements", "", past.requirements)], ["大纲", past.outline.map(s => s.title).join("\n")],
+				["检索摘要", past.reports.map(r => r.summary).join("\n")], ["申请书", past.proposals.map(p =>
+					[p.title, p.importance, p.significance, ...(p.sections ?? []).map(s => s.title + " " + s.contentNote)].join("\n")).join("\n")],
+				["全文", past.text]].map(([name, value]) => value && h("details", { key: name }, h("summary", null, name), value)),
+			h("button", { className: "ib-rw-btn", onClick: () => downloadBlob("综述-v" + version + ".json", new Blob([JSON.stringify(past, null, 2)], { type: "application/json" })) }, "导出历史产物"))
+			: error || "正在读取…"));
 }
 
 function templateDetails(contract) {
@@ -116,9 +158,10 @@ function templateDetails(contract) {
 	];
 }
 
-function RestartDialog({ node, review, proposal, api, send, onRefresh, restart, close, busy }) {
+function RestartDialog({ direction, node, review, proposal, api, send, onRefresh, restart, close, busy }) {
 	const formId = useId();
 	const [phase, setPhase] = useState("editing");
+	const [onlyCurrent, setOnlyCurrent] = useState(!!direction);
 	const [note, setNote] = useState("");
 	const [templates, setTemplates] = useState([]);
 	const [choice, setChoice] = useState("current");
@@ -155,7 +198,7 @@ function RestartDialog({ node, review, proposal, api, send, onRefresh, restart, 
 	const details = outline ? (source?.nodes ?? []).map((n, i) => [n.title || "章节 " + (i + 1), n.organizationNote || "—"])
 		: templateDetails(source);
 	const submit = () => {
-		if (!template) return restart(node, { note: note.trim() });
+		if (!template) return restart(node, { note: note.trim(), workPackageId: onlyCurrent && direction ? direction : undefined });
 		const reference = selected && { id: selected.id, version: String(selected.version) };
 		if (outline) return restart(node, choice === "current" ? {} : { skeleton: reference });
 		return restart(node, { patch: { proposalTemplate: source ?? null, proposalTemplateRef: choice === "current" ? ref ?? null : reference } });
@@ -165,8 +208,9 @@ function RestartDialog({ node, review, proposal, api, send, onRefresh, restart, 
 			h("div", { className: "ib-rw-dialog-head" }, h("h3", null, title),
 				h("button", { type: "button", className: "ib-rw-btn", disabled: busy, onClick: close }, "关闭")),
 			node === "requirements" && h(RequirementsForm, { review, api, send, onRefresh, formId, phase, setPhase, restart }),
+			node === "research" && direction && h("label", null, h("input", { type: "checkbox", checked: onlyCurrent, onChange: e => setOnlyCurrent(e.target.checked) }), " 仅重新检索当前方向"),
 			node === "research" && h("textarea", { className: "ib-rp-textarea", autoFocus: true, value: note, "aria-label": "检索说明",
-				placeholder: "补充所有方向的检索要求，例如关键词、数据库、年份或排除条件", onChange: e => setNote(e.target.value) }),
+				placeholder: "补充检索要求，例如关键词、数据库、年份或排除条件", onChange: e => setNote(e.target.value) }),
 			template && h("select", { className: "ib-rp-select", value: choice, "aria-label": "参考模板", onChange: e => { select(null); setError(""); setChoice(e.target.value); } },
 				h("option", { value: "current" }, "当前 · " + (ref ? (ref.name || templates.find(t => t.id === ref.id)?.name || ref.id) + " v" + ref.version : current ? "自定义" : "默认模板")),
 				h("option", { value: "default" }, outline ? "按需求自动规划" : "使用默认模板"),

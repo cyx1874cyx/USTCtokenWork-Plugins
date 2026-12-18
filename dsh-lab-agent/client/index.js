@@ -5303,14 +5303,14 @@ function createEntryOperationQueue() {
     });
   };
 }
-async function resolveEntryConversation(ctx, call, { projectId, workspaceId, entry }) {
+async function resolveEntryConversation(ctx, call, { projectId, workspaceId, entry, freshReview = false }) {
   let state5;
   if (entry.kind === "reading") state5 = await call("tasks_reading_conversation", { request: { projectId, reportId: entry.reportId, bundleId: entry.bundleId } });
   else if (entry.kind === "review") {
     const result = await call("review_get", { request: { projectId, reviewId: entry.reviewId } });
     const row2 = result?.review ?? result?.task ?? result;
     if (!row2 || row2.projectId !== projectId) throw Error("综述任务不存在或不属于当前课题");
-    state5 = { sessionId: row2.sessionId || null };
+    state5 = { sessionId: freshReview ? null : row2.sessionId || null };
   } else if (entry.kind === "plot") {
     const result = await call("plot_records_list", { request: { projectId } }), row2 = result.records?.find((row3) => row3.id === entry.recordId && row3.projectId === projectId && row3.workflow);
     if (!row2) throw Error("绘图条目不存在或不属于当前课题");
@@ -7252,7 +7252,7 @@ function applyUi(ctx) {
     const currentId = currentDesktopSessionId(ctx.sessions);
     const currentWorkspace = (wsSnapshot.items ?? []).find((item) => item.workspaceId === workspaceId);
     const fresh = Boolean(opts.freshSession || opts.prompt || opts.autoSubmit);
-    const entryConversation = entry ? await resolveEntryConversation(ctx, call, { projectId: project.id, workspaceId, entry }) : null;
+    const entryConversation = entry ? await resolveEntryConversation(ctx, call, { projectId: project.id, workspaceId, entry, freshReview: entry.kind === "review" && !!opts.autoSubmit }) : null;
     const canReuse = entryConversation ? !entryConversation.created : !fresh && opts.reuseCurrent && currentId && ((currentWorkspace?.sessionIds ?? []).includes(currentId) || (bound?.sessionIds ?? []).includes(currentId));
     sessionId = entryConversation?.sessionId ?? await projectSessionId(ctx, { workspaceId, reuseSessionId: canReuse ? currentId : void 0, fresh });
     openedNew = entryConversation ? entryConversation.created : !canReuse;

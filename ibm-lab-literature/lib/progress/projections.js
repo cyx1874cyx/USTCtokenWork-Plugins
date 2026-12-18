@@ -7,6 +7,7 @@
 
 import { createTaskProgress, normalizeTaskState, profileForKind } from "./model.js";
 import { phaseTimeline, subagentsFromReview } from "./scenarios.js";
+import { DIRECTION_STALL_MS, buildDirectionProgress } from "../review/direction-progress.js";
 
 const iso = (value) => {
 	if (!value) return undefined;
@@ -696,9 +697,18 @@ export function projectReview(review, raw, now = Date.now()) {
 			stage: review.stage,
 			phase: review.phase,
 			proposalState: review.proposalState,
-			failedWorkPackages: failedPackages.map((row) => ({ id: row.id, title: row.title, status: row.status, error: row.error ?? null })),
-			runningWorkPackages: runningPackages.map((row) => ({ id: row.id, title: row.title, lastProgressAt: row.lastProgressAt ?? null })),
-			subagents: subagentsFromReview(raw, review.id),
+			failedWorkPackages: failedPackages.map((row) => {
+				const run = latestRunOfPackage(row);
+				return { id: row.id, title: row.title, status: row.status, error: row.error ?? null, progress: buildDirectionProgress(raw, review.id, row, run) };
+			}),
+			runningWorkPackages: runningPackages.map((row) => {
+				const run = latestRunOfPackage(row);
+				const progress = buildDirectionProgress(raw, review.id, row, run);
+				const at = progress?.lastProgressAt ?? progress?.updatedAt ?? null;
+				const atMs = at ? Date.parse(at) : NaN;
+				return { id: row.id, title: row.title, lastProgressAt: progress?.lastProgressAt ?? row.lastProgressAt ?? null, progress, stalled: Number.isFinite(atMs) && now - atMs > DIRECTION_STALL_MS };
+			}),
+			subagents: subagentsFromReview(raw, review.id, { now }),
 			transition,
 			timeline: transition ? phaseTimeline("fulltext-transition", "work-packages", { state: "succeeded" }) : undefined
 		}

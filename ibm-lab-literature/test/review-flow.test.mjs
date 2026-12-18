@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { materialGroups, researchDirections, searchHistory } from "../client/src/review/review-paper-groups.js";
-import { batchRevisionPrompt, stageNavigation, headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
+import { canResumeResearch, batchRevisionPrompt, stageNavigation, headingEntries, formRequirements, planningPrompt, researchPlanReady, revisionPrompt, REVIEW_STEPS, reviewStep } from "../client/src/review/review-flow.js";
 import { requirementRows, proposalPreviewMarkdown } from "../client/src/review/review-display.js";
 import { buildProposalDocument } from "../lib/review/proposal-document.js";
 import { serializeProposalMarkdown } from "../lib/review/export.js";
@@ -108,6 +108,17 @@ test("vertical review progress distinguishes waiting for uploads, writing and a 
 	assert.equal(reviewStep({ ...ready, remaining: 0 }), "writing");
 	assert.equal(reviewStep({ ...ready, state: "supplementing" }), "research");
 	assert.equal(reviewStep({ ...writing, integrated: true }), "writing");
+});
+
+test("paused supplemental searches resume even with a proposal draft", () => {
+	const review = { stage: "proposal", runStatus: "paused" };
+	const state = "supplementing";
+	assert.equal(reviewStep({ review, state, proposal: {} }), "research");
+	assert.equal(canResumeResearch(review.runStatus, state), true);
+	assert.equal(canResumeResearch("paused", "researching"), true);
+	assert.equal(canResumeResearch("paused", "supplement_pending"), false);
+	assert.equal(canResumeResearch("paused", "completed"), false);
+	assert.equal(canResumeResearch("running", state), false);
 });
 
 test("text-only review keeps bibliography hard breaks and original citation numbers", () => {

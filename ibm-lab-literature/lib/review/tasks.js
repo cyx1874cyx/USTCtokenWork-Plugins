@@ -134,12 +134,22 @@ export const reviewTaskMethods = {
 		});
 	},
 
-	async reviewGet({ projectId, reviewId } = {}) {
+	async reviewGet({ projectId, reviewId, historyVersion } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const raw = await this.reviewStore().snapshot(projectId);
 		const review = this.requireReview(raw, reviewId);
-		return { ...review, stage: reviewStage(review) };
+		const history = raw.reviewHistory?.[reviewId] ?? [];
+		if (historyVersion != null) {
+			const prior = history.find(row => row.version === historyVersion);
+			if (!prior) throw new ReviewError("NOT_FOUND", "未找到综述版本");
+			const final = prior.revisions.filter(r => r.sectionId === null).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+			const text = final?.commitHash ? await this.readHistoricalDocument(projectId, final.commitHash) : "";
+			return { previous: { ...prior, text } };
+		}
+		const editing = this._reviewEditing?.get(JSON.stringify([projectId, reviewId]));
+		return { ...review, stage: reviewStage(review), editingLabel: editing?.label,
+			history: history.map(({ version, node, at }) => ({ version, node, at })) };
 	},
 
 	/** 任务摘要按 updatedAt 倒序；归档任务默认不列出。 */
@@ -151,6 +161,7 @@ export const reviewTaskMethods = {
 			.map(row => ({
 				id: row.id, title: row.title, runStatus: row.runStatus, phase: row.phase,
 				stage: reviewStage(row), proposalState: row.proposalState ?? null,
+				proposalProgress: row.proposalProgress ?? null,
 				updatedAt: row.updatedAt, requirementsVersion: row.requirementsVersion,
 				outlineVersion: row.outlineVersion, archived: !!row.archived
 			}))
@@ -213,6 +224,7 @@ export const reviewTaskMethods = {
 		const commitHash = await removeSections(dir, fileIds, `删除综述：${review.title}`);
 		return this.reviewStore().mutate(projectId, raw => {
 			this.requireReview(raw, reviewId);
+			if (raw.reviewHistory) delete raw.reviewHistory[reviewId];
 			const removed = deleteReviewRows(raw, reviewId);
 			return { reviewId, deleted: true, commitHash, removed, cascaded: { searchTaskIds: cascadeTaskIds, folderIds: cascadeFolderIds } };
 		});

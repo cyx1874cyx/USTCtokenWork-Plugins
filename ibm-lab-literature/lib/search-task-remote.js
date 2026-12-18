@@ -1,5 +1,21 @@
 import { bindSearchTaskSession, deleteSearchTask, diagnoseSearch, enrichTaskAbstracts, getDatabaseKeysPublic, getSearchKeys, saveCloudAccessCode, saveDatabaseKey, testDatabases, importRisTask, publicSourcesTest, listSearchTasks, mutateSearchTaskStore, patchTaskCandidate, readSearchTaskStore, runSearchTaskWithFallback, saveScopusKey, scopusTest, taskRis, runWosSearch, saveWosKey, wosTest, upsertSearchTask } from "./search-tasks-core.js";
 
+async function taskSource(remote, request, writing = false) {
+	const { projectId, reviewId, taskId } = request;
+	const core = remote.require("ibmCore");
+	if (!reviewId) {
+		const store = await readSearchTaskStore(core, projectId);
+		return { core, task: store.tasks.find(row => row.id === taskId) };
+	}
+	const lab = remote.require("labLiteratureTasks");
+	const snapshot = await lab.reviewStore().snapshot(projectId);
+	if (!taskId || !Object.values(snapshot.searchLinks).some(link => link.reviewId === reviewId && link.searchTaskId === taskId))
+		throw new Error("该检索记录不属于当前综述");
+	const search = lab.reviewAdapters().search;
+	const task = writing ? await search.ensurePrivateTask(projectId, taskId) : await search.readTask(projectId, taskId);
+	return { core: search.core, task };
+}
+
 /** Methods mixed into LabRemoteService. Kept in a separate file so the large remote
  *  service does not need another 200-line insertion. */
 export const searchTaskRemoteMethods = {
@@ -22,8 +38,7 @@ export const searchTaskRemoteMethods = {
 	async search_tasks_save_wos_key(request) { await saveWosKey(this.require("ibmCore"), request.projectId, request.apiKey); return { saved: true }; },
 	async search_tasks_import_ris(request) { return importRisTask(this.require("ibmCore"), request.projectId, request); },
 	async search_tasks_export_ris(request) {
-		const store = await readSearchTaskStore(this.require("ibmCore"), request.projectId);
-		const task = store.tasks.find((row) => row.id === request.taskId);
+		const { task } = await taskSource(this, request);
 		if (!task) throw new Error("检索任务不存在");
 		return { text: taskRis(task, request.candidateIds || []), fileName: `${task.title || "search"}.ris` };
 	},
@@ -39,10 +54,8 @@ export const searchTaskRemoteMethods = {
 	async search_tasks_test_databases(request) { return testDatabases(this.require("ibmCore"), request.projectId, { ctx: this.ctx, forceRefresh: Boolean(request?.forceRefresh) }); },
 	async search_tasks_save_key(request) { await saveScopusKey(this.require("ibmCore"), request.projectId, request.apiKey); return { saved: true }; },
 	async search_tasks_add_to_reading(request) {
-		const core = this.require("ibmCore");
 		const lab = this.require("labLiteratureTasks");
-		const snapshot = await readSearchTaskStore(core, request.projectId);
-		const task = snapshot.tasks.find((row) => row.id === request.taskId);
+		const { core, task } = await taskSource(this, request, true);
 		if (!task) throw new Error("检索任务不存在");
 		const folderId = String(request.folderId || "");
 		const wanted = new Set(request.candidateIds || []);

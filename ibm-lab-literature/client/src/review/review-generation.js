@@ -5,16 +5,28 @@ export function documentJob(document, action = "生成") {
 }
 
 export function generationState(snapshot, job) {
-	if (job) return job;
 	const { review, proposalData } = snapshot;
+	if (review.editingLabel) return { ...documentJob("writing", "统稿"), label: review.editingLabel };
+	if (job) return job;
 	if (review.stage === "fulltext") {
-		if (["running", "queued"].includes(review.runStatus)) return documentJob("writing");
+		if (["running", "queued"].includes(review.runStatus)) {
+			const packages = snapshot.outline?.workPackages ?? [];
+			if (packages.some(w => w.changes?.length)) return documentJob("writing", "返修");
+			for (const [unit, name] of [["read", "精读文献"], ["write", "分节撰写"]]) {
+				const rows = packages.filter(w => w.unit === unit);
+				const done = rows.filter(w => w.status === "succeeded").length;
+				if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length };
+			}
+			return documentJob("writing");
+		}
 		return null;
 	}
 	const state = proposalData?.proposalState ?? review.proposalState;
 	if (!review.proposalError && !["failed", "paused", "cancelled"].includes(review.runStatus)
-		&& (review.proposalPending || ["synthesizing", "generating", "exporting"].includes(state)))
-		return documentJob("proposal");
+		&& (review.proposalPending || ["synthesizing", "generating", "exporting"].includes(state))) {
+		const progressLabel = state === "synthesizing" && review.proposalProgress?.label;
+		return progressLabel ? { ...documentJob("proposal"), label: "Agent 正在" + progressLabel } : documentJob("proposal");
+	}
 	return null;
 }
 
