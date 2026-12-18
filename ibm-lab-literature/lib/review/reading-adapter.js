@@ -27,7 +27,8 @@ export class RealReadingAdapter {
 		if (!bundleId) return { status: "missing", sourceLevel: "abstract", paperId };
 		const bundle = this.lab.getBundle(bundleId);
 		if (!bundle || bundle.projectId !== projectId) return { status: "missing", sourceLevel: "abstract", paperId };
-		const hasFulltext = Boolean(bundle.pdfPath && existsSync(bundle.pdfPath));
+		const mdPath = bundle.paperMdPath && existsSync(bundle.paperMdPath) ? bundle.paperMdPath : null;
+		const hasFulltext = Boolean(mdPath || (bundle.pdfPath && existsSync(bundle.pdfPath)));
 		const status = bundle.pdfIntake?.status === "failed" ? "parse_failed"
 			: hasFulltext ? "ready"
 			: bundle.acquisitionStatus === "awaiting-pdf" ? "missing" : "ready";
@@ -38,7 +39,7 @@ export class RealReadingAdapter {
 			bundleId,
 			pdfPath: bundle.pdfPath ?? null,
 			siPath: bundle.siPath ?? null,
-			mdPath: bundle.paperMdPath ?? null,
+			mdPath,
 			siMdPath: bundle.siMdPath ?? null,
 			materialHash: bundle.pdfSha256 ?? null,
 			parseVersion: bundle.metadataExtractedAt ?? null
@@ -63,13 +64,21 @@ export class RealReadingAdapter {
 	/** 章节定向提取：只读子智能体阅读材料，按问题输出 claim/片段/位置/条件/关系/来源级别。 */
 	async extractEvidence(projectId, { paper, sectionId, questions, sourceLevel, material }) {
 		const mdPath = material?.mdPath;
-		if (!mdPath || !existsSync(mdPath)) {
+		let text = mdPath && existsSync(mdPath) ? await readFile(mdPath, "utf8") : "";
+		// 浏览器捕获的 PDF 不经过上传识别。在精读槽内按需转换，避免刷新材料清单时批量解析。
+		if (!text.trim() && sourceLevel === "fulltext" && material?.pdfPath && existsSync(material.pdfPath)) {
+			const runtime = this.ctx.ibmRuntime;
+			const result = await runtime.convert(material.pdfPath, { venvPython: runtime.python(this.lab.config) });
+			if (!result.available || result.error) throw new ReviewError("PARSE_FAILED", result.error || "PDF 转换服务不可用");
+			text = result.text?.trim();
+			if (!text) throw new ReviewError("PARSE_FAILED", "PDF 未提取到正文，请检查是否需要 OCR");
+		}
+		if (!text.trim()) {
 			if (sourceLevel === "abstract" && paper?.abstract) {
 				return this.extractFromAbstract(projectId, { paper, sectionId, questions });
 			}
 			throw new ReviewError("MATERIAL_MISSING", "缺少可阅读的材料文本");
 		}
-		const text = await readFile(mdPath, "utf8");
 		const overhead = Buffer.byteLength(evidencePrompt({ markdown: "", questions, sourceLevel, paper }));
 		const results = [];
 		for (const markdown of splitInput(text, INPUT_BYTES - overhead - 2048)) {
@@ -97,7 +106,7 @@ export class RealReadingAdapter {
 		try {
 			const prompt = evidencePrompt({ markdown, questions, sectionId, sourceLevel: sourceLevel ?? "fulltext", paper });
 			handle.agent.followup(createUserMessage({ content: [{ type: "text", text: prompt }], source: { kind: "user" } }));
-			await Promise.race([handle.agent.whenIdle(), new Promise((_, reject) => { timeout = setTimeout(() => reject(new ReviewError("DEPENDENCY_UNAVAILABLE", "证据提取超时")), 180000); timeout.unref?.(); })]);
+			await Promise.race([handle.agent.whenIdle(), new Promise((_, reject) => { timeout = setTimeout(() => reject(new ReviewError("DEPENDENCY_UNAVAILABLE", "证据提取超时")), 600000); timeout.unref?.(); })]);
 			const events = handle.agent.session.snapshotEvents();
 			const end = events.filter(row => row.type === "turn/end").at(-1);
 			if (end?.data?.reason?.kind !== "completed") throw new ReviewError("DEPENDENCY_UNAVAILABLE", "证据提取未正常完成");
@@ -163,7 +172,7 @@ function evidencePrompt({ markdown, questions, sourceLevel, paper }) {
 		"相反结果与限定条件如实保留，支持与非支持结果都提取；无证据可回答的问题如实标注为无证据。",
 		`章节问题：\n${questionList || "（无具体问题，提取关键论断）"}`,
 		`论文：${paper?.title ?? ""}`,
-		"只返回 JSON 数组。",
+		"只返回 JSON 数组。合并重复问题的证据，优先给出最相关的 5–10 条，原文摘录限关键句，不输出额外分析。",
 		"文献文本：",
 		markdown
 	].join("\n\n");

@@ -108,6 +108,10 @@ export function deriveReviewPhase(packages, steps) {
 	return "searching";
 }
 
+function canRetryReading(wp, code) {
+	return wp.unit === "read" && (isRetryableCode(code) || ["MATERIAL_MISSING", "PARSE_FAILED"].includes(code));
+}
+
 export function isRetryableCode(code) {
 	return RETRYABLE_CODES.has(code);
 }
@@ -492,9 +496,30 @@ export const reviewOrchestratorMethods = {
 
 	/** 单步骤重试：失败步骤产生新 attempt（保留旧记录）；区分暂时错误与不可重试错误。
 	 *  force=true 用于用户及时介入卡住的运行中方向：中断本章会话并重新排队（只重跑未提交的方向）。 */
-	async reviewRetryStep({ projectId, reviewId, stepId, workPackageId, force } = {}) {
+	async reviewRetryStep({ projectId, reviewId, stepId, workPackageId, force, failedReaders } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
+		if (failedReaders === true) {
+			const result = await this.reviewStore().mutate(projectId, raw => {
+				const review = this.requireReview(raw, reviewId);
+				if (reviewStage(review) !== "fulltext" || !["failed", "running"].includes(review.runStatus))
+					throw new ReviewError("INVALID_ARGUMENT", "当前阶段不可重试精读");
+				const targets = activeWorkPackages(raw, reviewId).filter(wp =>
+					wp.status === "failed" && canRetryReading(wp, wp.error?.code));
+				if (!targets.length) throw new ReviewError("INVALID_ARGUMENT", "没有可重试的失败精读任务");
+				for (const wp of targets) {
+					wp.status = "ready";
+					wp.error = null;
+					bumpRevision(wp);
+				}
+				review.runStatus = "running";
+				review.blockedReason = null;
+				bumpRevision(review);
+				return { reviewId, retried: targets.length };
+			});
+			await this.reviewSchedule(projectId, reviewId);
+			return result;
+		}
 		if (!stepId && !workPackageId) throw new ReviewError("INVALID_ARGUMENT", "缺少 stepId 或 workPackageId");
 		const result = await this.reviewStore().mutate(projectId, raw => {
 			const review = this.requireReview(raw, reviewId);
@@ -552,7 +577,7 @@ export const reviewOrchestratorMethods = {
 				.sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0))[0];
 			if (!failedRun) throw new ReviewError("INVALID_ARGUMENT", "没有可重试的失败步骤");
 			const code = failedRun.error?.code ?? "DEPENDENCY_UNAVAILABLE";
-			if (!isRetryableCode(code)) {
+			if (!isRetryableCode(code) && !canRetryReading(wp, code)) {
 				throw new ReviewError("INVALID_ARGUMENT", `错误码 '${code}' 属不可重试错误，请修正输入或计划后重新规划`, { originalCode: code });
 			}
 			wp.status = "ready";

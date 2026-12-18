@@ -198,9 +198,9 @@ export const reviewEvidenceMethods = {
 			// 适配器读取材料状态（真实读条目，替身按脚本）——事务外。
 			const material = await reading.getMaterial(projectId, paper.id, paper);
 			const level = effectiveSourceLevel(material);
-			const hasFulltextMd = Boolean(material?.mdPath);
-			// 诚实降级：有全文 Markdown 才按全文/补充提取，否则仅有摘要时按摘要级，二者皆无则跳过。
-			const extractLevel = hasFulltextMd ? (level === "supplement" ? "supplement" : "fulltext") : (paper.abstract ? "abstract" : null);
+			const hasFulltext = Boolean(material?.mdPath || (single && level === "fulltext" && material?.pdfPath));
+			// 诚实降级：有全文材料 才按全文/补充提取，否则仅有摘要时按摘要级，二者皆无则跳过。
+			const extractLevel = hasFulltext ? (level === "supplement" ? "supplement" : "fulltext") : (paper.abstract ? "abstract" : null);
 			const sourceVersion = materialSourceVersion(material);
 			const bundleId = material?.bundleId ?? paper.bundleId ?? null;
 			let readingState = null;
@@ -226,7 +226,7 @@ export const reviewEvidenceMethods = {
 			// 章节定向提取：只对该论文明确关联的章节按问题提取（事务外，失败抛 ReviewError 交 M03）。
 			const rows = [];
 			if (single) {
-				if (!hasFulltextMd || level === "abstract") throw new ReviewError("MATERIAL_MISSING", "精读需要已解析的论文全文");
+				if (!hasFulltext || level === "abstract") throw new ReviewError("MATERIAL_MISSING", "精读需要可读取的 PDF 或已解析的论文全文");
 				const existing = Object.values(raw.evidence).filter(e => e.reviewId === reviewId && e.paperId === paper.id
 					&& !e.deprecated && !e.needsReview && e.sourceLevel !== "abstract" && e.sourceVersion === sourceVersion);
 				if (sourceVersion && existing.length && reused && paper.reading?.cardVersion === review.outlineVersion) {
