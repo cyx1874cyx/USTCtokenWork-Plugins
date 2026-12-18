@@ -4289,38 +4289,36 @@ function NmrStructure({ row, projectId, call, large = false }) {
   return h("div", { className: "ib-nmr-molecule", "data-large": large || void 0, "data-state": preview.loading ? "loading" : preview.image ? "loaded" : "missing" }, preview.image ? h("img", { src: preview.image, alt: row.compound?.name || row.title || "输入结构式" }) : preview.loading ? h(SpinSvg, null) : h("span", null, preview.message));
 }
 function NmrSpectrumPreview({ row, projectId, large = false }) {
-  const [state2, setState] = (0, import_react16.useState)({ loading: false, kind: "empty", url: "" });
+  const [state2, setState] = (0, import_react16.useState)({ loading: false, kind: "empty", url: "", message: "" });
   const hasSpectrum = Boolean(row?.artifacts?.spectrum || row?.spectrumPath);
   const hasReport = Boolean(row?.artifacts?.report || row?.reportPath);
   const version = encodeURIComponent(row?.updatedAt || row?.artifacts?.spectrum?.sha256 || row?.artifacts?.report?.sha256 || "current");
   (0, import_react16.useEffect)(() => {
     let alive = true;
     const controller = new AbortController();
-    if (!hasSpectrum && !hasReport) {
-      setState({ loading: false, kind: "empty", url: "" });
+    if (!hasSpectrum) {
+      setState({ loading: false, kind: hasReport ? "missing" : "empty", url: "", message: hasReport ? "当前条目未归档标峰谱图，可点击下方「标峰报告预览」查看分析报告。" : "" });
       return () => {
         controller.abort();
       };
     }
     const spectrumPreviewUrl = artifactUrl(projectId, row, "spectrum-preview") + "&v=" + version;
-    const reportPreviewUrl = artifactUrl(projectId, row, "report") + "&preview=1&v=" + version;
-    setState({ loading: true, kind: "loading", url: "" });
+    setState({ loading: true, kind: "loading", url: "", message: "" });
     const probe = async () => {
-      if (hasSpectrum) {
-        try {
-          const response = await fetch(spectrumPreviewUrl, { method: "GET", cache: "no-store", signal: controller.signal });
-          if (response.ok) {
-            const mime = String(response.headers.get("content-type") || "").toLowerCase();
-            if (alive) setState({ loading: false, kind: mime.startsWith("image/") ? "image" : "pdf", url: spectrumPreviewUrl });
-            return;
-          }
-        } catch {
+      let kind = "";
+      try {
+        const response = await fetch(spectrumPreviewUrl, { method: "GET", cache: "no-store", signal: controller.signal });
+        if (response.ok) {
+          const mime = String(response.headers.get("content-type") || "").toLowerCase();
+          if (mime.startsWith("image/")) kind = "image";
+          else if (mime.startsWith("application/pdf")) kind = "pdf";
         }
+      } catch {
       }
-      if (alive) {
-        if (hasReport) setState({ loading: false, kind: "report", url: reportPreviewUrl });
-        else setState({ loading: false, kind: "mnova-only", url: "" });
-      }
+      if (!alive) return;
+      if (kind) setState({ loading: false, kind, url: spectrumPreviewUrl, message: "" });
+      else if (hasReport) setState({ loading: false, kind: "missing", url: "", message: "未找到标峰谱图预览文件，可点击下方「标峰报告预览」查看分析报告。" });
+      else setState({ loading: false, kind: "mnova-only", url: "", message: "" });
     };
     void probe();
     return () => {
@@ -4330,7 +4328,8 @@ function NmrSpectrumPreview({ row, projectId, large = false }) {
   }, [projectId, row?.id, hasSpectrum, hasReport, version]);
   if (state2.loading) return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loading" }, h(SpinSvg, null), h("span", null, "正在加载标峰谱图预览…"));
   if (state2.kind === "image") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loaded" }, h("img", { src: state2.url, alt: "标峰后核磁谱图" }));
-  if (state2.kind === "pdf" || state2.kind === "report") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loaded" }, h("iframe", { title: state2.kind === "pdf" ? "标峰后核磁谱图预览" : "标峰报告与谱图预览", src: state2.url + (state2.kind === "pdf" ? "#toolbar=0&navpanes=0&view=FitH" : "") }));
+  if (state2.kind === "pdf") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "loaded" }, h("iframe", { title: "标峰后核磁谱图预览", src: state2.url + "#toolbar=0&navpanes=0&view=FitH" }));
+  if (state2.kind === "missing") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "empty" }, h("span", null, state2.message));
   if (state2.kind === "mnova-only") return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "empty" }, h("span", null, "标峰后 .mnova 已归档，可点击下方按钮在 Mnova 中打开查看。"));
   return h("div", { className: "ib-nmr-spectrum-preview", "data-large": large || void 0, "data-state": "empty" }, h("span", null, "完成核磁分析后，将在此显示标峰谱图与报告预览。"));
 }
@@ -4700,7 +4699,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged
         "div",
         { className: "ib-nmr-detail-section-head" },
         h("b", null, "标峰谱图预览"),
-        selectedRow.artifacts?.spectrum || selectedRow.artifacts?.report ? h("button", { type: "button", className: "ib-nmr-mini-link", onClick: () => setPreview({ row: selectedRow, kind: selectedRow.artifacts?.spectrum ? "spectrum" : "report" }) }, "放大查看") : null
+        selectedRow.artifacts?.spectrum ? h("button", { type: "button", className: "ib-nmr-mini-link", onClick: () => setPreview({ row: selectedRow, kind: "spectrum" }) }, "放大查看") : null
       ),
       h(NmrSpectrumPreview, { row: selectedRow, projectId })
     ),

@@ -79,6 +79,19 @@ test("结构预览放大样式仅作用于弹层，详情卡片图片不超出�
 	assert.doesNotMatch(components, /className:'ib-nmr-detail-card'[^\n]*large:true/);
 });
 
+test("标峰谱图预览不回退展示报告，缺失时给出明确提示", () => {
+	const components = readFileSync(join(clientRoot, "components-nmr.js"), "utf8");
+	assert.doesNotMatch(components, /reportPreviewUrl/);
+	assert.doesNotMatch(components, /state\.kind==='pdf'\|\|state\.kind==='report'/);
+	assert.doesNotMatch(components, /标峰报告与谱图预览/);
+	assert.match(components, /未找到标峰谱图预览文件/);
+	assert.match(components, /当前条目未归档标峰谱图/);
+	assert.match(components, /selectedRow\.artifacts\?\.spectrum\?h\('button',\{[^}]*setPreview\(\{row:selectedRow,kind:'spectrum'\}\)/);
+	const bundle = readFileSync(join(packageRoot, "client", "index.js"), "utf8");
+	assert.ok(bundle.includes("未找到标峰谱图预览文件"));
+	assert.ok(!bundle.includes("标峰报告与谱图预览"));
+});
+
 test("客户端 bundle 包含面板注册与样式注入", () => {
 	const bundle = readFileSync(join(packageRoot, "client", "index.js"), "utf8");
 	assert.ok(bundle.includes(`window.__ModuleLoader__.load({ id: "@ibm-lab/nmr"`));
