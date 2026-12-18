@@ -946,38 +946,35 @@ export class LabNmrTasksService extends Service {
 
 	async findSpectrumPreview(projectId, row) {
 		const dirs = [];
-		const addDir = async (rawPath) => {
-			if (!rawPath) return;
+		const resolvedFiles = [];
+		for (const rawPath of [row.artifacts?.spectrum?.path || row.spectrumPath, row.artifacts?.report?.path || row.reportPath]) {
+			if (!rawPath) continue;
 			try {
 				const resolved = await this.filePath(projectId, rawPath);
+				resolvedFiles.push(resolved);
 				const dir = dirname(resolved);
 				if (!dirs.includes(dir)) dirs.push(dir);
 			} catch { /* ignore */ }
-		};
-		await addDir(row.artifacts?.spectrum?.path || row.spectrumPath);
-		await addDir(row.artifacts?.report?.path || row.reportPath);
+		}
 		const preferred = ["assigned.png", "spectrum.png", "assigned.svg", "spectrum.svg", "assigned.pdf", "spectrum.pdf", "prepared.pdf"];
 		const mimeMap = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
-		for (const dir of dirs) {
-			let entries;
-			try { entries = await readdir(dir); } catch { continue; }
+		const pickName = (entries) => {
 			const lowerMap = new Map(entries.map((name) => [name.toLowerCase(), name]));
-			let match = preferred.find((name) => lowerMap.has(name));
-			if (!match) {
-				match = entries.find((name) => /\.(png|jpe?g|svg)$/i.test(name) && /assign|spectr|nmr|preview/i.test(name))
-					|| entries.find((name) => /\.pdf$/i.test(name) && /assign|spectr|prepared/i.test(name));
-			} else {
-				match = lowerMap.get(match);
-			}
-			if (!match) continue;
+			const exact = preferred.find((name) => lowerMap.has(name));
+			if (exact) return lowerMap.get(exact);
+			return entries.find((name) => /\.(png|jpe?g|svg)$/i.test(name) && /assign|spectr|nmr|preview/i.test(name))
+				|| entries.find((name) => /\.pdf$/i.test(name) && /assign|spectr|prepared/i.test(name));
+		};
+		const readPreview = async (dir, match) => {
+			if (!match) return undefined;
 			let full;
 			try {
 				full = await this.filePath(projectId, join(dir, match));
 			} catch {
-				continue;
+				return undefined;
 			}
 			const info = await stat(full).catch(() => null);
-			if (!info?.isFile() || !info.size || info.size > 64 * 1024 * 1024) continue;
+			if (!info?.isFile() || !info.size || info.size > 64 * 1024 * 1024) return undefined;
 			const buffer = await readFile(full);
 			return {
 				buffer,
@@ -986,6 +983,61 @@ export class LabNmrTasksService extends Service {
 				sha256: hash(buffer),
 				mime: mimeMap[extname(match).toLowerCase()] || "application/octet-stream"
 			};
+		};
+		for (const dir of dirs) {
+			let entries;
+			try { entries = await readdir(dir); } catch { continue; }
+			const found = await readPreview(dir, pickName(entries));
+			if (found) return found;
+		}
+		const taskId = String(row.id || "").toLowerCase();
+		const taskRoots = [];
+		if (taskId) {
+			for (const file of resolvedFiles) {
+				let current = dirname(file);
+				for (let depth = 0; depth < 5; depth++) {
+					if (basename(current).toLowerCase() === taskId) {
+						if (!taskRoots.includes(current)) taskRoots.push(current);
+						break;
+					}
+					const parent = dirname(current);
+					if (parent === current) break;
+					current = parent;
+				}
+			}
+		}
+		const fallbackMaps = new Map();
+		const seen = new Set();
+		const queue = taskRoots.map((dir) => ({ dir, depth: 0 }));
+		while (queue.length) {
+			const { dir, depth } = queue.shift();
+			const key = process.platform === "win32" ? dir.toLowerCase() : dir;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			if (!dirs.includes(dir)) {
+				try {
+					const entries = await readdir(dir);
+					fallbackMaps.set(dir, new Map(entries.map((name) => [name.toLowerCase(), name])));
+				} catch { /* ignore */ }
+			}
+			if (depth >= 3) continue;
+			let entries;
+			try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }
+			for (const entry of entries) {
+				if (entry.isDirectory() && !entry.name.startsWith(".")) queue.push({ dir: join(dir, entry.name), depth: depth + 1 });
+			}
+		}
+		for (const name of preferred) {
+			for (const [dir, lowerMap] of fallbackMaps) {
+				const match = lowerMap.get(name);
+				if (!match) continue;
+				const found = await readPreview(dir, match);
+				if (found) return found;
+			}
+		}
+		for (const [dir, lowerMap] of fallbackMaps) {
+			const found = await readPreview(dir, pickName([...lowerMap.values()]));
+			if (found) return found;
 		}
 		throw new Error("未找到标峰谱图预览文件");
 	}
