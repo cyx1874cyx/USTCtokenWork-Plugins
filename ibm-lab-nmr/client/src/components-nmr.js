@@ -287,7 +287,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
    h('div',{className:'ib-nmr-detail-section-head'},
     h('b',null,'结构预览'),
     h('button',{type:'button',className:'ib-nmr-mini-link',onClick:()=>openStructure(selectedRow)},(!selectedRow.structurePath&&!selectedRow.compound?.smiles&&selectedRow.status==='draft')?'补充结构':'放大查看')),
-   h('div',{className:'ib-nmr-detail-card',onClick:()=>openStructure(selectedRow)},h(NmrStructure,{row:selectedRow,projectId,call,large:true}))),
+   h('div',{className:'ib-nmr-detail-card',onClick:()=>openStructure(selectedRow)},h(NmrStructure,{row:selectedRow,projectId,call}))),
   h('div',{className:'ib-nmr-detail-section'},
    h('div',{className:'ib-nmr-detail-section-head'},
     h('b',null,'标峰谱图预览'),

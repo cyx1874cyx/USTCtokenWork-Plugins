@@ -4691,7 +4691,7 @@ function NmrPanel({ projectId, call, onSubmitTask, onOpenConversation, onChanged
         h("b", null, "结构预览"),
         h("button", { type: "button", className: "ib-nmr-mini-link", onClick: () => openStructure(selectedRow) }, !selectedRow.structurePath && !selectedRow.compound?.smiles && selectedRow.status === "draft" ? "补充结构" : "放大查看")
       ),
-      h("div", { className: "ib-nmr-detail-card", onClick: () => openStructure(selectedRow) }, h(NmrStructure, { row: selectedRow, projectId, call, large: true }))
+      h("div", { className: "ib-nmr-detail-card", onClick: () => openStructure(selectedRow) }, h(NmrStructure, { row: selectedRow, projectId, call }))
     ),
     h(
       "div",
@@ -4923,7 +4923,7 @@ var nmrCss = `
 .ib-overlay .ib-nmr-attention-badge{position:absolute;top:8px;left:8px;z-index:2;width:20px;height:20px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;line-height:1;color:#fff;box-shadow:0 2px 6px #0003}
 .ib-overlay .ib-nmr-attention-badge[data-tone=warn]{background:#d97706}
 .ib-overlay .ib-nmr-attention-badge[data-tone=danger]{background:#dc2626}
-.ib-overlay .ib-nmr-molecule{display:grid;place-items:center;min-width:0;min-height:92px;max-height:130px;padding:8px;background:#fff;border:1px solid var(--ib-hair,#edf0f5);border-radius:8px;color:var(--ib-muted,#64748b);font-size:12.5px;text-align:center}
+.ib-overlay .ib-nmr-molecule{display:grid;place-items:center;min-width:0;min-height:92px;max-height:130px;padding:8px;background:#fff;border:1px solid var(--ib-hair,#edf0f5);border-radius:8px;color:var(--ib-muted,#64748b);font-size:12.5px;text-align:center;overflow:hidden;box-sizing:border-box}
 .ib-overlay .ib-nmr-molecule img{display:block;max-width:100%;max-height:112px;object-fit:contain}
 .ib-overlay .ib-nmr-identity{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
 .ib-overlay .ib-nmr-identity-head{display:flex;align-items:center;gap:8px;min-width:0}
@@ -5006,7 +5006,7 @@ var nmrCss = `
 .ib-overlay .ib-nmr-preview header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 18px;border-bottom:1px solid var(--ib-hair);font-size:18px}
 .ib-overlay .ib-nmr-preview iframe{flex:1;min-height:0;width:100%;border:0}
 .ib-overlay .ib-nmr-preview .ib-nmr-molecule{flex:1;max-height:none;min-height:0;border-radius:0}
-.ib-overlay .ib-nmr-molecule[data-large] img{width:100%;height:100%;max-height:100%;max-width:100%;object-fit:contain;padding:30px;box-sizing:border-box}
+.ib-overlay .ib-nmr-preview .ib-nmr-molecule[data-large] img{width:100%;height:100%;max-height:100%;max-width:100%;object-fit:contain;padding:30px;box-sizing:border-box}
 .ib-overlay.ib-nmr-drawing{position:fixed;inset:0;z-index:9500;background:transparent;pointer-events:none}
 .ib-nmr-drawing>*{pointer-events:auto}
 @container(max-width:650px){.ib-overlay .ib-nmr-entry{grid-template-columns:130px minmax(0,1fr);gap:12px}.ib-overlay .ib-nmr-actions{grid-column:2}.ib-overlay .ib-nmr-molecule{grid-row:span 2}}

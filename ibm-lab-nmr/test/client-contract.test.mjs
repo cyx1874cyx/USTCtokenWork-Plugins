@@ -68,6 +68,17 @@ test("分子结构式输入区域支持图片预览并展示图片格式提示",
 	assert.match(components, /结构图片/);
 });
 
+test("结构预览放大样式仅作用于弹层，详情卡片图片不超出边界", () => {
+	const css = readFileSync(join(clientRoot, "nmr.css.js"), "utf8");
+	const components = readFileSync(join(clientRoot, "components-nmr.js"), "utf8");
+	assert.doesNotMatch(css, /\.ib-overlay \.ib-nmr-molecule\[data-large\]\s+img/);
+	assert.match(css, /\.ib-overlay \.ib-nmr-preview \.ib-nmr-molecule\[data-large\] img\{/);
+	assert.match(css, /\.ib-overlay \.ib-nmr-detail-card \.ib-nmr-molecule img\{max-height:196px\}/);
+	assert.match(css, /\.ib-overlay \.ib-nmr-molecule\{[^}]*overflow:hidden/);
+	assert.match(components, /className:'ib-nmr-detail-card'/);
+	assert.doesNotMatch(components, /className:'ib-nmr-detail-card'[^\n]*large:true/);
+});
+
 test("客户端 bundle 包含面板注册与样式注入", () => {
 	const bundle = readFileSync(join(packageRoot, "client", "index.js"), "utf8");
 	assert.ok(bundle.includes(`window.__ModuleLoader__.load({ id: "@ibm-lab/nmr"`));
@@ -76,4 +87,5 @@ test("客户端 bundle 包含面板注册与样式注入", () => {
 	assert.ok(bundle.includes("render: NmrPanel"));
 	assert.ok(bundle.includes('injectStyle("ib-nmr-plugin-styles"'));
 	assert.ok(bundle.includes(".ib-nmr-panel"));
+	assert.ok(bundle.includes(".ib-nmr-preview .ib-nmr-molecule[data-large] img"));
 });
