@@ -82,31 +82,65 @@ const HANDOFF_PAGE = (task, browserLabel) => `<!doctype html>
   const $ = (id) => document.getElementById(id);
   const expires = new Date(TASK.expiresAt || 0);
   $("expiresAt").textContent = Number.isFinite(expires.getTime()) ? expires.toLocaleString() : "—";
-  /** 批量队列由 fragment 的 b 参数携带（每篇含 taskId/uploadUrl/出版社页面）。 */
-  const batchFromHash = () => {
+  const hashParams = () => {
+    try { return new URLSearchParams(location.hash.replace(/^#/, "")); }
+    catch { return new URLSearchParams(); }
+  };
+  /** 从 location.hash 提取一次性令牌：#t=<token>（fragment 不进历史、不上服务器）。 */
+  const tokenFromHash = () => hashParams().get("t") || "";
+  /** 批量队列：新版经 #batchId=<id> 同源拉取（无长度上限），兼容旧版 #b=<json>。 */
+  const batchIdFromHash = () => hashParams().get("batchId") || "";
+  const normalizeBatch = (items) => {
+    if (!Array.isArray(items) || !items.length) return null;
+    const valid = items.filter((item) => item && typeof item.taskId === "string"
+      && typeof item.uploadUrl === "string" && typeof item.publisherUrl === "string");
+    return valid.length && valid[0].taskId === TASK.id ? valid : null;
+  };
+  const inlineBatchFromHash = () => {
     try {
-      const params = new URLSearchParams(location.hash.replace(/^#/, ""));
-      const raw = params.get("b");
-      if (!raw) return null;
-      const items = JSON.parse(raw);
-      if (!Array.isArray(items) || !items.length) return null;
-      return items.filter((item) => item && typeof item.taskId === "string"
-        && typeof item.uploadUrl === "string" && typeof item.publisherUrl === "string");
+      const raw = hashParams().get("b");
+      return raw ? normalizeBatch(JSON.parse(raw)) : null;
     } catch { return null; }
   };
-  const BATCH = batchFromHash();
-  // 首个任务必须与页面 taskId 一致，否则视为被篡改的队列。
-  const BATCH_MODE = Boolean(BATCH && BATCH[0] && BATCH[0].taskId === TASK.id);
-  if (BATCH_MODE) {
+  let BATCH = inlineBatchFromHash();
+  const BATCH_ID = batchIdFromHash();
+  let BATCH_MODE = Boolean(BATCH || BATCH_ID);
+  const applyBatchUi = (items) => {
+    if (!items || !items.length) return;
     $("pageTitle").textContent = "正在通过" + ${JSON.stringify(browserLabel ?? "浏览器")} + "批量捕获文献正文";
     $("pageLead").textContent = "扩展会按队列顺序逐篇布防，捕获完成后自动打开下一篇。可点击扩展图标查看队列，并跳过无法获取的文献。";
     $("taskLabel").textContent = "队列";
-    $("taskId").textContent = BATCH.length + " 篇";
+    $("taskId").textContent = items.length + " 篇";
     $("kindLabel").textContent = "下一篇";
-    $("kindText").textContent = BATCH[0].title || BATCH[0].taskId;
+    $("kindText").textContent = items[0].title || items[0].taskId;
     $("publisherLabel").textContent = "第一篇";
-    $("publisherUrl").textContent = BATCH[0].title || BATCH[0].publisherUrl;
+    $("publisherUrl").textContent = items[0].title || items[0].publisherUrl;
+  };
+  if (BATCH) applyBatchUi(BATCH);
+  else if (BATCH_ID) {
+    $("pageTitle").textContent = "正在通过" + ${JSON.stringify(browserLabel ?? "浏览器")} + "批量捕获文献正文";
+    $("pageLead").textContent = "正在读取本机批量文献队列并交给扩展…";
   }
+  const loadBatchIfNeeded = async () => {
+    if (BATCH || !BATCH_ID) return BATCH;
+    const token = tokenFromHash();
+    if (!token) throw new Error("缺少一次性捕获令牌。请回到 iBM Lab 客户端重新点击按钮，而不是直接打开本地址。");
+    const response = await fetch(location.origin + "/api/lab-capture-batch?batchId=" + encodeURIComponent(BATCH_ID), {
+      method: "GET",
+      headers: { "X-Capture-Token": token },
+      cache: "no-store"
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || !data.ok) {
+      throw new Error((data && data.error) || ("读取批量队列失败（HTTP " + response.status + "）"));
+    }
+    const items = normalizeBatch(data.items);
+    if (!items) throw new Error("批量队列内容无效或与当前任务编号不匹配");
+    BATCH = items;
+    BATCH_MODE = true;
+    applyBatchUi(BATCH);
+    return BATCH;
+  };
   const state = (value) => {
     $("dot").dataset.state = value;
     const batchText = {
@@ -128,17 +162,10 @@ const HANDOFF_PAGE = (task, browserLabel) => `<!doctype html>
     box.textContent = message || "";
     box.style.display = message ? "block" : "none";
   };
-  /** 从 location.hash 提取一次性令牌：#t=<token>（fragment 不进历史、不上服务器）。 */
-  const tokenFromHash = () => {
-    try {
-      const params = new URLSearchParams(location.hash.replace(/^#/, ""));
-      return params.get("t") || "";
-    } catch { return ""; }
-  };
   const armCapture = () => new Promise((resolve, reject) => {
     const token = tokenFromHash();
-    if (!token && !BATCH_MODE) { reject(new Error("缺少一次性捕获令牌。请回到 iBM Lab 客户端重新点击按钮，而不是直接打开本地址。")); return; }
-    const uploadUrl = BATCH_MODE && BATCH[0].uploadUrl
+    if (!token && !BATCH) { reject(new Error("缺少一次性捕获令牌。请回到 iBM Lab 客户端重新点击按钮，而不是直接打开本地址。")); return; }
+    const uploadUrl = BATCH && BATCH[0].uploadUrl
       ? BATCH[0].uploadUrl
       : location.origin + "/api/lab-capture-upload?token=" + encodeURIComponent(token);
     const requestId = (globalThis.crypto && globalThis.crypto.randomUUID) ? crypto.randomUUID() : ("capture-" + Date.now());
@@ -153,16 +180,16 @@ const HANDOFF_PAGE = (task, browserLabel) => `<!doctype html>
       if (data.payload && data.payload.ok) finish(resolve, data.payload);
       else finish(reject, new Error((data.payload && data.payload.error) || "扩展布防失败"));
     };
-    const timer = setTimeout(() => finish(reject, new Error("未检测到 iBM 文献下载桥。请在浏览器的扩展管理页确认 iBM Lab 文献捕获 0.6.0 或更高版本已安装并重新加载，然后点击重试。")), 8000);
+    const timer = setTimeout(() => finish(reject, new Error("未检测到 iBM 文献下载桥。请在浏览器的扩展管理页确认 iBM Lab 文献捕获 0.12.0 或更高版本已安装并重新加载，然后点击重试。")), 8000);
     window.addEventListener("message", onResult);
     try {
-      window.postMessage(BATCH_MODE
+      window.postMessage(BATCH
         ? { source: "ibm-lab-agent", type: "ARM_CAPTURE_BATCH", requestId, payload: { items: BATCH } }
         : { source: "ibm-lab-agent", type: "ARM_CAPTURE", requestId, payload: { id: TASK.id, kind: TASK.kind, expiresAt: TASK.expiresAt, uploadUrl } }, location.origin);
     } catch (reason) { finish(reject, reason); }
   });
   const proceed = () => {
-    const target = BATCH_MODE ? (BATCH[0].publisherUrl || TASK.publisherUrl) : TASK.publisherUrl;
+    const target = BATCH ? (BATCH[0].publisherUrl || TASK.publisherUrl) : TASK.publisherUrl;
     if (!target) { showError("该任务没有登记出版社页面，无法跳转。请回到客户端查看。"); return; }
     location.assign(target);
   };
@@ -170,6 +197,7 @@ const HANDOFF_PAGE = (task, browserLabel) => `<!doctype html>
     showError("");
     state("armed");
     try {
+      await loadBatchIfNeeded();
       await armCapture();
       $("retryBtn").textContent = "重新打开出版社页面";
       proceed();

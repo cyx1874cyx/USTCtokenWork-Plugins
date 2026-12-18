@@ -45907,6 +45907,10 @@ function createReviewApi(call, projectId) {
     batchBrowserCapture(bundleIds) {
       return call("manual_capture_browser_batch", { request: { projectId, bundleIds } });
     },
+    /** 查询当前课题的浏览器捕获任务列表（用于批量补全进度轮询）。 */
+    listCaptureTasks() {
+      return call("manual_capture_list", { request: { projectId } });
+    },
     /* ── M06 证据（evidence.js） ── */
     async listEvidence(reviewId, filters = {}) {
       const result = await invoke("review_list_evidence", { reviewId, ...filters });
@@ -49050,8 +49054,10 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       }
       const batchItems = result.batch?.items ?? [];
       const skipped = result.batch?.skipped ?? [];
+      const deferredCount = Number(result.batch?.deferredCount) || 0;
+      const limit = Number(result.batch?.limit) || 200;
       window.open(result.handoffUrl, "_blank");
-      notify(`已开始批量捕获 ${batchItems.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}；完成后解析会自动唤醒等待章节`);
+      notify(`已开始批量捕获 ${batchItems.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}${deferredCount > 0 ? `；单次上限 ${limit} 篇，剩余 ${deferredCount} 篇可在完成后继续` : ""}；完成后解析会自动唤醒等待章节`);
       await load2();
     } catch (captureError) {
       setError(reviewErrorMessage(captureError));
@@ -49199,7 +49205,14 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       h(
         "div",
         { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "8px 0" } },
-        h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void capture() }, busy === "capture" ? "正在布防…" : "浏览器批量捕获"),
+        h("button", {
+          type: "button",
+          className: "ib-rw-btn",
+          "data-primary": true,
+          disabled: Boolean(busy) || selectedRows.length === 0,
+          title: selectedRows.length > 200 ? "单次最多批量捕获 200 篇，将自动先获取前 200 篇可捕获文献" : "通过浏览器扩展批量捕获所选文献正文（单次最多 200 篇）",
+          onClick: () => void capture()
+        }, busy === "capture" ? "正在布防…" : selectedRows.length > 200 ? `浏览器批量捕获（先取前 200 / ${selectedRows.length}）` : "浏览器批量捕获"),
         h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => {
           setUploadTarget(null);
           fileInput.current?.click();
@@ -52001,10 +52014,10 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
         notify(result?.error || "批量获取正文失败");
         return;
       }
-      const items = result.batch?.items ?? [], skipped = result.batch?.skipped ?? [];
-      setBatchHint({ taskIds: items.map((item) => item.taskId), total: items.length, completed: 0 });
+      const items = result.batch?.items ?? [], skipped = result.batch?.skipped ?? [], deferredCount = Number(result.batch?.deferredCount) || 0, limit = Number(result.batch?.limit) || 200;
+      setBatchHint({ taskIds: items.map((item) => item.taskId), total: items.length, completed: 0, failed: [], recent: [] });
       window.open(result.handoffUrl, "_blank");
-      notify(`已开始批量获取 ${items.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}；可在浏览器扩展中查看队列`);
+      notify(`已开始批量获取 ${items.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}${deferredCount > 0 ? `；单次上限 ${limit} 篇，剩余 ${deferredCount} 篇可在完成后继续` : ""}；可在浏览器扩展中查看队列`);
     } catch (error) {
       notify(error.message);
     }

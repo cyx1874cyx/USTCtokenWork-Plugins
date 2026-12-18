@@ -415,6 +415,10 @@ export function createReviewApi(call, projectId) {
 		batchBrowserCapture(bundleIds) {
 			return call("manual_capture_browser_batch", { request: { projectId, bundleIds } });
 		},
+		/** 查询当前课题的浏览器捕获任务列表（用于批量补全进度轮询）。 */
+		listCaptureTasks() {
+			return call("manual_capture_list", { request: { projectId } });
+		},
 
 		/* ── M06 证据（evidence.js） ── */
 		async listEvidence(reviewId, filters = {}) {

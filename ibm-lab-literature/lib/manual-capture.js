@@ -33,6 +33,23 @@ import {
 	createManualCaptureCancelHandler,
 	createManualCaptureHandler
 } from "./capture-manual-http.js";
+import {
+	CAPTURE_BATCH_MAX_ITEMS,
+	CAPTURE_BATCH_MAX_TTL_MS,
+	CAPTURE_BATCH_PATH,
+	createCaptureBatchHandler,
+	createCaptureBatchStore,
+	isRetryableUploadError
+} from "./capture-batch-http.js";
+
+export {
+	CAPTURE_BATCH_MAX_ITEMS,
+	CAPTURE_BATCH_MAX_TTL_MS,
+	CAPTURE_BATCH_PATH,
+	createCaptureBatchHandler,
+	createCaptureBatchStore,
+	isRetryableUploadError
+} from "./capture-batch-http.js";
 
 export {
 	CAPTURE_MANUAL_CANCEL_PATH,
@@ -258,9 +275,12 @@ export function createCaptureUploadHandler(capture) {
 				: undefined;
 			if (task?.id) {
 				// 失败原因写进任务行，并留一条历史（取消不再覆盖它）。
+				// 校验类错误（如下载到网页/截断文件/错误格式）回退到 armed，
+				// 让扩展的下载回退或用户重试本页仍可使用同一令牌，直到归档成功或过期。
 				const history = Array.isArray(task.errorHistory) ? task.errorHistory : [];
+				const nextStatus = isRetryableUploadError(reasonCode, task.expiresAt) ? "armed" : "failed";
 				await capture.transit(task.id, {
-					status: "failed",
+					status: nextStatus,
 					error: message,
 					reasonCode,
 					...(conflict ? { archiveConflict: conflict } : {}),
@@ -341,6 +361,8 @@ export class LabCaptureService extends Service {
 		this.captureProgressSamples = new Map();
 		// 词元工坊等受认证宿主专用：插件自有 loopback 入口（handoff 页 + 上传）。
 		this.loopback = null;
+		// 批量队列暂存（仅内存、按首个任务令牌校验）：避免大批量队列撑爆 URL 长度上限。
+		this.batchStore = createCaptureBatchStore({ defaultTtlMs: CAPTURE_TTL_MS });
 		// Native Host 主动捕获布防口令与状态文件；只在插件运行期间有效。
 		this.captureBridgeSecret = null;
 		this.captureBridgeStatePath = null;
@@ -361,6 +383,7 @@ export class LabCaptureService extends Service {
 		}
 		this.uploadHandler = createCaptureUploadHandler(this);
 		this.cancelHandler = createCaptureCancelHandler(this);
+		this.batchHandler = createCaptureBatchHandler(this);
 		this.manualHandler = createManualCaptureHandler(this);
 		this.manualCancelHandler = createManualCaptureCancelHandler(this);
 		try {
@@ -384,6 +407,8 @@ export class LabCaptureService extends Service {
 				uploadPath: CAPTURE_UPLOAD_PATH,
 				cancelHandler: this.cancelHandler,
 				cancelPath: CAPTURE_CANCEL_PATH,
+				batchHandler: this.batchHandler,
+				batchPath: CAPTURE_BATCH_PATH,
 				manualHandler: this.manualHandler,
 				manualPath: CAPTURE_MANUAL_PATH,
 				manualCancelHandler: this.manualCancelHandler,
@@ -496,15 +521,18 @@ export class LabCaptureService extends Service {
 	}
 
 	/**
-	 * 批量布防页 URL：队列（每篇的 taskId/uploadUrl/出版社页面）整体放进
-	 * fragment 的 `b` 参数；首个任务的令牌仍放 `t`，保持既有页面校验不变。
+	 * 批量布防页 URL：队列暂存在本机内存并由首个任务的令牌保护，URL 只携带
+	 * 定长的 batchId（fragment 不进历史/日志），支持最多 200 篇而不触发 URL 长度截断。
 	 */
 	browserBatchHandoffUrl(items) {
-		const first = items?.[0];
-		if (!first) throw new Error("批量捕获队列为空");
-		const token = new URL(first.uploadUrl).searchParams.get("token") ?? "";
-		const base = this.browserHandoffUrl(first.taskId, token);
-		return `${base}&b=${encodeURIComponent(JSON.stringify(items))}`;
+		const { batchId, token } = this.batchStore.registerBatch(items);
+		const base = this.browserHandoffUrl(items[0].taskId, token);
+		return `${base}&batchId=${encodeURIComponent(batchId)}`;
+	}
+
+	/** 供同源 handoff 页凭首个任务令牌拉取批量队列（校验后可重复重试布防，过期自动清除）。 */
+	readBatch(batchId, token) {
+		return this.batchStore.readBatch(batchId, token);
 	}
 
 	requireTasks() {
@@ -968,7 +996,7 @@ export class LabCaptureService extends Service {
 	 * @returns {{ task: object, token: string }} task 为持久化行（含 tokenSha256），
 	 * token 为明文一次性令牌（只在创建响应中返回一次）。
 	 */
-	async createCaptureTask({ projectId, bundleId, kind, sessionId, requestedBy = "user", loginConfirmedByUser = false }) {
+	async createCaptureTask({ projectId, bundleId, kind, sessionId, requestedBy = "user", loginConfirmedByUser = false, ttlMs }) {
 		this.archiveConflictNotices.delete(projectId);
 		const tasks = this.requireTasks();
 		const project = tasks.getProject(projectId);
@@ -1001,6 +1029,9 @@ export class LabCaptureService extends Service {
 				this.agentCaptureTokens.delete(key);
 			}
 		}
+		const effectiveTtl = Number.isFinite(ttlMs) && ttlMs > 0
+			? Math.min(Math.max(ttlMs, CAPTURE_TTL_MS), CAPTURE_BATCH_MAX_TTL_MS)
+			: CAPTURE_TTL_MS;
 		const { token, tokenSha256 } = createCaptureToken();
 		const id = `capture-${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
 		const createdAt = now.toISOString();
@@ -1018,7 +1049,7 @@ export class LabCaptureService extends Service {
 			publisherUrl,
 			status: "armed",
 			tokenSha256,
-			expiresAt: captureExpiresAt(now),
+			expiresAt: captureExpiresAt(now, effectiveTtl),
 			createdAt,
 			updatedAt: createdAt
 		});

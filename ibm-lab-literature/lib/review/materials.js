@@ -516,7 +516,7 @@ export const reviewMaterialMethods = {
 				}
 			});
 		}
-		return { reviewId, folderId: folder.id, folderName: folder.name, folderCreated: !existed, total: papers.length, added: links.length, failed };
+		return { reviewId, folderId: folder.id, folderName: folder.name, folderCreated: !existed, total: papers.length, added: links.length, bundleIds: links.map(link => link.bundleId), failed };
 	},
 
 	/**

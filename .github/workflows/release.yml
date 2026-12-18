@@ -49,7 +49,7 @@ env:
   GITLAB_PROJECT_ID: '10060'
   GITLAB_PACKAGE: ibm-lab-tokenworks-plugins
   RELEASE_REPO: cyx1874cyx/ibm-lab-tokenworks-plugins
-  EXTENSION_VERSION: '0.11.0'
+  EXTENSION_VERSION: '0.12.0'
   SKIP_GITLAB_MOTHER_UPLOAD: ${{ vars.SKIP_GITLAB_MOTHER_UPLOAD }}
 
 jobs:
