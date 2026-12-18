@@ -128,6 +128,36 @@ test("模块解析不到时通过 DSH_HARNESS_NODE_MODULES 发现自带 kit", as
 	assert.equal(resolved.version, "libreoffice-kit 0.2.3");
 });
 
+test("app.asar 内的 kit 候选优先映射到 app.asar.unpacked", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "office-kit-asar-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const asarNodeModules = join(root, "resources", "app.asar", "dsh", "node_modules");
+	const asarKitDir = join(asarNodeModules, "@deepseek-ai", "libreoffice-kit");
+	const unpackedKitDir = join(root, "resources", "app.asar.unpacked", "dsh", "node_modules", "@deepseek-ai", "libreoffice-kit");
+	for (const dir of [asarKitDir, unpackedKitDir]) {
+		await mkdir(join(dir, "lib"), { recursive: true });
+		await writeFile(join(dir, "package.json"), JSON.stringify({ name: "@deepseek-ai/libreoffice-kit", version: "0.2.3" }), "utf8");
+		await writeFile(join(dir, "lib", "cli.js"), FAKE_KIT_SOURCE, "utf8");
+	}
+	const unpackedCli = join(unpackedKitDir, "lib", "cli.js");
+
+	const fromPath = await resolveOfficeKit({
+		env: { DSH_HARNESS_NODE_MODULES: asarNodeModules },
+		importKit: async () => {
+			throw new Error("module not resolvable");
+		}
+	});
+	assert.equal(fromPath.cliPath, unpackedCli);
+	assert.equal(fromPath.source, "path");
+
+	const fromModule = await resolveOfficeKit({
+		env: {},
+		importKit: async () => ({ cliPath: join(asarKitDir, "lib", "cli.js") })
+	});
+	assert.equal(fromModule.cliPath, unpackedCli);
+	assert.equal(fromModule.source, "module");
+});
+
 test("显式 soffice 路径仍可覆盖自带 kit，关闭开关生效", async (t) => {	const { root, kitPath } = await fakeKit(t);
 	const explicit = join(root, "missing-soffice.com");
 	let kitCalls = 0;
