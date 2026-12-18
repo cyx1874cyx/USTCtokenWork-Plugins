@@ -35,7 +35,10 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { resolveSofficeExecutable } from "../lib/office-preview.js";
+import { resolveOfficeKit } from "../lib/libreoffice-kit.js";
 import { resolveAgentRuntime } from "../src/lab-runtime.js";
+
+export { resolveOfficeKit };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PDF_HELPER = join(HERE, "pptx", "pdf_to_png.py");
@@ -114,55 +117,6 @@ export function run(command, args, { timeoutMs = 300000 } = {}) {
 		child.on("error", (error) => finish({ code: -1, stdout, stderr: `${stderr}\n${error.message}` }));
 		child.on("close", (code) => finish({ code, stdout, stderr }));
 	});
-}
-
-/**
- * 解析 DSH 自带的 LibreOffice kit CLI。
- *
- * 不能只靠 `import('@deepseek-ai/libreoffice-kit')`：本脚本是独立 CLI，模块解析从
- * `scripts/` 往上一层层找，而安装后的插件树与 DSH 的 node_modules 可能不在同一条链上。
- * 所以先试着 import，再逐个探已知位置，最后用 `capabilities --json` 证伪（跑不通就当没有）。
- */
-export async function resolveOfficeKit({ env = process.env, probe = true } = {}) {
-	// 允许显式关闭：`--no-kit` 走这里；环境变量给 `off` 是同一语义（用户遇到 kit 问题时的逃生门）。
-	if (String(env.IBM_LAB_AGENT_OFFICE_KIT ?? "").trim().toLowerCase() === "off") {
-		return { cliPath: null, source: "disabled", backend: undefined };
-	}
-	const candidates = [];
-	if (typeof env.IBM_LAB_AGENT_OFFICE_KIT === "string" && env.IBM_LAB_AGENT_OFFICE_KIT !== "") {
-		candidates.push({ cliPath: env.IBM_LAB_AGENT_OFFICE_KIT, source: "env" });
-	}
-	try {
-		const kit = await import("@deepseek-ai/libreoffice-kit");
-		const runtime = await kit.discoverRuntime();
-		if (typeof runtime?.cliPath === "string") candidates.push({ cliPath: runtime.cliPath, source: "module" });
-	} catch {
-		/* 解析不到就继续探路径 */
-	}
-	const roots = [
-		env.DSH_HARNESS_NODE_MODULES,
-		join(HERE, "..", "node_modules"),
-		join(HERE, "..", "..", "node_modules"),
-		join(HERE, "..", "..", "..", "node_modules")
-	].filter((root) => typeof root === "string" && root !== "");
-	for (const root of roots) {
-		candidates.push({ cliPath: join(root, "@deepseek-ai", "libreoffice-kit", "lib", "cli.js"), source: "path" });
-	}
-	for (const candidate of candidates) {
-		if (!existsSync(candidate.cliPath)) continue;
-		if (!probe) return candidate;
-		const result = await run(process.execPath, [candidate.cliPath, "capabilities", "--json"], { timeoutMs: 120000 });
-		if (result.code === 0 && result.stdout.includes("\"conversions\"")) {
-			let backend;
-			try {
-				backend = JSON.parse(result.stdout.trim().split("\n").pop())?.runtime?.backend;
-			} catch {
-				backend = undefined;
-			}
-			return { ...candidate, backend };
-		}
-	}
-	return { cliPath: null, source: "unavailable", backend: undefined };
 }
 
 /**

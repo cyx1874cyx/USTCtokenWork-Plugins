@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { cleanJson } from "../src/json-boundary.js";
 import { resolveAgentRuntime } from "../src/lab-runtime.js";
-import { resolveSofficeExecutable } from "./office-preview.js";
+import { resolveOfficePreviewRenderer } from "./office-preview.js";
 
 export const name = "runtime-tool";
 export const inject = ["tools", "ibmRuntime"];
@@ -47,7 +47,7 @@ function officePdfService(converter) {
 export async function runtimeEnvironment({ env = process.env, platform = process.platform, cwd, venvPython, setupError, inventory, officeToPdf } = {}) {
 	const runtime = await resolveAgentRuntime({ env, platform, cwd, venvPython });
 	if (setupError) runtime.warnings.push(setupError);
-	const soffice = await resolveSofficeExecutable({ explicit: env.LAB_OFFICE_RENDERER, platform });
+	const soffice = await resolveOfficePreviewRenderer({ explicit: env.LAB_OFFICE_RENDERER, platform, env });
 	const notes = [
 		"执行科研脚本时使用 python.argv 中的完整解释器命令。",
 		`临时文件一律放在 tempDir（${runtime.tempDir}）下：桌面壳已把子进程的 TMP/TEMP/TMPDIR 指到这里，但需要事后查看的产物仍应显式用它。`,
@@ -61,7 +61,7 @@ export async function runtimeEnvironment({ env = process.env, platform = process
 		if (missing.length) notes.push(`可选集成缺少 Python 模块：${missing.join("、")}`);
 	}
 	if (!soffice.command) {
-		notes.push(`未找到宿主 LibreOffice：${soffice.hint}；lab_render_deck 优先使用软件自带 kit，不因此要求用户安装 LibreOffice。`);
+		notes.push(`未找到 Office 预览渲染器：${soffice.hint}`);
 	}
 	return {
 		ok: !setupError && runtime.python.available,
@@ -181,7 +181,7 @@ export function apply(ctx) {
 				const lines = [
 					`Python  : ${value.python.command || "（不可用）"}  [${value.python.source} ${value.python.version}]`,
 					`Node.js : ${value.node.command || "（不可用）"}  [${value.node.source} ${value.node.version}]`,
-					`宿主 soffice: ${value.soffice.command || "（不可用）"}  [${value.soffice.source} ${value.soffice.version}]`,
+					`Office 预览: ${value.soffice.command || "（不可用）"}  [${value.soffice.source} ${value.soffice.version}]`,
 					`PDF 预览: ${value.pdfService?.available ? `可用（${value.pdfService.name}.convert）` : "不可用（officeToPdf 未加载；Word/PPT 仍会保存，预览可稍后重试）"}`,
 					`临时目录: ${value.tempDir}`,
 					`渲染助手: ${value.renderHelper}`,
