@@ -85,6 +85,14 @@ function kitFromNodeModulesRoot(root) {
 	return packageRoot ? join(packageRoot, "lib", "cli.js") : null;
 }
 
+/**
+ * Electron 能从 app.asar 读 JS，但无法 spawn 打包在其中的原生引擎。
+ * 命中 asar 内路径时优先改用解包目录里的同路径候选。
+ */
+function unpackedAsarPath(path) {
+	return path.replace(/([\\/])app\.asar(?=[\\/]|$)/, "$1app.asar.unpacked");
+}
+
 async function importKitRuntime() {
 	const kit = await import(KIT_PACKAGE);
 	return await kit.discoverRuntime();
@@ -98,9 +106,12 @@ export async function resolveOfficeKit({ env = process.env, probe = true, import
 	const candidates = [];
 	const seen = new Set();
 	const addCandidate = (cliPath, source) => {
-		if (typeof cliPath !== "string" || cliPath === "" || seen.has(cliPath)) return;
-		seen.add(cliPath);
-		candidates.push({ cliPath, source });
+		if (typeof cliPath !== "string" || cliPath === "") return;
+		const unpacked = unpackedAsarPath(cliPath);
+		const resolvedPath = unpacked !== cliPath && existsSync(unpacked) ? unpacked : cliPath;
+		if (seen.has(resolvedPath)) return;
+		seen.add(resolvedPath);
+		candidates.push({ cliPath: resolvedPath, source });
 	};
 
 	if (typeof env.IBM_LAB_AGENT_OFFICE_KIT === "string" && env.IBM_LAB_AGENT_OFFICE_KIT !== "") {
