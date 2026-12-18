@@ -274,10 +274,10 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 					const result=await call('manual_capture_browser_batch',{request:{projectId,bundleIds:unique}});
 					if(result?.needsBridge){notify(bridgeFailureNotice(result.bridge));return;}
 					if(!result?.ok){notify(result?.error||'批量获取正文失败');return;}
-					const items=result.batch?.items??[],skipped=result.batch?.skipped??[];
-					setBatchHint({taskIds:items.map(item=>item.taskId),total:items.length,completed:0});
+					const items=result.batch?.items??[],skipped=result.batch?.skipped??[],deferredCount=Number(result.batch?.deferredCount)||0,limit=Number(result.batch?.limit)||200;
+					setBatchHint({taskIds:items.map(item=>item.taskId),total:items.length,completed:0,failed:[],recent:[]});
 					window.open(result.handoffUrl,'_blank');
-					notify(`已开始批量获取 ${items.length} 篇正文${skipped.length?`（跳过 ${skipped.length} 篇）`:''}；可在浏览器扩展中查看队列`);
+					notify(`已开始批量获取 ${items.length} 篇正文${skipped.length?`（跳过 ${skipped.length} 篇）`:''}${deferredCount>0?`；单次上限 ${limit} 篇，剩余 ${deferredCount} 篇可在完成后继续`:''}；可在浏览器扩展中查看队列`);
 				}catch(error){notify(error.message);}
 			};
 			const batchCaptureReports=reportIds=>startBatchCapture((reportIds??[]).map(id=>reports.find(report=>report.id===id)?.bundleId));

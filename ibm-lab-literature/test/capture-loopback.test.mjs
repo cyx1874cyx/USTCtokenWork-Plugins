@@ -76,3 +76,74 @@ test("handoff URL keeps the token in the fragment", () => {
 	assert.equal(url.searchParams.size, 1);
 	assert.equal(url.hash, "#t=a%20b%26c");
 });
+
+test("batch loopback endpoint serves 200 items with token verification and constant-length URL", async (t) => {
+	const {
+		CAPTURE_BATCH_MAX_ITEMS,
+		CAPTURE_BATCH_PATH,
+		createCaptureBatchHandler,
+		createCaptureBatchStore,
+		isRetryableUploadError
+	} = await import("../lib/capture-batch-http.js");
+
+	assert.equal(CAPTURE_BATCH_MAX_ITEMS, 200);
+	const store = createCaptureBatchStore();
+	const server = await startCaptureLoopbackServer({
+		capture: { getTask: (id) => (id === "capture-batch0" ? { ...TASK, id } : undefined) },
+		uploadHandler: async (_req, res) => {
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(JSON.stringify({ ok: true }));
+		},
+		uploadPath: "/api/lab-capture-upload",
+		batchHandler: createCaptureBatchHandler(store),
+		batchPath: CAPTURE_BATCH_PATH,
+		renderPage: (task) => `<html data-task="${task.id}"></html>`,
+		isLoopback: (req) => /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(String(req.headers.host ?? ""))
+	});
+	t.after(() => server.close());
+
+	const firstToken = "first-batch-token-secret";
+	const expiresAt = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+	const items = Array.from({ length: 200 }, (_, index) => ({
+		bundleId: `bundle-${index}`,
+		title: `Long paper title #${index} with unicode 中文标题`,
+		taskId: `capture-batch${index}`,
+		kind: "pdf",
+		expiresAt,
+		publisherUrl: `https://doi.org/10.1000/paper-${index}`,
+		uploadUrl: `${server.origin}/api/lab-capture-upload?token=${index === 0 ? firstToken : `tok-${index}`}`
+	}));
+
+	const { batchId, token } = store.registerBatch(items);
+	const handoffUrl = new URL(`${buildHandoffUrl(server.origin, items[0].taskId, token)}&batchId=${encodeURIComponent(batchId)}`);
+	assert.ok(handoffUrl.href.length < 300, `expected short constant-length URL, got ${handoffUrl.href.length}`);
+
+	// Wrong token rejected with 403
+	const badToken = await fetch(`${server.origin}${CAPTURE_BATCH_PATH}?batchId=${batchId}`, {
+		headers: { "X-Capture-Token": "wrong-token" }
+	});
+	assert.equal(badToken.status, 403);
+
+	// Foreign origin rejected with 403
+	const badOrigin = await fetch(`${server.origin}${CAPTURE_BATCH_PATH}?batchId=${batchId}`, {
+		headers: { "X-Capture-Token": firstToken, Origin: "https://evil.example" }
+	});
+	assert.equal(badOrigin.status, 403);
+
+	// Valid token returns all 200 items
+	const okBatch = await fetch(`${server.origin}${CAPTURE_BATCH_PATH}?batchId=${batchId}`, {
+		headers: { "X-Capture-Token": firstToken }
+	});
+	assert.equal(okBatch.status, 200);
+	const batchBody = await okBatch.json();
+	assert.equal(batchBody.ok, true);
+	assert.equal(batchBody.items.length, 200);
+
+	// Retryable upload errors stay armed while unexpired; fatal/expired errors do not
+	assert.equal(isRetryableUploadError("missing-pdf-header", expiresAt), true);
+	assert.equal(isRetryableUploadError("payload-too-small", expiresAt), true);
+	assert.equal(isRetryableUploadError("kind-mismatch", expiresAt), true);
+	assert.equal(isRetryableUploadError("missing-pdf-header", new Date(Date.now() - 1000).toISOString()), false);
+	assert.equal(isRetryableUploadError("already-archived", expiresAt), false);
+	assert.equal(isRetryableUploadError("bundle-missing", expiresAt), false);
+});

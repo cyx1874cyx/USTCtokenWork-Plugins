@@ -86,8 +86,10 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 			if (!result?.ok) { notify(result?.error || "批量捕获失败"); return; }
 			const batchItems = result.batch?.items ?? [];
 			const skipped = result.batch?.skipped ?? [];
+			const deferredCount = Number(result.batch?.deferredCount) || 0;
+			const limit = Number(result.batch?.limit) || 200;
 			window.open(result.handoffUrl, "_blank");
-			notify(`已开始批量捕获 ${batchItems.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}；完成后解析会自动唤醒等待章节`);
+			notify(`已开始批量捕获 ${batchItems.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}${deferredCount > 0 ? `；单次上限 ${limit} 篇，剩余 ${deferredCount} 篇可在完成后继续` : ""}；完成后解析会自动唤醒等待章节`);
 			await load();
 		} catch (captureError) { setError(reviewErrorMessage(captureError)); }
 		finally { setBusy(""); }
@@ -195,7 +197,14 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 			h("p", { className: "ib-rw-hint" },
 				review.stage === "proposal" ? "请补齐纳入文献，解析完成后返回申请书点击「全文撰写」。" : `共 ${backlog?.total ?? 0} 篇待补全（当前综述 ${review.title || review.id}）；等待章节 ${backlog?.waitingWorkPackageCount ?? 0} 个。材料解析完成后章节工作包会自动置回 ready 并继续写作。`),
 			h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "8px 0" } },
-				h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void capture() }, busy === "capture" ? "正在布防…" : "浏览器批量捕获"),
+				h("button", {
+					type: "button", className: "ib-rw-btn", "data-primary": true,
+					disabled: Boolean(busy) || selectedRows.length === 0,
+					title: selectedRows.length > 200 ? "单次最多批量捕获 200 篇，将自动先获取前 200 篇可捕获文献" : "通过浏览器扩展批量捕获所选文献正文（单次最多 200 篇）",
+					onClick: () => void capture()
+				}, busy === "capture"
+					? "正在布防…"
+					: (selectedRows.length > 200 ? `浏览器批量捕获（先取前 200 / ${selectedRows.length}）` : "浏览器批量捕获")),
 				h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => { setUploadTarget(null); fileInput.current?.click(); } }, busy === "upload" ? "上传中…" : "选择本地 PDF"),
 				review.stage !== "proposal" && h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void skipSelected() }, busy === "skip" ? "处理中…" : "摘要降级（继续写作）"),
 				h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => void load() }, "刷新"),
