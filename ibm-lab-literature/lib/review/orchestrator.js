@@ -1,3 +1,4 @@
+import { sectionBudgets, evidenceMatrix } from "./composition.js";
 import { commitScreening, SCREENING_RULES } from "./screening.js";
 /**
  * iBM Lab 文献综述 — 持久化编排与并行子智能体（M03，批次 B）。契约见 contracts.js。
@@ -14,7 +15,7 @@ import { commitScreening, SCREENING_RULES } from "./screening.js";
 import { createHash } from "node:crypto";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import {
-	createReviewWorkerRun, createReviewStep, createDirectionReport, ReviewError, paperIdentityKey, reviewStage
+	createReviewWorkerRun, createReviewStep, createDirectionReport, createReviewGap, ReviewError, paperIdentityKey, reviewStage
 } from "./contracts.js";
 import { bumpRevision } from "./store.js";
 import { styleGuideFor } from "./style-guide.js";
@@ -86,12 +87,29 @@ function activeSections(raw, reviewId) {
 	return Object.values(raw.sections).filter(section => section.reviewId === reviewId && !section.deleted);
 }
 
+// 一篇失败只在同节已有成功精读时允许绕过；失败条目仍保留缺口，不冒充成功。
+function requiredDependencies(wp, byId) {
+	const ids = wp.dependencies ?? [];
+	if (wp.unit !== "write" || !ids.some(id => byId.get(id)?.unit === "read" && byId.get(id).status === "succeeded")) return ids;
+	return ids.filter(id => !(byId.get(id)?.unit === "read" && byId.get(id).status === "failed" && byId.get(id).readingGapId));
+}
+
+function scopeReaders(packages) {
+	const readers = new Map(packages.filter(w => w.unit === "read").map(w => [w.id, w.paperId]));
+	for (const w of packages) {
+		if (w.unit !== "write" || !Array.isArray(w.paperIds)) continue;
+		const scope = new Set(w.paperIds);
+		const ids = w.dependencies.filter(id => !readers.has(id) || scope.has(readers.get(id)));
+		if (ids.length !== w.dependencies.length) { w.dependencies = ids; bumpRevision(w); }
+	}
+}
+
 /** 依赖全部 succeeded 才可领取；按 priority 降序，再按 createdAt/id 稳定兜底。 */
 export function selectReadyWorkPackages(packages) {
 	const byId = new Map(packages.map(wp => [wp.id, wp]));
 	return packages
 		.filter(wp => CLAIMABLE_STATUSES.has(wp.status))
-		.filter(wp => (wp.dependencies ?? []).every(dep => byId.get(dep)?.status === "succeeded"))
+		.filter(wp => requiredDependencies(wp, byId).every(dep => byId.get(dep)?.status === "succeeded"))
 		.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0)
 			|| String(a.createdAt).localeCompare(String(b.createdAt))
 			|| a.id.localeCompare(b.id));
@@ -219,7 +237,7 @@ export function buildCompletionSummary(raw, reviewId, packages) {
 		.map(gap => ({ id: gap.id, sectionId: gap.sectionId, questionId: gap.questionId, description: gap.description, type: gap.type, status: gap.status }));
 	const sections = activeSections(raw, reviewId);
 	const completedSections = sections.filter(section => {
-		const covering = packages.filter(wp => (wp.sectionIds ?? []).includes(section.id));
+		const covering = packages.filter(wp => wp.unit !== "read" && (wp.sectionIds ?? []).includes(section.id));
 		return covering.length > 0 && covering.every(wp => wp.status === "succeeded");
 	});
 	const papers = relevantPapers(raw, reviewId);
@@ -393,7 +411,7 @@ export const reviewOrchestratorMethods = {
 	/** 继续：paused（含崩溃后 stale running / waiting_material）→ running；回收过期租约与暂停期间运行，只调度就绪步骤。
 	 *  申请书补检：正常缺口由综合流水线自动派包；仅当自动派发失败回退 supplement_pending 时，
 	 *  本方法提供人工恢复入口——withSupplements=true 重试建包；否则（含缺省）带缺口定稿。 */
-	async reviewResume({ projectId, reviewId, withSupplements } = {}) {
+	async reviewResume({ projectId, reviewId, withSupplements, readerConcurrency } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const preview = await this.reviewStore().snapshot(projectId);
@@ -418,7 +436,22 @@ export const reviewOrchestratorMethods = {
 			review.blockedReason = null;
 			touchReview(review);
 			const reclaimedRunIds = [];
-			for (const wp of activeWorkPackages(raw, reviewId)) {
+			const packages = activeWorkPackages(raw, reviewId);
+			if (reviewStage(review) === "fulltext" && previous === "paused") {
+				if (readerConcurrency !== undefined) {
+					if (!Number.isInteger(readerConcurrency) || readerConcurrency < 1 || readerConcurrency > 16)
+						throw new ReviewError("INVALID_ARGUMENT", "精读并发数应为 1 至 16");
+					review.config = { ...review.config, readerConcurrency };
+				}
+				scopeReaders(packages);
+				for (const wp of packages) {
+					if (wp.status !== "failed" || wp.readingGapId || !canRetryReading(wp, wp.error?.code)) continue;
+					wp.status = "ready";
+					wp.error = null;
+					bumpRevision(wp);
+				}
+			}
+			for (const wp of packages) {
 				if (wp.status !== "paused") continue;
 				for (const run of Object.values(raw.workerRuns)) {
 					if (run.workPackageId !== wp.id || run.status !== "running") continue;
@@ -627,6 +660,13 @@ export const reviewOrchestratorMethods = {
 				|| (wp && wp.status === "stale")) {
 				return { status: "stale", reason: "input-version", runId, expectedInputVersion: currentVersion, submittedInputVersion: inputVersion ?? null };
 			}
+			if (wp?.unit === "read" && status === "succeeded" && wp.readingGapId && raw.gaps[wp.readingGapId]) {
+				const gap = raw.gaps[wp.readingGapId];
+				gap.status = "resolved";
+				gap.resolution = "重新精读已提取证据";
+				bumpRevision(gap);
+				delete wp.readingGapId;
+			}
 			if (wp?.unit === "read" && outputRefs?.paperId !== wp.paperId)
 				throw new ReviewError("INVALID_ARGUMENT", "精读任务需要对应文献的证据产物");
 			if (wp?.unit === "write" && status === "succeeded") {
@@ -730,7 +770,7 @@ export const reviewOrchestratorMethods = {
 			const now = Date.now();
 			const retried = [];
 			for (const wp of activeWorkPackages(raw, reviewId)) {
-				if (wp.status !== "failed") continue;
+				if (wp.status !== "failed" || wp.unit === "read") continue;
 				const runs = Object.values(raw.workerRuns).filter(run => run.workPackageId === wp.id);
 				const run = latestRunOf(raw, wp.id);
 				if (!run || !RETRYABLE_CODES.has(run.error?.code)) continue;
@@ -770,7 +810,7 @@ export const reviewOrchestratorMethods = {
 			const maxRetries = Number.isFinite(reviewRow.config?.maxWorkerRetries) ? reviewRow.config.maxWorkerRetries : 2;
 			const retryBackoffMs = Number.isFinite(reviewRow.config?.retryBackoffMs) ? reviewRow.config.retryBackoffMs : 60000;
 			const retryableFailed = pkgs.some(wp => {
-				if (wp.status !== "failed") return false;
+				if (wp.status !== "failed" || wp.unit === "read") return false;
 				const run = latestRunOf(raw, wp.id);
 				if (!run || !RETRYABLE_CODES.has(run.error?.code)) return false;
 				if (run.error?.code === "TIMEOUT" && (wp.downgradeRetries ?? 0) >= 1) return false;
@@ -913,10 +953,11 @@ export const reviewOrchestratorMethods = {
 		const sectionSet = new Set(sectionIds);
 		const writing = wp?.unit === "write";
 		const allowed = new Set(wp?.paperIds);
+		const matrix = writing ? evidenceMatrix(raw,reviewId).filter(e=>allowed.has(e.paperId)).map(({paperId,evidenceId})=>({paperId,evidenceId,sectionId:raw.evidence[evidenceId]?.sectionId ?? null})) : [];
 		const evidence = Object.values(raw.evidence).filter(row => row.reviewId === reviewId && !row.deprecated && (row.sectionId == null || sectionSet.has(row.sectionId))
 			&& (!writing || (allowed.has(row.paperId) && !row.needsReview && row.sourceLevel === "fulltext"
 				&& row.sourceVersion === (raw.papers[row.paperId]?.material?.materialHash ?? raw.papers[row.paperId]?.material?.parseVersion))));
-		const gaps = Object.values(raw.gaps).filter(row => row.reviewId === reviewId && (row.sectionId == null || sectionSet.has(row.sectionId)));
+		const gaps = Object.values(raw.gaps).filter(row => row.reviewId === reviewId && (!writing || !row.paperId || (allowed.has(row.paperId) && row.status !== "resolved")) && (row.sectionId == null || sectionSet.has(row.sectionId)));
 		const revisions = Object.values(raw.revisions).filter(row => row.reviewId === reviewId && (row.sectionId == null || sectionSet.has(row.sectionId)));
 		const currentVersion = wp?.inputVersion ?? review.requirementsVersion;
 		const stage = reviewStage(review);
@@ -945,7 +986,7 @@ export const reviewOrchestratorMethods = {
 			sections,
 			...(writing ? {
 				outline: activeSections(raw, reviewId).map(({ id, title, parentId }) => ({ id, title, parentId })),
-				proposal: writingBrief(raw.proposals?.[review.fulltextTransition?.proposalId], sectionSet)
+				evidenceMatrix: matrix, proposal: writingBrief(raw.proposals?.[review.fulltextTransition?.proposalId], sectionSet)
 			} : {}),
 			papers: reading?.papers ?? [],
 			evidence,
@@ -1019,7 +1060,7 @@ export const reviewOrchestratorMethods = {
 			// 依赖恢复即解阻：上游重试脱离 failed/cancelled 后，下游回到 ready 参与调度。
 			for (const wp of packages) {
 				if (wp.status !== "blocked") continue;
-				const broken = (wp.dependencies ?? []).filter(dep => ["failed", "cancelled"].includes(byId.get(dep)?.status));
+				const broken = requiredDependencies(wp, byId).filter(dep => ["failed", "cancelled"].includes(byId.get(dep)?.status));
 				if (broken.length > 0) continue;
 				wp.status = "ready";
 				wp.error = null;
@@ -1029,7 +1070,7 @@ export const reviewOrchestratorMethods = {
 			// 依赖失败/取消的工作包标记 blocked（显示实际原因，不误判等待全文）。
 			for (const wp of packages) {
 				if (!CLAIMABLE_STATUSES.has(wp.status)) continue;
-				const brokenDeps = (wp.dependencies ?? []).filter(dep => ["failed", "cancelled"].includes(byId.get(dep)?.status));
+				const brokenDeps = requiredDependencies(wp, byId).filter(dep => ["failed", "cancelled"].includes(byId.get(dep)?.status));
 				if (brokenDeps.length > 0) {
 					wp.status = "blocked";
 					wp.error = { code: "DEPENDENCY_UNAVAILABLE", message: `依赖工作包失败或已取消：${brokenDeps.join("、")}`, at: new Date().toISOString() };
@@ -1103,10 +1144,19 @@ export const reviewOrchestratorMethods = {
 					claims.push({ groupKey, runs, workPackages, stepIds: runs.map(run => run.stepId), maxModelConcurrency, parentSession });
 				}
 			} else {
-				const limit = Math.max(0, maxParallel - running.length);
-				for (const wp of ready.slice(0, limit)) {
+				const readerLimit = Math.max(1, Math.min(16, Math.trunc(review.config?.readerConcurrency) || 8));
+				let readers = running.filter(w => w.unit === "read").length;
+				let others = running.length - readers;
+				for (const wp of ready) {
+					if (wp.unit === "read") {
+						if (readers >= readerLimit) continue;
+						readers++;
+					} else {
+						if (others >= maxParallel) continue;
+						others++;
+					}
 					const claim = createClaim(wp);
-					claims.push({ ...claim, maxModelConcurrency, parentSession });
+					claims.push({ ...claim, maxModelConcurrency: wp.unit === "read" ? readerLimit : maxModelConcurrency, parentSession });
 				}
 			}
 			// 终态判定：仅当无运行中且无可领取工作。完成必须对应持久化成果。
@@ -1114,7 +1164,9 @@ export const reviewOrchestratorMethods = {
 			const nowRunning = packages.filter(wp => wp.status === "running");
 			const nowReady = selectReadyWorkPackages(packages);
 			if (nowRunning.length === 0 && nowReady.length === 0 && packages.length > 0) {
-				const allSucceeded = packages.every(wp => wp.status === "succeeded" && hasPersistedOutputs(raw, wp));
+				const hasWritten = packages.some(w => w.unit === "write" && w.status === "succeeded");
+				const allSucceeded = packages.every(wp => (wp.status === "succeeded" && hasPersistedOutputs(raw, wp))
+					|| (hasWritten && wp.unit === "read" && wp.status === "failed" && raw.gaps?.[wp.readingGapId]));
 				// D5：申请书阶段只要存在已提交方向报告即可推进汇总（即便个别包失败），
 				// 自动消解 blockedReason，避免引擎永停 supplementing。
 				const submittedReportCount = Object.values(raw.directionReports ?? {}).filter(row => row.reviewId === reviewId && row.status === "submitted").length;
@@ -1141,10 +1193,14 @@ export const reviewOrchestratorMethods = {
 				} else if (allSucceeded) {
 					review.runStatus = "completed";
 					review.phase = "integrating";
+					if (review.config?.panelPlanning) {
+						review.editorialStatus = "pending";
+						review.editingError = null;
+					}
 					review.completionSummary = buildCompletionSummary(raw, reviewId, packages);
 					review.blockedReason = null;
 					bumpRevision(review);
-					this.emitReviewEvent(raw, reviewId, "review.completed", { entityId: reviewId, revision: review.revision, payload: { evidenceSufficient: review.completionSummary.evidenceSufficient, unresolvedGapCount: review.completionSummary.unresolvedGapCount } });
+					if (!review.config?.panelPlanning) this.emitReviewEvent(raw, reviewId, "review.completed", { entityId: reviewId, revision: review.revision, payload: { evidenceSufficient: review.completionSummary.evidenceSufficient, unresolvedGapCount: review.completionSummary.unresolvedGapCount } });
 					transition = "completed";
 				} else if (packages.some(wp => wp.status === "waiting_material")) {
 					review.runStatus = "waiting_material";
@@ -1249,12 +1305,13 @@ export const reviewOrchestratorMethods = {
 		const controller = new AbortController();
 		if (!this._reviewWorkerSignals) this._reviewWorkerSignals = new Map();
 		this._reviewWorkerSignals.set(run.id, controller);
-		const release = await this._reviewAcquireModelSlot(projectId, claim.maxModelConcurrency);
+		const release = await this._reviewAcquireModelSlot(workPackage.unit === "read" ? "reading:" + projectId : projectId, claim.maxModelConcurrency);
 		try {
+			if (controller.signal.aborted) return;
 			// M06 钩子：在已持有的模型槽内、worker 启动之前串行准备共享精读与章节证据。
 			// guarded：M06 未填充时行为不变；不得在此再 acquire 模型槽（max=1 会嵌套死锁）。
 			if (workPackage.unit !== "write" && typeof this.reviewPrepareReading === "function") {
-				const card = await this.reviewPrepareReading(projectId, reviewId, workPackage);
+				const card = await this.reviewPrepareReading(projectId, reviewId, workPackage, { signal: controller.signal, runId: run.id });
 				if (workPackage.unit === "read") {
 					if (controller.signal.aborted) return;
 					await this.reviewSubmitWorkPackage({ projectId, reviewId, runId: run.id, inputVersion: workPackage.inputVersion,
@@ -1567,8 +1624,9 @@ export const reviewOrchestratorMethods = {
 		const reviewRow = snapshot.reviews?.[reviewId];
 		const leaseMs = Number.isFinite(reviewRow?.config?.leaseMs) ? reviewRow.config.leaseMs : DEFAULT_LEASE_MS;
 		const retryHint = snapshot.workPackages?.[wp.id]?.retryHint ?? null;
+		const budgets = wp.unit === "write" ? sectionBudgets(activeSections(snapshot,reviewId), reviewRow.requirements?.targetLength?.value || 6000) : {};
 		const sectionText = (domain.sections ?? []).map(section =>
-			`- ${section.title}：目标 ${section.goal || "（未设）"}；问题 ${(section.questions ?? []).map(q => q.text ?? q).join("；") || "（未设）"}；组织方式 ${section.organizationNote || "（未设）"}；边界 ${section.scope || "（未设）"}`
+			`- ${section.title}${budgets[section.id] ? "（正文约"+budgets[section.id]+"字）" : ""}：目标 ${section.goal || "（未设）"}；问题 ${(section.questions ?? []).map(q => q.text ?? q).join("；") || "（未设）"}；组织方式 ${section.organizationNote || "（未设）"}；边界 ${section.scope || "（未设）"}`
 		).join("\n");
 		const isProposal = domain.stage === "proposal";
 		if (wp.unit === "write") return { ...domain, isolated: true, timeoutMs: leaseMs,
@@ -1667,7 +1725,19 @@ export const reviewOrchestratorMethods = {
 			run.error = { code, message: error?.message ?? String(error), at: new Date().toISOString() };
 			touchProgress(run, wp);
 			bumpRevision(run);
-			if (wp && wp.status === "running") { wp.status = "failed"; wp.error = { ...run.error }; bumpRevision(wp); }
+			if (wp && wp.status === "running") {
+				wp.status = "failed";
+				wp.error = { ...run.error };
+				if (wp.unit === "read" && !wp.readingGapId) {
+					const gap = createReviewGap(projectId, { reviewId, type: "material_missing",
+						description: wp.title + " 未提取到全文证据，禁止引用。" + run.error.message });
+					gap.paperId = wp.paperId;
+					gap.status = "unresolved";
+					raw.gaps[gap.id] = gap;
+					wp.readingGapId = gap.id;
+				}
+				bumpRevision(wp);
+			}
 			const step = run.stepId ? raw.steps[run.stepId] : null;
 			if (step && step.status === "running") { step.status = "failed"; bumpRevision(step); }
 			this.emitReviewEvent(raw, reviewId, "worker.finished", { entityId: run.id, revision: run.revision, payload: { workPackageId: run.workPackageId, status: "failed", error: run.error } });
@@ -1721,7 +1791,7 @@ function workerConventions(requirements, stage) {
 
 function transitionMessage(transition) {
 	if (transition === "reports_ready") return "各方向调研报告已齐备，主智能体开始跨方向汇总并生成综述申请书；进展与结果会持久化，可在综述工作台查看。";
-	if (transition === "completed") return "文献综述已完成，请查看完成摘要与未解决缺口清单，必要时整合全文并导出。";
+	if (transition === "completed") return "分节撰写结束。请查看统稿和审校状态，确认全文版本后再导出。";
 	if (transition === "waiting_material") return "文献综述部分工作等待人工上传全文，其余无可运行工作；请查看待下载清单并上传，材料就绪后任务自动唤醒。";
 	if (transition === "failed") return "文献综述有工作包失败或受依赖阻塞，请查看实际原因并重试或调整计划。";
 	return null;

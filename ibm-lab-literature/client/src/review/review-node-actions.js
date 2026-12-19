@@ -107,7 +107,7 @@ export function useNodeActions({ direction, view, step, snapshot, api, notify, s
 			break;
 		case "writing":
 			if (fulltext && proposal) actions = button("重新撰写全文", () => restart("writing"));
-			if (fulltext && ["paused", "waiting_material"].includes(review.runStatus))
+			if (fulltext && (review.runStatus === "waiting_material" || (review.runStatus === "paused" && !outline.workPackages.some(w => w.unit === "read"))))
 				actions = group(button("继续撰写", () => execute(() => api.resume(review.id)), true), actions);
 			break;
 		case "preview":

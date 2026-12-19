@@ -160,6 +160,7 @@ export const reviewTaskMethods = {
 			.filter(row => row.projectId === projectId && (includeArchived || !row.archived))
 			.map(row => ({
 				id: row.id, title: row.title, runStatus: row.runStatus, phase: row.phase,
+				editorialStatus: row.runStatus === "completed" ? row.editorialStatus : null,
 				stage: reviewStage(row), proposalState: row.proposalState ?? null,
 				proposalProgress: row.proposalProgress ?? null,
 				updatedAt: row.updatedAt, requirementsVersion: row.requirementsVersion,
@@ -236,8 +237,9 @@ export const reviewTaskMethods = {
 		requireId(sessionId, "会话编号 sessionId");
 		return this.reviewStore().mutate(projectId, raw => {
 			const review = this.requireReview(raw, reviewId);
+			// Rebinding the assistant does not change a finished manuscript or its editorial inputs.
+			if (review.sessionId !== sessionId && review.runStatus !== "completed") bumpRevision(review);
 			review.sessionId = sessionId;
-			bumpRevision(review);
 			return { reviewId, revision: review.revision, sessionId };
 		});
 	},

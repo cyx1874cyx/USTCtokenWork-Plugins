@@ -174,7 +174,7 @@ export const reviewEvidenceMethods = {
 	 * 无待复核）时提前返回，不写盘（避免调度空转产生 revision/事件噪声）。
 	 * 事务内：落盘 paper.reading 复用状态、材料版本变化标记旧证据 needsReview、去重持久化新证据。
 	 */
-	async reviewPrepareReading(projectId, reviewId, workPackage) {
+	async reviewPrepareReading(projectId, reviewId, workPackage, { signal, runId } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const wpId = workPackage?.id ?? null;
@@ -238,7 +238,7 @@ export const reviewEvidenceMethods = {
 				});
 				questions.unshift({ text: "研究目的、样本、方法、定量结果、结论和局限。只记录可核对的原文证据。" });
 				const extracted = await reading.extractEvidence(projectId, { paper, paperId: paper.id,
-					sectionId: null, questions, sourceLevel: extractLevel, material });
+					sectionId: null, questions, sourceLevel: extractLevel, material, signal, readingResultId });
 				for (const item of extracted ?? []) {
 					const fields = buildEvidenceFields({ ...item, sectionId: null }, { paper, material, sourceVersion, readingResultId });
 					if (fields?.sourceLevel !== "abstract" && fields?.sourceExcerpt.trim()) rows.push(fields);
@@ -271,7 +271,7 @@ export const reviewEvidenceMethods = {
 		if (!hasWork) return { ...empty, reused: plans.filter(plan => plan.reused).length };
 		return this.reviewStore().mutate(projectId, disk => {
 			const rev = this.requireReview(disk, reviewId);
-			if (single && (rev.requirementsVersion !== review.requirementsVersion || rev.restartVersion !== review.restartVersion || rev.outlineVersion !== review.outlineVersion ||
+			if (single && (signal?.aborted || (runId && disk.workerRuns[runId]?.status !== "running") || rev.requirementsVersion !== review.requirementsVersion || rev.restartVersion !== review.restartVersion || rev.outlineVersion !== review.outlineVersion ||
 				disk.workPackages[wpId]?.status !== "running" || disk.papers[wp.paperId]?.material?.materialHash !== raw.papers[wp.paperId]?.material?.materialHash))
 				throw new ReviewError("STALE_INPUT", "文献或大纲已变更，请重新精读");
 			const evidenceIds = [];

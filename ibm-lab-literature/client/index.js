@@ -45830,8 +45830,8 @@ function createReviewApi(call, projectId) {
       return invoke("review_pause", { reviewId });
     },
     // 仅在补检自动派发失败回退 supplement_pending 时使用：true 重试建包，false 带缺口定稿。
-    resume(reviewId, { withSupplements } = {}) {
-      return invoke("review_resume", { reviewId, withSupplements });
+    resume(reviewId, { withSupplements, readerConcurrency } = {}) {
+      return invoke("review_resume", { reviewId, withSupplements, readerConcurrency });
     },
     cancel(reviewId) {
       return invoke("review_cancel", { reviewId });
@@ -46830,6 +46830,22 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 // client/src/review/review-workbench.js
 var import_react25 = require("react");
 
+// lib/review/comparison-table.js
+function comparisonTable(lines, start = 0) {
+  const cells = (line) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((s) => s.trim().replace(/\\\|/g, "|"));
+  if (!lines[start]?.includes("|") || !lines[start + 1]?.includes("|")) return null;
+  const headers = cells(lines[start]);
+  const divider = cells(lines[start + 1]);
+  if (headers.length < 2 || divider.length !== headers.length || !divider.every((s) => /^:?-+:?$/.test(s))) return null;
+  const rows = [];
+  for (let i = start + 2; lines[i]?.includes("|"); i++) {
+    const row = cells(lines[i]);
+    if (row.length !== headers.length) return null;
+    rows.push(row);
+  }
+  return rows.length ? { type: "table", headers, rows } : null;
+}
+
 // client/src/review/review-paper-parse.js
 function expandCitationNumbers(inner) {
   const numbers = /* @__PURE__ */ new Set();
@@ -46903,6 +46919,13 @@ function parsePaperBlocks(md) {
     }
     if (/^\s*$/.test(line)) {
       flushAll();
+      continue;
+    }
+    const table = comparisonTable(lines, index);
+    if (table) {
+      flushAll();
+      blocks.push(table);
+      index += table.rows.length + 1;
       continue;
     }
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
@@ -47529,6 +47552,15 @@ function blockElement(entry, keyBase, onCiteClick, activeCites) {
     const tag = block.ordered ? "ol" : "ul";
     return h(tag, { className: "ib-paper-list" }, block.items.map((item, i) => h("li", { key: i }, inline(item, `l${i}`))));
   }
+  if (block.type === "table") {
+    const cell = { padding: "8px", border: "1px solid #d6dce5", verticalAlign: "top", textAlign: "left", minWidth: 112 };
+    return h("div", { style: { overflowX: "auto" } }, h(
+      "table",
+      { style: { borderCollapse: "collapse", fontSize: 14, lineHeight: 1.6 } },
+      h("thead", null, h("tr", null, block.headers.map((value, i) => h("th", { style: cell, key: i }, inline(value, "th" + i))))),
+      h("tbody", null, block.rows.map((row, i) => h("tr", { key: i }, row.map((value, j) => h("td", { style: cell, key: j }, inline(value, "td" + i + "-" + j))))))
+    ));
+  }
   if (block.type === "quote") return h("blockquote", { className: "ib-paper-quote" }, inline(block.text, "q"));
   if (block.type === "code") return h("pre", { className: "ib-paper-pre" }, h("code", null, block.text));
   if (block.type === "hr") return h("hr", { className: "ib-paper-hr" });
@@ -47765,6 +47797,7 @@ function generationState(snapshot, job) {
         const rows = packages.filter((w) => w.unit === unit);
         const done = rows.filter((w) => w.status === "succeeded").length;
         const failed = rows.filter((w) => w.status === "failed").length;
+        if (unit === "read" && done + failed === rows.length && packages.some((w) => w.unit === "write" && w.status === "running")) continue;
         if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length + (failed ? " · 失败 " + failed : "") };
       }
       return documentJob("writing");
@@ -48103,7 +48136,7 @@ function useNodeActions({ direction, view, step, snapshot, api, notify, send, on
       break;
     case "writing":
       if (fulltext && proposal) actions = button("重新撰写全文", () => restart("writing"));
-      if (fulltext && ["paused", "waiting_material"].includes(review.runStatus))
+      if (fulltext && (review.runStatus === "waiting_material" || review.runStatus === "paused" && !outline.workPackages.some((w) => w.unit === "read")))
         actions = group(button("继续撰写", () => execute(() => api.resume(review.id)), true), actions);
       break;
     case "preview":
@@ -48932,7 +48965,8 @@ function ReviewLayout({
   snapshot,
   sections,
   defaultView = step,
-  writingProgress
+  writingProgress,
+  runningActions
 }) {
   const page = (0, import_react22.useRef)(null);
   const [selection, choose] = (0, import_react22.useState)(null);
@@ -49005,6 +49039,7 @@ function ReviewLayout({
       ),
       h(HeadingRail, { page })
     ),
+    waiting && runningActions && h("aside", { className: "ib-flow-actions", "aria-label": "任务操作" }, runningActions),
     !list && !waiting && h(
       "aside",
       { className: "ib-flow-actions", "aria-label": "综述操作" },
@@ -50011,7 +50046,7 @@ function ReviewWorkbench({
   });
   const papers = Object.fromEntries(snapshot.papers.map((row) => [row.paperId, row]));
   const step = reviewStep({ review, written: chapterProgress.summary.submittedCount, chapters: chapters.length, integrated });
-  const status = step === "preview" ? "已完成" : review.runStatus === "running" ? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
+  const status = step === "preview" ? review.editingLabel || (review.editingError ? "统稿失败" : !integrated ? "待统稿" : review.editorialStatus === "needs_review" ? "待核对" : "已完成") : review.runStatus === "running" ? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
   const useIntegrated = !!integrated && !showChapters;
   const audit = snapshot.revisions.find((row) => row.id === integration.revisionId)?.audit;
   const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
@@ -50067,9 +50102,40 @@ function ReviewWorkbench({
     }
   }, [api, notify, onRefresh, review, retryBusy]);
   const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
+  const [readerLimit, setReaderLimit] = (0, import_react25.useState)(review.config?.readerConcurrency ?? 8);
+  const readers = snapshot.outline.workPackages.filter((w) => w.unit === "read");
+  const count = (status2) => readers.filter((w) => w.status === status2).length;
+  const paused = review.runStatus === "paused";
+  const control = async () => {
+    if (retryBusy) return;
+    setRetryBusy("control");
+    try {
+      if (paused) await api.resume(review.id, { readerConcurrency: readerLimit });
+      else await api.pause(review.id);
+      await onRefresh?.();
+    } catch (error) {
+      notify(reviewErrorMessage(error));
+    } finally {
+      setRetryBusy("");
+    }
+  };
+  const readingTools = readers.length > 0 && h(
+    "div",
+    { className: "ib-flow-tools" },
+    h("strong", null, "精读进度"),
+    h("span", { role: "status" }, "完成 " + count("succeeded") + " · 失败 " + failedReaders.length),
+    h("span", null, "运行 " + count("running") + " · 待处理 " + (readers.length - count("succeeded") - count("running") - failedReaders.length)),
+    paused && h("label", null, "并发篇数 ", h(
+      "select",
+      { value: readerLimit, onChange: (e) => setReaderLimit(Number(e.target.value)) },
+      Array.from({ length: 16 }, (_, i) => h("option", { key: i, value: i + 1 }, i + 1))
+    )),
+    (paused || review.runStatus === "running") && button(paused ? "继续任务" : "暂停任务", control, !!retryBusy)
+  );
   const actions = h(
     "div",
     { className: "ib-flow-tools" },
+    readingTools,
     review.editingError && h("div", { role: "alert", className: "ib-rw-error" }, "统稿未完成 · " + review.editingError),
     taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
     h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
@@ -50101,6 +50167,7 @@ function ReviewWorkbench({
         notify,
         onRefresh,
         writingProgress: chapterProgress.rows,
+        runningActions: review.runStatus === "running" && readingTools,
         documentKey: useIntegrated ? "全文预览" : "分章原稿",
         actions: (view) => view === step ? actions : view === "materials" ? button("上传文献", () => setModal("backlog")) : view === "research" ? button("调研报告", () => setModal("reports")) : view === "writing" ? button("修订记录", () => setModal("history")) : null,
         onBack
@@ -51109,7 +51176,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
           h("b", { className: "ib-review-card-title" }, task.title),
           h("span", { className: "ib-review-chip", "data-tone": TONES[task.runStatus] ?? "muted" }, PHASE_LABELS[task.phase] ?? "需求澄清")
         ),
-        h("div", { className: "ib-review-card-meta" }, STAGE_LABELS[task.stage] ?? "全文写作", " · ", RUN_STATUS_LABELS[task.runStatus], " · ", when(task.updatedAt)),
+        h("div", { className: "ib-review-card-meta" }, STAGE_LABELS[task.stage] ?? "全文写作", " · ", { pending: "待统稿", failed: "统稿失败", needs_review: "待核对", ready: "已完成" }[task.editorialStatus] ?? RUN_STATUS_LABELS[task.runStatus], " · ", when(task.updatedAt)),
         h("div", { className: "ib-review-card-actions" }, h("button", { type: "button", className: "ib-review-btn", onClick: () => setActiveId(task.id) }, "查看进展"))
       ))),
       cardMenu ? h(ReadingContextMenu2, {

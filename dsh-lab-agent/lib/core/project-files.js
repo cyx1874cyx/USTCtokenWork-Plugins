@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, constants, createReadStream } from 'node:fs';
 import { cp, copyFile, link, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
@@ -291,15 +292,28 @@ export class ProjectFileStore {
   if (rows.some(row => !row.projectId && !owned.has(row))) throw Error('工程文件包含不属于该项目的共享记录');
   return { path, text, hash: digest(text), document, project: document.project };
  }
- async restoreDomain(entry, name) {
+ async restoreDomain(entry, name, undo) {
   const active = this.domains.get(name); if (!active) return;
   const incoming = entry.document.domains[name]?.tables ?? {};
   for (const tableName of Object.keys(active.spec.tables)) {
    if (localOnly(name, tableName)) continue;
    const items = incoming[tableName] ?? [];
    const table = active.domain.table(tableName);
-   for (const key of [...table.keys()]) if (table.get(key)?.projectId === entry.project.id) await table.delete(key);
-   for (const [key, value] of items) await table.put(key, value);
+   // Each storage mutation can serialize the entire domain. Keep identical rows in place.
+   const incomingKeys = new Set(items.map(([key]) => key));
+   for (const key of [...table.keys()]) {
+    if (incomingKeys.has(key)) continue;
+    const value = table.get(key);
+    if (value?.projectId !== entry.project.id) continue;
+    undo?.push({ table, key, value });
+    await table.delete(key);
+   }
+   for (const [key, value] of items) {
+    const previous = table.get(key);
+    if (isDeepStrictEqual(previous, value)) continue;
+    undo?.push({ table, key, value: previous });
+    await table.put(key, value);
+   }
   }
  }
  validateCollisions(entry, name) {
@@ -320,19 +334,18 @@ export class ProjectFileStore {
    // Validate collisions in every loaded domain before applying any data.
    for (const name of this.domains.keys()) this.validateCollisions(entry, name);
    const undo = [];
-   for (const [name, active] of this.domains) for (const tableName of Object.keys(active.spec.tables)) {
-    const table = active.domain.table(tableName);
-    const keys = new Set([...table.keys()].filter(key => table.get(key)?.projectId === id));
-    for (const [key] of entry.document.domains[name]?.tables[tableName] ?? []) keys.add(key);
-    if (name === 'lab_tasks' && tableName === 'lab_projects') keys.add(id);
-    for (const key of keys) undo.push({ table, key, value: table.get(key) });
-   }
    try {
-    for (const name of this.domains.keys()) await this.restoreDomain(entry, name);
-    await this.projectTable.put(id, entry.project);
+    for (const name of this.domains.keys()) await this.restoreDomain(entry, name, undo);
+    if (!isDeepStrictEqual(existing, entry.project)) {
+     undo.push({ table: this.projectTable, key: id, value: existing });
+     await this.projectTable.put(id, entry.project);
+    }
     if (existing?.workspacePath && !samePath(existing.workspacePath, entry.project.workspacePath)) {
      const sessions = this.domains.get('lab_tasks').domain.table('project_sessions');
-     for (const key of [...sessions.keys()]) if (sessions.get(key)?.projectId === id) await sessions.delete(key);
+     for (const key of [...sessions.keys()]) if (sessions.get(key)?.projectId === id) {
+      undo.push({ table: sessions, key, value: sessions.get(key) });
+      await sessions.delete(key);
+     }
     }
    } catch (error) {
     for (const row of undo.reverse()) { if (row.value === undefined) await row.table.delete(row.key); else await row.table.put(row.key, row.value); }

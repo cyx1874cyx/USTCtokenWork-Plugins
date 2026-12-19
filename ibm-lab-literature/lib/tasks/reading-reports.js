@@ -1,3 +1,4 @@
+import { cachedCard } from "../review/reading-card.js";
 /**
  * dsh-lab-agent / labTasks — 精读报告全流程（创建、输入、模板、完成、校验、人工复核、产物与列表）。
  */
@@ -66,12 +67,20 @@ export const readingReportsMethods = {
 		return this.createReadingReport({ projectId, bundleId, goalProfileId:goal.id, goalProfileVersion:goal.version });
 	},
 	async reconcileReadingEntries() {
+		const existing = new Map();
+		const reports = this.table('reports');
+		for (const key of reports.keys()) {
+			const row = reports.get(key);
+			if (!row || row.mergedInto) continue;
+			if (!existing.has(row.projectId)) existing.set(row.projectId, new Set());
+			existing.get(row.projectId).add(row.bundleId);
+		}
 		for (const key of this.table('bundles').keys()) {
 			const bundle = this.table('bundles').get(key);
 			if(bundle.mergedInto)continue;
 			if (bundle.pdfIntake?.status === 'rejected' || bundle.pdfIntake?.kind === 'non-paper') continue;
 			if (!(bundle.status === 'succeeded' || bundle.acquisitionStatus === 'awaiting-pdf' || bundle.acquisitionStatus === 'ready' && bundle.pdfPath)) continue;
-			if (this.listReadingReports(bundle.projectId).some(row => row.bundleId === key)) continue;
+			if (existing.get(bundle.projectId)?.has(key)) continue;
 			try { await this.ensureReadingEntry(bundle.projectId, key); }
 			catch (error) { this.ctx.logger.warn(`文献精读条目恢复失败 '${key}': ${error.message}`); }
 		}
@@ -87,6 +96,10 @@ export const readingReportsMethods = {
 		let summary = report.summary;
 		if (!summary && report.paperCardPath && existsSync(report.paperCardPath)) {
 			summary = await this.deriveCardSummary(report.paperCardPath);
+		}
+		if (!summary && bundle?.pdfSha256) {
+			const card = await cachedCard(this.ctx.ibmCore.requireProject(bundle.projectId).workspacePath, bundle.pdfSha256);
+			if (card?.rows.length) summary = card.rows.map(row => row.claim).join(" ").slice(0, 500);
 		}
 		if (!summary && bundle?.abstract) summary = bundle.abstract;
 		if (!summary && bundle?.acquisitionStatus === "awaiting-pdf") summary = "已从微信公众号文章提取文献元数据；等待研究人员手工下载并上传 PDF 后开始全文精读。";
