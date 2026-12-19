@@ -540,7 +540,7 @@ export const reviewIntegrateMethods = {
 		// M09-02：真实宿主生成前言（模型调用在事务外，内部先取模型槽、finally 释放）；
 		// lite 无 agents/模型配置时返回 null，不取模型槽，随后存诚实占位。
 		progress.label = "Agent 正在整合全文";
-		const generated = useEditorialPass ? await this._reviewGenerateFrontMatter(projectId, review, preview) : null;
+		const generated = effectiveMode === "editorial" ? await this._reviewGenerateFrontMatter(projectId, review, preview) : null;
 		if (chain && useEditorialPass && !generated) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "全文统稿未完成，已保留分节正文，可重新统稿");
 		const frontMatter = generated ?? placeholderFrontMatter({
 			topic: review.requirements?.topic || review.title,
@@ -604,7 +604,7 @@ export const reviewIntegrateMethods = {
 			row.citationIntegrity = citationIntegrity;
 			row.coverageSummary = assembled.coverageSummary;
 			row.figureProductionList = assembled.figureProductionList;
-			row.editorialPassApplied = Boolean(useEditorialPass && (generated || reports.length > 0));
+			row.editorialPassApplied = Boolean(generated || (useEditorialPass && reports.length > 0));
 			row.editorialMode = effectiveMode;
 			row.sectionOrder = assembled.sectionOrder;
 			row.unwrittenSectionIds = assembled.unwrittenSectionIds;
