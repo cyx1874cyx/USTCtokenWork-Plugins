@@ -61,7 +61,7 @@ export class RealReadingAdapter {
 		return { readingResultId: report.id, reused: true, ready, materialHash, requirementsVersion };
 	}
 
-	/** 章节定向提取：只读子智能体阅读材料，按问题输出 claim/片段/位置/条件/关系/来源级别。 */
+	/** 章节定向提取：只读子智能体阅读材料（含 SI 补充材料），按问题输出证据与候选原图元数据。 */
 	async extractEvidence(projectId, { paper, sectionId, questions, sourceLevel, material }) {
 		const mdPath = material?.mdPath;
 		let text = mdPath && existsSync(mdPath) ? await readFile(mdPath, "utf8") : "";
@@ -78,6 +78,17 @@ export class RealReadingAdapter {
 				return this.extractFromAbstract(projectId, { paper, sectionId, questions });
 			}
 			throw new ReviewError("MATERIAL_MISSING", "缺少可阅读的材料文本");
+		}
+		// 补充材料 SI 纳入提取（有界拼接，注明来源，避免丢失关键表征与实验参数）。
+		const siMdPath = material?.siMdPath;
+		if (siMdPath && existsSync(siMdPath)) {
+			try {
+				const siText = (await readFile(siMdPath, "utf8")).trim();
+				if (siText) {
+					const siBudget = 15000;
+					text = `${text}\n\n---\n【补充材料 SI（Supplementary Information）】\n${siText.slice(0, siBudget)}`;
+				}
+			} catch { /* SI 读取失败不阻塞正文提取 */ }
 		}
 		const overhead = Buffer.byteLength(evidencePrompt({ markdown: "", questions, sourceLevel, paper }));
 		const results = [];
@@ -112,8 +123,14 @@ export class RealReadingAdapter {
 			if (end?.data?.reason?.kind !== "completed") throw new ReviewError("DEPENDENCY_UNAVAILABLE", "证据提取未正常完成");
 			const blocks = events.filter(row => row.type === "assistant/message").at(-1)?.data?.message?.content ?? [];
 			const text = blocks.filter(row => row.type === "text").map(row => row.text).join("\n").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-			const rows = parseEvidenceRows(text, "证据提取");
-			return (Array.isArray(rows) ? rows : []).map(row => ({ ...row, paperId: paper.id, sectionId, sourceLevel: sourceLevel ?? "fulltext" }));
+			const { rows, visualCandidates } = parseEvidencePayload(text, "证据提取");
+			return (Array.isArray(rows) ? rows : []).map((row, idx) => ({
+				...row,
+				paperId: paper.id,
+				sectionId,
+				sourceLevel: sourceLevel ?? "fulltext",
+				...(idx === 0 && visualCandidates.length > 0 ? { visualCandidates } : {})
+			}));
 		} catch (error) {
 			if (error instanceof ReviewError) throw error;
 			throw new ReviewError("PARSE_FAILED", `证据提取结果无效：${error.message}`);
@@ -153,26 +170,41 @@ export class RealReadingAdapter {
 	}
 }
 
-/** 解析证据 JSON：截断/格式无效属可重试的暂时错误（输出被 maxTokens 截断），不判永久 PARSE_FAILED 阻塞工作包。 */
-function parseEvidenceRows(text, label) {
+/** 解析证据 JSON：兼容旧版纯数组与新版 `{evidence, visualCandidates}` 对象；截断判为可重试。 */
+export function parseEvidencePayload(text, label) {
+	let parsed;
 	try {
-		return JSON.parse(text);
+		parsed = JSON.parse(text);
 	} catch (error) {
 		if (error instanceof SyntaxError) throw new ReviewError("DEPENDENCY_UNAVAILABLE", `${label}输出被截断或格式无效，可重试：${error.message}`);
 		throw error;
 	}
+	if (Array.isArray(parsed)) return { rows: parsed, visualCandidates: [] };
+	if (parsed && typeof parsed === "object") {
+		const rows = Array.isArray(parsed.evidence) ? parsed.evidence : (Array.isArray(parsed.rows) ? parsed.rows : []);
+		const visualCandidates = Array.isArray(parsed.visualCandidates) ? parsed.visualCandidates.filter(v => v && typeof v === "object" && v.figureLabel).slice(0, 3) : [];
+		return { rows, visualCandidates };
+	}
+	return { rows: [], visualCandidates: [] };
+}
+
+function parseEvidenceRows(text, label) {
+	return parseEvidencePayload(text, label).rows;
 }
 
 function evidencePrompt({ markdown, questions, sourceLevel, paper }) {
 	const questionList = (questions ?? []).map((q, i) => `${i + 1}. [${q.id ?? `q${i + 1}`}] ${q.text ?? q}`).join("\n");
 	return [
 		`从以下文献中提取回答章节问题的证据。来源级别：${sourceLevel}。`,
-		sourceLevel === "abstract" ? "仅有摘要：只提取摘要可支持的信息，sourceLocator.granularity 设为 abstract。" : "全文：sourceLocator 标注页码/段落/图表定位。",
-		"每条证据包含字段：questionId、claim（论断）、sourceExcerpt（原文片段）、sourceLocator（{page,paragraph,figure,granularity}）、conditions（实验对象与条件，保留单位）、relation（supports/contradicts/qualifies/background）。",
+		sourceLevel === "abstract" ? "仅有摘要：只提取摘要可支持的信息，sourceLocator.granularity 设为 abstract。" : "全文：sourceLocator 标注页码/段落/图表定位；若内容来自【补充材料 SI】，请在 sourceLocator.section 注明 SI。",
+		"每条证据包含字段：questionId、claim（论断）、sourceExcerpt（原文片段）、sourceLocator（{page,paragraph,figure,section,granularity}）、conditions（实验对象与条件，保留单位）、relation（supports/contradicts/qualifies/background）。",
+		sourceLevel === "abstract"
+			? "只返回 JSON 数组。"
+			: "同时识别本文最值得在综述中复用/改编的 0–3 张代表性原图（机理/结构演变/原位表征/性能对比），放入 visualCandidates（字段：figureLabel、captionSummary、visualType、reuseValue）。返回 JSON 对象 {\"evidence\":[...],\"visualCandidates\":[...]}（亦兼容纯数组）。",
 		"相反结果与限定条件如实保留，支持与非支持结果都提取；无证据可回答的问题如实标注为无证据。",
 		`章节问题：\n${questionList || "（无具体问题，提取关键论断）"}`,
 		`论文：${paper?.title ?? ""}`,
-		"只返回 JSON 数组。合并重复问题的证据，优先给出最相关的 5–10 条，原文摘录限关键句，不输出额外分析。",
+		"合并重复问题的证据，优先给出最相关的 5–10 条，原文摘录限关键句，不输出额外分析。",
 		"文献文本：",
 		markdown
 	].join("\n\n");

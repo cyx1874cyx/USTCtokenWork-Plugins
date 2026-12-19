@@ -10,12 +10,14 @@
  */
 
 import {
-	createReviewRevision, makeId, ReviewError, reviewStage, REVIEW_AUTHOR_TYPES
+	createReviewRevision, makeId, ReviewError, reviewStage, REVIEW_AUTHOR_TYPES, REVIEW_CITATION_ROLES
 } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
 import { saveSection, readRevisionBody, readIntegratedCommit } from "./article-git.js";
 import { effectiveSourceLevel, materialSourceVersion } from "./evidence.js";
 import { backfillBundleForPaper } from "./materials.js";
+import { extractInlinePaperIds, buildCoverageLedger } from "./citations.js";
+import { extractFigureSlots } from "./figures.js";
 
 function requireProject(projectId) {
 	if (!projectId || typeof projectId !== "string") throw new ReviewError("INVALID_ARGUMENT", "缺少课题编号 projectId");
@@ -47,6 +49,27 @@ function sectionPaperIds(raw, reviewId, sectionId) {
 	const ids = new Set();
 	for (const link of Object.values(raw.sectionPaperLinks ?? {})) {
 		if (link.reviewId === reviewId && link.sectionId === sectionId && raw.papers?.[link.paperId]) ids.add(link.paperId);
+	}
+	return [...ids].sort((a, b) => a.localeCompare(b));
+}
+
+/** 章节关联的 included/priority 论文 id（覆盖率账本分母，含并入父节的子节）。 */
+function sectionEligiblePoolPaperIds(raw, reviewId, sectionId) {
+	const ids = new Set();
+	const targetSections = new Set([sectionId]);
+	for (const child of Object.values(raw.sections ?? {})) {
+		if (child.reviewId === reviewId && !child.deleted && child.parentId === sectionId && child.writingMode === "merged_into_parent") {
+			targetSections.add(child.id);
+		}
+	}
+	const selectionByPaper = new Map();
+	for (const link of Object.values(raw.paperLinks ?? {})) {
+		if (link.reviewId === reviewId) selectionByPaper.set(link.paperId, link.selection ?? "pending");
+	}
+	for (const link of Object.values(raw.sectionPaperLinks ?? {})) {
+		if (link.reviewId !== reviewId || !targetSections.has(link.sectionId) || !raw.papers?.[link.paperId]) continue;
+		const selection = selectionByPaper.get(link.paperId) ?? "pending";
+		if (["included", "priority"].includes(selection)) ids.add(link.paperId);
 	}
 	return [...ids].sort((a, b) => a.localeCompare(b));
 }
@@ -131,10 +154,14 @@ export function validateCitationRefs(raw, reviewId, refs) {
 			const evidence = raw.evidence?.[evidenceId];
 			if (!evidence || evidence.reviewId !== reviewId) throw new ReviewError("NOT_FOUND", `证据 '${evidenceId}' 不存在`);
 		}
+		if (ref.role !== undefined && ref.role !== null && !REVIEW_CITATION_ROLES.includes(ref.role)) {
+			throw new ReviewError("INVALID_ARGUMENT", `引用 role 仅支持 ${REVIEW_CITATION_ROLES.join("/")}`);
+		}
 		const entry = {};
 		if (typeof ref.blockId === "string" && ref.blockId.trim()) entry.blockId = ref.blockId;
 		entry.paperId = paperId;
 		entry.evidenceId = evidenceId;
+		if (REVIEW_CITATION_ROLES.includes(ref.role)) entry.role = ref.role;
 		normalized.push(entry);
 	}
 	return normalized;
@@ -167,11 +194,21 @@ export function fulltextReadState({ material, reportReady, evidenceRows, reading
 }
 
 export const reviewRevisionMethods = {
-	/** 智能体提交前置校验：被引用论文须全部完成全文精读，否则拒绝并列出未读清单。 */
+	/** 智能体提交前置校验：分级校验全文精读。anchor/comparative 必须全文精读；cluster_support 在策略允许且论文为 included/priority、有摘要时放行。 */
 	async _reviewAssertFulltextRead(projectId, reviewId, raw, refs) {
-		const citedIds = [...new Set(refs.map(ref => ref.paperId))].sort();
+		const roleRank = { cluster_support: 0, comparative: 1, anchor: 2 };
+		const strictestRole = new Map();
+		for (const ref of refs) {
+			if (!ref?.paperId) continue;
+			const role = roleRank[ref.role] !== undefined ? ref.role : "anchor";
+			const prev = strictestRole.get(ref.paperId);
+			if (!prev || roleRank[role] > roleRank[prev]) strictestRole.set(ref.paperId, role);
+		}
+		const citedIds = [...strictestRole.keys()].sort();
 		if (citedIds.length === 0) return;
-		const requirementsVersion = raw.reviews?.[reviewId]?.requirementsVersion ?? 1;
+		const review = raw.reviews?.[reviewId];
+		const requirementsVersion = review?.requirementsVersion ?? 1;
+		const allowAbstractCluster = review?.requirements?.citationPolicy?.allowAbstractCluster !== false;
 		const reading = this.reviewAdapters().reading;
 		const unread = [];
 		let projectBundles = null;
@@ -180,6 +217,12 @@ export const reviewRevisionMethods = {
 			if (!paper) continue;
 			// 用户显式摘要降级：允许以摘要级证据写作，不再要求全文精读。
 			if (isExplicitAbstractFallback(paper.material)) continue;
+			// 分级放行：经核验 included/priority 摘要级文献允许作为 cluster_support 参与背景/趋势簇状引用。
+			if (strictestRole.get(paperId) === "cluster_support" && allowAbstractCluster) {
+				const link = findPaperLink(raw, reviewId, paperId);
+				const hasAbstractOrSummary = Boolean(String(paper.abstract ?? "").trim() || String(paper.summaryZh ?? "").trim());
+				if (["included", "priority"].includes(link?.selection) && hasAbstractOrSummary) continue;
+			}
 			// 与 M05 刷新同一回填判定：精读面板上传的 PDF（唯一强标识）不因缺绑定被误拒。
 			let effective = paper;
 			if (!paper.bundleId) {
@@ -206,7 +249,7 @@ export const reviewRevisionMethods = {
 	 * 保存章节正文：把 md 写入 git 跟踪文件并提交一次，再追加版本元数据行。
 	 * authorType 仅 agent/human；无候选/锁定/冲突降级，保存即生效。
 	 */
-	async reviewSaveSectionRevision({ projectId, reviewId, sectionId, content, blocks, citationRefs, authorType, expectedRevision, inputVersions, message, callerSessionId } = {}) {
+	async reviewSaveSectionRevision({ projectId, reviewId, sectionId, content, blocks, citationRefs, condensationNotes, figureSlots, tableSpecs, authorType, expectedRevision, inputVersions, message, callerSessionId } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		requireId(sectionId, "章节编号 sectionId");
@@ -215,6 +258,7 @@ export const reviewRevisionMethods = {
 		if (typeof content !== "string") throw new ReviewError("INVALID_ARGUMENT", "content 必须是字符串");
 		if (blocks !== undefined && !Array.isArray(blocks)) throw new ReviewError("INVALID_ARGUMENT", "blocks 必须是数组");
 		if (inputVersions !== undefined && inputVersions !== null && !isPlainObject(inputVersions)) throw new ReviewError("INVALID_ARGUMENT", "inputVersions 必须是对象");
+		if (condensationNotes !== undefined && condensationNotes !== null && !Array.isArray(condensationNotes)) throw new ReviewError("INVALID_ARGUMENT", "condensationNotes 必须是数组");
 		const normalized = normalizeBlocks(blocks ?? []);
 		if (normalized.error) throw new ReviewError("INVALID_ARGUMENT", normalized.error);
 
@@ -227,13 +271,38 @@ export const reviewRevisionMethods = {
 		const section = raw.sections?.[sectionId];
 		if (!section || section.reviewId !== reviewId || section.deleted) throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在或已删除`);
 		const topRefs = citationRefs === undefined || citationRefs === null ? [] : validateCitationRefs(raw, reviewId, citationRefs);
+		// 从正文自动提取稳定锚点 [@paperId]，合并入引用清单（未显式登记的锚点同样校验池内归属）。
+		const inlineIds = extractInlinePaperIds(content);
+		const knownRefIds = new Set([...topRefs, ...normalized.blocks.flatMap(b => b.citationRefs ?? [])].map(r => r.paperId));
+		for (const id of inlineIds) {
+			if (knownRefIds.has(id)) continue;
+			const paper = raw.papers?.[id];
+			if (!paper || (paper.reviewId !== reviewId && !findPaperLink(raw, reviewId, id))) {
+				throw new ReviewError("NOT_FOUND", `正文引用的论文 '${id}'（[@${id}]）不在本综述文献池中`);
+			}
+			topRefs.push({ paperId: id, evidenceId: null });
+			knownRefIds.add(id);
+		}
 		for (const block of normalized.blocks) {
 			if (block.citationRefs !== undefined) block.citationRefs = validateCitationRefs(raw, reviewId, block.citationRefs);
 		}
+		// 提取并校验结构化图占位块 figure-slot（sourcePaperId 必须在文献池内）。
+		const poolPaperIds = new Set([
+			...Object.values(raw.papers ?? {}).filter(p => p.reviewId === reviewId).map(p => p.id),
+			...Object.values(raw.paperLinks ?? {}).filter(l => l.reviewId === reviewId).map(l => l.paperId)
+		]);
+		const extractedFigures = extractFigureSlots(content, { sectionId, validPaperIds: poolPaperIds });
+		if (extractedFigures.errors.length > 0 && requestedAuthor === "agent") {
+			throw new ReviewError("INVALID_ARGUMENT", `图占位块 figure-slot 校验失败：${extractedFigures.errors.map(e => e.message).join("；")}`, { errors: extractedFigures.errors });
+		}
+		const savedFigureSlots = extractedFigures.slots.length > 0
+			? extractedFigures.slots.map(({ rawBlock, ...rest }) => rest)
+			: (Array.isArray(figureSlots) ? figureSlots : []);
+		const allEffectiveRefs = [...topRefs, ...normalized.blocks.flatMap(block => block.citationRefs ?? [])];
 
-		// 智能体提交闸门：未读全文不得撰写正文（人工保存不受限）。
+		// 智能体提交闸门：未读全文不得撰写正文（人工保存不受限；cluster_support 按策略分级放行）。
 		if (requestedAuthor === "agent") {
-			await this._reviewAssertFulltextRead(projectId, reviewId, raw, [...topRefs, ...normalized.blocks.flatMap(block => block.citationRefs ?? [])]);
+			await this._reviewAssertFulltextRead(projectId, reviewId, raw, allEffectiveRefs);
 		}
 
 		// git 提交在 store 锁外完成：article-git 自有 per-repo 串行队列避免 index.lock 竞争。
@@ -254,10 +323,18 @@ export const reviewRevisionMethods = {
 				evidenceIds: sectionEvidenceIds(disk, reviewId, sectionId),
 				paperIds: sectionPaperIds(disk, reviewId, sectionId)
 			};
+			const coverageLedger = buildCoverageLedger({
+				poolPaperIds: sectionEligiblePoolPaperIds(disk, reviewId, sectionId),
+				citationRefs: allEffectiveRefs,
+				condensationNotes: condensationNotes ?? []
+			});
 			const row = createReviewRevision(projectId, {
 				reviewId, sectionId, commitHash, message: commitMessage,
 				blocks: normalized.blocks, citationRefs: topRefs,
-				authorType: requestedAuthor, inputVersions: capturedInputs
+				authorType: requestedAuthor, inputVersions: capturedInputs,
+				coverageLedger,
+				figureSlots: savedFigureSlots,
+				tableSpecs: Array.isArray(tableSpecs) ? tableSpecs : []
 			});
 			disk.revisions[row.id] = row;
 			this.emitReviewEvent(disk, reviewId, "section.revision_created", {

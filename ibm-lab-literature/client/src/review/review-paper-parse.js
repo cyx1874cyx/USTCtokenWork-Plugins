@@ -30,7 +30,43 @@ function joinParagraphLines(lines) {
 	return text;
 }
 
-/** 轻量 markdown 块解析：heading/paragraph/list/quote/code/hr。内联语法在渲染层处理。 */
+function parseTableRow(line) {
+	const trimmed = String(line ?? "").trim().replace(/^\|/, "").replace(/\|$/, "");
+	return trimmed.split("|").map(cell => cell.trim());
+}
+
+function isTableSeparator(line) {
+	const cells = parseTableRow(line);
+	return cells.length > 0 && cells.every(cell => /^:?-{3,}:?$/.test(cell));
+}
+
+function parseFigureSlotMeta(raw) {
+	const slot = { id: "", kind: "original_schematic", title: "", caption: "", sourcePaperId: "", sourceFigure: "", copyrightNote: "", designNotes: "", aspect: "", panels: [], elements: [] };
+	let listKey = null;
+	for (const rawLine of String(raw ?? "").replace(/\r\n?/g, "\n").split("\n")) {
+		const trimmed = rawLine.trim();
+		if (!trimmed) continue;
+		const item = trimmed.match(/^-\s+(.*)$/);
+		if (item && listKey) {
+			slot[listKey].push(item[1].trim());
+			continue;
+		}
+		const kv = trimmed.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/);
+		if (!kv) continue;
+		const key = kv[1];
+		const value = kv[2].trim();
+		if (key === "panels" || key === "elements") {
+			listKey = key;
+			if (value && value !== "[]") slot[key].push(value);
+		} else {
+			listKey = null;
+			if (key in slot) slot[key] = value;
+		}
+	}
+	return slot;
+}
+
+/** 轻量 markdown 块解析：heading/paragraph/list/quote/code/table/figure-slot/hr。内联语法在渲染层处理。 */
 export function parsePaperBlocks(md) {
 	const lines = String(md ?? "").replace(/\r\n?/g, "\n").split("\n");
 	const blocks = [];
@@ -46,16 +82,32 @@ export function parsePaperBlocks(md) {
 		const fence = line.match(/^\s*```(.*)$/);
 		if (fence) {
 			flushAll();
+			const lang = fence[1].trim();
 			const code = [];
 			index += 1;
 			while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) { code.push(lines[index]); index += 1; }
-			blocks.push({ type: "code", text: code.join("\n"), lang: fence[1].trim() });
+			const text = code.join("\n");
+			if (lang === "figure-slot") blocks.push({ type: "figure-slot", text, slot: parseFigureSlotMeta(text) });
+			else blocks.push({ type: "code", text, lang });
 			continue;
 		}
 		if (/^\s*$/.test(line)) { flushAll(); continue; }
 		const heading = line.match(/^(#{1,6})\s+(.*)$/);
 		if (heading) { flushAll(); blocks.push({ type: "heading", level: heading[1].length, text: heading[2].trim() }); continue; }
 		if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flushAll(); blocks.push({ type: "hr" }); continue; }
+		if (line.includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
+			flushAll();
+			const header = parseTableRow(line);
+			index += 2;
+			const rows = [];
+			while (index < lines.length && lines[index].includes("|") && !/^\s*$/.test(lines[index])) {
+				rows.push(parseTableRow(lines[index]));
+				index += 1;
+			}
+			index -= 1;
+			blocks.push({ type: "table", header, rows });
+			continue;
+		}
 		const quoteLine = line.match(/^\s*>\s?(.*)$/);
 		if (quoteLine) { flushParagraph(); flushList(); quote.push(quoteLine[1]); continue; }
 		const listItem = line.match(/^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/);

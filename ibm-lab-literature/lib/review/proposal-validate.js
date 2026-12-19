@@ -12,6 +12,7 @@
 
 import { ReviewError, reviewStage } from "./contracts.js";
 import { countWords, DEFAULT_FORBIDDEN_LABELS } from "dsh-lab-agent/proposal-template";
+import { stripFigureSlotBlocks } from "./figures.js";
 
 const PLACEHOLDER_PATTERNS = ["TODO", "Lorem ipsum", "占位", "此处填写", "待填写正文", "placeholder"];
 
@@ -99,7 +100,7 @@ export const reviewProposalValidateMethods = {
 			const contentNote = String(section.contentNote ?? "");
 			const words = countWords(contentNote);
 			wordCounts.push({ sectionId, title, words });
-			const haystack = `${title}\n${contentNote}`.toLowerCase();
+			const haystack = stripFigureSlotBlocks(`${title}\n${contentNote}`).toLowerCase();
 			for (const label of forbiddenLabels) {
 				if (label && haystack.includes(String(label).toLowerCase())) {
 					violations.push({ rule: "forbiddenLabel", sectionId, message: `章节「${title || sectionId}」含禁用语「${label}」（模板 forbiddenLabels）` });
