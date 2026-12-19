@@ -30,7 +30,10 @@ function createHarness(workspacePath) {
 				return { sessionId: `sess-${run.id}`, done: new Promise(() => {}) };
 			},
 			async cancel() {}
-		},
+		}
+	});
+	service._reviewAdapters = {
+		...service.reviewAdapters(),
 		reading: {
 			async getMaterial(_projectId, _paperId, paper) {
 				if (paper?.material?.status === "ready") return paper.material;
@@ -38,7 +41,7 @@ function createHarness(workspacePath) {
 			},
 			async isReadingReportReady() { return false; }
 		}
-	});
+	};
 	return service;
 }
 
