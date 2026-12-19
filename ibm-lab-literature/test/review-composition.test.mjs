@@ -87,3 +87,14 @@ test("comparison grid renders as a real table in both preview and Word",async()=
 	assert.doesNotMatch(xml,/\|---/);
 	assert.match(xml,/结尾/);
 });
+
+test("a permanent provider failure stops retries without caching an invalid response",async t=>{
+	const dir=await scratch(t);
+	let attempts=0;
+	await assert.rejects(checkpoint(dir,"x",async()=>{
+		attempts++;
+		throw Object.assign(Error("HTTP 403"),{permanent:true,providerFailure:true});
+	},()=>{}),/403/);
+	assert.equal(attempts,1);
+	assert.equal(await checkpoint(dir,"x",async()=>true,()=>{}),true);
+});
