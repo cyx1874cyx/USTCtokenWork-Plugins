@@ -146,9 +146,9 @@ test("reviewSaveSectionRevision enforces tiered citation gate (cluster_support a
 			]
 		});
 		assert.ok(rev.revisionId);
-		assert.equal(rev.coverageLedger?.citedTotal, 2);
-		assert.equal(rev.coverageLedger?.citedByRole?.cluster_support, 1);
-		assert.equal(rev.coverageLedger?.citedByRole?.anchor, 1);
+		assert.equal(rev.revisionRow?.coverageLedger?.citedTotal, 2);
+		assert.equal(rev.revisionRow?.coverageLedger?.citedByRole?.cluster_support, 1);
+		assert.equal(rev.revisionRow?.coverageLedger?.citedByRole?.anchor, 1);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
