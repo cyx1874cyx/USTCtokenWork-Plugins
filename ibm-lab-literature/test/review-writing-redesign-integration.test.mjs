@@ -35,6 +35,51 @@ function createHarness(workspacePath) {
 	return service;
 }
 
+function linkPaper(raw, projectId, reviewId, paperId, selection = "included") {
+	raw.paperLinks ??= {};
+	raw.paperLinks[`${reviewId}:${paperId}`] = {
+		id: `${reviewId}:${paperId}`,
+		projectId,
+		reviewId,
+		paperId,
+		selection
+	};
+}
+
+function linkSectionPaper(raw, projectId, reviewId, sectionId, paperId) {
+	raw.sectionPaperLinks ??= {};
+	raw.sectionPaperLinks[`${sectionId}:${paperId}`] = {
+		id: `${sectionId}:${paperId}`,
+		projectId,
+		reviewId,
+		sectionId,
+		paperId
+	};
+}
+
+function markFulltextEvidence(raw, projectId, reviewId, sectionId, paper) {
+	paper.material = {
+		...(paper.material ?? {}),
+		status: "ready",
+		sourceLevel: "fulltext",
+		materialHash: `hash-${paper.id}`
+	};
+	raw.evidence ??= {};
+	const evId = `ev-${sectionId}-${paper.id}`;
+	raw.evidence[evId] = {
+		id: evId,
+		projectId,
+		reviewId,
+		sectionId,
+		paperId: paper.id,
+		sourceLevel: "fulltext",
+		sourceVersion: `hash-${paper.id}`,
+		claim: "Key experimental finding",
+		deprecated: false,
+		needsReview: false
+	};
+}
+
 test("reviewSaveSectionRevision enforces tiered citation gate (cluster_support allows verified abstract)", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "ib-review-tier-"));
 	try {
@@ -45,36 +90,33 @@ test("reviewSaveSectionRevision enforces tiered citation gate (cluster_support a
 		const pAbs = createReviewPaper(projectId, {
 			reviewId: review.id,
 			title: "Abstract-only trend paper",
-			abstract: "Reports general scaling trend across catalysts.",
-			selection: "included"
+			abstract: "Reports general scaling trend across catalysts."
 		});
 		const pFull = createReviewPaper(projectId, {
 			reviewId: review.id,
 			title: "Fulltext anchor paper",
-			abstract: "Detailed mechanism study.",
-			selection: "priority",
-			readStatus: "fulltext",
-			contentHash: "hash-full"
+			abstract: "Detailed mechanism study."
 		});
-		pFull.readLevel = "fulltext";
-		pFull.evidenceStatus = "completed";
 
 		await service.reviewStore().mutate(projectId, raw => {
 			raw.reviews[review.id] = review;
 			raw.sections[sec.id] = sec;
 			raw.papers[pAbs.id] = pAbs;
 			raw.papers[pFull.id] = pFull;
-			raw.sectionLinks[`${sec.id}:${pAbs.id}`] = { id: `${sec.id}:${pAbs.id}`, projectId, reviewId: review.id, sectionId: sec.id, paperId: pAbs.id };
-			raw.sectionLinks[`${sec.id}:${pFull.id}`] = { id: `${sec.id}:${pFull.id}`, projectId, reviewId: review.id, sectionId: sec.id, paperId: pFull.id };
+			markFulltextEvidence(raw, projectId, review.id, sec.id, pFull);
+			linkPaper(raw, projectId, review.id, pAbs.id, "included");
+			linkPaper(raw, projectId, review.id, pFull.id, "priority");
+			linkSectionPaper(raw, projectId, review.id, sec.id, pAbs.id);
+			linkSectionPaper(raw, projectId, review.id, sec.id, pFull.id);
 		});
 
-		// anchor on abstract-only paper must fail
+		// anchor on abstract-only paper must fail for agent submissions
 		await assert.rejects(
 			() => service.reviewSaveSectionRevision({
 				projectId,
 				reviewId: review.id,
 				sectionId: sec.id,
-				authorType: "human",
+				authorType: "agent",
 				content: `Detailed claim [@${pAbs.id}].`,
 				citationRefs: [{ paperId: pAbs.id, role: "anchor" }]
 			}),
@@ -86,7 +128,7 @@ test("reviewSaveSectionRevision enforces tiered citation gate (cluster_support a
 			projectId,
 			reviewId: review.id,
 			sectionId: sec.id,
-			authorType: "human",
+			authorType: "agent",
 			content: `Broad trend [@${pAbs.id}] and core finding [@${pFull.id}].`,
 			citationRefs: [
 				{ paperId: pAbs.id, role: "cluster_support" },
@@ -112,12 +154,9 @@ test("reviewIntegrate preserves tree preorder, rewrites inline [@paperId], and e
 		const ch1a = createReviewSection(review.id, projectId, { title: "Section 1.1", parentId: ch1.id, order: 1 });
 		const ch2 = createReviewSection(review.id, projectId, { title: "Chapter 2", order: 2 });
 
-		const p1 = createReviewPaper(projectId, { reviewId: review.id, title: "Paper Alpha", abstract: "Alpha summary", selection: "priority" });
-		p1.readStatus = "fulltext";
-		p1.readLevel = "fulltext";
-		p1.evidenceStatus = "completed";
-		const p2 = createReviewPaper(projectId, { reviewId: review.id, title: "Paper Beta", abstract: "Beta summary", selection: "included" });
-		const p3 = createReviewPaper(projectId, { reviewId: review.id, title: "Paper Gamma", abstract: "Gamma summary", selection: "included" });
+		const p1 = createReviewPaper(projectId, { reviewId: review.id, title: "Paper Alpha", abstract: "Alpha summary" });
+		const p2 = createReviewPaper(projectId, { reviewId: review.id, title: "Paper Beta", abstract: "Beta summary" });
+		const p3 = createReviewPaper(projectId, { reviewId: review.id, title: "Paper Gamma", abstract: "Gamma summary" });
 
 		await service.reviewStore().mutate(projectId, raw => {
 			raw.reviews[review.id] = review;
@@ -127,8 +166,12 @@ test("reviewIntegrate preserves tree preorder, rewrites inline [@paperId], and e
 			raw.papers[p1.id] = p1;
 			raw.papers[p2.id] = p2;
 			raw.papers[p3.id] = p3;
+			markFulltextEvidence(raw, projectId, review.id, ch1a.id, p1);
+			linkPaper(raw, projectId, review.id, p1.id, "priority");
+			linkPaper(raw, projectId, review.id, p2.id, "included");
+			linkPaper(raw, projectId, review.id, p3.id, "included");
 			for (const [sid, pid] of [[ch1a.id, p1.id], [ch1a.id, p2.id], [ch2.id, p1.id], [ch2.id, p2.id], [ch2.id, p3.id]]) {
-				raw.sectionLinks[`${sid}:${pid}`] = { id: `${sid}:${pid}`, projectId, reviewId: review.id, sectionId: sid, paperId: pid };
+				linkSectionPaper(raw, projectId, review.id, sid, pid);
 			}
 		});
 
