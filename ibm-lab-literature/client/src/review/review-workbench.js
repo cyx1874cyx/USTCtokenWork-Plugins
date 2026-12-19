@@ -101,7 +101,7 @@ export function ReviewWorkbench({
 	});
 	const papers = Object.fromEntries(snapshot.papers.map(row => [row.paperId, row]));
 	const step = reviewStep({ review, written: chapterProgress.summary.submittedCount, chapters: chapters.length, integrated });
-	const status = step === "preview" ? "已完成" : review.runStatus === "running"
+	const status = step === "preview" ? review.editingLabel || (review.editingError ? "统稿失败" : !integrated ? "待统稿" : review.editorialStatus === "needs_review" ? "待核对" : "已完成") : review.runStatus === "running"
 		? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
 	const useIntegrated = !!integrated && !showChapters;
 	const audit = snapshot.revisions.find(row => row.id === integration.revisionId)?.audit;
@@ -146,7 +146,29 @@ export function ReviewWorkbench({
 	}, [api, notify, onRefresh, review, retryBusy]);
 
 	const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
+	const [readerLimit, setReaderLimit] = useState(review.config?.readerConcurrency ?? 8);
+	const readers = snapshot.outline.workPackages.filter(w => w.unit === "read");
+	const count = status => readers.filter(w => w.status === status).length;
+	const paused = review.runStatus === "paused";
+	const control = async () => {
+		if (retryBusy) return;
+		setRetryBusy("control");
+		try {
+			if (paused) await api.resume(review.id, { readerConcurrency: readerLimit });
+			else await api.pause(review.id);
+			await onRefresh?.();
+		} catch (error) { notify(reviewErrorMessage(error)); }
+		finally { setRetryBusy(""); }
+	};
+	const readingTools = readers.length > 0 && h("div", { className: "ib-flow-tools" },
+		h("strong", null, "精读进度"),
+		h("span", { role: "status" }, "完成 " + count("succeeded") + " · 失败 " + failedReaders.length),
+		h("span", null, "运行 " + count("running") + " · 待处理 " + (readers.length - count("succeeded") - count("running") - failedReaders.length)),
+		paused && h("label", null, "并发篇数 ", h("select", { value: readerLimit, onChange: e => setReaderLimit(Number(e.target.value)) },
+			Array.from({ length: 16 }, (_, i) => h("option", { key: i, value: i + 1 }, i + 1)))),
+		(paused || review.runStatus === "running") && button(paused ? "继续任务" : "暂停任务", control, !!retryBusy));
 	const actions = h("div", { className: "ib-flow-tools" },
+		readingTools,
 		review.editingError && h("div", { role: "alert", className: "ib-rw-error" }, "统稿未完成 · " + review.editingError),
 		taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
 		h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
@@ -159,7 +181,7 @@ export function ReviewWorkbench({
 			button("文献来源", () => setModal("sources")),
 			button("缺失全文", () => setModal("backlog"))));
 	return h("div", { className: "ib-review-root ib-review-wb-root", "aria-label": "文献综述工作台" },
-		h(ReviewLayout, { send, step, status, title: review.title, snapshot, sections, api, notify, onRefresh, writingProgress: chapterProgress.rows, documentKey: useIntegrated ? "全文预览" : "分章原稿",
+		h(ReviewLayout, { send, step, status, title: review.title, snapshot, sections, api, notify, onRefresh, writingProgress: chapterProgress.rows, runningActions: review.runStatus === "running" && readingTools, documentKey: useIntegrated ? "全文预览" : "分章原稿",
 			actions: view => view === step ? actions : view === "materials" ? button("上传文献", () => setModal("backlog"))
 				: view === "research" ? button("调研报告", () => setModal("reports"))
 				: view === "writing" ? button("修订记录", () => setModal("history")) : null, onBack },

@@ -348,7 +348,7 @@ export function createReviewApi(call, projectId) {
 		start(reviewId, requestId, expectedRevision) { return invoke("review_start", { reviewId, requestId, expectedRevision }); },
 		pause(reviewId) { return invoke("review_pause", { reviewId }); },
 		// 仅在补检自动派发失败回退 supplement_pending 时使用：true 重试建包，false 带缺口定稿。
-		resume(reviewId, { withSupplements } = {}) { return invoke("review_resume", { reviewId, withSupplements }); },
+		resume(reviewId, { withSupplements, readerConcurrency } = {}) { return invoke("review_resume", { reviewId, withSupplements, readerConcurrency }); },
 		cancel(reviewId) { return invoke("review_cancel", { reviewId }); },
 		retryStep(reviewId, { stepId, workPackageId, force, failedReaders } = {}) { return invoke("review_retry_step", { reviewId, stepId, workPackageId, force, failedReaders }); },
 		async events(reviewId, afterSequence = 0) {

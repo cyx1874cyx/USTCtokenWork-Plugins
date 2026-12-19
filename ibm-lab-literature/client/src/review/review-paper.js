@@ -76,6 +76,12 @@ function blockElement(entry, keyBase, onCiteClick, activeCites) {
 		const tag = block.ordered ? "ol" : "ul";
 		return h(tag, { className: "ib-paper-list" }, block.items.map((item, i) => h("li", { key: i }, inline(item, `l${i}`))));
 	}
+	if (block.type === "table") {
+		const cell = {padding:"8px",border:"1px solid #d6dce5",verticalAlign:"top",textAlign:"left",minWidth:112};
+		return h("div",{style:{overflowX:"auto"}}, h("table",{style:{borderCollapse:"collapse",fontSize:14,lineHeight:1.6}},
+			h("thead",null,h("tr",null,block.headers.map((value,i)=>h("th",{style:cell,key:i},inline(value,"th"+i))))),
+			h("tbody",null,block.rows.map((row,i)=>h("tr",{key:i},row.map((value,j)=>h("td",{style:cell,key:j},inline(value,"td"+i+"-"+j))))))));
+	}
 	if (block.type === "quote") return h("blockquote", { className: "ib-paper-quote" }, inline(block.text, "q"));
 	if (block.type === "code") return h("pre", { className: "ib-paper-pre" }, h("code", null, block.text));
 	if (block.type === "hr") return h("hr", { className: "ib-paper-hr" });

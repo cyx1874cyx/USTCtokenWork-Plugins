@@ -22,6 +22,7 @@
  * 与 emitReviewEvent。list/download 只读，绝不改写存储、绝不重新生成文件。
  */
 
+import { comparisonTable } from "./comparison-table.js";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -291,7 +292,7 @@ export function buildExportDocument({ review, revision, papers = {}, sections = 
 		section.blocks.push({
 			blockId: block.blockId ?? null,
 			text: String(block.text ?? ""),
-			citations: uniqueSorted((block.citationRefs ?? []).map(numberOf).filter(value => value !== null))
+			citations: block.inlineCitations ? [] : uniqueSorted((block.citationRefs ?? []).map(numberOf).filter(value => value !== null))
 		});
 	}
 	// 章节级引用（blockId=null，整合时已附 sectionId）归入对应章节，编号去重升序。
@@ -555,7 +556,16 @@ function docxBody(document, relFor) {
 		parts.push(docxParagraph(docxRun(section.title), "Heading2"));
 		for (const block of section.blocks ?? []) {
 			const citations = (block.citations ?? []).map(number => docxRun(`[${number}]`, { superscript: true })).join("");
-			parts.push(docxParagraph(`${docxTextRuns(block.text)}${citations}`));
+			const lines = block.text.split("\n");
+			const start = lines.findIndex((line,i)=>line.includes("|") && comparisonTable(lines,i));
+			if (start < 0) parts.push(docxParagraph(docxTextRuns(block.text)+citations));
+			else {
+				const table=comparisonTable(lines,start);
+				if(start) parts.push(docxParagraph(docxTextRuns(lines.slice(0,start).join("\n"))));
+				parts.push(docxTable(table.headers,table.rows.map(row=>row.map(s=>docxTextRuns(s)))));
+				const rest=lines.slice(start+2+table.rows.length).join("\n");
+				if(rest||citations) parts.push(docxParagraph(docxTextRuns(rest)+citations));
+			}
 		}
 		if ((section.citations ?? []).length > 0) {
 			parts.push(docxParagraph(docxRun(`本节引用：${section.citations.map(number => `[${number}]`).join("")}`)));

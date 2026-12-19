@@ -390,14 +390,15 @@ export const reviewFulltextTransitionMethods = {
 				}
 				for (const writer of createdWorkPackages) {
 					writer.unit = "write";
-					writer.dependencies = readers.map(r => r.id);
 					const scope = new Set(writer.sectionIds);
 					for (const id of scope) {
 						const parent = raw.sections[id]?.parentId;
 						if (parent) scope.add(parent);
 					}
-					writer.paperIds = readers.filter(r => !r.sectionIds.length ||
-						r.sectionIds.some(id => scope.has(id))).map(r => r.paperId);
+					const related = readers.filter(r => !r.sectionIds.length ||
+						r.sectionIds.some(id => scope.has(id)));
+					writer.paperIds = related.map(r => r.paperId);
+					writer.dependencies = related.map(r => r.id);
 				}
 				createdWorkPackages.push(...readers);
 			}

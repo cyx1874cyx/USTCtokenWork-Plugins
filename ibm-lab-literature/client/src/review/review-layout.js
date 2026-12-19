@@ -9,7 +9,7 @@ import { PaperStage } from "./review-paper-stage.js";
 import { StagePreview } from "./review-stage-preview.js";
 
 export function ReviewLayout({ step, status, title, documentKey, actions, onBack, children,
-	editing = false, send, formId, api, notify, onRefresh, snapshot, sections, defaultView = step, writingProgress }) {
+	editing = false, send, formId, api, notify, onRefresh, snapshot, sections, defaultView = step, writingProgress, runningActions }) {
 	const page = useRef(null);
 	const [selection, choose] = useState(null);
 	const job = snapshot.generation;
@@ -53,6 +53,7 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 				h("div", { className: "ib-flow-sheet" }, preview || showDocument
 					? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)),
 			h(HeadingRail, { page })),
+		waiting && runningActions && h("aside", { className: "ib-flow-actions", "aria-label": "任务操作" }, runningActions),
 		!list && !waiting && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
 			canRevise ? h(RevisionTools, { key: documentId, documentId, page, review: snapshot.review, send: node.annotate, notify,
 				checkRestart: (view === "outline" && step !== "outline") || (view === "proposal" && snapshot.review.stage === "fulltext")

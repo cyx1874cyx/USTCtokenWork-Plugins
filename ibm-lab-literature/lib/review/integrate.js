@@ -19,6 +19,8 @@
  * （全文版本行 sectionId=null）。无候选/锁定/状态机，版本历史交给 git。
  */
 
+import { join } from "node:path";
+import { compose } from "./composition.js";
 import { setTimeout, clearTimeout } from "node:timers";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createReviewRevision, paperIdentityKey, ReviewError } from "./contracts.js";
@@ -170,6 +172,7 @@ export function renumberCitations({ sections, papers }) {
 			blocks.push({
 				blockId,
 				text: String(block.text ?? ""),
+				...(block.evidenceKeys ? { evidenceKeys:block.evidenceKeys } : {}),
 				sectionId: section.sectionId,
 				sectionTitle: section.title,
 				sourceBlockId: block.blockId,
@@ -197,6 +200,16 @@ export function renumberCitations({ sections, papers }) {
 	}
 	for (const ref of citationRefs) ref.number = numberByPaperId.get(ref.paperId) ?? null;
 	for (const block of blocks) for (const ref of block.citationRefs) ref.number = numberByPaperId.get(ref.paperId) ?? null;
+	for (const block of blocks) if (block.evidenceKeys) {
+		const numbers = new Map(block.evidenceKeys.map((key,i)=>[key,block.citationRefs[i]?.number]));
+		block.text = block.text.replace(/\[E(\d+)\]/g, (_,key)=>{
+			const n = numbers.get(Number(key));
+			if (!n) throw new ReviewError("INVALID_ARGUMENT","正文引文未能绑定书目");
+			return "["+n+"]";
+		});
+		block.inlineCitations = true;
+		delete block.evidenceKeys;
+	}
 	return {
 		blocks, citationRefs, bibliography, sectionOrder, sectionRevisionIds, unwrittenSectionIds, unboundBlockIds,
 		paperIds: bibliography.flatMap(entry => [entry.paperId, ...(entry.aliasPaperIds ?? [])]).sort((a, b) => a.localeCompare(b))
@@ -375,6 +388,15 @@ export const reviewIntegrateMethods = {
 		this._reviewEditing.set(key, progress);
 		try {
 			return await this._integrateDocument(request, progress);
+		} catch (error) {
+			if (progress.snapshot && error.code !== "STALE_INPUT") await this.reviewStore().mutate(request.projectId, disk => {
+				const row = disk.reviews[request.reviewId];
+				if (row?.revision !== progress.snapshot) return;
+				row.editingError = error.message;
+				row.editorialStatus = "failed";
+				bumpRevision(row);
+			}).catch(() => {});
+			throw error;
 		} finally {
 			this._reviewEditing.delete(key);
 		}
@@ -398,7 +420,9 @@ export const reviewIntegrateMethods = {
 		const chain = review.config?.panelPlanning && review.fulltextTransition && this.ctx?.get?.("agents")?.create;
 		if (chain && review.runStatus !== "completed")
 			throw new ReviewError("INVALID_ARGUMENT", "请先完成精读和分节撰写再统稿");
-		const reports = chain ? await editChapters(this, review, raw, inputs, progress) : [];
+		if (chain) progress.snapshot = snapshotReviewRevision;
+		const composed = chain && this.ctx.get("llm")?.prepareCall ? await compose(this, review, raw, inputs, progress, join(dir,"..","review-editor-cache")) : null;
+		const reports = chain && !composed ? await editChapters(this, review, raw, inputs, progress) : [];
 		const preview = renumberCitations({ sections: inputs, papers: raw.papers ?? {} });
 		preview.chapterSummaries = reports.map(({ chapter, summary }) => ({ chapter, summary }));
 		if (preview.sectionOrder.length === 0) {
@@ -407,7 +431,7 @@ export const reviewIntegrateMethods = {
 		// M09-02：真实宿主生成前言（模型调用在事务外，内部先取模型槽、finally 释放）；
 		// lite 无 agents/模型配置时返回 null，不取模型槽，随后存诚实占位。
 		progress.label = "Agent 正在整合全文";
-		const generated = await this._reviewGenerateFrontMatter(projectId, review, preview);
+		const generated = composed?.frontMatter ?? await this._reviewGenerateFrontMatter(projectId, review, preview);
 		if (chain && !generated) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "全文统稿未完成，已保留分节正文，可重新统稿");
 		const frontMatter = generated ?? placeholderFrontMatter({
 			topic: review.requirements?.topic || review.title,
@@ -415,19 +439,20 @@ export const reviewIntegrateMethods = {
 			sectionCount: preview.sectionOrder.length,
 			bibliographyCount: preview.bibliography.length
 		});
-		if (chain) {
+		if (chain && !composed) {
 			const front = FRONT_MATTER_KEYS.map(key => ({ sectionId: key, title: key, content: frontMatter[key].text,
 				blocks: [{ text: frontMatter[key].text }], citationRefs: [] }));
 			reports.push({ chapter: "摘要、引言与结论", part: front, body: () => front.map(r => ({ id: r.sectionId, text: r.content })) });
 		}
-		const audit = await auditChapters(this, review, raw, reports, progress);
-		if (chain) for (const row of reports.at(-1).part) frontMatter[row.sectionId].text = row.content;
+		const audit = composed?.reports ?? await auditChapters(this, review, raw, reports, progress);
+		if (chain && !composed) for (const row of reports.at(-1).part) frontMatter[row.sectionId].text = row.content;
 		const assembled = assembleFullDocument({
 			review, sections: inputs, papers: raw.papers ?? {},
 			frontMatter, sectionsById: raw.sections ?? {}
 		});
 		const suggestions = buildSuggestions(raw, reviewId, assembled);
 		const citationIntegrity = verifyCitationIntegrity(assembled, suggestions);
+		if (composed && (!citationIntegrity.passed || citationIntegrity.withoutEvidenceCount)) throw new ReviewError("INVALID_ARGUMENT","全文引文校验未通过");
 		const evidenceIds = Object.values(raw.evidence ?? {})
 			.filter(row => row.reviewId === reviewId && !row.deprecated)
 			.map(row => row.id)
@@ -462,6 +487,9 @@ export const reviewIntegrateMethods = {
 					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== r.revisionId))
 					throw new ReviewError("STALE_INPUT", "统稿期间上游产物已改变，请重新统稿");
 				row.audit = audit;
+				row.quality = composed?.quality;
+				diskReview.editorialStatus = composed?.quality.issues.length ? "needs_review" : "ready";
+				if (diskReview.editorialStatus === "ready") this.emitReviewEvent(disk,reviewId,"review.completed",{ entityId:reviewId, revision:diskReview.revision, payload:{revisionId:row.id} });
 				diskReview.editingError = null;
 			}
 			row.frontMatter = frontMatter;
@@ -521,7 +549,7 @@ export const reviewIntegrateMethods = {
 			const styleGuide = styleGuideFor(review.requirements);
 			handle = await agents.create({
 				sessionId: `session-review-front-${Date.now().toString(36)}`,
-				meta: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent", parentSession: review.sessionId ?? undefined, delegationDepth: 1 },
+				meta: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath },
 				agentOptions: { ...selection, maxTokens: 8000 },
 				setup: agentCtx => {
 					agentCtx.tools.restrict({ allow: [] });

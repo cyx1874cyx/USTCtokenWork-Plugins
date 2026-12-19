@@ -31,6 +31,8 @@ function joinParagraphLines(lines) {
 }
 
 /** 轻量 markdown 块解析：heading/paragraph/list/quote/code/hr。内联语法在渲染层处理。 */
+import { comparisonTable } from "../../../lib/review/comparison-table.js";
+
 export function parsePaperBlocks(md) {
 	const lines = String(md ?? "").replace(/\r\n?/g, "\n").split("\n");
 	const blocks = [];
@@ -53,6 +55,8 @@ export function parsePaperBlocks(md) {
 			continue;
 		}
 		if (/^\s*$/.test(line)) { flushAll(); continue; }
+		const table = comparisonTable(lines, index);
+		if (table) { flushAll(); blocks.push(table); index += table.rows.length + 1; continue; }
 		const heading = line.match(/^(#{1,6})\s+(.*)$/);
 		if (heading) { flushAll(); blocks.push({ type: "heading", level: heading[1].length, text: heading[2].trim() }); continue; }
 		if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flushAll(); blocks.push({ type: "hr" }); continue; }

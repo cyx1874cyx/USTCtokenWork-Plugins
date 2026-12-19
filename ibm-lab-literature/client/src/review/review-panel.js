@@ -197,7 +197,7 @@ export function ReviewPanel({ projectId, call, sessionList, notify, onStartRevie
 				},
 					h('div', { className: 'ib-review-card-head' }, h('b', { className: 'ib-review-card-title' }, task.title),
 						h('span', { className: 'ib-review-chip', 'data-tone': TONES[task.runStatus] ?? 'muted' }, PHASE_LABELS[task.phase] ?? '需求澄清')),
-					h('div', { className: 'ib-review-card-meta' }, STAGE_LABELS[task.stage] ?? '全文写作', ' · ', RUN_STATUS_LABELS[task.runStatus], ' · ', when(task.updatedAt)),
+					h('div', { className: 'ib-review-card-meta' }, STAGE_LABELS[task.stage] ?? '全文写作', ' · ', ({pending:"待统稿",failed:"统稿失败",needs_review:"待核对",ready:"已完成"})[task.editorialStatus] ?? RUN_STATUS_LABELS[task.runStatus], ' · ', when(task.updatedAt)),
 					h('div', { className: 'ib-review-card-actions' }, h('button', { type: 'button', className: 'ib-review-btn', onClick: () => setActiveId(task.id) }, '查看进展'))))),
 		cardMenu ? h(ReadingContextMenu, {
 			menu: cardMenu, label: '综述任务操作',
