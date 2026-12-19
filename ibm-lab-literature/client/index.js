@@ -44364,6 +44364,7 @@ var withRequest = [
   "review_overview",
   "review_pause",
   "review_plan_work_packages",
+  "review_read_paper_excerpts",
   "review_read_section_body",
   "review_record_gap",
   "review_refresh_annotations",
@@ -46409,6 +46410,22 @@ var reviewWorkbenchCss = `
 .ib-paper-list{margin:0 0 12px;padding-left:24px;color:var(--rw-paper-ink)}
 .ib-paper-list li{margin:4px 0;text-align:justify}
 .ib-paper-quote{margin:0 0 12px;padding:8px 14px;border-left:3px solid var(--rw-teal);background:var(--rw-teal-soft);color:var(--rw-paper-ink);font-style:italic}
+.ib-paper-table-wrap{margin:12px 0 16px;overflow-x:auto}
+.ib-paper-table{width:100%;border-collapse:collapse;font-size:.88em;line-height:1.5;color:var(--rw-paper-ink)}
+.ib-paper-table th{background:var(--rw-paper-alt);font-weight:600;text-align:left;padding:7px 9px;border-top:2px solid var(--rw-paper-ink);border-bottom:1px solid var(--rw-paper-line)}
+.ib-paper-table td{padding:6px 9px;border-bottom:1px solid var(--rw-paper-line);vertical-align:top}
+.ib-paper-table tbody tr:last-child td{border-bottom:2px solid var(--rw-paper-ink)}
+.ib-paper-figslot{margin:14px 0 18px;padding:12px 14px;border:1.5px dashed var(--rw-teal-line);border-radius:8px;background:var(--rw-teal-soft);color:var(--rw-paper-ink);font-size:.88em;line-height:1.55;font-family:var(--ib-font,-apple-system,'Microsoft YaHei',sans-serif)}
+.ib-paper-figslot[data-kind=original_schematic]{border-color:rgba(99,102,241,.42);background:rgba(99,102,241,.07)}
+.ib-paper-figslot-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.ib-paper-figslot-badge{padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:var(--rw-teal);color:#fff;flex:none}
+.ib-paper-figslot[data-kind=original_schematic] .ib-paper-figslot-badge{background:#4f46e5}
+.ib-paper-figslot-id{font-size:11.5px;color:var(--rw-paper-soft);font-family:ui-monospace,'Cascadia Code',Consolas,monospace}
+.ib-paper-figslot-title{font-weight:600;color:var(--rw-paper-ink)}
+.ib-paper-figslot-meta,.ib-paper-figslot-note{font-size:12px;color:var(--rw-paper-soft);margin-top:4px}
+.ib-paper-figslot-list{margin:6px 0;padding-left:18px}
+.ib-paper-figslot-caption{margin-top:6px;padding-top:6px;border-top:1px dashed var(--rw-paper-line);font-size:12.5px;color:var(--rw-paper-ink);font-style:italic}
+.ib-paper-cite-anchor{font-size:.8em;color:var(--rw-teal-ink);background:var(--rw-teal-soft);padding:0 3px;border-radius:3px;font-family:ui-monospace,'Cascadia Code',Consolas,monospace}
 .ib-paper-pre{margin:0 0 12px;padding:12px;background:var(--rw-paper-alt);border-radius:6px;font-size:.9em;overflow:auto;font-family:ui-monospace,'Cascadia Code',Consolas,monospace;color:var(--rw-paper-ink)}
 .ib-paper-code{font-family:ui-monospace,'Cascadia Code',Consolas,monospace;font-size:.9em;background:var(--rw-paper-alt);padding:1px 4px;border-radius:4px}
 .ib-paper-hr{border:0;border-top:1px solid var(--rw-paper-line);margin:18px 0}
@@ -46858,6 +46875,39 @@ function joinParagraphLines(lines) {
   }
   return text;
 }
+function parseTableRow(line) {
+  const trimmed = String(line ?? "").trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+function isTableSeparator(line) {
+  const cells = parseTableRow(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+function parseFigureSlotMeta(raw) {
+  const slot = { id: "", kind: "original_schematic", title: "", caption: "", sourcePaperId: "", sourceFigure: "", copyrightNote: "", designNotes: "", aspect: "", panels: [], elements: [] };
+  let listKey = null;
+  for (const rawLine of String(raw ?? "").replace(/\r\n?/g, "\n").split("\n")) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const item = trimmed.match(/^-\s+(.*)$/);
+    if (item && listKey) {
+      slot[listKey].push(item[1].trim());
+      continue;
+    }
+    const kv = trimmed.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/);
+    if (!kv) continue;
+    const key2 = kv[1];
+    const value = kv[2].trim();
+    if (key2 === "panels" || key2 === "elements") {
+      listKey = key2;
+      if (value && value !== "[]") slot[key2].push(value);
+    } else {
+      listKey = null;
+      if (key2 in slot) slot[key2] = value;
+    }
+  }
+  return slot;
+}
 function parsePaperBlocks(md) {
   const lines = String(md ?? "").replace(/\r\n?/g, "\n").split("\n");
   const blocks = [];
@@ -46892,13 +46942,16 @@ function parsePaperBlocks(md) {
     const fence = line.match(/^\s*```(.*)$/);
     if (fence) {
       flushAll();
+      const lang = fence[1].trim();
       const code = [];
       index += 1;
       while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) {
         code.push(lines[index]);
         index += 1;
       }
-      blocks.push({ type: "code", text: code.join("\n"), lang: fence[1].trim() });
+      const text = code.join("\n");
+      if (lang === "figure-slot") blocks.push({ type: "figure-slot", text, slot: parseFigureSlotMeta(text) });
+      else blocks.push({ type: "code", text, lang });
       continue;
     }
     if (/^\s*$/.test(line)) {
@@ -46914,6 +46967,19 @@ function parsePaperBlocks(md) {
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
       flushAll();
       blocks.push({ type: "hr" });
+      continue;
+    }
+    if (line.includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
+      flushAll();
+      const header = parseTableRow(line);
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].includes("|") && !/^\s*$/.test(lines[index])) {
+        rows.push(parseTableRow(lines[index]));
+        index += 1;
+      }
+      index -= 1;
+      blocks.push({ type: "table", header, rows });
       continue;
     }
     const quoteLine = line.match(/^\s*>\s?(.*)$/);
@@ -47458,7 +47524,7 @@ var PAPER_PAD_X = 76;
 var CONTENT_WIDTH = PAPER_WIDTH - PAPER_PAD_X * 2;
 var PAGE_CONTENT_HEIGHT = 940;
 var CITE_PATTERN = /\[\d+(?:\s*[,，\-–]\s*\d+)*\]/;
-var INLINE_PATTERN = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\n]+\*|_[^_\n]+_)|(\[\d+(?:\s*[,，\-–]\s*\d+)*\])|(\[[^\]\n]+\]\([^)\n]+\))/g;
+var INLINE_PATTERN = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\n]+\*|_[^_\n]+_)|(\[\d+(?:\s*[,，\-–]\s*\d+)*\])|(\[@[^\]\s,;]+(?:\s*[,;]\s*@[^\]\s,;]+)*\])|(\[[^\]\n]+\]\([^)\n]+\))/g;
 function renderInline(text, onCiteClick, keyBase, activeCites) {
   const nodes = [];
   const source = String(text ?? "");
@@ -47493,6 +47559,8 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
           onCiteClick?.(numbers);
         }
       }, token));
+    } else if (token.startsWith("[@")) {
+      nodes.push(h("span", { key: key2, className: "ib-paper-cite-anchor" }, token));
     } else {
       const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       if (link && !onCiteClick) nodes.push(link[1] === link[2] ? link[1] : `${link[1]}（${link[2]}）`);
@@ -47528,6 +47596,43 @@ function blockElement(entry, keyBase, onCiteClick, activeCites) {
   if (block.type === "list") {
     const tag = block.ordered ? "ol" : "ul";
     return h(tag, { className: "ib-paper-list" }, block.items.map((item, i) => h("li", { key: i }, inline(item, `l${i}`))));
+  }
+  if (block.type === "table") {
+    return h(
+      "div",
+      { className: "ib-paper-table-wrap" },
+      h(
+        "table",
+        { className: "ib-paper-table" },
+        h("thead", null, h("tr", null, block.header.map((cell, i) => h("th", { key: i }, inline(cell, `th${i}`))))),
+        h("tbody", null, block.rows.map((row, ri) => h(
+          "tr",
+          { key: ri },
+          block.header.map((_, ci) => h("td", { key: ci }, inline(row[ci] ?? "", `td${ri}-${ci}`)))
+        )))
+      )
+    );
+  }
+  if (block.type === "figure-slot") {
+    const slot = block.slot ?? {};
+    const isAdapted = slot.kind === "adapted_original";
+    const badge = isAdapted ? "原文图改编" : "原创示意图";
+    const items = [...slot.panels ?? [], ...slot.elements ?? []];
+    return h(
+      "div",
+      { className: "ib-paper-figslot", "data-kind": slot.kind || "original_schematic" },
+      h(
+        "div",
+        { className: "ib-paper-figslot-head" },
+        h("span", { className: "ib-paper-figslot-badge" }, badge),
+        slot.id ? h("span", { className: "ib-paper-figslot-id" }, slot.id) : null,
+        slot.title ? h("b", { className: "ib-paper-figslot-title" }, slot.title) : null
+      ),
+      isAdapted && (slot.sourcePaperId || slot.sourceFigure) ? h("div", { className: "ib-paper-figslot-meta" }, `来源：${[slot.sourcePaperId, slot.sourceFigure].filter(Boolean).join(" · ")}${slot.copyrightNote ? `（${slot.copyrightNote}）` : ""}`) : null,
+      items.length ? h("ul", { className: "ib-paper-figslot-list" }, items.map((item, i) => h("li", { key: i }, item))) : null,
+      slot.designNotes ? h("div", { className: "ib-paper-figslot-note" }, `设计说明：${slot.designNotes}`) : null,
+      slot.caption ? h("div", { className: "ib-paper-figslot-caption" }, slot.caption) : null
+    );
   }
   if (block.type === "quote") return h("blockquote", { className: "ib-paper-quote" }, inline(block.text, "q"));
   if (block.type === "code") return h("pre", { className: "ib-paper-pre" }, h("code", null, block.text));

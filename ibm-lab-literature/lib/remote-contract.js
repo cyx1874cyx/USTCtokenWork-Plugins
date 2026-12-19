@@ -76,6 +76,7 @@ const withRequest = [
 	"review_overview",
 	"review_pause",
 	"review_plan_work_packages",
+	"review_read_paper_excerpts",
 	"review_read_section_body",
 	"review_record_gap",
 	"review_refresh_annotations",

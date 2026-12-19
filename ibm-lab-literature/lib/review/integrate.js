@@ -29,6 +29,11 @@ import { buildSectionTree } from "./outline.js";
 import { editChapters, auditChapters } from "./editorial.js";
 import { INPUT_BYTES } from "./task-budget.js";
 import { styleGuideFor } from "./style-guide.js";
+import {
+	extractInlinePaperIds, hasInlineNumericCitations, rewriteBodyCitations,
+	aggregateCoverageLedgers, extractBodyMetrics
+} from "./citations.js";
+import { renumberFiguresAndTables, buildFigureProductionList, countMarkdownTables } from "./figures.js";
 
 /** 前言/摘要/结论三项（M09-02）；status 为数据值：generated/placeholder/absent。 */
 const FRONT_MATTER_KEYS = Object.freeze(["intro", "abstract", "conclusion"]);
@@ -51,14 +56,21 @@ function isPlainObject(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** 章节排序（纯函数）：order 升序 → id 稳定；只取本综述未删除章节。 */
+/** 章节排序（纯函数）：统一按树形前序遍历（depth-first），并派生 depth 与 numberPath（1/1.1/1.1.1）。 */
 export function orderSections(raw, reviewId) {
 	const rows = Object.values(raw?.sections ?? {}).filter(section => section.reviewId === reviewId && !section.deleted);
-	if (raw.reviews?.[reviewId]?.config?.panelPlanning) {
-		const visit = nodes => nodes.flatMap(n => [n, ...visit(n.children ?? [])]);
-		return visit(buildSectionTree(rows));
-	}
-	return rows.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+	const tree = buildSectionTree(rows);
+	const ordered = [];
+	const visit = (nodes, depth, prefix) => {
+		nodes.forEach((node, index) => {
+			const numberPath = prefix ? `${prefix}.${index + 1}` : `${index + 1}`;
+			const { children, ...rest } = node;
+			ordered.push({ ...rest, depth, numberPath });
+			if (Array.isArray(children) && children.length > 0) visit(children, depth + 1, numberPath);
+		});
+	};
+	visit(tree, 1, "");
+	return ordered;
 }
 
 /** 章节最新版本行（git 模型无状态机）：createdAt/revision/id 最新。 */
@@ -76,33 +88,48 @@ function latestSectionRevision(raw, reviewId, sectionId) {
  * revisionId=null（待写作，不伪造正文）。
  */
 export function collectSectionInputs(raw, reviewId, bodyBySectionId = {}) {
-	return orderSections(raw, reviewId).map(section => {
-		const revision = latestSectionRevision(raw, reviewId, section.id);
-		const content = bodyBySectionId[section.id] ?? "";
-		if (!revision) {
-			return { sectionId: section.id, title: section.title, order: section.order ?? 0, revisionId: null, blocks: [], citationRefs: [], content: "" };
-		}
-		const refs = [];
-		const seen = new Set();
-		const addRef = ref => {
-			if (!isPlainObject(ref) || !ref.paperId) return;
-			const key = `${ref.paperId}|${ref.evidenceId ?? ""}`;
-			if (seen.has(key)) return;
-			seen.add(key);
-			refs.push({ paperId: ref.paperId, evidenceId: ref.evidenceId ?? null, blockId: null });
-		};
-		for (const block of revision.blocks ?? []) for (const ref of block.citationRefs ?? []) addRef(ref);
-		for (const ref of revision.citationRefs ?? []) addRef(ref);
-		return {
-			sectionId: section.id,
-			title: section.title,
-			order: section.order ?? 0,
-			revisionId: revision.id,
-			blocks: [{ blockId: section.id, text: content, citationRefs: [] }],
-			citationRefs: refs,
-			content
-		};
-	});
+	return orderSections(raw, reviewId)
+		.filter(section => section.writingMode !== "merged_into_parent")
+		.map(section => {
+			const revision = latestSectionRevision(raw, reviewId, section.id);
+			const content = bodyBySectionId[section.id] ?? "";
+			const base = {
+				sectionId: section.id,
+				title: section.title,
+				order: section.order ?? 0,
+				depth: section.depth ?? 1,
+				numberPath: section.numberPath ?? null,
+				targetLength: section.targetLength ?? null,
+				requiredTables: section.requiredTables ?? []
+			};
+			if (!revision) {
+				return { ...base, revisionId: null, blocks: [], citationRefs: [], content: "", coverageLedger: null, figureSlots: [] };
+			}
+			const refs = [];
+			const seen = new Set();
+			const addRef = ref => {
+				if (!isPlainObject(ref) || !ref.paperId) return;
+				const key = `${ref.paperId}|${ref.evidenceId ?? ""}`;
+				if (seen.has(key)) return;
+				seen.add(key);
+				const entry = { paperId: ref.paperId, evidenceId: ref.evidenceId ?? null, blockId: null };
+				if (ref.role) entry.role = ref.role;
+				refs.push(entry);
+			};
+			for (const block of revision.blocks ?? []) for (const ref of block.citationRefs ?? []) addRef(ref);
+			for (const ref of revision.citationRefs ?? []) addRef(ref);
+			// 若正文含 [@paperId] 锚点，确保即便未在 metadata 登记也纳入引用集合。
+			for (const id of extractInlinePaperIds(content)) addRef({ paperId: id, evidenceId: null });
+			return {
+				...base,
+				revisionId: revision.id,
+				blocks: [{ blockId: section.id, text: content, citationRefs: [] }],
+				citationRefs: refs,
+				content,
+				coverageLedger: revision.coverageLedger ?? null,
+				figureSlots: Array.isArray(revision.figureSlots) ? revision.figureSlots : []
+			};
+		});
 }
 
 /**
@@ -164,6 +191,8 @@ export function renumberCitations({ sections, papers }) {
 				seenRef.add(key);
 				blockRefs.push(pushRef(ref, blockId));
 			};
+			// 优先按正文 [@paperId] 首次出现顺序注册，保证文内编号严格单调递增。
+			for (const inlineId of extractInlinePaperIds(block.text)) addRef({ paperId: inlineId, evidenceId: null });
 			for (const ref of block.citationRefs ?? []) addRef(ref);
 			// 顶层引用按 blockId 绑定回段落（不按索引），与块内引用去重合并。
 			for (const ref of topRefs) if (ref.blockId === block.blockId) addRef(ref);
@@ -172,6 +201,8 @@ export function renumberCitations({ sections, papers }) {
 				text: String(block.text ?? ""),
 				sectionId: section.sectionId,
 				sectionTitle: section.title,
+				sectionDepth: section.depth ?? 1,
+				sectionNumberPath: section.numberPath ?? null,
 				sourceBlockId: block.blockId,
 				citationRefs: blockRefs
 			});
@@ -196,9 +227,15 @@ export function renumberCitations({ sections, papers }) {
 		for (const alias of entry.aliasPaperIds ?? []) numberByPaperId.set(alias, entry.number);
 	}
 	for (const ref of citationRefs) ref.number = numberByPaperId.get(ref.paperId) ?? null;
-	for (const block of blocks) for (const ref of block.citationRefs) ref.number = numberByPaperId.get(ref.paperId) ?? null;
+	for (const block of blocks) {
+		for (const ref of block.citationRefs) ref.number = numberByPaperId.get(ref.paperId) ?? null;
+		// 原地重写正文中的 [@paperId] 锚点为全局连续编号 [1]、[1,2]、[12-15]。
+		block.text = rewriteBodyCitations(block.text, { paperToGlobalNumber: numberByPaperId });
+		block.hasInlineCitations = hasInlineNumericCitations(block.text);
+	}
 	return {
 		blocks, citationRefs, bibliography, sectionOrder, sectionRevisionIds, unwrittenSectionIds, unboundBlockIds,
+		numberByPaperId,
 		paperIds: bibliography.flatMap(entry => [entry.paperId, ...(entry.aliasPaperIds ?? [])]).sort((a, b) => a.localeCompare(b))
 	};
 }
@@ -209,18 +246,45 @@ export function renumberCitations({ sections, papers }) {
  * 导出绑定固定版本时逐字一致（AC09-02/03）。
  */
 export function assembleFullDocument({ review, sections, papers, frontMatter, sectionsById }) {
-	const assembled = renumberCitations({ sections, papers });
+	// 先做 Figure/Table 全局重编号（保留 figure-slot caption 内的 [@paperId]），再做引用重编号。
+	const figPass = renumberFiguresAndTables((sections ?? []).map(sec => ({
+		...sec,
+		content: sec.content ?? sec.blocks?.[0]?.text ?? ""
+	})));
+	const sectionsWithFigures = figPass.sections.map(sec => ({
+		...sec,
+		blocks: Array.isArray(sec.blocks) && sec.blocks.length > 0
+			? sec.blocks.map((b, i) => i === 0 ? { ...b, text: sec.content } : b)
+			: sec.blocks
+	}));
+	const assembled = renumberCitations({ sections: sectionsWithFigures, papers });
+	const figureProductionList = buildFigureProductionList(figPass.figureSlots, papers ?? {}, assembled.numberByPaperId);
+	const coverageSummary = aggregateCoverageLedgers((sections ?? []).filter(s => s.revisionId).map(s => ({
+		sectionId: s.sectionId, title: s.title, ledger: s.coverageLedger ?? null
+	})));
 	const document = buildExportDocument({
 		review,
 		revision: {
 			id: null, createdAt: null,
 			blocks: assembled.blocks, citationRefs: assembled.citationRefs,
-			bibliography: assembled.bibliography, frontMatter
+			bibliography: assembled.bibliography, frontMatter,
+			figureSlots: figPass.figureSlots,
+			figureProductionList,
+			coverageSummary
 		},
 		papers,
 		sections: sectionsById ?? {}
 	});
-	return { ...assembled, content: serializeMarkdown(document), document };
+	return {
+		...assembled,
+		figureSlots: figPass.figureSlots,
+		figureCount: figPass.figureCount,
+		tableCount: figPass.tableCount,
+		figureProductionList,
+		coverageSummary,
+		content: serializeMarkdown(document),
+		document
+	};
 }
 
 /**
@@ -312,6 +376,61 @@ export function buildSuggestions(raw, reviewId, assembled) {
 	for (const sectionId of assembled?.unwrittenSectionIds ?? []) {
 		push({ kind: "section_unwritten", message: `章节《${sectionTitles.get(sectionId) ?? sectionId}》尚无正文，未纳入全文（待写作）`, sectionId });
 	}
+	// 文献覆盖与浓缩账本检查（只读提示，不阻断保存/导出）。
+	const review = raw?.reviews?.[reviewId];
+	const minCoverage = Number.isFinite(review?.requirements?.citationPolicy?.minCoverageWarning)
+		? review.requirements.citationPolicy.minCoverageWarning : 0.5;
+	for (const entry of assembled?.coverageSummary?.sections ?? []) {
+		const l = entry?.ledger;
+		if (!l || l.poolTotal <= 0) continue;
+		if ((l.unaccountedPaperIds?.length ?? 0) > 0) {
+			push({
+				kind: "papers_unaccounted",
+				message: `章节《${entry.title || entry.sectionId}》有 ${l.unaccountedPaperIds.length} 篇纳入文献既未引用也未说明浓缩依据`,
+				sectionId: entry.sectionId,
+				extra: { unaccountedPaperIds: l.unaccountedPaperIds, poolTotal: l.poolTotal, citedTotal: l.citedTotal }
+			});
+		}
+		if (l.coverageRate < minCoverage && (l.unaccountedPaperIds?.length ?? 0) > 0) {
+			push({
+				kind: "citation_coverage_low",
+				message: `章节《${entry.title || entry.sectionId}》引用覆盖率 ${Math.round(l.coverageRate * 100)}%（低于阈值 ${Math.round(minCoverage * 100)}%），请补充引用或填写 condensationNotes`,
+				sectionId: entry.sectionId,
+				extra: { coverageRate: l.coverageRate, minCoverage }
+			});
+		}
+	}
+	// 反 Proposal 化结构健康与图表占位检查。
+	for (const block of assembled?.blocks ?? []) {
+		const metrics = extractBodyMetrics(block.text ?? "");
+		const section = raw?.sections?.[block.sectionId];
+		if ((metrics.headingCount >= 3 && metrics.avgWordsPerSubsection < 250) || metrics.listRatio > 0.4) {
+			push({
+				kind: "section_too_fragmented",
+				message: `章节《${block.sectionTitle || block.sectionId}》偏碎片/提纲化（${metrics.headingCount} 个子标题，均值 ${metrics.avgWordsPerSubsection} 词，列表行占比 ${Math.round(metrics.listRatio * 100)}%），建议合并过细小节并以连贯段落展开`,
+				sectionId: block.sectionId,
+				extra: metrics
+			});
+		}
+		const targetVal = Number(isPlainObject(section?.targetLength) ? section.targetLength.value : section?.targetLength);
+		if (Number.isFinite(targetVal) && targetVal > 0 && metrics.wordCount < targetVal * 0.6) {
+			push({
+				kind: "section_under_length",
+				message: `章节《${block.sectionTitle || block.sectionId}》篇幅约 ${metrics.wordCount} 词，低于目标 ${targetVal} 词的 60%`,
+				sectionId: block.sectionId,
+				extra: { wordCount: metrics.wordCount, targetLength: targetVal }
+			});
+		}
+		const hasFigure = (assembled?.figureSlots ?? []).some(slot => slot.sectionId === block.sectionId);
+		const tableCount = countMarkdownTables(block.text ?? "");
+		if (metrics.wordCount >= 400 && !hasFigure && tableCount === 0) {
+			push({
+				kind: "section_missing_figure_slot",
+				message: `章节《${block.sectionTitle || block.sectionId}》正文约 ${metrics.wordCount} 词，尚无 figure-slot 图占位或对比汇总表，建议补充配图规划`,
+				sectionId: block.sectionId
+			});
+		}
+	}
 	return suggestions;
 }
 
@@ -380,9 +499,10 @@ export const reviewIntegrateMethods = {
 		}
 	},
 
-	async _integrateDocument({ projectId, reviewId, expectedRevision }, progress) {
+	async _integrateDocument({ projectId, reviewId, expectedRevision, mode = "editorial" }, progress) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
+		const effectiveMode = mode === "deterministic" ? "deterministic" : "editorial";
 		const raw = await this.reviewStore().snapshot(projectId);
 		const review = this.requireReview(raw, reviewId);
 		expectRevision(review, expectedRevision, "综述任务");
@@ -398,30 +518,43 @@ export const reviewIntegrateMethods = {
 		const chain = review.config?.panelPlanning && review.fulltextTransition && this.ctx?.get?.("agents")?.create;
 		if (chain && review.runStatus !== "completed")
 			throw new ReviewError("INVALID_ARGUMENT", "请先完成精读和分节撰写再统稿");
-		const reports = chain ? await editChapters(this, review, raw, inputs, progress) : [];
+		const useEditorialPass = effectiveMode === "editorial" && Boolean(this.ctx?.get?.("agents")?.create);
+		const reports = (chain && useEditorialPass) ? await editChapters(this, review, raw, inputs, progress) : [];
 		const preview = renumberCitations({ sections: inputs, papers: raw.papers ?? {} });
-		preview.chapterSummaries = reports.map(({ chapter, summary }) => ({ chapter, summary }));
+		// 为无截断引言/摘要/结论生成构建每章结构化摘要（即使超 60KB 也能涵盖末章）。
+		preview.chapterSummaries = inputs.filter(item => item.revisionId).map(item => {
+			const matchReport = reports.find(r => r.chapter === item.title);
+			const metrics = extractBodyMetrics(item.content);
+			return {
+				sectionId: item.sectionId,
+				numberPath: item.numberPath,
+				title: item.title,
+				wordCount: metrics.wordCount,
+				coverageRate: item.coverageLedger?.coverageRate ?? null,
+				summary: matchReport?.summary || String(item.content ?? "").slice(0, 400)
+			};
+		});
 		if (preview.sectionOrder.length === 0) {
 			throw new ReviewError("INVALID_ARGUMENT", "尚无任何章节正文，请先完成章节写作再整合全文");
 		}
 		// M09-02：真实宿主生成前言（模型调用在事务外，内部先取模型槽、finally 释放）；
 		// lite 无 agents/模型配置时返回 null，不取模型槽，随后存诚实占位。
 		progress.label = "Agent 正在整合全文";
-		const generated = await this._reviewGenerateFrontMatter(projectId, review, preview);
-		if (chain && !generated) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "全文统稿未完成，已保留分节正文，可重新统稿");
+		const generated = useEditorialPass ? await this._reviewGenerateFrontMatter(projectId, review, preview) : null;
+		if (chain && useEditorialPass && !generated) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "全文统稿未完成，已保留分节正文，可重新统稿");
 		const frontMatter = generated ?? placeholderFrontMatter({
 			topic: review.requirements?.topic || review.title,
 			sectionTitles: inputs.filter(item => item.revisionId).map(item => item.title),
 			sectionCount: preview.sectionOrder.length,
 			bibliographyCount: preview.bibliography.length
 		});
-		if (chain) {
+		if (chain && useEditorialPass) {
 			const front = FRONT_MATTER_KEYS.map(key => ({ sectionId: key, title: key, content: frontMatter[key].text,
 				blocks: [{ text: frontMatter[key].text }], citationRefs: [] }));
 			reports.push({ chapter: "摘要、引言与结论", part: front, body: () => front.map(r => ({ id: r.sectionId, text: r.content })) });
 		}
-		const audit = await auditChapters(this, review, raw, reports, progress);
-		if (chain) for (const row of reports.at(-1).part) frontMatter[row.sectionId].text = row.content;
+		const audit = (useEditorialPass && reports.length > 0) ? await auditChapters(this, review, raw, reports, progress) : [];
+		if (chain && useEditorialPass && reports.length > 0) for (const row of reports.at(-1).part) frontMatter[row.sectionId].text = row.content;
 		const assembled = assembleFullDocument({
 			review, sections: inputs, papers: raw.papers ?? {},
 			frontMatter, sectionsById: raw.sections ?? {}
@@ -448,6 +581,7 @@ export const reviewIntegrateMethods = {
 				blocks: assembled.blocks,
 				citationRefs: assembled.citationRefs,
 				authorType: "agent",
+				figureSlots: assembled.figureSlots,
 				inputVersions: {
 					requirementsVersion: review.requirementsVersion ?? 1,
 					outlineVersion: snapshotOutlineVersion,
@@ -456,8 +590,8 @@ export const reviewIntegrateMethods = {
 					paperIds: assembled.paperIds
 				}
 			});
-			// M09 扩展字段（契约工厂不含，落盘前补齐）：前言/书目/检查提示/章节顺序/引用完整性。
-			if (chain) {
+			// M09 扩展字段（契约工厂不含，落盘前补齐）：前言/书目/检查提示/章节顺序/引用完整性/覆盖率总账/插图筹备清单。
+			if (chain && useEditorialPass) {
 				if (diskReview.outlineVersion !== review.outlineVersion || diskReview.requirementsVersion !== review.requirementsVersion ||
 					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== r.revisionId))
 					throw new ReviewError("STALE_INPUT", "统稿期间上游产物已改变，请重新统稿");
@@ -468,6 +602,10 @@ export const reviewIntegrateMethods = {
 			row.bibliography = assembled.bibliography;
 			row.suggestions = suggestions;
 			row.citationIntegrity = citationIntegrity;
+			row.coverageSummary = assembled.coverageSummary;
+			row.figureProductionList = assembled.figureProductionList;
+			row.editorialPassApplied = Boolean(useEditorialPass && (generated || reports.length > 0));
+			row.editorialMode = effectiveMode;
 			row.sectionOrder = assembled.sectionOrder;
 			row.unwrittenSectionIds = assembled.unwrittenSectionIds;
 			disk.revisions[row.id] = row;
@@ -477,7 +615,10 @@ export const reviewIntegrateMethods = {
 					sectionId: null, revisionId: row.id, authorType: "agent", commitHash,
 					sectionCount: assembled.sectionOrder.length, bibliographyCount: assembled.bibliography.length,
 					suggestionCount: suggestions.length, frontMatterGenerated: Boolean(generated),
-					citationIntegrityPassed: citationIntegrity.passed
+					citationIntegrityPassed: citationIntegrity.passed,
+					figureCount: assembled.figureCount,
+					tableCount: assembled.tableCount,
+					editorialPassApplied: row.editorialPassApplied
 				}
 			});
 			const unchangedDuringIntegrate = diskReview.revision === snapshotReviewRevision;
@@ -486,6 +627,13 @@ export const reviewIntegrateMethods = {
 			row.inputVersions.reviewRevision = unchangedDuringIntegrate ? diskReview.revision : snapshotReviewRevision;
 			return {
 				reviewId, revisionId: row.id, revisionRow: row, suggestions, citationIntegrity,
+				coverageSummary: assembled.coverageSummary,
+				figureSlots: assembled.figureSlots,
+				figureCount: assembled.figureCount,
+				tableCount: assembled.tableCount,
+				figureProductionList: assembled.figureProductionList,
+				editorialPassApplied: row.editorialPassApplied,
+				editorialMode: effectiveMode,
 				bibliographyCount: assembled.bibliography.length,
 				sectionCount: assembled.sectionOrder.length,
 				totalSectionCount: inputs.length,

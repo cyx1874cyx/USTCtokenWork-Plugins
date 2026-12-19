@@ -22,7 +22,7 @@ export const REVIEW_REMOTE_METHOD_NAMES = Object.freeze([
 	"review_undo_search_round", "review_delete_search_task", "review_export_paper_list",
 	"review_get_download_list", "review_add_pending_to_reading", "review_attach_material", "review_upload_material",
 	"review_mark_material_unavailable", "review_retry_material_parse",
-	"review_get_section_context", "review_save_evidence", "review_list_evidence", "review_update_evidence",
+	"review_get_section_context", "review_read_paper_excerpts", "review_save_evidence", "review_list_evidence", "review_update_evidence",
 	"review_record_gap", "review_list_gaps", "review_resolve_gap",
 	"review_submit_work_package", "review_save_section_revision", "review_read_section_body",
 	"review_list_revisions", "review_get_revision", "review_reject_section", "review_evaluate_style", "review_revise_section_style",

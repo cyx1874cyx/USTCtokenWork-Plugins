@@ -18,7 +18,7 @@ const PAGE_CONTENT_HEIGHT = 940;
 const ZOOM_OPTIONS = [75, 90, 100, 110, 125, 150];
 
 const CITE_PATTERN = /\[\d+(?:\s*[,，\-–]\s*\d+)*\]/;
-const INLINE_PATTERN = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\n]+\*|_[^_\n]+_)|(\[\d+(?:\s*[,，\-–]\s*\d+)*\])|(\[[^\]\n]+\]\([^)\n]+\))/g;
+const INLINE_PATTERN = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\n]+\*|_[^_\n]+_)|(\[\d+(?:\s*[,，\-–]\s*\d+)*\])|(\[@[^\]\s,;]+(?:\s*[,;]\s*@[^\]\s,;]+)*\])|(\[[^\]\n]+\]\([^)\n]+\))/g;
 
 function renderInline(text, onCiteClick, keyBase, activeCites) {
 	const nodes = [];
@@ -47,6 +47,8 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
 				"data-active": active ? "true" : undefined, "aria-label": `引用 ${numbers.join(", ")}`,
 				onClick: event => { event.stopPropagation(); onCiteClick?.(numbers); }
 			}, token));
+		} else if (token.startsWith("[@")) {
+			nodes.push(h("span", { key, className: "ib-paper-cite-anchor" }, token));
 		} else {
 			const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
 			if (link && !onCiteClick) nodes.push(link[1] === link[2] ? link[1] : `${link[1]}（${link[2]}）`);
@@ -75,6 +77,30 @@ function blockElement(entry, keyBase, onCiteClick, activeCites) {
 	if (block.type === "list") {
 		const tag = block.ordered ? "ol" : "ul";
 		return h(tag, { className: "ib-paper-list" }, block.items.map((item, i) => h("li", { key: i }, inline(item, `l${i}`))));
+	}
+	if (block.type === "table") {
+		return h("div", { className: "ib-paper-table-wrap" },
+			h("table", { className: "ib-paper-table" },
+				h("thead", null, h("tr", null, block.header.map((cell, i) => h("th", { key: i }, inline(cell, `th${i}`))))),
+				h("tbody", null, block.rows.map((row, ri) => h("tr", { key: ri },
+					block.header.map((_, ci) => h("td", { key: ci }, inline(row[ci] ?? "", `td${ri}-${ci}`))))))));
+	}
+	if (block.type === "figure-slot") {
+		const slot = block.slot ?? {};
+		const isAdapted = slot.kind === "adapted_original";
+		const badge = isAdapted ? "原文图改编" : "原创示意图";
+		const items = [...(slot.panels ?? []), ...(slot.elements ?? [])];
+		return h("div", { className: "ib-paper-figslot", "data-kind": slot.kind || "original_schematic" },
+			h("div", { className: "ib-paper-figslot-head" },
+				h("span", { className: "ib-paper-figslot-badge" }, badge),
+				slot.id ? h("span", { className: "ib-paper-figslot-id" }, slot.id) : null,
+				slot.title ? h("b", { className: "ib-paper-figslot-title" }, slot.title) : null),
+			isAdapted && (slot.sourcePaperId || slot.sourceFigure)
+				? h("div", { className: "ib-paper-figslot-meta" }, `来源：${[slot.sourcePaperId, slot.sourceFigure].filter(Boolean).join(" · ")}${slot.copyrightNote ? `（${slot.copyrightNote}）` : ""}`)
+				: null,
+			items.length ? h("ul", { className: "ib-paper-figslot-list" }, items.map((item, i) => h("li", { key: i }, item))) : null,
+			slot.designNotes ? h("div", { className: "ib-paper-figslot-note" }, `设计说明：${slot.designNotes}`) : null,
+			slot.caption ? h("div", { className: "ib-paper-figslot-caption" }, slot.caption) : null);
 	}
 	if (block.type === "quote") return h("blockquote", { className: "ib-paper-quote" }, inline(block.text, "q"));
 	if (block.type === "code") return h("pre", { className: "ib-paper-pre" }, h("code", null, block.text));

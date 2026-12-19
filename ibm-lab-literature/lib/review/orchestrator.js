@@ -904,12 +904,23 @@ export const reviewOrchestratorMethods = {
 		}
 		const sectionIds = wp ? (wp.sectionIds ?? []) : (sectionId ? [sectionId] : []);
 		if (sectionId && !raw.sections[sectionId]) throw new ReviewError("NOT_FOUND", `章节 '${sectionId}' 不存在`);
-		const sections = sectionIds.map(id => raw.sections[id]).filter(Boolean).map(section => ({
-			id: section.id, title: section.title, goal: section.goal, questions: section.questions,
-			organizationNote: section.organizationNote ?? "",
-			scope: section.scope, comparisonDimensions: section.comparisonDimensions,
-			targetLength: section.targetLength, searchTopics: section.searchTopics
-		}));
+		const sections = sectionIds.map(id => raw.sections[id]).filter(Boolean).map(section => {
+			const embeddedTopics = Object.values(raw.sections ?? {})
+				.filter(child => child.reviewId === reviewId && !child.deleted && child.parentId === section.id && child.writingMode === "merged_into_parent")
+				.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id))
+				.map(child => ({ id: child.id, title: child.title, goal: child.goal ?? "", organizationNote: child.organizationNote ?? "", questions: child.questions ?? [] }));
+			return {
+				id: section.id, title: section.title, goal: section.goal, questions: section.questions,
+				organizationNote: section.organizationNote ?? "",
+				scope: section.scope, comparisonDimensions: section.comparisonDimensions,
+				targetLength: section.targetLength, searchTopics: section.searchTopics,
+				writingMode: section.writingMode ?? "section",
+				targetCitations: section.targetCitations ?? null,
+				figureQuota: section.figureQuota ?? null,
+				requiredTables: section.requiredTables ?? [],
+				embeddedTopics
+			};
+		});
 		const sectionSet = new Set(sectionIds);
 		const writing = wp?.unit === "write";
 		const allowed = new Set(wp?.paperIds);
@@ -920,8 +931,8 @@ export const reviewOrchestratorMethods = {
 		const revisions = Object.values(raw.revisions).filter(row => row.reviewId === reviewId && (row.sectionId == null || sectionSet.has(row.sectionId)));
 		const currentVersion = wp?.inputVersion ?? review.requirementsVersion;
 		const stage = reviewStage(review);
-		// M06 钩子：并入共享精读上下文（只读，guarded）；M06 未填充时 papers 为空数组，行为不变。
-		const reading = typeof this.reviewReadingContext === "function" ? await this.reviewReadingContext({ projectId, reviewId, sectionIds, workPackageId: wp?.id ?? null }) : null;
+		// M06 钩子：并入共享精读上下文（只读，默认紧凑全量不含原文摘录，避免 200+ 篇撑爆上下文）。
+		const reading = typeof this.reviewReadingContext === "function" ? await this.reviewReadingContext({ projectId, reviewId, sectionIds, workPackageId: wp?.id ?? null, includeExcerpts: false }) : null;
 		// 申请阶段附本工作包最新方向报告（重试/续聊时沿用已有调研，不重复检索）。
 		const directionReport = stage === "proposal" && wp
 			? Object.values(raw.directionReports ?? {})
@@ -935,6 +946,11 @@ export const reviewOrchestratorMethods = {
 					&& (row.sectionIds ?? []).some(id => sectionSet.has(id)))
 				.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id))
 			: [];
+		const proposalForContext = stage === "fulltext"
+			? (raw.proposals?.[review.fulltextTransition?.proposalId]
+				?? Object.values(raw.proposals ?? {}).filter(row => row.reviewId === reviewId).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id))[0]
+				?? null)
+			: null;
 		return {
 			reviewId,
 			stage,
@@ -943,9 +959,9 @@ export const reviewOrchestratorMethods = {
 			requirements: review.requirements,
 			requirementsVersion: review.requirementsVersion,
 			sections,
-			...(writing ? {
-				outline: activeSections(raw, reviewId).map(({ id, title, parentId }) => ({ id, title, parentId })),
-				proposal: writingBrief(raw.proposals?.[review.fulltextTransition?.proposalId], sectionSet)
+			...(stage === "fulltext" ? {
+				outline: activeSections(raw, reviewId).map(({ id, title, parentId, writingMode }) => ({ id, title, parentId, writingMode: writingMode ?? "section" })),
+				proposal: writingBrief(proposalForContext, sectionSet)
 			} : {}),
 			papers: reading?.papers ?? [],
 			evidence,
@@ -1567,14 +1583,36 @@ export const reviewOrchestratorMethods = {
 		const reviewRow = snapshot.reviews?.[reviewId];
 		const leaseMs = Number.isFinite(reviewRow?.config?.leaseMs) ? reviewRow.config.leaseMs : DEFAULT_LEASE_MS;
 		const retryHint = snapshot.workPackages?.[wp.id]?.retryHint ?? null;
-		const sectionText = (domain.sections ?? []).map(section =>
-			`- ${section.title}：目标 ${section.goal || "（未设）"}；问题 ${(section.questions ?? []).map(q => q.text ?? q).join("；") || "（未设）"}；组织方式 ${section.organizationNote || "（未设）"}；边界 ${section.scope || "（未设）"}`
-		).join("\n");
+		const sectionText = (domain.sections ?? []).map(section => {
+			const parts = [
+				`- ${section.title}${section.writingMode === "merged_into_parent" ? "（并入父节段落展开，不单列小标题）" : ""}`,
+				`目标 ${section.goal || "（未设）"}`,
+				`问题 ${(section.questions ?? []).map(q => q.text ?? q).join("；") || "（未设）"}`,
+				`组织方式 ${section.organizationNote || "（未设）"}`,
+				`边界 ${section.scope || "（未设）"}`
+			];
+			if (section.targetLength) {
+				const len = typeof section.targetLength === "number" ? `${section.targetLength} 字` : `${section.targetLength.value ?? ""} ${section.targetLength.unit ?? "words"}`.trim();
+				if (len) parts.push(`目标篇幅 ${len}`);
+			}
+			if ((section.comparisonDimensions ?? []).length > 0) parts.push(`比较维度 ${section.comparisonDimensions.join("、")}`);
+			if ((section.requiredTables ?? []).length > 0) parts.push(`计划对比汇总表 ${section.requiredTables.join("；")}`);
+			if (section.figureQuota) parts.push(`配图配额 ${section.figureQuota.min ?? 0}–${section.figureQuota.max ?? 2} 张`);
+			if (section.targetCitations) parts.push(`目标引用 ${section.targetCitations.min ?? ""}–${section.targetCitations.target ?? ""} 篇`);
+			if ((section.embeddedTopics ?? []).length > 0) {
+				parts.push(`须以自然段融合展开的细节点：${section.embeddedTopics.map(t => t.title).join("、")}`);
+			}
+			return parts.join("；");
+		}).join("\n");
+		const poolCount = (domain.papers ?? []).length;
 		const isProposal = domain.stage === "proposal";
 		if (wp.unit === "write") return { ...domain, isolated: true, timeoutMs: leaseMs,
 			prompt: [
-				"任务 6 · 只负责指定章节。用 lab_review_get_context 读取需求、标题树、申请书写作要点、文献与证据卡。",
-				"只使用已核对的全文证据，保留条件和相反结果。按标题逐一用 lab_review_save_section_revision 提交正文和 citationRefs（paperId、evidenceId），父标题只写过渡段，不能合并小节。证据不足登记缺口。",
+				"任务 6 · 只负责指定章节。用 lab_review_get_context 读取需求、标题树、申请书写作要点、文献与证据卡（精讲 anchor 原文用 lab_review_read_paper_excerpts 按需拉取）。",
+				`本章关联文献 ${poolCount} 篇。写作要求：以饱满的学术段落展开（Prose-first，禁止问答式清单或过短碎节；避免机械套用“重要性→展望”Proposal 腔）；正文使用稳定锚点 [@paperId] 或簇状引用 [@p1; @p2]（统稿时确定性重编号）。`,
+				"分级引用：anchor/comparative 须使用已核对全文证据并保留条件与相反结果；经核验 included/priority 摘要级文献可显式以 role=cluster_support 参与背景/趋势簇状引用（禁止支撑具体定量性能结论）。",
+				"结构化交付：配合 Markdown 对比汇总表承载多篇参数对比；实质章节须插入 ```figure-slot 围栏块规划配图（adapted_original 原文图复用/拼图 或 original_schematic 原创图设想，并在正文用 Figure {id} 呼应）；保存时经 condensationNotes 说明未引用文献的浓缩依据（duplicate_route/superseded/off_focus/insufficient_data）。",
+				"标为 merged_into_parent 的细节点并入父节自然段论述，不单列小标题；其余章节按标题用 lab_review_save_section_revision 提交。证据不足登记缺口。",
 				JSON.stringify({ projectId, reviewId, workPackageId: wp.id, runId, inputVersion: wp.inputVersion, sectionIds: wp.changes ? [...new Set(wp.changes.map(c => c.sectionId))] : wp.sectionIds }),
 				sectionText, wp.outputRequirements, wp.changes ? wp.retryHint : retryHint,
 				"所有标题完成后用 lab_review_submit_work_package 提交 status=succeeded 和 outputRefs。不要检索或统稿。"
