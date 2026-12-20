@@ -148,3 +148,18 @@ test("extractFigureSlots validates adapted_original and original_schematic block
 	assert.match(report, /Figure 1/);
 	assert.match(report, /In situ XAS comparison/);
 });
+
+test("document coverage counts each shared paper once and retains local diagnostics", () => {
+	const poolPaperIds = ["p", "q"];
+	const entries = [
+		{ sectionId:"a", ledger:buildCoverageLedger({poolPaperIds, citationRefs:[{paperId:"p",role:"comparative"}]}) },
+		{ sectionId:"b", ledger:buildCoverageLedger({poolPaperIds, citationRefs:[{paperId:"p"},{paperId:"q"}]}) }
+	];
+	const total = aggregateCoverageLedgers(entries);
+	assert.equal(total.poolTotal,2);
+	assert.equal(total.citedTotal,2);
+	assert.equal(total.coverageRate,1);
+	assert.equal(total.unaccountedCount,0);
+	assert.deepEqual(total.citedByRole,{anchor:2,comparative:0,cluster_support:0});
+	assert.deepEqual(total.sections[0].ledger.unaccountedPaperIds,["q"]);
+});

@@ -33,7 +33,7 @@ export function chapterGroups(sections) {
 
 export function sectionBudgets(sections, total) {
 	const groups = chapterGroups(sections);
-	const weight = r => Number(r.targetLength) || 1;
+	const weight = r => Number(r.targetLength?.value ?? r.targetLength) || 1;
 	const sum = [...groups.keys()].reduce((n, r) => n + weight(r), 0);
 	const result = {};
 	for (const [root, rows] of groups) {
@@ -133,7 +133,7 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 	const cards = evidenceMatrix(raw, review.id);
 	if (!cards.length) fail("没有可核对的全文证据");
 	const req = review.requirements ?? {};
-	const total = Number(req.targetLength?.value) || 6000;
+	const total = Number(req.targetLength?.value ?? req.targetLength) || 6000;
 	const sections = inputs.map(r => raw.sections[r.sectionId]);
 	const groups = [...chapterGroups(sections)];
 	const budget = sectionBudgets(sections, Math.round(total*.9));

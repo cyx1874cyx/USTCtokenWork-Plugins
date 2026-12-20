@@ -12,6 +12,7 @@ async function scratch(t) {
 	return dir;
 }
 test("chapter budgets reserve space for children and reject cyclic outlines",()=>{
+	assert.deepEqual(sectionBudgets([{id:"a",targetLength:{value:900,unit:"words"}},{id:"b",targetLength:{value:100,unit:"words"}}],1000),{a:900,b:100});
 	const a={id:"a",targetLength:900}, b={id:"b",parentId:"a"};
 	assert.deepEqual(sectionBudgets([a,b,{id:"c",targetLength:100}],1000),{a:180,b:720,c:100});
 	assert.throws(()=>sectionBudgets([{...a,parentId:"b"},b],1000),/循环/);
@@ -134,4 +135,14 @@ test("figure caption anchors cannot reorder the evidence behind prose citations"
 	const result = renumberCitations({sections:[row], papers:{a:{id:"a",title:"A"}, b:{id:"b",title:"B"}}});
 	assert.deepEqual(result.bibliography.map(x=>x.paperId), ["a","b"]);
 	assert.equal(result.blocks[0].text, "A[1] B[2] A[1]\n```figure-slot\ncaption: B[2]\n```");
+});
+
+test("unreadable Markdown falls back to abstract provenance", async t => {
+	const { reviewEvidenceMethods } = await import("../lib/review/evidence.js");
+	const mdPath = join(await scratch(t), "missing.md");
+	const papers = { p: { reviewId:"r", abstract:"summary", material:{ mdPath, sourceLevel:"fulltext" } } };
+	const service = { ...reviewEvidenceMethods, reviewStore:()=>({snapshot:async()=>({papers})}), requireReview(){} };
+	const {items} = await service.reviewReadPaperExcerpts({projectId:"project",reviewId:"r",paperIds:["p"]});
+	assert.equal(items[0].excerpt,"summary");
+	assert.equal(items[0].sourceLevel,"abstract");
 });

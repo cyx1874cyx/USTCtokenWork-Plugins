@@ -188,6 +188,8 @@ export function buildCoverageLedger({ poolPaperIds = [], citationRefs = [], cond
 	return {
 		poolTotal,
 		citedTotal,
+		poolPaperIds: poolIds,
+		citedPapers: [...bestRoleByPaper].map(([paperId, role]) => ({ paperId, role })),
 		totalCitedIncludingExternal: citedIds.size,
 		citedByRole,
 		condensedOutCount: condensedOutIds.length,
@@ -204,11 +206,17 @@ export function aggregateCoverageLedgers(sectionEntries) {
 	let condensedOutCount = 0;
 	let unaccountedCount = 0;
 	const citedByRole = { anchor: 0, comparative: 0, cluster_support: 0 };
-	const sections = [];
-	for (const entry of sectionEntries ?? []) {
-		const ledger = entry?.ledger ?? null;
-		sections.push({ sectionId: entry.sectionId, title: entry.title ?? "", ledger });
+	const sections = (sectionEntries ?? []).map(entry => ({
+		sectionId: entry.sectionId, title: entry.title ?? "", ledger: entry.ledger ?? null
+	}));
+	const identified = [];
+	for (const { ledger } of sections) {
 		if (!ledger) continue;
+		if (Array.isArray(ledger.poolPaperIds) && Array.isArray(ledger.citedPapers)) {
+			identified.push(ledger);
+			continue;
+		}
+		// Legacy ledgers stored only totals and cannot be deduplicated.
 		poolTotal += ledger.poolTotal ?? 0;
 		citedTotal += ledger.citedTotal ?? 0;
 		condensedOutCount += ledger.condensedOutCount ?? 0;
@@ -217,6 +225,16 @@ export function aggregateCoverageLedgers(sectionEntries) {
 		citedByRole.comparative += ledger.citedByRole?.comparative ?? 0;
 		citedByRole.cluster_support += ledger.citedByRole?.cluster_support ?? 0;
 	}
+	const combined = buildCoverageLedger({
+		poolPaperIds: identified.flatMap(l => l.poolPaperIds),
+		citationRefs: identified.flatMap(l => l.citedPapers),
+		condensationNotes: identified.flatMap(l => l.condensationSummary.flatMap(group => group.items))
+	});
+	poolTotal += combined.poolTotal;
+	citedTotal += combined.citedTotal;
+	condensedOutCount += combined.condensedOutCount;
+	unaccountedCount += combined.unaccountedPaperIds.length;
+	for (const role of Object.keys(citedByRole)) citedByRole[role] += combined.citedByRole[role];
 	return {
 		poolTotal,
 		citedTotal,

@@ -426,7 +426,8 @@ export const reviewEvidenceMethods = {
 			if (material?.mdPath) {
 				try { excerpt = (await readFile(material.mdPath, "utf8")).slice(0, limit); } catch { excerpt = ""; }
 			}
-			if (!excerpt && paper.abstract) excerpt = String(paper.abstract).slice(0, limit);
+			const hasMarkdown = Boolean(excerpt.trim());
+			if (!hasMarkdown) excerpt = String(paper.abstract ?? "").slice(0, limit);
 			let siExcerpt = "";
 			if (material?.siMdPath) {
 				try { siExcerpt = (await readFile(material.siMdPath, "utf8")).slice(0, Math.floor(limit / 2)); } catch { siExcerpt = ""; }
@@ -437,7 +438,7 @@ export const reviewEvidenceMethods = {
 				title: paper.title ?? "",
 				year: paper.year ?? null,
 				journal: paper.journal ?? "",
-				sourceLevel: material?.mdPath && excerpt ? level : "abstract",
+				sourceLevel: hasMarkdown ? level : "abstract",
 				excerpt,
 				siExcerpt
 			});
