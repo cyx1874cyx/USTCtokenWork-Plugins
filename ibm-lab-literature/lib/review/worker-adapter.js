@@ -72,7 +72,7 @@ export class RealWorkerAdapter {
 			request: {
 				prompt: [{ type: "text", text: prompt }],
 				parent,
-				agentOptions: { ...selection, maxTokens: context?.maxTokens ?? 16000 },
+				agentOptions: { ...selection },
 				maxDepth: 1,
 				toolFilter: { allow: [...REVIEW_WORKER_TOOLS] },
 				persona
@@ -99,6 +99,7 @@ export class RealWorkerAdapter {
 				const events = child.session.snapshotEvents();
 				const end = events.filter(row => row.type === "turn/end").at(-1);
 				if (end?.data?.reason?.kind === "cancelled") throw new ReviewError("CANCELLED", "子智能体运行已取消");
+				if (end?.data?.reason?.kind === "max-tokens") throw new ReviewError("DEPENDENCY_UNAVAILABLE", "模型单次输出达到上限（max-tokens），本轮未完成");
 				if (end?.data?.reason?.kind !== "completed") {
 					throw new ReviewError("DEPENDENCY_UNAVAILABLE", end?.data?.reason?.error?.message || end?.data?.reason?.failure?.message || "子智能体未正常完成");
 				}
@@ -135,7 +136,7 @@ export class RealWorkerAdapter {
 			meta: normalSession
 				? { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath }
 				: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent", delegationDepth: 1, parentSession: context?.parentSession },
-			agentOptions: { ...selection, maxTokens: context?.maxTokens ?? 16000 },
+			agentOptions: { ...selection },
 			setup: ctx => {
 				const allow = context?.screeningOnly ? ["lab_review_get_context", "lab_review_search", "lab_review_list_papers", "lab_review_submit_work_package"]
 					: !context?.isolated ? [...REVIEW_WORKER_TOOLS] : context.stage === "proposal"
@@ -176,6 +177,7 @@ export class RealWorkerAdapter {
 					timer.unref?.();
 				})]);
 				const end = handle.agent.session.snapshotEvents().filter(row => row.type === "turn/end").at(-1);
+				if (end?.data?.reason?.kind === "max-tokens") throw new ReviewError("DEPENDENCY_UNAVAILABLE", "模型单次输出达到上限（max-tokens），本轮未完成");
 				if (end?.data?.reason?.kind !== "completed") throw new ReviewError("DEPENDENCY_UNAVAILABLE", end?.data?.reason?.error?.message?.slice(0,300) || "后台综述任务未正常完成");
 				return { status: "succeeded", sessionId };
 			} finally {

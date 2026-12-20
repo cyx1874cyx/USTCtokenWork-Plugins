@@ -59,7 +59,7 @@ async function generate(service, review, system, prompt) {
 	const release = await service._reviewAcquireModelSlot(review.projectId, review.config.maxModelConcurrency);
 	try {
 		const signal = AbortSignal.timeout(420000);
-		const call = await service.ctx.get("llm").prepareCall({ provider:route.provider, model:route.model, maxTokens:32000 }, signal,
+		const call = await service.ctx.get("llm").prepareCall({ provider:route.provider, model:route.model }, signal,
 			(controls, model) => model.reasoning?.efforts?.[0]?.id ? { ...controls, reasoningEffort:model.reasoning.efforts[0].id } : controls);
 		const messages = [createUserMessage({content:[{type:"text", text:prompt}], source:{kind:"user"}})];
 		const assembler = new BlockAssembler();

@@ -94,7 +94,7 @@ export const reviewStyleMethods = {
 	 * （工具白名单为空）按 persona/prompt 生成，返回末条助手文本。任何失败/超时抛稳定错误码，
 	 * 由调用方诚实失败或降级，绝不伪造。调用方须先经 _reviewStyleHost 确认宿主就绪。
 	 */
-	async _reviewRunStyleModel(projectId, review, { persona, prompt, maxTokens }) {
+	async _reviewRunStyleModel(projectId, review, { persona, prompt }) {
 		const host = this._reviewStyleHost();
 		if (!host) throw new ReviewError("FEATURE_UNAVAILABLE", "宿主研究模型未就绪，无法执行风格编辑");
 		const { agents, selection } = host;
@@ -105,7 +105,7 @@ export const reviewStyleMethods = {
 			handle = await agents.create({
 				sessionId: `session-review-style-${Date.now().toString(36)}`,
 				meta: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent", parentSession: review.sessionId ?? undefined, delegationDepth: 1 },
-				agentOptions: { ...selection, maxTokens },
+				agentOptions: { ...selection },
 				setup: agentCtx => {
 					agentCtx.tools.restrict({ allow: [] });
 					agentCtx.tools.presentAs?.("native");
@@ -166,7 +166,7 @@ export const reviewStyleMethods = {
 		].join("\n\n");
 		let text;
 		try {
-			text = await this._reviewRunStyleModel(projectId, review, { persona, prompt, maxTokens: 8000 });
+			text = await this._reviewRunStyleModel(projectId, review, { persona, prompt });
 		} catch (error) {
 			return { reviewId, sectionId, status: "failed", evaluation: null, rubric: STYLE_RUBRIC, note: error?.message ?? "风格评估失败" };
 		}
@@ -216,7 +216,7 @@ export const reviewStyleMethods = {
 			"章节正文：",
 			original.slice(0, 60000)
 		].filter(Boolean).join("\n\n");
-		const text = await this._reviewRunStyleModel(projectId, review, { persona, prompt, maxTokens: 16000 });
+		const text = await this._reviewRunStyleModel(projectId, review, { persona, prompt });
 		const revised = stripFences(text);
 		if (!revised.trim()) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "风格修订返回空正文，未保存");
 		const after = citationMarkerSet(revised);

@@ -767,7 +767,7 @@ export const reviewProposalSynthesisMethods = {
 			handle = await agents.create({
 				sessionId: `session-review-proposal-${Date.now().toString(36)}`,
 				meta: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent", parentSession: review.sessionId ?? undefined, delegationDepth: 1 },
-				agentOptions: { ...selection, maxTokens: 16000 },
+				agentOptions: { ...selection },
 				setup: agentCtx => {
 					agentCtx.tools.restrict({ allow: [] });
 					agentCtx.tools.presentAs?.("native");

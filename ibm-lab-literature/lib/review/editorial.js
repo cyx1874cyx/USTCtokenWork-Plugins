@@ -17,7 +17,7 @@ export async function editorialTask(service, review, task, input) {
 	try {
 		handle = await ctx.get("agents").create({
 			sessionId, meta: { cwd: ctx.ibmCore.requireProject(projectId).workspacePath },
-			agentOptions: { ...selection, maxTokens: 16000 },
+			agentOptions: { ...selection },
 			setup: runtime => {
 				runtime.tools.restrict({ allow: [] });
 				runtime.systemPrompt.section({ name: "deployment:persona-prefix", order: runtime.systemPrompt.getSectionOrder("DEPLOYMENT_PERSONA_PREFIX"),

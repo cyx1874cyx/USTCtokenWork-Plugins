@@ -1547,7 +1547,6 @@ export const reviewOrchestratorMethods = {
 			prompt,
 			isolated: true,
 			parentSession: parentSession ?? undefined,
-			maxTokens: 16000,
 			timeoutMs: base?.timeoutMs ?? DEFAULT_LEASE_MS
 		};
 	},
@@ -1728,7 +1727,7 @@ export const reviewOrchestratorMethods = {
 			isProposal && reviewRow.config?.panelPlanning ? "" : domain.conventions,
 			finishLine
 		].filter(Boolean).join("\n\n");
-		return { ...domain, prompt, isolated: !!reviewRow?.config?.panelPlanning, parentSession: parentSession ?? undefined, maxTokens: 16000, timeoutMs: leaseMs };
+		return { ...domain, prompt, isolated: !!reviewRow?.config?.panelPlanning, parentSession: parentSession ?? undefined, timeoutMs: leaseMs };
 	},
 
 	async _reviewHandleOutcome(projectId, reviewId, runId, outcome) {

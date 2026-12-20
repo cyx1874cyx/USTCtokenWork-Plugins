@@ -234,3 +234,33 @@ test("history displays actual providers and distinguishes partial success from m
 	assert.equal(failed.status, "失败");
 	assert.equal(legacy.status, "未记录");
 });
+
+test("writing and continuable review sessions defer output limits to the host and surface truncation", async () => {
+	const requests = [];
+	const child = {
+		followup() {},
+		whenIdle: async () => {},
+		session: { snapshotEvents: () => [{ type: "turn/end", data: { reason: { kind: "max-tokens" } } }] }
+	};
+	const services = {
+		agents: {
+			get: () => child,
+			create: async options => {
+				requests.push(options.agentOptions);
+				return { agent: child, dispose: async () => {} };
+			}
+		},
+		subagents: { startContinuable: async ({request}) => {
+			requests.push(request.agentOptions);
+			return { childId: "child" };
+		} },
+		agentDefaultModel: { currentSelection: () => ({ provider: "test", model: "test" }) }
+	};
+	const adapter = new RealWorkerAdapter({ get: key => services[key], ibmCore: { requireProject: () => ({ workspacePath: process.cwd() }) } });
+	for (const unit of ["write", "direction"]) {
+		const task = await adapter.start({ run:{id:unit,projectId:"p1"},workPackage:{id:unit,unit},
+			context:{prompt:"test",parentSession:"parent",maxTokens:16000} });
+		await assert.rejects(task.done, /max-tokens/);
+	}
+	assert.deepEqual(requests, Array.from({length:2}, () => ({provider:"test",model:"test"})));
+});

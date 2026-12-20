@@ -72,7 +72,7 @@ export async function requestEvidence(ctx, { markdown, paper, questions, sourceL
 	const llm = ctx.get("llm");
 	const route = ctx.get("agentDefaultModel")?.currentSelection?.();
 	if (!llm?.prepareCall || !route?.provider || !route.model) throw new ReviewError("FEATURE_UNAVAILABLE", "当前宿主未提供直接模型调用或尚未选择模型");
-	const call = await llm.prepareCall({ provider: route.provider, model: route.model, maxTokens: 32000 }, signal,
+	const call = await llm.prepareCall({ provider: route.provider, model: route.model }, signal,
 		(controls, model) => {
 			const effort = model.reasoning?.efforts?.[0]?.id;
 			return effort ? { ...controls, reasoningEffort: effort } : controls;
