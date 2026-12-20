@@ -116,6 +116,7 @@ export function buildEvidenceFields(raw, { paper, material, sectionId, sourceVer
 		sourceLocator: normalizeLocator(sourceLevel, raw?.sourceLocator),
 		sourceVersion: sourceVersion ?? null,
 		readingResultId: readingResultId ?? null,
+		visualCandidates: Array.isArray(raw?.visualCandidates) ? raw.visualCandidates : [],
 		needsReview: false
 	};
 }
@@ -174,7 +175,7 @@ export const reviewEvidenceMethods = {
 	 * 无待复核）时提前返回，不写盘（避免调度空转产生 revision/事件噪声）。
 	 * 事务内：落盘 paper.reading 复用状态、材料版本变化标记旧证据 needsReview、去重持久化新证据。
 	 */
-	async reviewPrepareReading(projectId, reviewId, workPackage) {
+	async reviewPrepareReading(projectId, reviewId, workPackage, { signal, runId } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const wpId = workPackage?.id ?? null;
@@ -238,7 +239,7 @@ export const reviewEvidenceMethods = {
 				});
 				questions.unshift({ text: "研究目的、样本、方法、定量结果、结论和局限。只记录可核对的原文证据。" });
 				const extracted = await reading.extractEvidence(projectId, { paper, paperId: paper.id,
-					sectionId: null, questions, sourceLevel: extractLevel, material });
+					sectionId: null, questions, sourceLevel: extractLevel, material, signal, readingResultId });
 				for (const item of extracted ?? []) {
 					const fields = buildEvidenceFields({ ...item, sectionId: null }, { paper, material, sourceVersion, readingResultId });
 					if (fields?.sourceLevel !== "abstract" && fields?.sourceExcerpt.trim()) rows.push(fields);
@@ -252,6 +253,15 @@ export const reviewEvidenceMethods = {
 					const sectionLinked = Object.values(raw.sectionPaperLinks ?? {}).some(link => link.reviewId === reviewId && link.sectionId === sectionId && link.paperId === paper.id);
 					const wpLinked = Boolean(wpId) && Object.values(raw.paperLinks ?? {}).some(link => link.reviewId === reviewId && link.paperId === paper.id && (link.workPackageIds ?? []).includes(wpId));
 					if (!sectionLinked && !wpLinked) continue;
+					// 缓存跳过：同 (paperId, sectionId, sourceVersion) 已有非弃用、非待复核且来源级别不低于当前级别的证据时直接复用。
+					const targetRank = SOURCE_RANK[extractLevel] ?? 0;
+					const cached = Object.values(raw.evidence ?? {}).some(ev =>
+						ev.reviewId === reviewId && ev.paperId === paper.id && ev.sectionId === sectionId
+						&& !ev.deprecated && ev.needsReview !== true
+						&& (sourceVersion == null ? ev.sourceVersion == null : ev.sourceVersion === sourceVersion)
+						&& (SOURCE_RANK[ev.sourceLevel] ?? 0) >= targetRank
+					);
+					if (cached) { reused = true; continue; }
 					const extracted = await reading.extractEvidence(projectId, { paper, paperId: paper.id, sectionId, questions: section.questions ?? [], sourceLevel: extractLevel, material });
 					for (const item of Array.isArray(extracted) ? extracted : []) {
 						const fields = buildEvidenceFields(item, { paper, material, sectionId, sourceVersion, readingResultId });
@@ -271,7 +281,7 @@ export const reviewEvidenceMethods = {
 		if (!hasWork) return { ...empty, reused: plans.filter(plan => plan.reused).length };
 		return this.reviewStore().mutate(projectId, disk => {
 			const rev = this.requireReview(disk, reviewId);
-			if (single && (rev.requirementsVersion !== review.requirementsVersion || rev.restartVersion !== review.restartVersion || rev.outlineVersion !== review.outlineVersion ||
+			if (single && (signal?.aborted || (runId && disk.workerRuns[runId]?.status !== "running") || rev.requirementsVersion !== review.requirementsVersion || rev.restartVersion !== review.restartVersion || rev.outlineVersion !== review.outlineVersion ||
 				disk.workPackages[wpId]?.status !== "running" || disk.papers[wp.paperId]?.material?.materialHash !== raw.papers[wp.paperId]?.material?.materialHash))
 				throw new ReviewError("STALE_INPUT", "文献或大纲已变更，请重新精读");
 			const evidenceIds = [];
@@ -326,11 +336,10 @@ export const reviewEvidenceMethods = {
 
 	/**
 	 * 子智能体精读上下文（M06-05，只读）：经 reviewGetSectionContext 钩子并入 papers。
-	 * 全程只读（snapshot + 材料文本读取），绝不写盘，避免干扰调度/材料的 revision 断言。
-	 * 来源级别/材料状态取自 M05 写入的 paper.material；复用状态取自 paper.reading；
-	 * stale 由当前材料哈希/需求版本与已存精读状态比对派生。
+	 * 全程只读（snapshot + 材料文本读取），绝不写盘。默认 includeExcerpts=false 返回紧凑全量清单，
+	 * 避免 200+ 篇规模下全文摘录撑爆上下文；需精讲 anchor 论文时经 reviewReadPaperExcerpts 按需拉取。
 	 */
-	async reviewReadingContext({ projectId, reviewId, sectionIds, workPackageId } = {}) {
+	async reviewReadingContext({ projectId, reviewId, sectionIds, workPackageId, includeExcerpts = false } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const raw = await this.reviewStore().snapshot(projectId);
@@ -343,6 +352,7 @@ export const reviewEvidenceMethods = {
 		const rows = [];
 		for (const paper of papers) {
 			if (isolatedSearch && !eligiblePublication(paper)) continue;
+			const link = findPaperLink(raw, reviewId, paper.id);
 			const material = paper.material ?? null;
 			const readingState = paper.reading ?? null;
 			const level = effectiveSourceLevel(material);
@@ -350,16 +360,25 @@ export const reviewEvidenceMethods = {
 			const stale = Boolean(readingState) && (readingState.materialHash !== materialHash || readingState.requirementsVersion !== requirementsVersion);
 			const evidenceRows = Object.values(raw.evidence ?? {}).filter(row => row.reviewId === reviewId && row.paperId === paper.id && !row.deprecated);
 			const needsReview = stale || evidenceRows.some(row => row.needsReview === true);
-			// 材料文本摘录（只读、best-effort、限长）：无全文 Markdown 时回退摘要，绝不伪造全文。
+			const visualCandidates = [...new Map(
+				evidenceRows.flatMap(row => Array.isArray(row.visualCandidates) ? row.visualCandidates : [])
+					.filter(v => v && v.figureLabel)
+					.map(v => [String(v.figureLabel), v])
+			).values()];
+			// 材料文本摘录仅在显式 includeExcerpts=true 时读取，防止大规模文献池撑爆上下文。
 			let excerpt = null;
 			const mdPath = material?.mdPath ?? null;
-			if (mdPath && !isolatedSearch && wp?.unit !== "write") {
+			if (includeExcerpts && mdPath && !isolatedSearch && wp?.unit !== "write") {
 				try { excerpt = (await readFile(mdPath, "utf8")).slice(0, READING_EXCERPT_LIMIT); } catch { excerpt = null; }
 			}
-			if (!excerpt && wp?.unit !== "write" && paper.abstract) excerpt = String(paper.abstract).slice(0, READING_EXCERPT_LIMIT);
+			if (includeExcerpts && !excerpt && wp?.unit !== "write" && paper.abstract) excerpt = String(paper.abstract).slice(0, READING_EXCERPT_LIMIT);
 			rows.push({
 				paperId: paper.id,
 				title: paper.title ?? "",
+				titleZh: paper.titleZh ?? null,
+				summaryZh: paper.summaryZh ?? null,
+				selection: link?.selection ?? "pending",
+				selectionReason: link?.selectionReason ?? "",
 				doi: paper.doi ?? null,
 				year: paper.year ?? null,
 				type: paper.type, journal: paper.journal,
@@ -369,16 +388,62 @@ export const reviewEvidenceMethods = {
 				sourceVersion: materialHash,
 				bundleId: material?.bundleId ?? paper.bundleId ?? null,
 				mdPath,
+				siMdPath: material?.siMdPath ?? null,
 				readingResultId: readingState?.readingResultId ?? null,
 				reused: readingState?.reused ?? false,
 				stale,
 				needsReview,
+				evidenceCount: evidenceRows.length,
+				visualCandidates,
 				locatorGranularity: level === "abstract" ? "abstract" : level === "supplement" ? "supplement" : "fulltext",
 				excerpt,
 				missing: (material?.status ?? "missing") !== "ready"
 			});
 		}
 		return { papers: rows };
+	},
+
+	/**
+	 * 按需读取指定论文的原文/SI/摘要摘录（只读，供写作子智能体深入剖析 anchor 论文）。
+	 */
+	async reviewReadPaperExcerpts({ projectId, reviewId, paperIds, maxCharsPerPaper = 12000 } = {}) {
+		requireProject(projectId);
+		requireId(reviewId, "综述任务编号 reviewId");
+		if (!Array.isArray(paperIds) || paperIds.length === 0) throw new ReviewError("INVALID_ARGUMENT", "paperIds 必须是非空数组");
+		const limit = Math.max(500, Math.min(30000, Number.isFinite(Number(maxCharsPerPaper)) ? Number(maxCharsPerPaper) : 12000));
+		const raw = await this.reviewStore().snapshot(projectId);
+		this.requireReview(raw, reviewId);
+		const items = [];
+		for (const paperId of [...new Set(paperIds.map(id => String(id ?? "").trim()).filter(Boolean))]) {
+			const paper = raw.papers?.[paperId];
+			if (!paper || (paper.reviewId !== reviewId && !findPaperLink(raw, reviewId, paperId))) {
+				items.push({ paperId, found: false, sourceLevel: "abstract", excerpt: "", siExcerpt: "" });
+				continue;
+			}
+			const material = paper.material ?? null;
+			const level = effectiveSourceLevel(material);
+			let excerpt = "";
+			if (material?.mdPath) {
+				try { excerpt = (await readFile(material.mdPath, "utf8")).slice(0, limit); } catch { excerpt = ""; }
+			}
+			const hasMarkdown = Boolean(excerpt.trim());
+			if (!hasMarkdown) excerpt = String(paper.abstract ?? "").slice(0, limit);
+			let siExcerpt = "";
+			if (material?.siMdPath) {
+				try { siExcerpt = (await readFile(material.siMdPath, "utf8")).slice(0, Math.floor(limit / 2)); } catch { siExcerpt = ""; }
+			}
+			items.push({
+				paperId,
+				found: true,
+				title: paper.title ?? "",
+				year: paper.year ?? null,
+				journal: paper.journal ?? "",
+				sourceLevel: hasMarkdown ? level : "abstract",
+				excerpt,
+				siExcerpt
+			});
+		}
+		return { reviewId, items };
 	},
 
 	/**

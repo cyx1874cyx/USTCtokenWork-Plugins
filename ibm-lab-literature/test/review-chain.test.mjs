@@ -148,3 +148,19 @@ test("batch audits rebuild section text between sequential corrections", async (
 	assert.equal(report.corrections.length, 2);
 	assert.ok(report.corrections.every(row => row.applied));
 });
+
+test("merged subtopics stay with the parent writer regardless of sibling position", () => {
+	const sections = [
+		{ id: "a" },
+		{ id: "b", parentId: "a", writingMode: "merged_into_parent" },
+		{ id: "c", parentId: "a" },
+		{ id: "d", parentId: "a" },
+		{ id: "e", parentId: "a", writingMode: "merged_into_parent" },
+		{ id: "f", parentId: "d", writingMode: "merged_into_parent" }
+	];
+	const split = rows => buildFulltextWorkPackageSpecs({
+		sections: rows, splitSections: true, config: { targetWordCount: 6000 }
+	}).map(w => w.sectionIds);
+	assert.deepEqual(split(sections), [["a", "b", "c", "e"], ["d", "f"]]);
+	assert.deepEqual(split(sections.slice(0, 3)), [["a", "b", "c"]]);
+});

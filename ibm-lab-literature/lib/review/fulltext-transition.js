@@ -144,11 +144,13 @@ export function buildFulltextWorkPackageSpecs({ sections = [], config, splitSect
 	const active = (Array.isArray(sections) ? sections : []).filter((section) => section && !section.deleted);
 	if (active.length === 0) throw new ReviewError("INVALID_ARGUMENT", "大纲为空，无法初始化全文工作包；请先提交章节大纲");
 	const chapters = buildSectionTree(active);
-	// Keep the chapter lead with its first subsection. No two writers own the same heading.
+	// The lead writer owns the first independent subsection and every topic merged into the chapter.
 	const roots = splitSections ? chapters.flatMap(chapter => {
 		const children = chapter.children ?? [];
-		if (children.length < 2) return [chapter];
-		return [{ ...chapter, children: children.slice(0, 1) }, ...children.slice(1)];
+		const independent = children.filter(child => child.writingMode !== "merged_into_parent");
+		if (independent.length < 2) return [chapter];
+		const lead = children.filter(child => child === independent[0] || child.writingMode === "merged_into_parent");
+		return [{ ...chapter, children: lead }, ...independent.slice(1)];
 	}) : chapters;
 	const weights = roots.map(subtreeWeight);
 	const weightTotal = weights.reduce((sum, value) => sum + value, 0) || roots.length;
@@ -390,14 +392,15 @@ export const reviewFulltextTransitionMethods = {
 				}
 				for (const writer of createdWorkPackages) {
 					writer.unit = "write";
-					writer.dependencies = readers.map(r => r.id);
 					const scope = new Set(writer.sectionIds);
 					for (const id of scope) {
 						const parent = raw.sections[id]?.parentId;
 						if (parent) scope.add(parent);
 					}
-					writer.paperIds = readers.filter(r => !r.sectionIds.length ||
-						r.sectionIds.some(id => scope.has(id))).map(r => r.paperId);
+					const related = readers.filter(r => !r.sectionIds.length ||
+						r.sectionIds.some(id => scope.has(id)));
+					writer.paperIds = related.map(r => r.paperId);
+					writer.dependencies = related.map(r => r.id);
 				}
 				createdWorkPackages.push(...readers);
 			}

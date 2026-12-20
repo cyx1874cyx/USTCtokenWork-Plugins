@@ -126,3 +126,13 @@ export { verifyCitationIntegrity } from "./integrate.js";
 export { buildMaterialBacklog } from "./material-backlog.js";
 export { buildDirectionProgress, directionGroupKey, directionToolProgress, DIRECTION_STALL_MS } from "./direction-progress.js";
 export { serializeProposalMarkdown, formatProposalBibliographyEntry, proposalLabels, PROPOSAL_LABELS } from "./export.js";
+export {
+	FIGURE_SLOT_KINDS, parseFigureSlotBody, serializeFigureSlotBlock, stripFigureSlotBlocks,
+	extractFigureSlots, countMarkdownTables, renumberFiguresAndTables,
+	buildFigureProductionList, renderFigureProductionMarkdown, renderCoverageLedgerMarkdown
+} from "./figures.js";
+export {
+	extractInlinePaperIds, hasInlinePaperAnchors, hasInlineNumericCitations,
+	formatCitationNumbers, rewriteBodyCitations, buildCoverageLedger,
+	aggregateCoverageLedgers, extractBodyMetrics
+} from "./citations.js";

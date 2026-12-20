@@ -44364,6 +44364,7 @@ var withRequest = [
   "review_overview",
   "review_pause",
   "review_plan_work_packages",
+  "review_read_paper_excerpts",
   "review_read_section_body",
   "review_record_gap",
   "review_refresh_annotations",
@@ -45830,8 +45831,8 @@ function createReviewApi(call, projectId) {
       return invoke("review_pause", { reviewId });
     },
     // 仅在补检自动派发失败回退 supplement_pending 时使用：true 重试建包，false 带缺口定稿。
-    resume(reviewId, { withSupplements } = {}) {
-      return invoke("review_resume", { reviewId, withSupplements });
+    resume(reviewId, { withSupplements, readerConcurrency } = {}) {
+      return invoke("review_resume", { reviewId, withSupplements, readerConcurrency });
     },
     cancel(reviewId) {
       return invoke("review_cancel", { reviewId });
@@ -46409,6 +46410,22 @@ var reviewWorkbenchCss = `
 .ib-paper-list{margin:0 0 12px;padding-left:24px;color:var(--rw-paper-ink)}
 .ib-paper-list li{margin:4px 0;text-align:justify}
 .ib-paper-quote{margin:0 0 12px;padding:8px 14px;border-left:3px solid var(--rw-teal);background:var(--rw-teal-soft);color:var(--rw-paper-ink);font-style:italic}
+.ib-paper-table-wrap{margin:12px 0 16px;overflow-x:auto}
+.ib-paper-table{width:100%;border-collapse:collapse;font-size:.88em;line-height:1.5;color:var(--rw-paper-ink)}
+.ib-paper-table th{background:var(--rw-paper-alt);font-weight:600;text-align:left;padding:7px 9px;border-top:2px solid var(--rw-paper-ink);border-bottom:1px solid var(--rw-paper-line)}
+.ib-paper-table td{padding:6px 9px;border-bottom:1px solid var(--rw-paper-line);vertical-align:top}
+.ib-paper-table tbody tr:last-child td{border-bottom:2px solid var(--rw-paper-ink)}
+.ib-paper-figslot{margin:14px 0 18px;padding:12px 14px;border:1.5px dashed var(--rw-teal-line);border-radius:8px;background:var(--rw-teal-soft);color:var(--rw-paper-ink);font-size:.88em;line-height:1.55;font-family:var(--ib-font,-apple-system,'Microsoft YaHei',sans-serif)}
+.ib-paper-figslot[data-kind=original_schematic]{border-color:rgba(99,102,241,.42);background:rgba(99,102,241,.07)}
+.ib-paper-figslot-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.ib-paper-figslot-badge{padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:var(--rw-teal);color:#fff;flex:none}
+.ib-paper-figslot[data-kind=original_schematic] .ib-paper-figslot-badge{background:#4f46e5}
+.ib-paper-figslot-id{font-size:11.5px;color:var(--rw-paper-soft);font-family:ui-monospace,'Cascadia Code',Consolas,monospace}
+.ib-paper-figslot-title{font-weight:600;color:var(--rw-paper-ink)}
+.ib-paper-figslot-meta,.ib-paper-figslot-note{font-size:12px;color:var(--rw-paper-soft);margin-top:4px}
+.ib-paper-figslot-list{margin:6px 0;padding-left:18px}
+.ib-paper-figslot-caption{margin-top:6px;padding-top:6px;border-top:1px dashed var(--rw-paper-line);font-size:12.5px;color:var(--rw-paper-ink);font-style:italic}
+.ib-paper-cite-anchor{font-size:.8em;color:var(--rw-teal-ink);background:var(--rw-teal-soft);padding:0 3px;border-radius:3px;font-family:ui-monospace,'Cascadia Code',Consolas,monospace}
 .ib-paper-pre{margin:0 0 12px;padding:12px;background:var(--rw-paper-alt);border-radius:6px;font-size:.9em;overflow:auto;font-family:ui-monospace,'Cascadia Code',Consolas,monospace;color:var(--rw-paper-ink)}
 .ib-paper-code{font-family:ui-monospace,'Cascadia Code',Consolas,monospace;font-size:.9em;background:var(--rw-paper-alt);padding:1px 4px;border-radius:4px}
 .ib-paper-hr{border:0;border-top:1px solid var(--rw-paper-line);margin:18px 0}
@@ -46858,6 +46875,39 @@ function joinParagraphLines(lines) {
   }
   return text;
 }
+function parseTableRow(line) {
+  const trimmed = String(line ?? "").trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+function isTableSeparator(line) {
+  const cells = parseTableRow(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+function parseFigureSlotMeta(raw) {
+  const slot = { id: "", kind: "original_schematic", title: "", caption: "", sourcePaperId: "", sourceFigure: "", copyrightNote: "", designNotes: "", aspect: "", panels: [], elements: [] };
+  let listKey = null;
+  for (const rawLine of String(raw ?? "").replace(/\r\n?/g, "\n").split("\n")) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const item = trimmed.match(/^-\s+(.*)$/);
+    if (item && listKey) {
+      slot[listKey].push(item[1].trim());
+      continue;
+    }
+    const kv = trimmed.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/);
+    if (!kv) continue;
+    const key2 = kv[1];
+    const value = kv[2].trim();
+    if (key2 === "panels" || key2 === "elements") {
+      listKey = key2;
+      if (value && value !== "[]") slot[key2].push(value);
+    } else {
+      listKey = null;
+      if (key2 in slot) slot[key2] = value;
+    }
+  }
+  return slot;
+}
 function parsePaperBlocks(md) {
   const lines = String(md ?? "").replace(/\r\n?/g, "\n").split("\n");
   const blocks = [];
@@ -46892,13 +46942,16 @@ function parsePaperBlocks(md) {
     const fence = line.match(/^\s*```(.*)$/);
     if (fence) {
       flushAll();
+      const lang = fence[1].trim();
       const code = [];
       index += 1;
       while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) {
         code.push(lines[index]);
         index += 1;
       }
-      blocks.push({ type: "code", text: code.join("\n"), lang: fence[1].trim() });
+      const text = code.join("\n");
+      if (lang === "figure-slot") blocks.push({ type: "figure-slot", text, slot: parseFigureSlotMeta(text) });
+      else blocks.push({ type: "code", text, lang });
       continue;
     }
     if (/^\s*$/.test(line)) {
@@ -46914,6 +46967,19 @@ function parsePaperBlocks(md) {
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
       flushAll();
       blocks.push({ type: "hr" });
+      continue;
+    }
+    if (line.includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
+      flushAll();
+      const header = parseTableRow(line);
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].includes("|") && !/^\s*$/.test(lines[index])) {
+        rows.push(parseTableRow(lines[index]));
+        index += 1;
+      }
+      index -= 1;
+      blocks.push({ type: "table", header, rows });
       continue;
     }
     const quoteLine = line.match(/^\s*>\s?(.*)$/);
@@ -47458,7 +47524,7 @@ var PAPER_PAD_X = 76;
 var CONTENT_WIDTH = PAPER_WIDTH - PAPER_PAD_X * 2;
 var PAGE_CONTENT_HEIGHT = 940;
 var CITE_PATTERN = /\[\d+(?:\s*[,，\-–]\s*\d+)*\]/;
-var INLINE_PATTERN = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\n]+\*|_[^_\n]+_)|(\[\d+(?:\s*[,，\-–]\s*\d+)*\])|(\[[^\]\n]+\]\([^)\n]+\))/g;
+var INLINE_PATTERN = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\n]+\*|_[^_\n]+_)|(\[\d+(?:\s*[,，\-–]\s*\d+)*\])|(\[@[^\]\s,;]+(?:\s*[,;]\s*@[^\]\s,;]+)*\])|(\[[^\]\n]+\]\([^)\n]+\))/g;
 function renderInline(text, onCiteClick, keyBase, activeCites) {
   const nodes = [];
   const source = String(text ?? "");
@@ -47493,6 +47559,8 @@ function renderInline(text, onCiteClick, keyBase, activeCites) {
           onCiteClick?.(numbers);
         }
       }, token));
+    } else if (token.startsWith("[@")) {
+      nodes.push(h("span", { key: key2, className: "ib-paper-cite-anchor" }, token));
     } else {
       const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       if (link && !onCiteClick) nodes.push(link[1] === link[2] ? link[1] : `${link[1]}（${link[2]}）`);
@@ -47528,6 +47596,43 @@ function blockElement(entry, keyBase, onCiteClick, activeCites) {
   if (block.type === "list") {
     const tag = block.ordered ? "ol" : "ul";
     return h(tag, { className: "ib-paper-list" }, block.items.map((item, i) => h("li", { key: i }, inline(item, `l${i}`))));
+  }
+  if (block.type === "table") {
+    return h(
+      "div",
+      { className: "ib-paper-table-wrap" },
+      h(
+        "table",
+        { className: "ib-paper-table" },
+        h("thead", null, h("tr", null, block.header.map((cell, i) => h("th", { key: i }, inline(cell, `th${i}`))))),
+        h("tbody", null, block.rows.map((row, ri) => h(
+          "tr",
+          { key: ri },
+          block.header.map((_, ci) => h("td", { key: ci }, inline(row[ci] ?? "", `td${ri}-${ci}`)))
+        )))
+      )
+    );
+  }
+  if (block.type === "figure-slot") {
+    const slot = block.slot ?? {};
+    const isAdapted = slot.kind === "adapted_original";
+    const badge = isAdapted ? "原文图改编" : "原创示意图";
+    const items = [...slot.panels ?? [], ...slot.elements ?? []];
+    return h(
+      "div",
+      { className: "ib-paper-figslot", "data-kind": slot.kind || "original_schematic" },
+      h(
+        "div",
+        { className: "ib-paper-figslot-head" },
+        h("span", { className: "ib-paper-figslot-badge" }, badge),
+        slot.id ? h("span", { className: "ib-paper-figslot-id" }, slot.id) : null,
+        slot.title ? h("b", { className: "ib-paper-figslot-title" }, slot.title) : null
+      ),
+      isAdapted && (slot.sourcePaperId || slot.sourceFigure) ? h("div", { className: "ib-paper-figslot-meta" }, `来源：${[slot.sourcePaperId, slot.sourceFigure].filter(Boolean).join(" · ")}${slot.copyrightNote ? `（${slot.copyrightNote}）` : ""}`) : null,
+      items.length ? h("ul", { className: "ib-paper-figslot-list" }, items.map((item, i) => h("li", { key: i }, item))) : null,
+      slot.designNotes ? h("div", { className: "ib-paper-figslot-note" }, `设计说明：${slot.designNotes}`) : null,
+      slot.caption ? h("div", { className: "ib-paper-figslot-caption" }, slot.caption) : null
+    );
   }
   if (block.type === "quote") return h("blockquote", { className: "ib-paper-quote" }, inline(block.text, "q"));
   if (block.type === "code") return h("pre", { className: "ib-paper-pre" }, h("code", null, block.text));
@@ -47765,6 +47870,7 @@ function generationState(snapshot, job) {
         const rows = packages.filter((w) => w.unit === unit);
         const done = rows.filter((w) => w.status === "succeeded").length;
         const failed = rows.filter((w) => w.status === "failed").length;
+        if (unit === "read" && done + failed === rows.length && packages.some((w) => w.unit === "write" && w.status === "running")) continue;
         if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length + (failed ? " · 失败 " + failed : "") };
       }
       return documentJob("writing");
@@ -48103,7 +48209,7 @@ function useNodeActions({ direction, view, step, snapshot, api, notify, send, on
       break;
     case "writing":
       if (fulltext && proposal) actions = button("重新撰写全文", () => restart("writing"));
-      if (fulltext && ["paused", "waiting_material"].includes(review.runStatus))
+      if (fulltext && (review.runStatus === "waiting_material" || review.runStatus === "paused" && !outline.workPackages.some((w) => w.unit === "read")))
         actions = group(button("继续撰写", () => execute(() => api.resume(review.id)), true), actions);
       break;
     case "preview":
@@ -48932,7 +49038,8 @@ function ReviewLayout({
   snapshot,
   sections,
   defaultView = step,
-  writingProgress
+  writingProgress,
+  runningActions
 }) {
   const page = (0, import_react22.useRef)(null);
   const [selection, choose] = (0, import_react22.useState)(null);
@@ -49005,6 +49112,7 @@ function ReviewLayout({
       ),
       h(HeadingRail, { page })
     ),
+    waiting && runningActions && h("aside", { className: "ib-flow-actions", "aria-label": "任务操作" }, runningActions),
     !list && !waiting && h(
       "aside",
       { className: "ib-flow-actions", "aria-label": "综述操作" },
@@ -49997,7 +50105,7 @@ function ReviewWorkbench({
   const [busyPaper, setBusyPaper] = (0, import_react25.useState)("");
   const [retryBusy, setRetryBusy] = (0, import_react25.useState)("");
   const [showChapters, setShowChapters] = (0, import_react25.useState)(false);
-  const chapters = review.fulltextTransition && snapshot.outline.workPackages.some((w) => w.unit === "write") ? sections : snapshot.outline.sections;
+  const chapters = review.fulltextTransition && snapshot.outline.workPackages.some((w) => w.unit === "write") ? sections.filter((s) => s.writingMode !== "merged_into_parent") : snapshot.outline.sections;
   const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
   const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
   const chapterProgress = buildChapterProgress({
@@ -50011,7 +50119,7 @@ function ReviewWorkbench({
   });
   const papers = Object.fromEntries(snapshot.papers.map((row) => [row.paperId, row]));
   const step = reviewStep({ review, written: chapterProgress.summary.submittedCount, chapters: chapters.length, integrated });
-  const status = step === "preview" ? "已完成" : review.runStatus === "running" ? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
+  const status = step === "preview" ? review.editingLabel || (review.editingError ? "统稿失败" : !integrated ? "待统稿" : review.editorialStatus === "needs_review" ? "待核对" : "已完成") : review.runStatus === "running" ? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
   const useIntegrated = !!integrated && !showChapters;
   const audit = snapshot.revisions.find((row) => row.id === integration.revisionId)?.audit;
   const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
@@ -50067,15 +50175,46 @@ function ReviewWorkbench({
     }
   }, [api, notify, onRefresh, review, retryBusy]);
   const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
+  const [readerLimit, setReaderLimit] = (0, import_react25.useState)(review.config?.readerConcurrency ?? 8);
+  const readers = snapshot.outline.workPackages.filter((w) => w.unit === "read");
+  const count = (status2) => readers.filter((w) => w.status === status2).length;
+  const paused = review.runStatus === "paused";
+  const control = async () => {
+    if (retryBusy) return;
+    setRetryBusy("control");
+    try {
+      if (paused) await api.resume(review.id, { readerConcurrency: readerLimit });
+      else await api.pause(review.id);
+      await onRefresh?.();
+    } catch (error) {
+      notify(reviewErrorMessage(error));
+    } finally {
+      setRetryBusy("");
+    }
+  };
+  const readingTools = readers.length > 0 && h(
+    "div",
+    { className: "ib-flow-tools" },
+    h("strong", null, "精读进度"),
+    h("span", { role: "status" }, "完成 " + count("succeeded") + " · 失败 " + failedReaders.length),
+    h("span", null, "运行 " + count("running") + " · 待处理 " + (readers.length - count("succeeded") - count("running") - failedReaders.length)),
+    paused && h("label", null, "并发篇数 ", h(
+      "select",
+      { value: readerLimit, onChange: (e) => setReaderLimit(Number(e.target.value)) },
+      Array.from({ length: 16 }, (_, i) => h("option", { key: i, value: i + 1 }, i + 1))
+    )),
+    (paused || review.runStatus === "running") && button(paused ? "继续任务" : "暂停任务", control, !!retryBusy)
+  );
   const actions = h(
     "div",
     { className: "ib-flow-tools" },
+    readingTools,
     review.editingError && h("div", { role: "alert", className: "ib-rw-error" }, "统稿未完成 · " + review.editingError),
     taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
     h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
     !!integrated && button(showChapters ? "查看统稿" : "分章原稿", () => setShowChapters(!showChapters)),
     button("撰写进度", () => setModal("progress")),
-    failedReaders.length > 0 && review.runStatus === "failed" && button("重试失败精读（" + failedReaders.length + " 篇）", retryReaders, !!retryBusy),
+    failedReaders.length > 0 && ["failed", "completed"].includes(review.runStatus) && button("重试失败精读（" + failedReaders.length + " 篇）", retryReaders, !!retryBusy),
     button("修订记录", () => setModal("history")),
     audit?.length > 0 && button("审校报告", () => setModal("audit")),
     h(
@@ -50101,6 +50240,7 @@ function ReviewWorkbench({
         notify,
         onRefresh,
         writingProgress: chapterProgress.rows,
+        runningActions: review.runStatus === "running" && readingTools,
         documentKey: useIntegrated ? "全文预览" : "分章原稿",
         actions: (view) => view === step ? actions : view === "materials" ? button("上传文献", () => setModal("backlog")) : view === "research" ? button("调研报告", () => setModal("reports")) : view === "writing" ? button("修订记录", () => setModal("history")) : null,
         onBack
@@ -51109,7 +51249,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
           h("b", { className: "ib-review-card-title" }, task.title),
           h("span", { className: "ib-review-chip", "data-tone": TONES[task.runStatus] ?? "muted" }, PHASE_LABELS[task.phase] ?? "需求澄清")
         ),
-        h("div", { className: "ib-review-card-meta" }, STAGE_LABELS[task.stage] ?? "全文写作", " · ", RUN_STATUS_LABELS[task.runStatus], " · ", when(task.updatedAt)),
+        h("div", { className: "ib-review-card-meta" }, STAGE_LABELS[task.stage] ?? "全文写作", " · ", { pending: "待统稿", failed: "统稿失败", needs_review: "待核对", ready: "已完成" }[task.editorialStatus] ?? RUN_STATUS_LABELS[task.runStatus], " · ", when(task.updatedAt)),
         h("div", { className: "ib-review-card-actions" }, h("button", { type: "button", className: "ib-review-btn", onClick: () => setActiveId(task.id) }, "查看进展"))
       ))),
       cardMenu ? h(ReadingContextMenu2, {

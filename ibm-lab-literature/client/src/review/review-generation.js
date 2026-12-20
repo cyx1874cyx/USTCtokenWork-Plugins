@@ -16,6 +16,7 @@ export function generationState(snapshot, job) {
 				const rows = packages.filter(w => w.unit === unit);
 				const done = rows.filter(w => w.status === "succeeded").length;
 				const failed = rows.filter(w => w.status === "failed").length;
+				if (unit === "read" && done + failed === rows.length && packages.some(w => w.unit === "write" && w.status === "running")) continue;
 				if (done < rows.length) return { ...documentJob("writing"), label: "Agent 正在" + name + " · " + done + " / " + rows.length
 					+ (failed ? " · 失败 " + failed : "") };
 			}

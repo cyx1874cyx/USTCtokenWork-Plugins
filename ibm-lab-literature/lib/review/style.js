@@ -18,6 +18,7 @@ import { createReviewRevision, ReviewError } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
 import { saveSection, readRevisionBody } from "./article-git.js";
 import { styleGuideFor, STYLE_RUBRIC } from "./style-guide.js";
+import { extractInlinePaperIds } from "./citations.js";
 
 /** 风格模型调用超时：与 M09 前言生成同量级。 */
 const STYLE_TIMEOUT_MS = 180000;
@@ -44,10 +45,12 @@ function latestSectionRevision(raw, reviewId, sectionId) {
 }
 
 /**
- * 提取正文引用编号集合（纯函数）：识别 [n]、[n,m]、[n-m] 数字引用标记，
- * 展开逗号列表与区间，返回去重升序编号数组。供风格修订的引用集合不变守卫使用。
+ * 提取正文引用编号集合（纯函数）：识别 [@paperId] 稳定锚点及 [n]、[n,m]、[n-m] 数字引用标记，
+ * 返回去重升序集合字符串数组。供风格修订的引用集合不变守卫使用。
  */
 export function citationMarkerSet(content) {
+	const anchors = extractInlinePaperIds(content);
+	if (anchors.length > 0) return [...anchors].sort((a, b) => a.localeCompare(b)).map(id => `@${id}`);
 	const numbers = new Set();
 	const pattern = /\[([0-9]+(?:\s*[,，\-–]\s*[0-9]+)*)\]/g;
 	for (const match of String(content ?? "").matchAll(pattern)) {

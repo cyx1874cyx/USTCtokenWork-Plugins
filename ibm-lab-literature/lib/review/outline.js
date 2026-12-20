@@ -6,17 +6,17 @@
  * 结构变化把引用受影响章节的工作包标记 stale 并递增 inputVersion，保留已有成果。
  */
 
-import { createReviewSection, createReviewWorkPackage, ReviewError, reviewStage } from "./contracts.js";
+import { createReviewSection, createReviewWorkPackage, ReviewError, REVIEW_WRITING_MODES, reviewStage } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
 import { buildDirectionProgress } from "./direction-progress.js";
 
-const SECTION_EDITABLE_FIELDS = ["title", "goal", "questions", "organizationNote", "scope", "comparisonDimensions", "targetLength", "searchTopics", "parentId", "order", "deleted"];
+const SECTION_EDITABLE_FIELDS = ["title", "goal", "questions", "organizationNote", "scope", "comparisonDimensions", "targetLength", "searchTopics", "writingMode", "targetCitations", "figureQuota", "requiredTables", "parentId", "order", "deleted"];
 /** 标题/排序之外的内容字段变化才算结构变化（重命名不触发 stale）。 */
-const SECTION_STRUCTURE_FIELDS = ["goal", "questions", "organizationNote", "scope", "comparisonDimensions", "targetLength", "searchTopics", "parentId", "order", "deleted"];
+const SECTION_STRUCTURE_FIELDS = ["goal", "questions", "organizationNote", "scope", "comparisonDimensions", "targetLength", "searchTopics", "writingMode", "targetCitations", "figureQuota", "requiredTables", "parentId", "order", "deleted"];
 /** 内容字段（不含 parentId/order/deleted）：变化才清除章节文献选用关联并重置模块绑定。
  *  移动/重命名/软删除保留文献关联（AC02-03/04）；框架内容迭代才重新检索、新建精读文件夹与子智能体。 */
 const SECTION_CONTENT_FIELDS = ["goal", "questions", "scope", "comparisonDimensions", "targetLength", "searchTopics"];
-const SECTION_ARRAY_FIELDS = ["questions", "comparisonDimensions", "searchTopics"];
+const SECTION_ARRAY_FIELDS = ["questions", "comparisonDimensions", "searchTopics", "requiredTables"];
 const WP_EDITABLE_FIELDS = ["title", "objective", "questions", "scope", "sectionIds", "dependencies", "priority", "outputRequirements", "taskType"];
 const WP_CREATE_FIELDS = ["id", ...WP_EDITABLE_FIELDS];
 const WP_STRUCTURE_FIELDS = ["sectionIds", "questions", "scope", "taskType"];
@@ -223,6 +223,7 @@ function patchSection(raw, reviewId, section, patch) {
 		const value = patch[key];
 		if (key === "title" && (typeof value !== "string" || !value.trim())) throw new ReviewError("INVALID_ARGUMENT", "章节标题不能为空");
 		if (key === "organizationNote" && typeof value !== "string") throw new ReviewError("INVALID_ARGUMENT", "章节字段 organizationNote 必须是字符串");
+		if (key === "writingMode" && !REVIEW_WRITING_MODES.includes(value)) throw new ReviewError("INVALID_ARGUMENT", `章节字段 writingMode 仅支持 ${REVIEW_WRITING_MODES.join("/")}`);
 		if (SECTION_ARRAY_FIELDS.includes(key) && !Array.isArray(value)) throw new ReviewError("INVALID_ARGUMENT", `章节字段 ${key} 必须是数组`);
 		if (key === "parentId") assertSectionParent(raw, reviewId, section.id, value);
 		if (sameValue(section[key], value)) continue;

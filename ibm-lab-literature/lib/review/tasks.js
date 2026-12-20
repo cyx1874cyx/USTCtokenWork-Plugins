@@ -6,7 +6,7 @@
  * 事务/事件规则见 store.js 与 index.js。
  */
 
-import { createReviewTask, ReviewError, REQUIREMENT_PLAN_FIELDS, REQUIREMENT_FIELDS, REVIEW_STAGES, reviewStage, normalizeProposalTemplateRef } from "./contracts.js";
+import { createReviewTask, ReviewError, REQUIREMENT_PLAN_FIELDS, REQUIREMENT_FIELDS, REVIEW_STAGES, REVIEW_WRITING_DEPTHS, reviewStage, normalizeProposalTemplateRef } from "./contracts.js";
 import { expectRevision, bumpRevision, REVIEW_COLLECTIONS } from "./store.js";
 import { removeSections } from "./article-git.js";
 import { assertKnownKeys } from "./outline.js";
@@ -57,6 +57,19 @@ export function validateRequirementPatch(patch) {
 	if (patch.openAccessOnly !== undefined && typeof patch.openAccessOnly !== "boolean") throw new ReviewError("INVALID_ARGUMENT", "openAccessOnly 必须是布尔值");
 	if (patch.styleRegister !== undefined && !["general", "journal", "thesis"].includes(patch.styleRegister)) {
 		throw new ReviewError("INVALID_ARGUMENT", "styleRegister 仅支持 general/journal/thesis；语言组合请用 languagePlan");
+	}
+	if (patch.writingDepth !== undefined && !REVIEW_WRITING_DEPTHS.includes(patch.writingDepth)) {
+		throw new ReviewError("INVALID_ARGUMENT", `writingDepth 仅支持 ${REVIEW_WRITING_DEPTHS.join("/")}`);
+	}
+	if (patch.citationPolicy !== undefined && patch.citationPolicy !== null) {
+		if (!isPlainObject(patch.citationPolicy)) throw new ReviewError("INVALID_ARGUMENT", "citationPolicy 必须是对象 {allowAbstractCluster?,minCoverageWarning?} 或 null");
+		assertKnownKeys(patch.citationPolicy, ["allowAbstractCluster", "minCoverageWarning"], "citationPolicy");
+		if (patch.citationPolicy.allowAbstractCluster !== undefined && typeof patch.citationPolicy.allowAbstractCluster !== "boolean") {
+			throw new ReviewError("INVALID_ARGUMENT", "citationPolicy.allowAbstractCluster 必须是布尔值");
+		}
+		if (patch.citationPolicy.minCoverageWarning !== undefined && (!Number.isFinite(patch.citationPolicy.minCoverageWarning) || patch.citationPolicy.minCoverageWarning < 0 || patch.citationPolicy.minCoverageWarning > 1)) {
+			throw new ReviewError("INVALID_ARGUMENT", "citationPolicy.minCoverageWarning 必须是 0–1 之间的数字");
+		}
 	}
 	if (patch.proposalTemplate !== undefined) {
 		// 版式契约在需求边界严格校验（null 表示无模板）；非法形状/枚举直接拒绝。
@@ -160,6 +173,7 @@ export const reviewTaskMethods = {
 			.filter(row => row.projectId === projectId && (includeArchived || !row.archived))
 			.map(row => ({
 				id: row.id, title: row.title, runStatus: row.runStatus, phase: row.phase,
+				editorialStatus: row.runStatus === "completed" ? row.editorialStatus : null,
 				stage: reviewStage(row), proposalState: row.proposalState ?? null,
 				proposalProgress: row.proposalProgress ?? null,
 				updatedAt: row.updatedAt, requirementsVersion: row.requirementsVersion,
@@ -236,8 +250,9 @@ export const reviewTaskMethods = {
 		requireId(sessionId, "会话编号 sessionId");
 		return this.reviewStore().mutate(projectId, raw => {
 			const review = this.requireReview(raw, reviewId);
+			// Rebinding the assistant does not change a finished manuscript or its editorial inputs.
+			if (review.sessionId !== sessionId && review.runStatus !== "completed") bumpRevision(review);
 			review.sessionId = sessionId;
-			bumpRevision(review);
 			return { reviewId, revision: review.revision, sessionId };
 		});
 	},

@@ -16,7 +16,7 @@ export async function editorialTask(service, review, task, input) {
 	let handle, timer;
 	try {
 		handle = await ctx.get("agents").create({
-			sessionId, meta: { cwd: ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent", delegationDepth: 1 },
+			sessionId, meta: { cwd: ctx.ibmCore.requireProject(projectId).workspacePath },
 			agentOptions: { ...selection, maxTokens: 16000 },
 			setup: runtime => {
 				runtime.tools.restrict({ allow: [] });

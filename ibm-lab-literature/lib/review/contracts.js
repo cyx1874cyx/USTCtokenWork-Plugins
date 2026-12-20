@@ -40,6 +40,9 @@ export const REVIEW_SELECTIONS = Object.freeze(["pending", "included", "excluded
 export const REVIEW_RELEVANCE = Object.freeze(["core", "related", "off"]);
 export const REVIEW_EVIDENCE_RELATIONS = Object.freeze(["supports", "contradicts", "qualifies", "background"]);
 export const REVIEW_SOURCE_LEVELS = Object.freeze(["abstract", "fulltext", "supplement"]);
+export const REVIEW_CITATION_ROLES = Object.freeze(["anchor", "comparative", "cluster_support"]);
+export const REVIEW_WRITING_MODES = Object.freeze(["section", "merged_into_parent"]);
+export const REVIEW_WRITING_DEPTHS = Object.freeze(["concise", "standard", "comprehensive"]);
 export const REVIEW_GAP_TYPES = Object.freeze(["unanswered", "condition_mismatch", "contradiction", "material_missing"]);
 export const REVIEW_STEP_KINDS = Object.freeze(["search", "read", "synthesize", "write", "integrate"]);
 export const REVIEW_AUTHOR_TYPES = Object.freeze(["agent", "human"]);
@@ -94,7 +97,11 @@ export function defaultRequirements(rawRequest = "") {
 		// 申请书版式契约（结构化格式需求，创建时即可设定）；null 表示使用默认版式。
 		proposalTemplate: null,
 		// 版式契约来源溯源：{id, version?} 指向模板管理的申请书模板版本行；null = 无模板或纯自定义。
-		proposalTemplateRef: null
+		proposalTemplateRef: null,
+		// 全文写作引用策略：允许经核验 included/priority 摘要级文献以 cluster_support 参与背景/趋势簇状引用。
+		citationPolicy: { allowAbstractCluster: true, minCoverageWarning: 0.5 },
+		// 全文写作深度预设：concise | standard | comprehensive。
+		writingDepth: "standard"
 	};
 }
 
@@ -190,6 +197,11 @@ export function createReviewSection(reviewId, projectId, fields = {}) {
 		comparisonDimensions: Array.isArray(fields.comparisonDimensions) ? fields.comparisonDimensions : [],
 		targetLength: fields.targetLength ?? null,
 		searchTopics: Array.isArray(fields.searchTopics) ? fields.searchTopics : [],
+		// 写作粒度与深度规划：merged_into_parent 把细粒度子节并入父节段落展开，不输出独立碎小节。
+		writingMode: REVIEW_WRITING_MODES.includes(fields.writingMode) ? fields.writingMode : "section",
+		targetCitations: fields.targetCitations ?? null,
+		figureQuota: fields.figureQuota ?? null,
+		requiredTables: Array.isArray(fields.requiredTables) ? fields.requiredTables : [],
 		// 模块绑定：精读文件夹 + 可续聊子智能体对话（parentSessionId 为主智能体会话）。
 		folderId: fields.folderId ?? null,
 		workerSessionId: fields.workerSessionId ?? null,
@@ -291,6 +303,7 @@ export function createReviewEvidence(projectId, fields = {}) {
 		relation: REVIEW_EVIDENCE_RELATIONS.includes(fields.relation) ? fields.relation : "supports",
 		sourceLevel: REVIEW_SOURCE_LEVELS.includes(fields.sourceLevel) ? fields.sourceLevel : "abstract",
 		sourceVersion: fields.sourceVersion ?? null,
+		visualCandidates: Array.isArray(fields.visualCandidates) ? fields.visualCandidates : [],
 		deprecated: false
 	});
 }
@@ -324,7 +337,10 @@ export function createReviewRevision(projectId, fields = {}) {
 		blocks: Array.isArray(fields.blocks) ? fields.blocks : [],
 		citationRefs: Array.isArray(fields.citationRefs) ? fields.citationRefs : [],
 		authorType: REVIEW_AUTHOR_TYPES.includes(fields.authorType) ? fields.authorType : "agent",
-		inputVersions: fields.inputVersions ?? null
+		inputVersions: fields.inputVersions ?? null,
+		coverageLedger: fields.coverageLedger ?? null,
+		figureSlots: Array.isArray(fields.figureSlots) ? fields.figureSlots : [],
+		tableSpecs: Array.isArray(fields.tableSpecs) ? fields.tableSpecs : []
 	});
 }
 

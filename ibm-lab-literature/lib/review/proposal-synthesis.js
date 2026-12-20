@@ -842,7 +842,7 @@ export const reviewProposalSynthesisMethods = {
 					"章节列表（sectionId/title/organizationNote）：",
 					JSON.stringify(batch.map(section => ({ sectionId: section.sectionId, title: section.title, organizationNote: section.organizationNote || "" }))),
 					"每节只列直接支撑该节内容的关键论文，优先有摘要或全文可核实的正式研究，预印本、来信仅作线索，避免同一队列重复引用。证据不足可留空，不要填满上限。",
-					"每章字段：sectionId、title、contentNote（该章将覆盖什么、如何综合各方向，≤60 词）、keyPaperIds（≤8 个，只从简报 papers 的真实 id 中选）。若提供 organizationNote，contentNote 必须遵守它，不得改用未确认的范文结构。",
+					"每章字段：sectionId、title、contentNote（该章将覆盖什么、如何综合各方向、关键对比维度与拟配图设想，≤120 词）、keyPaperIds（建议 5–15 个代表文献，只从简报 papers 的真实 id 中选）。若提供 organizationNote，contentNote 必须遵守它，不得改用未确认的范文结构。",
 					`只返回 JSON 对象，键为：${SECTION_KEYS.join(", ")}。每章只含 sectionId/title/contentNote/keyPaperIds 四个字段，不要输出 parentId；不要输出 JSON 以外的任何文字。优先保证 JSON 完整闭合。`
 				].join("\n\n");
 				const detail = await runPhase({
@@ -850,7 +850,7 @@ export const reviewProposalSynthesisMethods = {
 					label: `阶段 2/2：生成详细大纲（${index + 1}/${batches.length}）`,
 					name: `详细大纲（第 ${index + 1}/${batches.length} 批）`,
 					prompt: sectionPrompt,
-					compactPrompt: `上一次输出无法解析为完整 JSON（可能被截断）。请只针对以下章节重新返回完整、紧凑的 JSON 对象（键：sections），每章仅含 sectionId/title/contentNote/keyPaperIds（contentNote≤60 词，keyPaperIds≤8 个）：${batch.map(section => section.sectionId).join(", ")}。不要输出 JSON 以外文字，不要省略号或截断。`
+					compactPrompt: `上一次输出无法解析为完整 JSON（可能被截断）。请只针对以下章节重新返回完整、紧凑的 JSON 对象（键：sections），每章仅含 sectionId/title/contentNote/keyPaperIds（contentNote≤100 词，keyPaperIds≤15 个）：${batch.map(section => section.sectionId).join(", ")}。不要输出 JSON 以外文字，不要省略号或截断。`
 				});
 				sections.push(...(Array.isArray(detail.sections) ? detail.sections : []));
 			}
