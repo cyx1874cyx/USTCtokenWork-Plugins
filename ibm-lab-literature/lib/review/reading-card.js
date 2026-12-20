@@ -33,6 +33,7 @@ export function verifiedRows(rows, markdown) {
 		seen.add(excerpt);
 		result.push({
 			claim: row.claim.trim(), sourceExcerpt: row.sourceExcerpt.trim(),
+			visualCandidates: Array.isArray(row.visualCandidates) ? row.visualCandidates.filter(a=>typeof a?.figureLabel==="string").slice(0,3) : [],
 			conditions: typeof row.conditions === "string" ? row.conditions : "",
 			sourceLocator: row.sourceLocator ?? {},
 			relation: REVIEW_EVIDENCE_RELATIONS.includes(row.relation) ? row.relation : "background",
@@ -78,7 +79,7 @@ export async function requestEvidence(ctx, { markdown, paper, questions, sourceL
 		});
 	const prompt = [
 		"只提取该文献自身的研究目的、方法、样本、定量结果、反例和局限，不按综述章节重复作答。每项保留关键原文短句。",
-		"只返回 JSON 数组，最多 " + (attempt ? 5 : 10) + " 项，不得编造。来源级别：" + sourceLevel, schema,
+		"有原图时可在对应行附 visualCandidates 数组（figureLabel、captionSummary、visualType、reuseValue），补充材料在 sourceLocator.section 注明 SI。只返回 JSON 数组，最多 " + (attempt ? 5 : 10) + " 项，不得编造。来源级别：" + sourceLevel, schema,
 		questions?.length ? "问题（有对应问题时返回 questionId）：" + JSON.stringify(questions) : "",
 		"标题：" + paper.title, note ? "参考笔记（必须以原文核对）：" + note.slice(0, 2000) : "",
 		"文献原文：", markdown

@@ -22,7 +22,6 @@
  * 与 emitReviewEvent。list/download 只读，绝不改写存储、绝不重新生成文件。
  */
 
-import { comparisonTable } from "./comparison-table.js";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -31,6 +30,7 @@ import JSZip from "jszip";
 import { createReviewExport, paperIdentityKey, ReviewError, REVIEW_EXPORT_FORMATS } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
 import { atomicWrite } from "../tasks/shared.js";
+import { parseFigureSlotBody, renderFigureProductionMarkdown, renderCoverageLedgerMarkdown } from "./figures.js";
 
 /** 导出记录状态数据值（契约 createReviewExport 默认 pending）。 */
 export const REVIEW_EXPORT_STATUSES = Object.freeze(["pending", "succeeded", "failed"]);
@@ -277,10 +277,18 @@ export function buildExportDocument({ review, revision, papers = {}, sections = 
 
 	const sectionList = [];
 	const sectionById = new Map();
-	const ensureSection = (sectionId, title) => {
+	const ensureSection = (sectionId, title, depth = 1, numberPath = null) => {
 		let section = sectionById.get(sectionId);
 		if (!section) {
-			section = { sectionId, title: title || sections?.[sectionId]?.title || "正文", blocks: [], citations: [] };
+			section = {
+				sectionId,
+				title: title || sections?.[sectionId]?.title || "正文",
+				depth: Number.isInteger(depth) && depth >= 1 ? depth : 1,
+				numberPath: numberPath ?? null,
+				blocks: [],
+				citations: [],
+				hasInlineCitations: false
+			};
 			sectionById.set(sectionId, section);
 			sectionList.push(section);
 		}
@@ -288,11 +296,13 @@ export function buildExportDocument({ review, revision, papers = {}, sections = 
 	};
 	for (const block of blocks) {
 		const sectionId = block.sectionId ?? "__body__";
-		const section = ensureSection(sectionId, block.sectionTitle);
+		const section = ensureSection(sectionId, block.sectionTitle, block.sectionDepth ?? 1, block.sectionNumberPath ?? null);
+		if (block.hasInlineCitations) section.hasInlineCitations = true;
 		section.blocks.push({
 			blockId: block.blockId ?? null,
 			text: String(block.text ?? ""),
-			citations: block.inlineCitations ? [] : uniqueSorted((block.citationRefs ?? []).map(numberOf).filter(value => value !== null))
+			citations: uniqueSorted((block.citationRefs ?? []).map(numberOf).filter(value => value !== null)),
+			hasInlineCitations: Boolean(block.hasInlineCitations)
 		});
 	}
 	// 章节级引用（blockId=null，整合时已附 sectionId）归入对应章节，编号去重升序。
@@ -320,6 +330,9 @@ export function buildExportDocument({ review, revision, papers = {}, sections = 
 		frontMatter: isPlainObject(revision?.frontMatter) ? revision.frontMatter : null,
 		sections: sectionList,
 		bibliography,
+		figureSlots: Array.isArray(revision?.figureSlots) ? revision.figureSlots : [],
+		figureProductionList: revision?.figureProductionList ?? null,
+		coverageSummary: revision?.coverageSummary ?? null,
 		sectionCount: sectionList.length,
 		bibliographyCount: bibliography.length,
 		paperIds: bibliography.flatMap(entry => [entry.paperId, ...(entry.aliasPaperIds ?? [])]).sort((a, b) => String(a).localeCompare(String(b)))
@@ -339,12 +352,19 @@ export function serializeMarkdown(document) {
 	if (frontMatter?.abstract?.text) lines.push("## 摘要", "", String(frontMatter.abstract.text), "");
 	lines.push("## 正文", "");
 	for (const section of document?.sections ?? []) {
-		lines.push(`### ${section.title}`, "");
+		const level = Math.min(6, 2 + Math.max(1, section.depth ?? 1));
+		const headingText = section.numberPath && !String(section.title ?? "").startsWith(section.numberPath)
+			? `${section.numberPath} ${section.title}`
+			: section.title;
+		lines.push(`${"#".repeat(level)} ${headingText}`, "");
+		const sectionHasInline = Boolean(section.hasInlineCitations);
 		for (const block of section.blocks ?? []) {
-			const suffix = (block.citations ?? []).map(number => `[${number}]`).join("");
+			const suffix = (!block.hasInlineCitations && (block.citations ?? []).length > 0)
+				? (block.citations ?? []).map(number => `[${number}]`).join("")
+				: "";
 			lines.push(suffix ? `${block.text} ${suffix}` : block.text, "");
 		}
-		if ((section.citations ?? []).length > 0) {
+		if (!sectionHasInline && (section.citations ?? []).length > 0) {
 			lines.push(`本节引用：${section.citations.map(number => `[${number}]`).join("")}`, "");
 		}
 	}
@@ -497,11 +517,118 @@ export function serializeBibtex(document) {
 function docxRun(text, options = {}) {
 	let rpr = "";
 	if (options.bold) rpr += "<w:b/>";
+	if (options.italic) rpr += "<w:i/>";
 	if (options.color) rpr += `<w:color w:val="${options.color}"/>`;
 	if (options.underline) rpr += '<w:u w:val="single"/>';
 	if (options.superscript) rpr += '<w:vertAlign w:val="superscript"/>';
 	rpr = rpr ? `<w:rPr>${rpr}</w:rPr>` : "";
 	return `<w:r>${rpr}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r>`;
+}
+
+/** 行内 Markdown → OOXML run 序列（支持 **加粗**、*斜体*、`代码`、上标引用 [n]/[n-m]）。 */
+function docxInlineRuns(text) {
+	const src = String(text ?? "");
+	const tokenRe = /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(\*[^*\n]+\*)|(\[\d+(?:\s*[,，\-–]\s*\d+)*\])/g;
+	let xml = "";
+	let last = 0;
+	let match;
+	while ((match = tokenRe.exec(src)) !== null) {
+		if (match.index > last) xml += docxRun(src.slice(last, match.index));
+		const tok = match[0];
+		if (tok.startsWith("`")) xml += docxRun(tok.slice(1, -1), { color: "334155" });
+		else if (tok.startsWith("**") || tok.startsWith("__")) xml += docxRun(tok.slice(2, -2), { bold: true });
+		else if (tok.startsWith("*")) xml += docxRun(tok.slice(1, -1), { italic: true });
+		else xml += docxRun(tok, { superscript: true });
+		last = match.index + tok.length;
+	}
+	if (last < src.length) xml += docxRun(src.slice(last));
+	return xml || docxRun("");
+}
+
+/** 渲染 figure-slot 图占位卡片（带边框与浅灰底纹的单格 OOXML 表格）。 */
+function docxFigureSlotCard(body) {
+	const slot = parseFigureSlotBody(body);
+	const isAdapted = slot.kind === "adapted_original";
+	const badge = isAdapted ? "【图占位 · 原文图复用/拼图】" : "【图占位 · 原创图设想】";
+	const accent = isAdapted ? "0F766E" : "3730A3";
+	const label = slot.number ? `Figure ${slot.number}` : (slot.id || "Figure");
+	const paras = [
+		docxParagraph(`${docxRun(`${badge} ${label}`, { bold: true, color: accent })}${slot.title ? docxRun(`  ${slot.title}`, { bold: true }) : ""}`)
+	];
+	if (slot.layout) paras.push(docxParagraph(`${docxRun("建议版式：", { bold: true })}${docxInlineRuns(slot.layout)}`));
+	if (Array.isArray(slot.panels) && slot.panels.length > 0) {
+		for (const panel of slot.panels) {
+			const src = [panel.sourcePaperId ? `[@${panel.sourcePaperId}]` : "", panel.sourceFigure || ""].filter(Boolean).join(" ");
+			paras.push(docxParagraph(`${docxRun(`${panel.label || "•"} `, { bold: true })}${docxInlineRuns(`${panel.content || ""}${src ? `（来源：${src}）` : ""}`)}`));
+		}
+	}
+	if (Array.isArray(slot.elements) && slot.elements.length > 0) {
+		paras.push(docxParagraph(`${docxRun("构图要素：", { bold: true })}${docxInlineRuns(slot.elements.join("；"))}`));
+	}
+	if (slot.designNotes) paras.push(docxParagraph(`${docxRun("设计说明：", { bold: true })}${docxInlineRuns(slot.designNotes)}`));
+	if (slot.caption) paras.push(docxParagraph(`${docxRun("拟定图注：", { bold: true })}${docxInlineRuns(slot.caption)}`));
+	return `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="6" w:color="${accent}"/><w:left w:val="single" w:sz="18" w:color="${accent}"/><w:bottom w:val="single" w:sz="6" w:color="${accent}"/><w:right w:val="single" w:sz="6" w:color="${accent}"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/><w:tcMar><w:top w:w="120" w:type="dxa"/><w:left w:w="180" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:right w:w="180" w:type="dxa"/></w:tcMar></w:tcPr>${paras.join("")}</w:tc></w:tr></w:tbl><w:p/>`;
+}
+
+/** 解析章节 Markdown 文本为真实 OOXML 段落/标题/列表/表格/图占位卡片。 */
+function docxMarkdownBlocks(markdown, baseDepth = 1) {
+	const lines = String(markdown ?? "").replace(/\r\n?/g, "\n").split("\n");
+	const parts = [];
+	const flushTable = tableLines => {
+		const parseRow = line => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim());
+		if (tableLines.length < 2) {
+			for (const line of tableLines) parts.push(docxParagraph(docxInlineRuns(line)));
+			return;
+		}
+		const headers = parseRow(tableLines[0]);
+		const bodyRows = tableLines.slice(2).map(row => {
+			const cells = parseRow(row);
+			while (cells.length < headers.length) cells.push("");
+			return cells.slice(0, headers.length).map(text => docxInlineRuns(text));
+		});
+		parts.push(docxTable(headers, bodyRows));
+	};
+	for (let i = 0; i < lines.length; i += 1) {
+		const line = lines[i];
+		const fence = /^\s*```(.*)$/.exec(line);
+		if (fence) {
+			const lang = fence[1].trim();
+			const buf = [];
+			i += 1;
+			while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i += 1; }
+			if (lang === "figure-slot") parts.push(docxFigureSlotCard(buf.join("\n")));
+			else parts.push(docxParagraph(docxRun(buf.join("\n"), { color: "334155" })));
+			continue;
+		}
+		if (!line.trim()) continue;
+		const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+		if (heading) {
+			const level = Math.min(4, Math.max(2, baseDepth + heading[1].length));
+			parts.push(docxParagraph(docxInlineRuns(heading[2].trim()), `Heading${level}`));
+			continue;
+		}
+		if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(lines[i + 1])) {
+			const tableLines = [line, lines[i + 1]];
+			i += 2;
+			while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { tableLines.push(lines[i]); i += 1; }
+			i -= 1;
+			flushTable(tableLines);
+			continue;
+		}
+		const listItem = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(line);
+		if (listItem) {
+			const prefix = listItem[2] ? `${listItem[2]}. ` : "• ";
+			parts.push(docxParagraph(`${docxRun(prefix)}${docxInlineRuns(listItem[3])}`));
+			continue;
+		}
+		const quote = /^\s*>\s?(.*)$/.exec(line);
+		if (quote) {
+			parts.push(docxParagraph(docxInlineRuns(quote[1])));
+			continue;
+		}
+		parts.push(docxParagraph(docxInlineRuns(line.trim())));
+	}
+	return parts.join("");
 }
 
 /** 多行文本 → run 序列（换行用 w:br，中文 UTF-8 逐字保留）。 */
@@ -553,21 +680,19 @@ function docxBody(document, relFor) {
 	}
 	parts.push(docxParagraph(docxRun("正文"), "Heading1"));
 	for (const section of document.sections ?? []) {
-		parts.push(docxParagraph(docxRun(section.title), "Heading2"));
+		const headingStyle = `Heading${Math.min(4, Math.max(2, (section.depth ?? 1) + 1))}`;
+		const titleText = section.numberPath && !String(section.title ?? "").startsWith(section.numberPath)
+			? `${section.numberPath} ${section.title}`
+			: section.title;
+		parts.push(docxParagraph(docxRun(titleText), headingStyle));
 		for (const block of section.blocks ?? []) {
-			const citations = (block.citations ?? []).map(number => docxRun(`[${number}]`, { superscript: true })).join("");
-			const lines = block.text.split("\n");
-			const start = lines.findIndex((line,i)=>line.includes("|") && comparisonTable(lines,i));
-			if (start < 0) parts.push(docxParagraph(docxTextRuns(block.text)+citations));
-			else {
-				const table=comparisonTable(lines,start);
-				if(start) parts.push(docxParagraph(docxTextRuns(lines.slice(0,start).join("\n"))));
-				parts.push(docxTable(table.headers,table.rows.map(row=>row.map(s=>docxTextRuns(s)))));
-				const rest=lines.slice(start+2+table.rows.length).join("\n");
-				if(rest||citations) parts.push(docxParagraph(docxTextRuns(rest)+citations));
+			parts.push(docxMarkdownBlocks(block.text, (section.depth ?? 1) + 1));
+			if (!block.hasInlineCitations && (block.citations ?? []).length > 0) {
+				const citations = (block.citations ?? []).map(number => docxRun(`[${number}]`, { superscript: true })).join("");
+				parts.push(docxParagraph(citations));
 			}
 		}
-		if ((section.citations ?? []).length > 0) {
+		if (!section.hasInlineCitations && (section.citations ?? []).length > 0) {
 			parts.push(docxParagraph(docxRun(`本节引用：${section.citations.map(number => `[${number}]`).join("")}`)));
 		}
 	}
@@ -702,7 +827,7 @@ function stylesXml() {
 <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="宋体" w:cs="Times New Roman"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="240"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr></w:style>
-${heading(1, 32, 360)}${heading(2, 28, 280)}${heading(3, 24, 220)}
+${heading(1, 32, 360)}${heading(2, 28, 280)}${heading(3, 24, 220)}${heading(4, 22, 180)}
 <w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="Normal"/><w:tblPr><w:tblBorders>${borders}</w:tblBorders></w:tblPr></w:style>
 </w:styles>`;
 }
@@ -855,8 +980,25 @@ export const reviewExportMethods = {
 				results.push(finalized);
 			}
 		}
+		// 独立伴随报告（best-effort，不污染投稿正文）：覆盖率浓缩账本 + 插图筹备清单。
+		const companionFiles = [];
+		try {
+			if (document.coverageSummary) {
+				const ledgerPath = join(directory, "coverage-ledger.md");
+				await atomicWrite(ledgerPath, Buffer.from(renderCoverageLedgerMarkdown(document.coverageSummary, document.title), "utf8"));
+				companionFiles.push({ kind: "coverage-ledger", filePath: ledgerPath });
+			}
+			if (document.figureProductionList) {
+				const figPath = join(directory, "figure-production-list.md");
+				await atomicWrite(figPath, Buffer.from(renderFigureProductionMarkdown(document.figureProductionList, document.title), "utf8"));
+				companionFiles.push({ kind: "figure-production-list", filePath: figPath });
+			}
+		} catch (error) {
+			this.ctx?.logger?.warn?.(`综述伴随报告写入失败 ${revision.id}: ${error?.message ?? error}`);
+		}
 		return {
 			reviewId, revisionId: revision.id, directory,
+			companionFiles,
 			exports: results,
 			succeeded: results.filter(row => row.status === "succeeded").map(row => row.format),
 			failed: results.filter(row => row.status === "failed").map(row => row.format),

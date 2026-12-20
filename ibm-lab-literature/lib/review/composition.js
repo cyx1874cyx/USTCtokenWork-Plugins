@@ -1,4 +1,5 @@
 ﻿import { setTimeout as sleep } from "node:timers/promises";
+import { serializeFigureSlotBlock } from "./figures.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -254,7 +255,10 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 		const end=groups[tableIndex][1].at(-1).id;
 		keyed.find(s=>s.sectionId===end).content+="\n\n"+table;
 	}
-	inputs.forEach((row,i)=>bindEvidence(row,keyed[i].content,cards));
+	inputs.forEach((row,i)=>{
+		const slots = (row.figureSlots ?? []).map(slot=>serializeFigureSlotBlock(slot));
+		bindEvidence(row,[keyed[i].content,...slots].join("\n\n"),cards);
+	});
 	const body=inputs.map(r=>r.content);
 	const front=await job("全文统稿 · 跨章一致性与验收","通读全文，检查跨章矛盾、重复、需求覆盖和表格，不能增添新事实。撰写无引用、无具体数据的简短摘要、引言和结论，三项合计约"+Math.round(total*.1)+'字，避免重复正文。返回 {"abstract":"摘要","intro":"引言","conclusion":"结论","issues":["尚需人工处理的具体问题，无则空数组"]}。',
 		{topic:review.title,requirements:req,outline,body},v=>{

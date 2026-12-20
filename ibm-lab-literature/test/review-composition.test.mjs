@@ -83,7 +83,8 @@ test("comparison grid renders as a real table in both preview and Word",async()=
 	assert.deepEqual(blocks[1].rows,[["条件","离体[1]","体外"]]);
 	const zip=await JSZip.loadAsync(await serializeDocx({sections:[{title:"技术",blocks:[{text}]}]}));
 	const xml=await zip.file("word/document.xml").async("string");
-	assert.match(xml,/离体\[1\]<\/w:t>/);
+	assert.match(xml,/<w:tc>[^]*?离体[^]*?\[1\][^]*?<\/w:tc>/);
+	assert.match(xml.replace(/<[^>]+>/g,""),/离体\[1\]/);
 	assert.doesNotMatch(xml,/\|---/);
 	assert.match(xml,/结尾/);
 });
@@ -97,4 +98,31 @@ test("a permanent provider failure stops retries without caching an invalid resp
 	},()=>{}),/403/);
 	assert.equal(attempts,1);
 	assert.equal(await checkpoint(dir,"x",async()=>true,()=>{}),true);
+});
+
+import { reviewMethods } from "../lib/review/index.js";
+import { renumberCitations } from "../lib/review/integrate.js";
+import { migrateLocalNumbers } from "../lib/review/citations.js";
+
+test("chapter-local numeric references are rebound before global numbering; ambiguous input fails closed",()=>{
+	const rows=["p","q"].map((paperId,i)=>({sectionId:String(i),revisionId:"v"+i,
+		blocks:[{blockId:"b",text:"试验[1]"}],citationRefs:[{paperId,evidenceId:"e"+i}]}));
+	const result=renumberCitations({sections:rows,papers:{p:{id:"p",identityKey:"p"},q:{id:"q",identityKey:"q"}}});
+	assert.deepEqual(result.blocks.map(b=>b.text),["试验[1]","试验[2]"]);
+	assert.equal(result.citationRefs.length,2);
+	assert.throws(()=>migrateLocalNumbers("[1,2]",[{paperId:"p"}]),/无法一一对应/);
+	assert.equal(migrateLocalNumbers("[1-2]",[{paperId:"p"},{paperId:"q"}]),"[@p; @q]");
+});
+
+for(const bulk of [false,true]) test("completed reviews can retry failed readers "+(bulk?"in bulk":"individually"),async()=>{
+	const review={id:"r",stage:"fulltext",runStatus:"completed",revision:1};
+	const error={code:"DEPENDENCY_UNAVAILABLE"};
+	const wp={id:"w",unit:"read",reviewId:"r",status:"failed",error,readingGapId:"g"};
+	const raw={reviews:{r:review},workPackages:{w:wp},workerRuns:{u:{id:"u",workPackageId:"w",attempt:1,status:"failed",error}}};
+	let scheduled=0;
+	const service={...reviewMethods,reviewAdapters:()=>({worker:{}}),reviewStore:()=>({mutate:(_,fn)=>fn(raw)}),reviewSchedule:async()=>{scheduled++;}};
+	await service.reviewRetryStep({projectId:"p",reviewId:"r",failedReaders:bulk,workPackageId:bulk?undefined:"w"});
+	assert.equal(scheduled,1);
+	assert.equal(wp.status,"ready");
+	assert.equal(review.runStatus,"running");
 });

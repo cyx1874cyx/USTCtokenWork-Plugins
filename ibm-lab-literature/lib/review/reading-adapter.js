@@ -65,6 +65,10 @@ export class RealReadingAdapter {
 		}
 		if (!text.trim() && sourceLevel === "abstract") text = paper.abstract ?? "";
 		if (!text.trim()) throw new ReviewError("MATERIAL_MISSING", "缺少可阅读的材料文本");
+		if (sourceLevel === "fulltext" && material.siMdPath && existsSync(material.siMdPath)) {
+			const si=(await readFile(material.siMdPath,"utf8")).trim();
+			if(si) text+="\n【补充材料 SI】\n"+si.slice(0,15000);
+		}
 		const general = sectionId == null && sourceLevel === "fulltext";
 		const root = general && this.ctx.ibmCore?.requireProject(projectId).workspacePath;
 		const report = general && readingResultId && this.lab.getReadingReport?.(readingResultId);

@@ -92,7 +92,7 @@ export function ReviewWorkbench({
 	const [busyPaper, setBusyPaper] = useState("");
 	const [retryBusy, setRetryBusy] = useState("");
 	const [showChapters, setShowChapters] = useState(false);
-	const chapters = review.fulltextTransition && snapshot.outline.workPackages.some(w => w.unit === "write") ? sections : snapshot.outline.sections;
+	const chapters = review.fulltextTransition && snapshot.outline.workPackages.some(w => w.unit === "write") ? sections.filter(s=>s.writingMode!=="merged_into_parent") : snapshot.outline.sections;
 	const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
 	const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
 	const chapterProgress = buildChapterProgress({
@@ -174,7 +174,7 @@ export function ReviewWorkbench({
 		h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
 		!!integrated && button(showChapters ? "查看统稿" : "分章原稿", () => setShowChapters(!showChapters)),
 		button("撰写进度", () => setModal("progress")),
-		failedReaders.length > 0 && review.runStatus === "failed" && button("重试失败精读（" + failedReaders.length + " 篇）", retryReaders, !!retryBusy),
+		failedReaders.length > 0 && ["failed","completed"].includes(review.runStatus) && button("重试失败精读（" + failedReaders.length + " 篇）", retryReaders, !!retryBusy),
 		button("修订记录", () => setModal("history")),
 		audit?.length > 0 && button("审校报告", () => setModal("audit")),
 		h("div", { className: "ib-flow-group" },
