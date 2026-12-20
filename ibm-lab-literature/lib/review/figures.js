@@ -262,6 +262,9 @@ export function renumberFiguresAndTables(sections) {
 	let tableCounter = 0;
 	const figNumberById = new Map();
 	const allSlots = [];
+	const localNumbers = new Map();
+	const reserved = new Set((sections ?? []).flatMap(s =>
+		extractFigureSlots(String(s.content ?? s.text ?? "")).slots.map(slot => slot.id)));
 
 	// 第一遍：按章节顺序分配全局图号
 	for (const section of sections ?? []) {
@@ -269,9 +272,18 @@ export function renumberFiguresAndTables(sections) {
 		const { slots } = extractFigureSlots(text, { sectionId: section.sectionId ?? null });
 		for (const slot of slots) {
 			figCounter += 1;
-			figNumberById.set(slot.id, figCounter);
-			const numbered = { ...slot, number: figCounter, label: `Figure ${figCounter}` };
-			numbered.caption = numbered.caption.replace(/^(?:Figure|Fig\.?)\s*(?:X|\{[^}]+\}|__\w+__)\s*([.:：]?)/i, `Figure ${figCounter}$1`);
+			let id = slot.id;
+			if (!localNumbers.has(section)) localNumbers.set(section, new Map());
+			const local = localNumbers.get(section);
+			if (local.has(id)) throw new Error("同节插图标识重复，无法定位引用："+id);
+			local.set(id, figCounter);
+			let suffix = 2;
+			while (figNumberById.has(id)) {
+				do { id = slot.id+"-"+suffix++; } while (reserved.has(id));
+			}
+			figNumberById.set(id, figCounter);
+			const numbered = { ...slot, id, number: figCounter, label: `Figure ${figCounter}` };
+			numbered.caption = numbered.caption.replace(/^(?:Figure|Fig\.?)\s*(?:X|\{[^}]+\}|__\w+__|\d+)\s*([.:：]?)/i, `Figure ${figCounter}$1`);
 			if (!/^Figure\s+\d+/i.test(numbered.caption)) {
 				numbered.caption = `Figure ${figCounter}. ${numbered.caption}`;
 			}
@@ -290,7 +302,7 @@ export function renumberFiguresAndTables(sections) {
 			sectionSlotIdx += 1;
 			return numbered ? serializeFigureSlotBlock(numbered) : "";
 		});
-		for (const [id, num] of figNumberById) {
+		for (const [id, num] of new Map([...figNumberById, ...(localNumbers.get(section) ?? [])])) {
 			const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 			text = text.replace(new RegExp(`\\b(Figure|Fig\\.?)\\s*\\{${escaped}\\}`, "gi"), `$1 ${num}`);
 			text = text.replace(new RegExp(`\\b(Figure|Fig\\.?)\\s+${escaped}\\b`, "gi"), `$1 ${num}`);

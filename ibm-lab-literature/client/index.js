@@ -50121,7 +50121,10 @@ function ReviewWorkbench({
   const step = reviewStep({ review, written: chapterProgress.summary.submittedCount, chapters: chapters.length, integrated });
   const status = step === "preview" ? review.editingLabel || (review.editingError ? "统稿失败" : !integrated ? "待统稿" : review.editorialStatus === "needs_review" ? "待核对" : "已完成") : review.runStatus === "running" ? `${chapterProgress.summary.submittedCount} / ${chapters.length} 章` : RUN_STATUS_LABELS[review.runStatus];
   const useIntegrated = !!integrated && !showChapters;
-  const audit = snapshot.revisions.find((row) => row.id === integration.revisionId)?.audit;
+  const revision = snapshot.revisions.find((row) => row.id === integration.revisionId);
+  const audit = revision?.audit;
+  const utilization = revision?.quality?.utilization;
+  const metric = (name, row) => name + " " + row.cited + "/" + row.total + (row.total ? "（" + (100 * row.cited / row.total).toFixed(1) + "%）" : "");
   const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
   const close = () => setModal(null);
   const openOriginal = (0, import_react25.useCallback)(async (paper) => {
@@ -50216,6 +50219,7 @@ function ReviewWorkbench({
     button("撰写进度", () => setModal("progress")),
     failedReaders.length > 0 && ["failed", "completed"].includes(review.runStatus) && button("重试失败精读（" + failedReaders.length + " 篇）", retryReaders, !!retryBusy),
     button("修订记录", () => setModal("history")),
+    useIntegrated && utilization && h("span", null, metric("全文引用", utilization.read)),
     audit?.length > 0 && button("审校报告", () => setModal("audit")),
     h(
       "div",
@@ -50270,6 +50274,18 @@ function ReviewWorkbench({
     modal === "audit" && h(
       ReviewDialog,
       { title: "审校报告", close },
+      utilization && h(
+        "div",
+        null,
+        h("strong", null, metric("有效精读文献", utilization.read), " · ", metric("优先文献", utilization.priority)),
+        h("p", null, "按论文去重，目标分别为 70% 和 90%。正文与前言 ", revision.quality.length, " / ", revision.quality.total, " 字。"),
+        h(
+          "details",
+          null,
+          h("summary", null, "未引用 ", utilization.omissions.length, " 篇 · 其中分节稿已引用 ", utilization.dropped.length, " 篇 · 缺少理由 ", utilization.missing.length, " 篇"),
+          utilization.omissions.map((item) => h("p", { key: item.paperId }, item.previouslyCited ? "分节稿曾引用 · " : "", item.title || item.paperId, " — ", item.reason || "待说明"))
+        )
+      ),
       audit.map((report, i) => h(
         "details",
         { key: i },
