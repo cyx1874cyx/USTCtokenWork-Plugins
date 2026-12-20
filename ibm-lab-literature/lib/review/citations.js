@@ -96,7 +96,7 @@ export function formatCitationNumbers(numbers) {
 }
 
 function rewriteSegmentAnchors(segment, paperToGlobalNumber) {
-	return segment.replace(INLINE_ANCHOR_RE, (full, inner) => {
+	const result = segment.replace(INLINE_ANCHOR_RE, (full, inner) => {
 		const nums = [];
 		const unresolved = [];
 		SINGLE_AT_RE.lastIndex = 0;
@@ -111,6 +111,7 @@ function rewriteSegmentAnchors(segment, paperToGlobalNumber) {
 		const formatted = formatCitationNumbers(nums);
 		return unresolved.length > 0 ? `${formatted}[${unresolved.join("; ")}]` : formatted;
 	});
+	return result.replace(/\[\d+\](?:\[\d+\])+/g, run => [...new Set(run.match(/\[\d+\]/g))].join(""));
 }
 
 /**
