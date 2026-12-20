@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { checkpoint, compose, sectionBudgets, verifyText, evidenceMatrix } from "../lib/review/composition.js";
-import { assembleFullDocument } from "../lib/review/integrate.js";
+import { bindEvidence, checkpoint, compose, sectionBudgets, verifyText, evidenceMatrix } from "../lib/review/composition.js";
+import { renumberCitations, assembleFullDocument } from "../lib/review/integrate.js";
 
 async function scratch(t) {
 	const dir=await mkdtemp(join(tmpdir(),"review-check-"));
@@ -101,7 +101,6 @@ test("a permanent provider failure stops retries without caching an invalid resp
 });
 
 import { reviewMethods } from "../lib/review/index.js";
-import { renumberCitations } from "../lib/review/integrate.js";
 import { migrateLocalNumbers } from "../lib/review/citations.js";
 
 test("chapter-local numeric references are rebound before global numbering; ambiguous input fails closed",()=>{
@@ -125,4 +124,14 @@ for(const bulk of [false,true]) test("completed reviews can retry failed readers
 	assert.equal(scheduled,1);
 	assert.equal(wp.status,"ready");
 	assert.equal(review.runStatus,"running");
+});
+
+test("figure caption anchors cannot reorder the evidence behind prose citations", () => {
+	const row = { sectionId: "s", revisionId: "r" };
+	bindEvidence(row, "A[E2] B[E1] A[E2]\n```figure-slot\ncaption: B[@b]\n```", [
+		{paperId:"b", evidenceId:"eb"}, {paperId:"a", evidenceId:"ea"}
+	]);
+	const result = renumberCitations({sections:[row], papers:{a:{id:"a",title:"A"}, b:{id:"b",title:"B"}}});
+	assert.deepEqual(result.bibliography.map(x=>x.paperId), ["a","b"]);
+	assert.equal(result.blocks[0].text, "A[1] B[2] A[1]\n```figure-slot\ncaption: B[2]\n```");
 });

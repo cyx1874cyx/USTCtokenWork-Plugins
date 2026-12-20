@@ -198,7 +198,18 @@ export function renumberCitations({ sections, papers }) {
 				blockRefs.push(pushRef(ref, blockId));
 			};
 			// 优先按正文 [@paperId] 首次出现顺序注册，保证文内编号严格单调递增。
-			const text = block.evidenceKeys ? block.text : migrateLocalNumbers(block.text, [...block.citationRefs ?? [], ...topRefs]);
+			let text;
+			if (block.evidenceKeys) {
+				// 在图注锚点改变引文顺序之前，按 bindEvidence 的原始对应关系绑定正文。
+				const paperByKey = new Map(block.evidenceKeys.map((key, i) => [key, block.citationRefs?.[i]?.paperId]));
+				text = block.text.replace(/\[E(\d+)\]/g, (_, key) => {
+					const id = paperByKey.get(Number(key));
+					if (!id || !/^[A-Za-z0-9_.:-]+$/.test(id)) throw new ReviewError("INVALID_ARGUMENT", "正文引文未能绑定书目");
+					return "[@"+id+"]";
+				});
+			} else {
+				text = migrateLocalNumbers(block.text, [...block.citationRefs ?? [], ...topRefs]);
+			}
 			for (const inlineId of extractInlinePaperIds(text)) {
 				anchored.add(inlineId);
 				const matches = [...block.citationRefs ?? [],...topRefs].filter(r=>r.paperId===inlineId);
@@ -212,7 +223,7 @@ export function renumberCitations({ sections, papers }) {
 			blocks.push({
 				blockId,
 				text: String(text ?? ""),
-				...(block.evidenceKeys ? { evidenceKeys:block.evidenceKeys } : {}),
+				...(block.evidenceKeys ? { inlineCitations: true } : {}),
 				sectionId: section.sectionId,
 				sectionTitle: section.title,
 				sectionDepth: section.depth ?? 1,
@@ -242,17 +253,6 @@ export function renumberCitations({ sections, papers }) {
 		for (const alias of entry.aliasPaperIds ?? []) numberByPaperId.set(alias, entry.number);
 	}
 	for (const ref of citationRefs) ref.number = numberByPaperId.get(ref.paperId) ?? null;
-	for (const block of blocks) for (const ref of block.citationRefs) ref.number = numberByPaperId.get(ref.paperId) ?? null;
-	for (const block of blocks) if (block.evidenceKeys) {
-		const numbers = new Map(block.evidenceKeys.map((key,i)=>[key,block.citationRefs[i]?.number]));
-		block.text = block.text.replace(/\[E(\d+)\]/g, (_,key)=>{
-			const n = numbers.get(Number(key));
-			if (!n) throw new ReviewError("INVALID_ARGUMENT","正文引文未能绑定书目");
-			return "["+n+"]";
-		});
-		block.inlineCitations = true;
-		delete block.evidenceKeys;
-	}
 	for (const block of blocks) {
 		for (const ref of block.citationRefs) ref.number = numberByPaperId.get(ref.paperId) ?? null;
 		// 原地重写正文中的 [@paperId] 锚点为全局连续编号 [1]、[1,2]、[12-15]。
