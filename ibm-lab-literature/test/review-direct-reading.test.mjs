@@ -11,7 +11,7 @@ const row = { claim: "A", sourceExcerpt: "Observed values were 42" };
 
 test("one direct model call, lowest effort, no tools, no ungrounded excerpts", async () => {
 	const llm = { async prepareCall(route, signal, configure) {
-		assert.equal(route.maxTokens, 32000);
+		assert.equal(Object.hasOwn(route, "maxTokens"), false);
 		const config = configure(route, { reasoning: { efforts: [{ id: "off" }, { id: "high" }] } });
 		return { config, async *stream(options) {
 			assert.equal(options.reasoningEffort, "off");

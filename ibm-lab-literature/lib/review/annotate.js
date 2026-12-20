@@ -83,7 +83,7 @@ async function annotateBatch(ctx, projectId, { papers, topic, requirement, secti
 	const handle = await agents.create({
 		sessionId,
 		meta: { cwd: ctx.ibmCore.requireProject(projectId).workspacePath, origin: "subagent" },
-		agentOptions: { ...selection, maxTokens: 8000 },
+		agentOptions: { ...selection },
 		setup: agentCtx => {
 			agentCtx.tools.restrict({ allow: [] });
 			agentCtx.tools.presentAs?.("native");

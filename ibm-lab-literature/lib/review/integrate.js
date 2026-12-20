@@ -715,7 +715,7 @@ export const reviewIntegrateMethods = {
 			handle = await agents.create({
 				sessionId: `session-review-front-${Date.now().toString(36)}`,
 				meta: { cwd: this.ctx.ibmCore.requireProject(projectId).workspacePath },
-				agentOptions: { ...selection, maxTokens: 8000 },
+				agentOptions: { ...selection },
 				setup: agentCtx => {
 					agentCtx.tools.restrict({ allow: [] });
 					agentCtx.tools.presentAs?.("native");

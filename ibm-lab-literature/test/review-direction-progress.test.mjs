@@ -243,6 +243,7 @@ test("RealWorkerAdapter.startGroup creates one background session for multiple w
 		create: async options => {
 			created += 1;
 			meta = options.meta;
+			assert.equal(Object.hasOwn(options.agentOptions, "maxTokens"), false);
 			options.setup({
 				tools: { restrict: mask => { allow = mask.allow; }, presentAs: () => {} },
 				systemPrompt: { getSectionOrder: () => 0, section: part => { persona = part.text; } }
