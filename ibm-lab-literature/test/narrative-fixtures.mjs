@@ -7,6 +7,6 @@ export function narrativeResponse(d) {
 	if(d.counterReview) return {thesis:d.initialThesis,reason:"保留",counterexamples:[],issues:[]};
 	if(d.polish) return {edits:[]};
 	if(d.requestedEvidence) return {decisions:d.requestedEvidence.map(c=>({key:c.key,approved:false,reason:"偏题"}))};
-	if(d.manuscript) return {edits:[],issues:[]};
+	if(d.manuscript) return {directives:[],issues:[]};
 	if(d.unused) return {notes:d.unused.map(([key])=>({key,reason:"需复核",review:true}))};
 }
