@@ -194,12 +194,16 @@ export function buildFallbackGuidedAnalysis({rawPreview,profile,description='',h
   note:''
  }));
 
- // 问题 2：图表类型
- const applicable=profile&&eligibleCharts(profile).length
+ // 问题 2：图表类型（若已确认的 X 列为类别列，则只推荐类别兼容图型，不静默替换 X 列）
+ const rawApplicable=profile&&eligibleCharts(profile).length
   ?eligibleCharts(profile).map(c=>c.id)
   :['line_symbol','line','scatter','column'];
+ const xIsCategory=xCol!==undefined&&cols[xCol]&&cols[xCol].type!=='number';
+ const catFiltered=xIsCategory?rawApplicable.filter(k=>!['line','line_symbol','scatter'].includes(k)):rawApplicable;
+ const applicable=catFiltered.length?catFiltered:rawApplicable;
  const preferredKind=referenceSummary?.kind&&applicable.includes(referenceSummary.kind)
   ?referenceSummary.kind
+  :xIsCategory&&applicable.includes('column')?'column'
   :/柱|bar|column/i.test(description)&&applicable.includes('column')?'column'
   :/散点|scatter/i.test(description)&&applicable.includes('scatter')?'scatter'
   :applicable.includes('line_symbol')?'line_symbol':applicable[0]||'line';
@@ -269,19 +273,19 @@ export function buildFallbackGuidedAnalysis({rawPreview,profile,description='',h
    value:'ibm-standard',
    label:'课题组标准版式（9.0 × 8.0 cm · Arial）'+(hasReference?'':'（推荐）'),
    desc:'紧凑留白，刻度朝内，600 dpi 高清导出',
-   effect:{templateId:'ibm-standard'}
+   effect:{useReferenceStyle:false,templateId:'ibm-standard'}
   },
   {
    value:'nature-single',
    label:'Nature / Science 单栏（8.9 × 6.5 cm）',
    desc:'期刊单栏标准物理尺寸与字号配比',
-   effect:{templateId:'nature-single'}
+   effect:{useReferenceStyle:false,templateId:'nature-single'}
   },
   {
    value:'nature-double',
    label:'期刊双栏宽幅（18.0 × 11.0 cm）',
    desc:'适合多组对比或宽幅时间/光谱序列',
-   effect:{templateId:'nature-double'}
+   effect:{useReferenceStyle:false,templateId:'nature-double'}
   }
  );
  questions.push(guidedQuestionSchema.parse({
@@ -443,7 +447,10 @@ export function resolveColumnsAgainstProfile(resolved,profile){
  let xCol=Number.isInteger(resolved.xCol)&&cols[resolved.xCol]?resolved.xCol:undefined;
  if(['box','histogram'].includes(kind)){
   xCol=undefined;
- }else if(xCol===undefined||(['line','line_symbol','scatter'].includes(kind)&&cols[xCol]?.type!=='number')){
+ }else if(xCol!==undefined&&['line','line_symbol','scatter'].includes(kind)&&cols[xCol]?.type!=='number'){
+  // 已确认类别型 X 列时，不静默丢弃并改用数值列作 X，而是切回兼容类别 X 的柱状图
+  kind=eligibleCharts(profile).some(c=>c.id==='column')?'column':'bar';
+ }else if(xCol===undefined){
   const fallbackSel=defaultSelection(profile);
   xCol=['line','line_symbol','scatter'].includes(kind)?numeric[0].index:(fallbackSel.xCol??numeric[0].index);
  }
@@ -597,6 +604,16 @@ export function applyBoxReworkPatch(currentSpec,patch,profile){
  next.series=(next.series||[]).filter(s=>next.yCols.includes(s.column));
  next.legendOrder=(next.legendOrder||[]).filter(c=>next.yCols.includes(c));
  next.yErrCols=Object.fromEntries(Object.entries(next.yErrCols||{}).filter(([k,v])=>next.yCols.includes(Number(k))&&v!==next.xCol&&!next.yCols.includes(v)));
+
+ // 若返修增删了误差棒且补丁未显式指定 Y 轴范围，清除旧自动范围以便按新误差棒包络重新计算
+ const errChanged=JSON.stringify(next.yErrCols||{})!==JSON.stringify(current.yErrCols||{});
+ if(errChanged&&patch.yAxis?.min===undefined&&patch.yAxis?.max===undefined){
+  const nextYAxis={...(next.yAxis||{})};
+  delete nextYAxis.min;
+  delete nextYAxis.max;
+  delete nextYAxis.step;
+  next.yAxis=nextYAxis;
+ }
 
  const effectiveProfile=profileWithErrorBounds(profile,next.yErrCols);
  return materializeNumericAxes(validatePlotSelection(plotSpecSchema.parse(next),profile),effectiveProfile);

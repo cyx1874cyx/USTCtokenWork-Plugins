@@ -121,16 +121,18 @@ def inspect_table(args):
         return raw_lines, raw_sheets
 
     def read_frame(header_row):
+        skip_after = int(extraction.get('skipRowsAfterHeader', 0) or 0) if extraction else 0
+        read_limit = 100001 + max(0, skip_after)
         if extension in ('.xlsx', '.xls'):
             try:
-                return pd.read_excel(book, sheet_name=sheet, header=header_row, nrows=100001, keep_default_na=False, na_values=[''])
+                return pd.read_excel(book, sheet_name=sheet, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
             except ValueError as error:
                 if 'header' not in str(error).lower():
                     raise
                 return pd.DataFrame()
         sep_arg = r'\s+' if delimiter == 'whitespace' else delimiter
         engine_arg = 'python' if delimiter == 'whitespace' else 'c'
-        return pd.read_csv(io.StringIO(text), sep=sep_arg, engine=engine_arg, header=header_row, nrows=100001, keep_default_na=False, na_values=[''])
+        return pd.read_csv(io.StringIO(text), sep=sep_arg, engine=engine_arg, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
 
     def apply_declarative_transforms(frame):
         if not extraction or frame is None or frame.empty:
@@ -157,7 +159,7 @@ def inspect_table(args):
                 numeric_block = pd.concat([pd.to_numeric(frame.iloc[:, c], errors='coerce') for c in gcols], axis=1)
                 derived_cols.append((gname, numeric_block.mean(axis=1)))
                 if grp.get('includeSd', True):
-                    derived_cols.append((f'{gname} (SD)', numeric_block.std(axis=1, ddof=1).fillna(0.0)))
+                    derived_cols.append((f'{gname} (SD)', numeric_block.std(axis=1, ddof=1)))
             if derived_cols:
                 kept = [frame.iloc[:, i] for i in range(frame.shape[1]) if i not in merged_indices]
                 out_df = pd.concat(kept, axis=1) if kept else pd.DataFrame(index=frame.index)

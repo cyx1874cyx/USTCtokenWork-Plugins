@@ -84,6 +84,31 @@ print(json.dumps({"raw": out_raw, "ext": out_ext}, ensure_ascii=False))
  }
 });
 
+test('plot_job.inspect_table 对单次有效观测的复孔保留缺失 SD 而非伪造 0',{skip:!pyWithPandas},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'dsh-plot-sd-'));
+ try{
+  const csvPath=join(dir,'incomplete.csv');
+  await writeFile(csvPath,'X,R1,R2,R3\n0,10,,\n1,20,22,24\n','utf8');
+  const script=`
+import json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_job
+out = plot_job.inspect_table({
+  "path": ${JSON.stringify(csvPath)},
+  "output": ${JSON.stringify(dir)},
+  "extraction": {"headerRow": 0, "replicateGroups": [{"name": "Val", "cols": [1, 2, 3]}]}
+})
+print(json.dumps(out, ensure_ascii=False))
+`;
+  const res=JSON.parse(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}));
+  const sdIdx=res.columns.findIndex(c=>c.name==='Val (SD)');
+  assert.equal(res.sample[0][sdIdx],null);
+  assert.equal(Number(res.sample[1][sdIdx]),2);
+ }finally{
+  await rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('plot_editor 支持 openFrame 开放式坐标框与 yErrCols 槽位偏移',{skip:!py},()=>{
  const script=`
 import json, sys

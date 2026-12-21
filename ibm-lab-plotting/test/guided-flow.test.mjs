@@ -94,6 +94,34 @@ test('buildFallbackGuidedAnalysis 按列名匹配误差列，不因列顺序错�
  assert.deepEqual(colQ.options[0].effect.yErrCols,{'1':4,'2':3});
 });
 
+test('类别 X 列不被静默替换，固定尺寸模板关闭参考图覆盖，返修新增误差棒重算轴范围',()=>{
+ const catProfile={
+  sheet:'Sheet1',sheets:['Sheet1'],headerRow:0,rows:4,normalizedPath:'C:/proj/cat.csv',
+  columns:[
+   {index:0,name:'Group',type:'category',count:4,min:null,max:null},
+   {index:1,name:'Control',type:'number',count:4,min:10,max:20},
+   {index:2,name:'Treated',type:'number',count:4,min:15,max:25},
+   {index:3,name:'SD',type:'number',count:4,min:1,max:5}
+  ]
+ };
+ const fb=buildFallbackGuidedAnalysis({profile:catProfile,hasReference:true});
+ const kindQ=fb.questions.find(q=>q.id==='kind');
+ assert.equal(kindQ.answer,'column');
+ const tplQ=fb.questions.find(q=>q.id==='template');
+ const doubleOpt=tplQ.options.find(o=>o.value==='nature-double');
+ assert.equal(doubleOpt.effect.useReferenceStyle,false);
+
+ const mapped=resolveColumnsAgainstProfile({kind:'line_symbol',xCol:0,yCols:[1,2],errorBar:'none'},catProfile);
+ assert.equal(mapped.kind,'column');
+ assert.equal(mapped.xCol,0);
+ assert.deepEqual(mapped.yCols,[1,2]);
+
+ const base=plotSpecSchema.parse({kind:'column',xCol:0,yCols:[1],yAxis:{min:10,max:20,step:2}});
+ const reworked=applyBoxReworkPatch(base,{yErrCols:{'1':3}},catProfile);
+ assert.ok(reworked.yAxis.min<=5,`expected reworked.yAxis.min <= 5, got ${reworked.yAxis.min}`);
+ assert.ok(reworked.yAxis.max>=25,`expected reworked.yAxis.max >= 25, got ${reworked.yAxis.max}`);
+});
+
 test('plotNeedsAttention 正确区分待处理、忙碌与已完成条目',()=>{
  assert.equal(plotNeedsAttention({workflow:{status:'inspected',guided:{phase:'input',needsAttention:true}}}).attention,true);
  assert.equal(plotNeedsAttention({workflow:{status:'inspected',guided:{phase:'questions',needsAttention:true}}}).attention,true);
