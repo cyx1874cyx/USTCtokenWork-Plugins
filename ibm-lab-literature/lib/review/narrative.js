@@ -1,3 +1,4 @@
+import { fitManuscript } from "./manuscript-budget.js";
 // Plan from the author's drafts. Figure design notes stay outside the manuscript.
 export const prose = text => text.replace(/^\s*\x60{3}figure-slot[^\n]*\n[\s\S]*?^\s*\x60{3}\s*$/gm,"").trim();
 const present = value => typeof value === "string" && value.trim();
@@ -26,7 +27,7 @@ export async function planNarrative(job, topic, requirements, chapters) {
 
 // One editor reads across batch boundaries. Allow removal of redundant citations
 // only with an explanation, and never transfer sources to another section.
-export async function editNarrative(job, plan, keyed, cards, verifyText, keys) {
+export async function editNarrative(job, plan, keyed, cards, verifyText, keys, chapters) {
 	const report={chapter:"全文逻辑统稿",changes:[],checks:[],corrections:[]};
 	const sections=keyed.filter(r=>!r.frozen).map(({key,title,content})=>({key,title,text:content}));
 	if (!sections.length) return {...report,checks:[{focus:"正文",issues:["无通过验证的正文"]}]};
@@ -42,27 +43,67 @@ export async function editNarrative(job, plan, keyed, cards, verifyText, keys) {
 		papers.get(paperId).uses.push([k,ids]);
 	}
 	const repeatedPapers=[...papers.values()].filter(p=>new Set(p.uses.flatMap(([,ids])=>ids)).size>1);
-	const edits = await job("全文逻辑统稿 · 跨章重写",
-		"以独立主编身份从头读到尾。plan.thesis 是反证复核后的结论，优先于原章计划。逐条处理 counterexamples，纠正冲突的章节论断，保留反例及其边界。检查每节是否回答标题，逐章推理是否推进核心问题。合并重复论述，调整段落次序，让相邻段落存在具体的因果、转折、比较或追问关系。repeatedPapers 按论文归并不同摘录，uses 列出证据编号及使用位置。重复引用可以保留，但同一实验的数据只详述一次，其余位置解释对当前问题的意义。删去跑题材料。保留反例、关键条件和证据边界。不要新增事实或移动引文到其他小节。只有原节已有的 [E数字] 可用。"+
-		'仅返回有必要修改的小节全文 {"edits":[{"key":"S1","reason":"问题与改动理由，说明删引依据","text":"改后整节，不含标题"}],"issues":["无法据现有正文解决的具体问题"]}。无改动时返回空数组。',
-		{plan,manuscript:sections,repeatedPapers},v=>{
+	// Send the whole manuscript once for diagnosis. Per-section writing plans
+	// are only useful when executing a specific chapter's instructions.
+	const focus={question:plan.question,thesis:plan.thesis,counterexamples:plan.counterexamples};
+	const reviewTask="以独立主编身份审阅全篇。仅列修改清单，不重写正文。以反证修订后的判断为准，指出冲突、跑题、机械过渡和论证缺口。repeatedPapers 按论文归并不同摘录。重复数据指定唯一详述位置，其他小节说明其意义。各条指令写清相关章节的结论及衔接方式，让各章可以独立执行。"+
+		'返回 {"directives":[{"key":"S1","instruction":"本节具体修改要求"}],"issues":["仍需人工核对的问题"]}。同一键仅一条，合并多项要求。只指定 manuscript 中的键。';
+	const payload=manuscript=>({plan:focus,manuscript,repeatedPapers});
+	const manuscript=await fitManuscript(job,reviewTask,sections,payload);
+	const valid=new Set(sections.map(s=>s.key));
+	const review=await job("全文逻辑审阅 · 制定跨章修改清单",reviewTask,payload(manuscript),v=>{
+		if(!Array.isArray(v?.directives)||!Array.isArray(v.issues)) throw Error("缺少修改清单或问题列表");
+		const seen=new Set();
+		for(const item of v.directives) {
+			if(!valid.has(item?.key)||seen.has(item.key)||!present(item.instruction)) throw Error("逐节合并要求，每个有效键只出现一次");
+			seen.add(item.key);
+		}
+	});
+	const issues=[...review.issues];
+	const tasks=new Map(review.directives.map(d=>[d.key,d.instruction]));
+	report.directives=review.directives;
+	const rewriteTask="按主编清单执行修改。仅重写 changes 指定的小节，保留原文有效论据、反例及限定，解释跨章分歧，删去重复报数。反证修订后的判断优先于初始计划。禁止新增事实或从其他小节搬用 [E编号]。保留支撑判断的原节引用。"+
+		'返回 {"edits":[{"key":"S1","reason":"执行情况与删引依据","text":"修订后整节，不含标题"}],"issues":["未解决问题"]}。每个指定键至多一条。';
+	async function rewrite(title,targets,context) {
+		const changes=targets.map(s=>({key:s.key,instruction:tasks.get(s.key),argument:plan.sections[s.key]}));
+		const data={chapter:title,question:focus.question,thesis:focus.thesis,changes,chapterText:context};
+		if(job.fits && !job.fits(rewriteTask,data)) {
+			if(targets.length>1) {
+				const mid=Math.ceil(targets.length/2);
+				for(const half of [targets.slice(0,mid),targets.slice(mid)]) await rewrite(title,half,half);
+				return;
+			}
+			if(context.length>1) return rewrite(title,targets,targets);
+			issues.push(targets[0].title+" · 单节超出修改预算，保留原文待复核");
+			return;
+		}
+		const result=await job("分章执行修改 · "+title+" · "+targets[0].key,rewriteTask,data,v=>{
 			if(!Array.isArray(v?.edits)||!Array.isArray(v.issues)) throw Error("需返回 edits 和 issues 数组");
 		});
-	const seen=new Set();
-	for(const edit of edits.edits) {
-		const row=keyed.find(r=>r.key===edit?.key && !r.frozen);
-		try {
-			if(!row || seen.has(edit.key) || !present(edit.reason)) throw Error("无效的修改位置或原因");
-			verifyText(edit.text,new Set(keys(row.content)));
-			if(keys(row.content).length && !keys(edit.text).length) throw Error("不得移除全节引文");
-			seen.add(edit.key);
-		} catch(error) {
-			edits.issues.push((row?.title ?? "未知小节")+" · 逻辑修订未应用，"+error.message);
-			continue;
+		issues.push(...result.issues);
+		const remaining=new Set(targets.map(s=>s.key));
+		for(const edit of result.edits) {
+			const row=keyed.find(r=>r.key===edit?.key);
+			try {
+				if(!row || !remaining.has(row.key) || !present(edit.reason)) throw Error("无效的修改位置或原因");
+				verifyText(edit.text,new Set(keys(row.content)));
+				if(keys(row.content).length && !keys(edit.text).length) throw Error("不得移除全节引文");
+			} catch(error) {
+				issues.push((row?.title ?? "未知小节")+" · 逻辑修订未应用，"+error.message);
+				continue;
+			}
+			remaining.delete(row.key);
+			report.changes.push({before:row.content,after:edit.text,reason:row.title+" · "+edit.reason,applied:true});
+			row.content=edit.text;
 		}
-		report.changes.push({before:row.content,after:edit.text,reason:row.title+" · "+edit.reason,applied:true});
-		row.content=edit.text;
+		for(const key of remaining) issues.push(key+" · 未应用主编要求，需复核："+tasks.get(key));
 	}
-	report.checks.push({focus:"主题、递进与重复",issues:edits.issues});
+	for(const {root,members} of chapters) {
+		const ids=new Set(members.map(s=>s.key));
+		const context=sections.filter(s=>ids.has(s.key));
+		const targets=context.filter(s=>tasks.has(s.key));
+		if(targets.length) await rewrite(root.title,targets,context);
+	}
+	report.checks.push({focus:"主题、递进与重复",issues});
 	return report;
 }

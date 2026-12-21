@@ -109,6 +109,11 @@ test("section evidence stays local, global edits precede verification and covera
 		assert.doesNotMatch(system+prompt,/70%|90%|assignedEvidence|priorityEvidence|350 词/);
 		if(data.manuscript){
 			assert.deepEqual(data.repeatedPapers,[{title:"阻抗研究",uses:[[3,["S3","S4"]]]}]);
+			assert.equal(data.plan.sections,undefined);
+			return {directives:[{key:"S4",instruction:"去掉重复样本数"}],issues:[]};
+		}
+		if(data.chapterText){
+			assert.deepEqual(data.chapterText.map(s=>s.key),["S4"]);
 			edited=true;
 			return {edits:[{key:"S4",reason:"去掉重复样本数",text:"外推仍需验证[E3]"}],issues:[]};
 		}

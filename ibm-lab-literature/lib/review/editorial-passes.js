@@ -1,13 +1,15 @@
+import { fitManuscript } from "./manuscript-budget.js";
 const present = s => typeof s==="string" && !!s.trim();
 const note = error => String(error.message).slice(0,150);
 
 export async function challengeThesis(job,plan,rows,keys) {
 	const sections=rows.filter(r=>!r.frozen).map(({key,title,content})=>({key,title,text:content}));
 	if(!sections.length) return {thesis:"证据待复核，暂无法下结论",reason:"暂无通过校验的小节",counterexamples:[],issues:["缺少有效正文"]};
-	return job("中心判断反证审查",
-		"作为独立反方审稿人，逐一尝试推翻原中心判断，尤其检查“只有、首次、全部、尚无、唯一、最”等排他性断言。寻找与原判断矛盾的实际研究，区分离体与在体、人群、终点和验证设计。发现反例时必须改写判断，明确适用边界，不能为维护原观点舍弃反例。禁止新增事实或外部引文。"+
-		'返回 {"thesis":"可直接用于统稿的修订判断","reason":"保留或修订理由","counterexamples":[{"section":"S1","evidence":1,"finding":"该节中违反原判断的结果及其影响"}],"issues":["剩余争议"]}。evidence 是原小节中 [E数字] 的数字。无反例返回空数组。',
-		{question:plan.question,initialThesis:plan.thesis,counterReview:sections},v=>{
+	const task="作为独立反方审稿人，逐一尝试推翻原中心判断，尤其检查“只有、首次、全部、尚无、唯一、最”等排他性断言。寻找与原判断矛盾的实际研究，区分离体与在体、人群、终点和验证设计。发现反例时必须改写判断，明确适用边界，不能为维护原观点舍弃反例。禁止新增事实或外部引文。"+
+		'返回 {"thesis":"可直接用于统稿的修订判断","reason":"保留或修订理由","counterexamples":[{"section":"S1","evidence":1,"finding":"该节中违反原判断的结果及其影响"}],"issues":["剩余争议"]}。evidence 是原小节中 [E数字] 的数字。无反例返回空数组。';
+	const payload=counterReview=>({question:plan.question,initialThesis:plan.thesis,counterReview});
+	const rowsForReview=await fitManuscript(job,task,sections,payload);
+	return job("中心判断反证审查",task,payload(rowsForReview),v=>{
 			if(!present(v?.thesis)||!present(v.reason)||!Array.isArray(v.counterexamples)||!Array.isArray(v.issues)) throw Error("反证审查结果不完整");
 			if(v.counterexamples.length && v.thesis.trim()===plan.thesis.trim()) throw Error("请根据反例修订判断");
 			for(const c of v.counterexamples) {

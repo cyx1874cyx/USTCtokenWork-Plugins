@@ -1,3 +1,4 @@
+import { fitManuscript } from "./manuscript-budget.js";
 ﻿import { setTimeout as sleep } from "node:timers/promises";
 import { serializeFigureSlotBlock } from "./figures.js";
 import { coveragePlan, evaluateCoverage } from "./editorial-coverage.js";
@@ -156,6 +157,7 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 			throw error;
 		}
 	};
+	job.fits=(task,data)=>Buffer.byteLength(task+"\n"+JSON.stringify(data)+system)<=INPUT_BYTES-12000;
 	const dimensions = req.comparisonDimensions ?? [];
 	const keyed = inputs.map((r,i)=>({...r,key:"S"+(i+1)}));
 	const chapters = groups.map(([root,rows])=>({root,rows,members:rows.map(s=>keyed.find(r=>r.sectionId===s.id))}));
@@ -254,7 +256,7 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 	const recoveryIssues=recovery.flatMap(r=>r.issues);
 	const counter=await challengeThesis(job,plan,keyed,keys);
 	const revisedPlan={...plan,thesis:counter.thesis,counterexamples:counter.counterexamples};
-	const logic=await editNarrative(job, revisedPlan, keyed, cards, verifyText, keys);
+	const logic=await editNarrative(job, revisedPlan, keyed, cards, verifyText, keys, chapters);
 	reports.push(logic);
 	reports.push({chapter:"中心判断反证审查",changes:[{before:plan.thesis,after:counter.thesis,reason:counter.reason,applied:true}],
 		checks:[{focus:"待核实的矛盾",issues:counter.issues}],corrections:[]});
@@ -325,7 +327,7 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 	reports.push(...results.map(r=>r.value));
 	if(tableIndex>=0) {
 		const cited=new Set(keyed.flatMap(r=>keys(r.content)));
-		const tableData = {dimensions,sections:keyed.map(r=>[r.title,r.content])};
+
 		const validateTable=v=>{
 			if(!Array.isArray(v.routes)||!v.routes.length||!Array.isArray(v.rows)||v.rows.length!==dimensions.length) fail("维度行数应为 "+dimensions.length);
 			if(v.rows.some(r=>!Array.isArray(r)||r.length!==v.routes.length))fail("每行列数应等于路线数");
@@ -333,8 +335,10 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 			if(!keys(v.rows.flat().join("")).length) fail("表格缺少证据");
 		};
 		const tableRule='列出人群、样本、参照标准及真实评价终点。预后、手术成功和成分判别不可混比，非本维度的结果写不适用，禁止推算。保留相关 [E数字]，不新增证据。';
-		let comparison=await job("生成横向比较表",
-			'根据正文制作横向比较表。第一列比较维度，其他列各一条技术路线，勿把参照标准作为路线。按给定维度顺序逐行填写短语，无数据写未报告。'+tableRule+'只返回 {"routes":["路线名"],"rows":[["每行只含对应各路线的短语，不含维度名"]]}。',tableData,validateTable);
+		const tableTask='根据正文制作横向比较表。第一列比较维度，其他列各一条技术路线，勿把参照标准作为路线。按给定维度顺序逐行填写短语，无数据写未报告。'+tableRule+'只返回 {"routes":["路线名"],"rows":[["每行只含对应各路线的短语，不含维度名"]]}。';
+		const tablePayload=rows=>({dimensions,sections:rows.map(r=>[r.title,r.text])});
+		const tableRows=await fitManuscript(job,tableTask,keyed.map(r=>({key:r.key,title:r.title,text:r.content})),tablePayload);
+		let comparison=await job("生成横向比较表",tableTask,tablePayload(tableRows),validateTable);
 		const changes=[];
 		let issues=[];
 		for(let round=0;round<=2;round++) {
@@ -365,9 +369,11 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 		const slots = (row.figureSlots ?? []).map(slot=>serializeFigureSlotBlock(slot));
 		bindEvidence(row,[keyed[i].content,...slots].join("\n\n"),cards);
 	});
-	const body=keyed.map((r,i)=>outline[i]+"\n"+r.content);
-	const front=await job("全文统稿 · 跨章一致性与验收","独立验收修订后的全文。核对每节是否回答标题、同一研究是否重复报数、跨章是否矛盾，检查证据审校后是否破坏主线。逐项在 issues 写出仍有问题的小节和原因。按反证修订后的判断检查全文，若仍有冲突逐条列出。使用克制的期刊学术语言，删去写作说明、口语比喻和机械过渡。引言提出核心问题，摘要说明综合判断和依据，结论回答引言并交代边界，避免复述目录或各章数据。不增添新事实，不写引用和具体数据。返回 "+'{"abstract":"摘要","intro":"引言","conclusion":"结论","issues":["尚需人工处理的具体问题，无则空数组"]}。',
-		{topic:review.title,requirements:req,question:plan.question,thesis:counter.thesis,counterexamples:counter.counterexamples,outline,body},v=>{
+	const finalTask="对照 directives 逐条核验各章修改，未落实的要求列入 issues。"+"独立验收修订后的全文。核对每节是否回答标题、同一研究是否重复报数、跨章是否矛盾，检查证据审校后是否破坏主线。逐项在 issues 写出仍有问题的小节和原因。按反证修订后的判断检查全文，若仍有冲突逐条列出。使用克制的期刊学术语言，删去写作说明、口语比喻和机械过渡。引言提出核心问题，摘要说明综合判断和依据，结论回答引言并交代边界，避免复述目录或各章数据。不增添新事实，不写引用和具体数据。返回 "+'{"abstract":"摘要","intro":"引言","conclusion":"结论","issues":["尚需人工处理的具体问题，无则空数组"]}。';
+	const finalPayload=rows=>({topic:review.title,requirements:req,question:plan.question,thesis:counter.thesis,
+		counterexamples:counter.counterexamples,directives:logic.directives ?? [],outline,body:rows.map(r=>r.key+" "+r.title+"\n"+r.text)});
+	const finalRows=await fitManuscript(job,finalTask,keyed.map(r=>({key:r.key,title:r.title,text:r.content})),finalPayload);
+	const front=await job("全文终审 · 跨章一致性与验收",finalTask,finalPayload(finalRows),v=>{
 			for(const k of ["intro","abstract","conclusion"]) verifyText(v[k],new Set());
 			if(!Array.isArray(v.issues)) fail("全文核查缺少 issues");
 		});
