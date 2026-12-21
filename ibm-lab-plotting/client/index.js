@@ -20372,7 +20372,7 @@ var plotStylePatchSchema = external_exports.object({
 }).strict();
 var plotSelectionSchema = external_exports.object({
   sheet: external_exports.string().optional(),
-  headerRow: external_exports.number().int().min(-1).max(100).optional(),
+  headerRow: external_exports.number().int().min(-1).max(200).optional(),
   xCol: index.optional(),
   yCols: external_exports.array(index).min(1).max(16),
   intent: external_exports.string().max(2e3).optional()

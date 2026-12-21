@@ -48,7 +48,7 @@ export const plotStylePatchSchema=z.object({
  series:z.array(seriesVisualPatch).max(16).optional(),xAxis:axisVisualSchema.optional(),yAxis:axisVisualSchema.optional()
 }).strict();
 export const plotSelectionSchema=z.object({
- sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).optional(),
+ sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(200).optional(),
  xCol:index.optional(),yCols:z.array(index).min(1).max(16),intent:z.string().max(2000).optional()
 }).strict();
 export const plotPlanSchema=z.object({

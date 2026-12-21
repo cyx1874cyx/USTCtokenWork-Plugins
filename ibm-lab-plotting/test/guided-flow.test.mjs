@@ -52,6 +52,12 @@ test('plotSpecSchema 与 validatePlotSelection 支持 openFrame 与 yErrCols',()
  assert.deepEqual(checked.yErrCols,{'1':2,'3':4});
  assert.throws(()=>validatePlotSelection({...spec,yErrCols:{'1':99}},sampleProfile),/误差/);
  assert.throws(()=>validatePlotSelection({...spec,kind:'bar'},sampleProfile),/当前图型不支持误差棒/);
+ const wf150=plotWorkflowSchema.parse({
+  version:1,status:'inspected',stage:'ok',revision:1,headerRow:150,
+  raw:{path:'a.csv',fileName:'a.csv',sha256:'a'.repeat(64),byteLength:10},
+  selection:{xCol:0,yCols:[1],headerRow:150}
+ });
+ assert.equal(wf150.selection.headerRow,150);
 });
 
 test('profileWithErrorBounds 为误差棒扩展初始 Y 轴包络，避免裁切误差范围',()=>{
