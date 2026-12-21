@@ -88,6 +88,56 @@ function detectErrorPairs(columns=[]){
  return {numeric,mainCols,errCols};
 }
 
+function normalizeColStem(name=''){
+ return String(name||'')
+  .toLowerCase()
+  .replace(/[\s_\-(]*(?:sd|std|sem|se|err|error)[\s_\-)\d]*$/i,'')
+  .replace(/[\s_\-()]+$/,'')
+  .trim();
+}
+
+function isGenericErrorName(name=''){
+ return /^[\s_\-(]*(?:sd|std|sem|se|err|error)[\s_\-).\d]*$/i.test(String(name||'').trim());
+}
+
+/** 按列名精确/包含优先匹配误差列，仅对紧邻的通用误差列按相邻位置配对，绝不跨列错配。 */
+export function pairErrorColumns(cols,xCol,yCols,errCols){
+ const result={};
+ const available=errCols.filter(ec=>ec.index!==xCol&&!yCols.includes(ec.index));
+ if(!available.length)return result;
+ const used=new Set();
+ const byNorm=yCols.map(yi=>({yi,raw:String(cols[yi]?.name||'').trim().toLowerCase(),stem:normalizeColStem(cols[yi]?.name||'')}));
+
+ // 1. 去除误差后缀后的精确名称匹配（如 Control <-> Control_SD / Control (SD)）
+ for(const {yi,raw,stem} of byNorm){
+  if(!raw&&!stem)continue;
+  const matches=available.filter(ec=>!used.has(ec.index)&&normalizeColStem(ec.name)&&(normalizeColStem(ec.name)===raw||normalizeColStem(ec.name)===stem));
+  if(matches.length===1){
+   result[String(yi)]=matches[0].index;
+   used.add(matches[0].index);
+  }
+ }
+ // 2. 唯一前缀/包含匹配
+ for(const {yi,raw} of byNorm){
+  if(result[String(yi)]!==undefined||!raw)continue;
+  const matches=available.filter(ec=>!used.has(ec.index)&&(ec.name.toLowerCase().startsWith(raw)||ec.name.toLowerCase().includes(raw)));
+  if(matches.length===1){
+   result[String(yi)]=matches[0].index;
+   used.add(matches[0].index);
+  }
+ }
+ // 3. 紧邻通用误差列（如 Y1, SD, Y2, SD.1）
+ for(const {yi} of byNorm){
+  if(result[String(yi)]!==undefined)continue;
+  const adjacent=available.find(ec=>!used.has(ec.index)&&ec.index===yi+1&&isGenericErrorName(ec.name));
+  if(adjacent){
+   result[String(yi)]=adjacent.index;
+   used.add(adjacent.index);
+  }
+ }
+ return result;
+}
+
 export function buildFallbackGuidedAnalysis({rawPreview,profile,description='',hasReference=false,referenceSummary=null}={}){
  const cols=profile?.columns??[];
  const {numeric,mainCols,errCols}=detectErrorPairs(cols);
@@ -95,10 +145,7 @@ export function buildFallbackGuidedAnalysis({rawPreview,profile,description='',h
  const xCol=baseSel.xCol;
  const cleanMain=mainCols.filter(c=>c.index!==xCol).map(c=>c.index);
  const yCols=cleanMain.length?cleanMain:(baseSel.yCols.length?baseSel.yCols:[1]);
- const yErrCols={};
- if(errCols.length){
-  yCols.forEach((yIdx,i)=>{if(errCols[i]&&errCols[i].index!==xCol&&!yCols.includes(errCols[i].index))yErrCols[String(yIdx)]=errCols[i].index;});
- }
+ const yErrCols=pairErrorColumns(cols,xCol,yCols,errCols);
  const extraction=extractionSchema.parse({
   sheet:profile?.sheet||rawPreview?.sheets?.[0]||undefined,
   headerRow:Number.isInteger(profile?.headerRow)?profile.headerRow:0,
@@ -424,13 +471,7 @@ export function resolveColumnsAgainstProfile(resolved,profile){
    }
   }
   if(!Object.keys(yErrCols).length&&errCols.length){
-   for(let i=0;i<yCols.length;i++){
-    const yName=cols[yCols[i]]?.name||'';
-    const matched=errCols.find(ec=>ec.index!==xCol&&!yCols.includes(ec.index)&&(ec.name.startsWith(yName)||ec.name.includes(yName)))||errCols[i];
-    if(matched&&matched.index!==xCol&&!yCols.includes(matched.index)&&!Object.values(yErrCols).includes(matched.index)){
-     yErrCols[String(yCols[i])]=matched.index;
-    }
-   }
+   yErrCols=pairErrorColumns(cols,xCol,yCols,errCols);
   }
  }
 

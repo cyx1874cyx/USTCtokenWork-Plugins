@@ -70,6 +70,23 @@ test('profileWithErrorBounds 为误差棒扩展初始 Y 轴包络，避免裁切
  assert.ok(spec.yAxis.max>=25,`expected yAxis.max >= 25, got ${spec.yAxis.max}`);
 });
 
+test('buildFallbackGuidedAnalysis 按列名匹配误差列，不因列顺序错配误差棒',()=>{
+ const reorderedProfile={
+  sheet:'Sheet1',sheets:['Sheet1'],headerRow:0,rows:6,normalizedPath:'C:/proj/reordered.csv',
+  columns:[
+   {index:0,name:'Time',type:'number',count:6,min:0,max:5},
+   {index:1,name:'Control',type:'number',count:6,min:10,max:20},
+   {index:2,name:'Treated',type:'number',count:6,min:15,max:30},
+   {index:3,name:'Treated_SD',type:'number',count:6,min:1,max:3},
+   {index:4,name:'Control_SD',type:'number',count:6,min:0.5,max:1.5}
+  ]
+ };
+ const fallback=buildFallbackGuidedAnalysis({profile:reorderedProfile});
+ const colQ=fallback.questions[0];
+ assert.deepEqual(colQ.options[0].effect.yCols,[1,2]);
+ assert.deepEqual(colQ.options[0].effect.yErrCols,{'1':4,'2':3});
+});
+
 test('plotNeedsAttention 正确区分待处理、忙碌与已完成条目',()=>{
  assert.equal(plotNeedsAttention({workflow:{status:'inspected',guided:{phase:'input',needsAttention:true}}}).attention,true);
  assert.equal(plotNeedsAttention({workflow:{status:'inspected',guided:{phase:'questions',needsAttention:true}}}).attention,true);
