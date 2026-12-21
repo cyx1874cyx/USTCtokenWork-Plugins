@@ -43,6 +43,18 @@ test("journal export keeps section-only citations with their section and avoids 
 	}
 });
 
+test("template default fonts survive per-script paragraph overrides", async () => {
+	const zip = fixture();
+	zip.file("word/styles.xml", `<w:styles>
+		<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Georgia" w:eastAsia="KaiTi"/></w:rPr></w:rPrDefault></w:docDefaults>
+		<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:rPr><w:rFonts w:ascii="Arial"/></w:rPr></w:style>
+	</w:styles>`);
+	const {styles} = await readJournalTemplate(await zip.generateAsync({type:"nodebuffer"}));
+	const chunks = styles.split("</w:style>");
+	assert.match(chunks.find(s => s.includes('w:styleId="Body"')), /w:ascii="Georgia" w:eastAsia="KaiTi"/);
+	assert.match(chunks.find(s => s.includes('w:styleId="Title"')), /w:ascii="Arial" w:eastAsia="KaiTi"/);
+});
+
 test("invalid or macro-enabled templates fail closed",async()=>{
 	const z=fixture();
 	z.file("word/vbaProject.bin","ignored");

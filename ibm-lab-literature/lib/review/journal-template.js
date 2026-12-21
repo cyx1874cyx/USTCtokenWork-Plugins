@@ -75,7 +75,9 @@ export async function readJournalTemplate(buffer) {
 		const pp = Object.assign({},defaults?.["w:pPrDefault"]?.["w:pPr"],...sources.map(s=>s?.["w:pPr"]),sample?.p);
 		const rp = Object.assign({},defaults?.["w:rPrDefault"]?.["w:rPr"],...sources.map(s=>s?.["w:rPr"]),sample?.r);
 		const level = Number(role.slice(-1));
-		rp["w:rFonts"] = Object.assign({}, ...sources.map(s=>s?.["w:rPr"]?.["w:rFonts"]),sample?.r?.["w:rFonts"]);
+		const fonts = Object.assign({}, defaults?.["w:rPrDefault"]?.["w:rPr"]?.["w:rFonts"],
+			...sources.map(s=>s?.["w:rPr"]?.["w:rFonts"]), sample?.r?.["w:rFonts"]);
+		if (Object.keys(fonts).length) rp["w:rFonts"] = fonts;
 		if (level || role==="Title") {
 			pp["w:keepNext"] = {};
 			rp["w:b"] ??= {};
