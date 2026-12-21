@@ -106,6 +106,7 @@ export function ReviewWorkbench({
 	const useIntegrated = !!integrated && !showChapters;
 	const revision = snapshot.revisions.find(row => row.id === integration.revisionId);
 	const audit = revision?.audit;
+	const narrative = revision?.quality?.narrative;
 	const utilization = revision?.quality?.utilization;
 	const metric = (name, row) => name+" "+row.cited+"/"+row.total+(row.total ? "（"+(100*row.cited/row.total).toFixed(1)+"%）" : "");
 	const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
@@ -201,9 +202,16 @@ export function ReviewWorkbench({
 				}))),
 		modal === "reports" && h(ReviewDialog, { title: "调研报告", close }, h(SearchSummary, { snapshot, sections })),
 		modal === "audit" && h(ReviewDialog, { title: "审校报告", close },
+			narrative && h("div", null,
+				h("strong", null, narrative.question),
+				h("p", null, "统稿前的中心判断 · ", narrative.thesis),
+				h("details", null, h("summary", null, "查看各章论证安排"),
+					narrative.chapters.map((item,i)=> h("div", {key:i},
+						h("strong", null, "第", i+1, "章 · ", item.question),
+						h("p", null, item.claim), h("p", null, item.bridge))))),
 			utilization && h("div", null,
 				h("strong", null, metric("有效精读文献", utilization.read), " · ", metric("优先文献", utilization.priority)),
-				h("p", null, "按论文去重，目标分别为 70% 和 90%。正文与前言 ", revision.quality.length, " 字", revision.quality.total ? "（参考篇幅 "+revision.quality.total+" 字）" : "（不限字数）"),
+				h("p", null, "按论文去重，70% 和 90% 仅作审计参考。正文与前言 ", revision.quality.length, " 字", revision.quality.total ? "（参考篇幅 "+revision.quality.total+" 字）" : "（不限字数）"),
 				h("details", null,
 					h("summary", null, "未引用 ", utilization.omissions.length, " 篇 · 其中分节稿已引用 ", utilization.dropped.length, " 篇 · 缺少理由 ", utilization.missing.length, " 篇"),
 					utilization.omissions.map(item => h("p", {key:item.paperId}, item.previouslyCited ? "分节稿曾引用 · " : "", item.title || item.paperId, " — ", item.reason || "待说明")))),

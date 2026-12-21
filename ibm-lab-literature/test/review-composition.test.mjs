@@ -1,3 +1,4 @@
+import { narrativeResponse } from "./narrative-fixtures.mjs";
 ﻿import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -42,7 +43,8 @@ test("fresh audit uses only cited cards, preserves drafts, renders global number
 	let interrupt=true;
 	const run=async(_s,_r,_sys,prompt)=>{
 		const d=JSON.parse(prompt.slice(prompt.lastIndexOf("\n")+1));
-		if(d.chapters)return {chapters:["a","b"],tableChapter:1};
+		const phase=narrativeResponse(d);
+		if(phase) return phase;
 		if(d.body) {
 			if(interrupt)throw Error("max-tokens");
 			return {intro:"引言",abstract:"摘要",conclusion:"结论",issues:["范围复核"]};
@@ -75,7 +77,8 @@ test("legacy 6000 target neither truncates drafts nor rejects longer audited tex
 	const run=async(_s,_r,_sys,prompt)=>{
 		assert.doesNotMatch(prompt,/6000|仅留一句|每节上限/);
 		const data=JSON.parse(prompt.split("\n").at(-1));
-		if(data.chapters)return {chapters:["a"]};
+		const phase=narrativeResponse(data);
+		if(phase) return phase;
 		if(data.body)return {intro:"引言",abstract:"摘要",conclusion:"结论",issues:[]};
 		if(data.sections[0].text)return {issues:[],fixes:{S1:"修订".repeat(4000)+"[E1]"}};
 		return {S1:"观察[E1]"};
