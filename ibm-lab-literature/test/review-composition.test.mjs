@@ -67,6 +67,25 @@ test("fresh audit uses only cited cards, preserves drafts, renders global number
 	assert.equal(drafts[0].content,"原稿");
 });
 
+test("legacy 6000 target neither truncates drafts nor rejects longer audited text",async t=>{
+	const dir=await scratch(t);
+	const review={id:"r",title:"test",requirements:{targetLength:{value:6000}},fulltextConfig:{targetWordCount:6000}};
+	const raw={sections:{a:{id:"a",title:"a"}},papers:{p:{id:"p",title:"one"}},evidence:[{id:"e",reviewId:"r",paperId:"p",sourceLevel:"fulltext",sourceExcerpt:"sample"}]};
+	const sections=[{revisionId:"rev",sectionId:"a",title:"a",content:"原稿",citationRefs:[{paperId:"p"}]}];
+	const run=async(_s,_r,_sys,prompt)=>{
+		assert.doesNotMatch(prompt,/6000|仅留一句|每节上限/);
+		const data=JSON.parse(prompt.split("\n").at(-1));
+		if(data.chapters)return {chapters:["a"]};
+		if(data.body)return {intro:"引言",abstract:"摘要",conclusion:"结论",issues:[]};
+		if(data.sections[0].text)return {issues:[],fixes:{S1:"修订".repeat(4000)+"[E1]"}};
+		return {S1:"观察[E1]"};
+	};
+	const {quality}=await compose({},review,raw,sections,{},dir,run);
+	assert.equal(quality.total,null);
+	assert.ok(quality.length>=8000);
+	assert.equal(review.requirements.targetLength.value,6000);
+});
+
 test("rebinding a completed review preserves the manuscript version",async()=>{
 	const {reviewTaskMethods}=await import("../lib/review/tasks.js");
 	const row={revision:17,runStatus:"completed",sessionId:"old"};

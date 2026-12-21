@@ -84,7 +84,7 @@ export function defaultRequirements(rawRequest = "") {
 		inclusion: [],
 		exclusion: [],
 		languages: ["zh", "en"],
-		targetLength: { unit: "words", value: 6000 },
+		targetLength: { unit: "words", value: null },
 		comparisonDimensions: [],
 		citationFormat: "numeric",
 		notes: "",

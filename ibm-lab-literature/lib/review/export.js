@@ -30,6 +30,7 @@ import JSZip from "jszip";
 import { createReviewExport, paperIdentityKey, ReviewError, REVIEW_EXPORT_FORMATS } from "./contracts.js";
 import { expectRevision, bumpRevision } from "./store.js";
 import { atomicWrite } from "../tasks/shared.js";
+import { readJournalTemplate } from "./journal-template.js";
 import { parseFigureSlotBody, renderFigureProductionMarkdown, renderCoverageLedgerMarkdown } from "./figures.js";
 
 /** 导出记录状态数据值（契约 createReviewExport 默认 pending）。 */
@@ -571,7 +572,7 @@ function docxFigureSlotCard(body) {
 }
 
 /** 解析章节 Markdown 文本为真实 OOXML 段落/标题/列表/表格/图占位卡片。 */
-function docxMarkdownBlocks(markdown, baseDepth = 1) {
+function docxMarkdownBlocks(markdown, baseDepth = 1, journal = false) {
 	const lines = String(markdown ?? "").replace(/\r\n?/g, "\n").split("\n");
 	const parts = [];
 	const flushTable = tableLines => {
@@ -586,7 +587,7 @@ function docxMarkdownBlocks(markdown, baseDepth = 1) {
 			while (cells.length < headers.length) cells.push("");
 			return cells.slice(0, headers.length).map(text => docxInlineRuns(text));
 		});
-		parts.push(docxTable(headers, bodyRows));
+		parts.push(docxTable(headers, bodyRows, journal));
 	};
 	for (let i = 0; i < lines.length; i += 1) {
 		const line = lines[i];
@@ -596,14 +597,21 @@ function docxMarkdownBlocks(markdown, baseDepth = 1) {
 			const buf = [];
 			i += 1;
 			while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i += 1; }
-			if (lang === "figure-slot") parts.push(docxFigureSlotCard(buf.join("\n")));
+			if (lang === "figure-slot" && journal) {
+				const slot = parseFigureSlotBody(buf.join("\n"));
+				const text = slot.caption || slot.title || "";
+				const caption = slot.number ? "Fig. " + slot.number + " " + text
+					.replace(/^Figure\s+\d+(?:[.-]\d+)*\.?\s*/i,"")
+					.replace(/^图\s*\d+(?:[.-][\dxX]+)*[.：:\s]*/,"") : text;
+				if (caption) parts.push(docxParagraph(docxInlineRuns(caption),"Caption"));
+			} else if (lang === "figure-slot") parts.push(docxFigureSlotCard(buf.join("\n")));
 			else parts.push(docxParagraph(docxRun(buf.join("\n"), { color: "334155" })));
 			continue;
 		}
 		if (!line.trim()) continue;
 		const heading = /^(#{1,6})\s+(.*)$/.exec(line);
 		if (heading) {
-			const level = Math.min(4, Math.max(2, baseDepth + heading[1].length));
+			const level = Math.min(journal ? 3 : 4, Math.max(2, baseDepth + heading[1].length));
 			parts.push(docxParagraph(docxInlineRuns(heading[2].trim()), `Heading${level}`));
 			continue;
 		}
@@ -626,7 +634,7 @@ function docxMarkdownBlocks(markdown, baseDepth = 1) {
 			parts.push(docxParagraph(docxInlineRuns(quote[1])));
 			continue;
 		}
-		parts.push(docxParagraph(docxInlineRuns(line.trim())));
+		parts.push(docxParagraph(docxInlineRuns(line.trim()),journal ? "Body" : undefined));
 	}
 	return parts.join("");
 }
@@ -641,12 +649,12 @@ function docxParagraph(content, style) {
 	return `<w:p>${ppr}${content}</w:p>`;
 }
 
-function docxTable(headerCells, rows) {
+function docxTable(headerCells, rows, repeatHeader = false) {
 	const cols = Math.max(1, headerCells.length);
 	const width = Math.max(1, Math.floor(9000 / cols));
 	const cell = (content, header) => `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr><w:p>${header ? '<w:pPr><w:jc w:val="center"/></w:pPr>' : ""}${content}</w:p></w:tc>`;
 	let table = `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/><w:tblLook w:val="04A0" w:firstRow="1" w:firstColumn="0" w:lastRow="0" w:lastColumn="0"/></w:tblPr><w:tblGrid>${headerCells.map(() => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>`;
-	table += `<w:tr>${headerCells.map(text => cell(docxRun(text, { bold: true }), true)).join("")}</w:tr>`;
+	table += `<w:tr>${repeatHeader ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${headerCells.map(text => cell(docxRun(text, { bold: true }), true)).join("")}</w:tr>`;
 	for (const row of rows) table += `<w:tr>${row.map(content => cell(content, false)).join("")}</w:tr>`;
 	return `${table}</w:tbl><w:p/>`;
 }
@@ -657,6 +665,50 @@ function bibliographyRuns(entry, relFor) {
 	const url = String(entry.sourceUrl ?? "").trim() || (entry.doi ? `https://doi.org/${entry.doi}` : "");
 	if (url) xml += `<w:hyperlink r:id="${relFor(url)}" w:history="1">${docxRun(url, { color: "0563C1", underline: true })}</w:hyperlink>`;
 	return xml;
+}
+
+function journalReference(entry, relFor, aim) {
+	if (!aim) return bibliographyRuns(entry, relFor);
+	const names = (entry.authors ?? []).map(name => {
+		const [surname, given] = name.split(", ");
+		return given ? given.split(/\s+/).map(x => Array.from(x)[0] + ".").join("") + " " + surname : name;
+	});
+	const publication = [entry.journal, entry.volume, entry.year && "(" + entry.year + ")", entry.pages].filter(Boolean).join(" ");
+	const url = entry.doi ? "https://doi.org/" + entry.doi : entry.sourceUrl;
+	const link = /^https?:\/\//i.test(url) ? '<w:hyperlink r:id="' + relFor(url) + '">' + docxRun(url) + '</w:hyperlink>' : "";
+	return docxRun([names.join(", "),entry.title,publication].filter(Boolean).join(", ") + ". ") + link;
+}
+
+function journalBody(document, relFor, template) {
+	const parts = [docxParagraph(docxRun(document.title), "Title")];
+	const front = document.frontMatter;
+	const english = template.aim || !/[\u4e00-\u9fff]/.test(document.title);
+	if (front?.abstract?.text) parts.push(docxParagraph(docxRun(english ? "Abstract: " : "摘要：", {bold:true}) + docxTextRuns(front.abstract.text), "Abstract"));
+	const extra = (title,text) => {
+		if (text) parts.push(docxParagraph(docxRun(title), "Heading1"),docxParagraph(docxTextRuns(text),"Body"));
+	};
+	extra(english ? "Introduction" : "引言", front?.intro?.text);
+	for (const section of document.sections) {
+		const depth = Math.max(1, Math.min(3,section.depth ?? 1));
+		const title = section.numberPath && !section.title.startsWith(section.numberPath) ? section.numberPath + " " + section.title : section.title;
+		parts.push(docxParagraph(docxRun(title),"Heading" + depth));
+		for (const block of section.blocks) {
+			const suffix = block.hasInlineCitations ? "" : (block.citations ?? []).map(n=>"[" + n + "]").join("");
+			parts.push(docxMarkdownBlocks(block.text, depth, true));
+			if (suffix) parts.push(docxParagraph(docxInlineRuns(suffix),"Body"));
+		}
+		if (!section.hasInlineCitations && section.citations?.length) {
+			const citations = section.citations.map(n => "[" + n + "]").join("");
+			parts.push(docxParagraph(docxInlineRuns(citations), "Body"));
+		}
+	}
+	extra(english ? "Conclusions" : "结论",front?.conclusion?.text);
+	if (document.bibliography.length) parts.push(docxParagraph(docxRun(english ? "References" : "参考文献"),"Heading1"));
+	for (const entry of document.bibliography) {
+		parts.push(docxParagraph(docxRun("[" + entry.number + "] ") + journalReference(entry,relFor,template.aim),"Reference"));
+	}
+	const xml = parts.join("");
+	return template.aim ? xml.replaceAll('<w:vertAlign w:val="superscript"/>',"") : xml;
 }
 
 function docxBody(document, relFor) {
@@ -853,21 +905,21 @@ function corePropsXml(document) {
  * 生成 DOCX 各 OOXML 部件（纯函数）：返回 {部件名: XML}。超链接按首次出现顺序分配
  * 稳定 rId（rId1=styles，rId2..=hyperlink），document.xml.rels 与正文 w:hyperlink 一致。
  */
-export function docxPackageParts(document) {
+export function docxPackageParts(document, template) {
 	const hyperlinks = [];
 	const relFor = url => {
 		let index = hyperlinks.indexOf(url);
 		if (index === -1) { hyperlinks.push(url); index = hyperlinks.length - 1; }
 		return `rId${index + 2}`;
 	};
-	const body = docxBody(document, relFor);
-	const sectPr = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1417" w:bottom="1134" w:left="1417" w:header="397" w:footer="397" w:gutter="0"/></w:sectPr>';
+	const body = template ? journalBody(document, relFor, template) : docxBody(document, relFor);
+	const sectPr = template?.page ? "<w:sectPr>" + template.page + "</w:sectPr>" : '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1417" w:bottom="1134" w:left="1417" w:header="397" w:footer="397" w:gutter="0"/></w:sectPr>';
 	return {
 		"[Content_Types].xml": contentTypesXml(),
 		"_rels/.rels": rootRelsXml(),
 		"word/document.xml": `${XML_DECL}\n<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>${body}${sectPr}</w:body></w:document>`,
 		"word/_rels/document.xml.rels": docRelsXml(hyperlinks),
-		"word/styles.xml": stylesXml(),
+		"word/styles.xml": template ? stylesXml().replace(/<w:style w:type="paragraph" w:styleId="Title">[\s\S]*?(?=<w:style w:type="table")/, () => template.styles) : stylesXml(),
 		"docProps/core.xml": corePropsXml(document)
 	};
 }
@@ -876,8 +928,8 @@ export function docxPackageParts(document) {
  * DOCX 序列化（jszip 打包真实 OOXML）：zip 条目时间戳绑定 revision.createdAt，
  * 同一固定版本重试产出逐字节一致（contentHash 稳定，AC09-04 重试不漂移）。
  */
-export async function serializeDocx(document) {
-	const parts = docxPackageParts(document);
+export async function serializeDocx(document, template) {
+	const parts = docxPackageParts(document, template);
 	const zip = new JSZip();
 	const date = document?.createdAt ? new Date(document.createdAt) : new Date(FALLBACK_ZIP_DATE);
 	for (const [name, xml] of Object.entries(parts)) zip.file(name, xml, { date });
@@ -904,7 +956,7 @@ export const reviewExportMethods = {
 	 * 一次 snapshot 绑定版本，四格式共用同一 document；每格式 pending → 事务外序列化/
 	 * 原子写/哈希 → finalize + export.finished；失败隔离，重试不触发检索/精读/子智能体。
 	 */
-	async reviewExport({ projectId, reviewId, revisionId, formats, expectedRevision } = {}) {
+	async reviewExport({ projectId, reviewId, revisionId, formats, journalTemplate, expectedRevision } = {}) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const requestedFormats = normalizeExportFormats(formats);
@@ -943,7 +995,7 @@ export const reviewExportMethods = {
 		for (const record of records) {
 			// 失败隔离：单格式异常只标记该记录 failed，其余格式继续。
 			try {
-				const data = await this._reviewRenderExport(record.format, document);
+				const data = await this._reviewRenderExport(record.format, document, journalTemplate);
 				const written = await this._reviewWriteExportFile({ directory, exportId: record.id, format: record.format, data });
 				const finalized = await this.reviewStore().mutate(projectId, disk => {
 					const diskReview = this.requireReview(disk, reviewId);
@@ -1071,10 +1123,14 @@ export const reviewExportMethods = {
 	 * 序列化 seam（guarded 内部方法，非 remote/非工具）：格式 → Buffer。
 	 * 测试可注入按格式失败以验证失败隔离；生产路径无任何网络/模型调用。
 	 */
-	async _reviewRenderExport(format, document) {
+	async _reviewRenderExport(format, document, journalTemplate) {
 		if (format === "markdown") return Buffer.from(serializeMarkdown(document), "utf8");
 		if (format === "ris") return Buffer.from(serializeRis(document), "utf8");
 		if (format === "bibtex") return Buffer.from(serializeBibtex(document), "utf8");
+		if (format === "docx" && journalTemplate != null) {
+			if (typeof journalTemplate !== "string" || journalTemplate.length > 11200000) throw Error("无效的期刊模板");
+			return serializeDocx(document, await readJournalTemplate(Buffer.from(journalTemplate,"base64")));
+		}
 		if (format === "docx") return serializeDocx(document);
 		throw new ReviewError("INVALID_ARGUMENT", `不支持的导出格式 '${format}'`);
 	},

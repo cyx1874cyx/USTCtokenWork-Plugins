@@ -109,6 +109,25 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 	const [error, setError] = useState("");
 	const [latestOutcome, setLatestOutcome] = useState(null);
 	const [exportRows, setExportRows] = useState([]);
+	const [template, setTemplate] = useState(null);
+	const [loadingTemplate, setLoadingTemplate] = useState(false);
+	const importTemplate = event => {
+		const file = event.target.files?.[0];
+		event.target.value = "";
+		if (!file) return;
+		setError("");
+		setTemplate(null);
+		if (!/\.docx$/i.test(file.name) || !file.size || file.size > 8 * 1024 * 1024) {
+			setError("请选择 8 MB 以内的 DOCX 模板，旧版 .doc 请先用 Word 另存为 .docx。");
+			return;
+		}
+		const reader = new FileReader();
+		reader.onload = () => setTemplate({ name:file.name, data:String(reader.result).split(",")[1] });
+		reader.onerror = () => setError("读取模板失败，请重新选择。");
+		reader.onloadend = () => setLoadingTemplate(false);
+		setLoadingTemplate(true);
+		reader.readAsDataURL(file);
+	};
 	const [historyExports, setHistoryExports] = useState([]);
 	const [downloadingId, setDownloadingId] = useState("");
 
@@ -191,7 +210,7 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 				revisionId = integrated.revisionId;
 				await onRefresh?.();
 			}
-			const outcome = await api.exportReview(review.id, { revisionId, formats: [...formats] });
+			const outcome = await api.exportReview(review.id, { revisionId, formats: [...formats], journalTemplate: formats.has("docx") ? template?.data : undefined });
 			const rows = outcome.exports ?? [];
 			setExportRows(rows);
 			for (const row of rows) {
@@ -213,7 +232,7 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 		setRetryingFormat(row.format);
 		setError("");
 		try {
-			const outcome = await api.exportReview(review.id, { revisionId: row.revisionId ?? summary.revisionId, formats: [row.format] });
+			const outcome = await api.exportReview(review.id, { revisionId: row.revisionId ?? summary.revisionId, formats: [row.format], journalTemplate: row.format === "docx" ? template?.data : undefined });
 			const updated = outcome.exports?.[0];
 			if (updated) {
 				setExportRows(prev => prev.map(item => item.format === row.format ? updated : item));
@@ -278,6 +297,11 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 					h("label", { key: format, className: "ib-rw-check", "data-on": formats.has(format) ? "true" : undefined },
 						h("input", { type: "checkbox", checked: formats.has(format), onChange: () => toggleFormat(format) }),
 						h("span", null, EXPORT_FORMAT_LABELS[format] ?? format)))),
+				formats.has("docx") && h("div", { className:"ib-rw-hint" },
+					h("label", { className:"ib-rw-btn" }, loadingTemplate ? "正在读取…" : template ? "更换期刊模板" : "导入期刊模板",
+						h("input", { type:"file", hidden:true, accept:".docx", disabled:loadingTemplate || integrating || exporting || !!retryingFormat, onChange:importTemplate })),
+					template ? h("span", null, " ", template.name, " ", h("button", { type:"button", className:"ib-rw-mini-btn", disabled:exporting || integrating || !!retryingFormat, onClick:()=>setTemplate(null) }, "移除")) : " 可选 · DOCX ≤ 8 MB",
+					h("p", null, "仅用于本次 Word 排版，读取页面设置与段落样式。旧版 DOC 请先另存为 DOCX。图位仅导出题注。")),
 				error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
 				exportRows.length > 0 ? h("div", { className: "ib-rw-export-results" }, exportRows.map(row =>
 					h("div", { key: row.exportId, className: "ib-rw-export-row", "data-status": row.status },
@@ -299,7 +323,7 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 				h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "关闭"),
 				h("button", {
 					type: "button", className: "ib-rw-btn", "data-primary": true,
-					disabled: exporting || integrating || formats.size === 0 || summary.submittedChapterCount === 0,
+					disabled: loadingTemplate || exporting || integrating || formats.size === 0 || summary.submittedChapterCount === 0,
 					onClick: () => void runExport()
 				}, exporting ? "正在导出…" : (summary.hasIntegrated && !summary.stale ? "一键导出" : "统稿并导出")))));
 }

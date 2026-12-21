@@ -1,4 +1,4 @@
-import { sectionBudgets, evidenceMatrix } from "./composition.js";
+import { evidenceMatrix } from "./composition.js";
 import { commitScreening, SCREENING_RULES } from "./screening.js";
 /**
  * iBM Lab 文献综述 — 持久化编排与并行子智能体（M03，批次 B）。契约见 contracts.js。
@@ -961,7 +961,7 @@ export const reviewOrchestratorMethods = {
 				id: section.id, title: section.title, goal: section.goal, questions: section.questions,
 				organizationNote: section.organizationNote ?? "",
 				scope: section.scope, comparisonDimensions: section.comparisonDimensions,
-				targetLength: section.targetLength, searchTopics: section.searchTopics,
+				targetLength: wp?.unit === "write" ? null : section.targetLength, searchTopics: section.searchTopics,
 				writingMode: section.writingMode ?? "section",
 				targetCitations: section.targetCitations ?? null,
 				figureQuota: section.figureQuota ?? null,
@@ -971,6 +971,8 @@ export const reviewOrchestratorMethods = {
 		});
 		const sectionSet = new Set(sectionIds);
 		const writing = wp?.unit === "write";
+		const requirements = { ...review.requirements };
+		if (writing && requirements.targetLength?.value === 6000 && !requirements.targetLength.explicit) delete requirements.targetLength;
 		const allowed = new Set(wp?.paperIds);
 		const matrix = writing ? evidenceMatrix(raw,reviewId).filter(e=>allowed.has(e.paperId)).map(({paperId,evidenceId})=>({paperId,evidenceId,sectionId:raw.evidence[evidenceId]?.sectionId ?? null})) : [];
 		const evidence = Object.values(raw.evidence).filter(row => row.reviewId === reviewId && !row.deprecated && (row.sectionId == null || sectionSet.has(row.sectionId))
@@ -1004,8 +1006,8 @@ export const reviewOrchestratorMethods = {
 			reviewId,
 			stage,
 			proposalState: stage === "proposal" ? (review.proposalState ?? "researching") : null,
-			workPackage: wp ? { id: wp.id, title: wp.title ?? "", objective: wp.objective, questions: wp.questions, scope: wp.scope, sectionIds: wp.sectionIds, taskType: wp.taskType ?? "direction", outputRequirements: stage === "proposal" && review.config?.panelPlanning ? SCREENING_RULES : wp.outputRequirements, inputVersion: wp.inputVersion, checkpointRef: wp.checkpointRef, status: wp.status } : null,
-			requirements: review.requirements,
+			workPackage: wp ? { id: wp.id, title: wp.title ?? "", objective: wp.objective, questions: wp.questions, scope: wp.scope, sectionIds: wp.sectionIds, taskType: wp.taskType ?? "direction", outputRequirements: stage === "proposal" && review.config?.panelPlanning ? SCREENING_RULES : writing ? writingInstructions(wp) : wp.outputRequirements, inputVersion: wp.inputVersion, checkpointRef: wp.checkpointRef, status: wp.status } : null,
+			requirements,
 			requirementsVersion: review.requirementsVersion,
 			sections,
 			...(stage === "fulltext" ? {
@@ -1020,7 +1022,7 @@ export const reviewOrchestratorMethods = {
 			directionReports: writing ? inheritedDirectionReports.map(({ scope, summary }) => ({ scope, summary })) : inheritedDirectionReports,
 			inputVersion: currentVersion,
 			stale: inputVersion !== undefined && inputVersion !== null && inputVersion !== currentVersion,
-			conventions: stage === "proposal" && review.config?.panelPlanning ? SCREENING_RULES : workerConventions(review.requirements, stage)
+			conventions: stage === "proposal" && review.config?.panelPlanning ? SCREENING_RULES : workerConventions(requirements, stage)
 		};
 	},
 
@@ -1677,7 +1679,7 @@ export const reviewOrchestratorMethods = {
 		const reviewRow = snapshot.reviews?.[reviewId];
 		const leaseMs = Number.isFinite(reviewRow?.config?.leaseMs) ? reviewRow.config.leaseMs : DEFAULT_LEASE_MS;
 		const retryHint = snapshot.workPackages?.[wp.id]?.retryHint ?? null;
-		const budgets = wp.unit === "write" ? sectionBudgets(activeSections(snapshot,reviewId), reviewRow.requirements?.targetLength?.value || 6000) : {};
+
 		const sectionText = (domain.sections ?? []).map(section => {
 			const parts = [
 				`- ${section.title}${section.writingMode === "merged_into_parent" ? "（并入父节段落展开，不单列小标题）" : ""}`,
@@ -1686,11 +1688,7 @@ export const reviewOrchestratorMethods = {
 				`组织方式 ${section.organizationNote || "（未设）"}`,
 				`边界 ${section.scope || "（未设）"}`
 			];
-			if (budgets[section.id]) parts.push("本节正文约"+budgets[section.id]+"字（章节总篇幅含子节）");
-			else if (section.targetLength) {
-				const len = typeof section.targetLength === "number" ? `${section.targetLength} 字` : `${section.targetLength.value ?? ""} ${section.targetLength.unit ?? "words"}`.trim();
-				if (len) parts.push(`目标篇幅 ${len}`);
-			}
+			if (wp.unit !== "write" && section.targetLength) parts.push("参考篇幅 "+(section.targetLength.value ?? section.targetLength));
 			if ((section.comparisonDimensions ?? []).length > 0) parts.push(`比较维度 ${section.comparisonDimensions.join("、")}`);
 			if ((section.requiredTables ?? []).length > 0) parts.push(`计划对比汇总表 ${section.requiredTables.join("；")}`);
 			if (section.figureQuota) parts.push(`配图配额 ${section.figureQuota.min ?? 0}–${section.figureQuota.max ?? 2} 张`);
@@ -1710,7 +1708,7 @@ export const reviewOrchestratorMethods = {
 				"结构化交付：配合 Markdown 对比汇总表承载多篇参数对比；实质章节须插入 ```figure-slot 围栏块规划配图（adapted_original 原文图复用/拼图 或 original_schematic 原创图设想，并在正文用 Figure {id} 呼应）；保存时经 condensationNotes 说明未引用文献的浓缩依据（duplicate_route/superseded/off_focus/insufficient_data）。",
 				"标为 merged_into_parent 的细节点并入父节自然段论述，不单列小标题；其余章节按标题用 lab_review_save_section_revision 逐节提交，不要等全包完成才保存。每次同时提交 citationRefs（paperId、role、对应原文 evidenceId），不要用局部数字编号。证据不足登记缺口。",
 				JSON.stringify({ projectId, reviewId, workPackageId: wp.id, runId, inputVersion: wp.inputVersion, sectionIds: wp.changes ? [...new Set(wp.changes.map(c => c.sectionId))] : wp.sectionIds }),
-				sectionText, wp.outputRequirements, wp.changes ? wp.retryHint : retryHint,
+				sectionText, writingInstructions(wp), wp.changes ? wp.retryHint : retryHint,
 				"所有标题完成后用 lab_review_submit_work_package 提交 status=succeeded 和 outputRefs。不要检索或统稿。"
 			].filter(Boolean).join("\n") };
 		const finishLine = isProposal && reviewRow.config?.panelPlanning ? "" : isProposal
@@ -1851,6 +1849,10 @@ export const reviewOrchestratorMethods = {
 		} catch { /* best-effort：协调通知失败不影响调度与持久化 */ }
 	}
 };
+
+function writingInstructions(wp) {
+	return (wp.outputRequirements ?? "").replace(/目标约 \d+ 字(?!（仅供参考）)/g, "篇幅按内容需要展开");
+}
 
 function writingBrief(proposal, ids) {
 	if (!proposal) return null;
