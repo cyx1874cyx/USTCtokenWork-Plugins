@@ -50310,7 +50310,9 @@ function ReviewWorkbench({
         "div",
         null,
         h("strong", null, narrative.question),
-        h("p", null, "统稿前的中心判断 · ", narrative.thesis),
+        h("p", null, "统稿前的中心判断 · ", narrative.initialThesis ?? narrative.thesis),
+        narrative.initialThesis && h("p", null, "反证审查后的判断 · ", narrative.thesis),
+        narrative.counterexamples?.map((item, i) => h("p", { key: i }, item.section, " · E", item.evidence, " · ", item.finding)),
         h(
           "details",
           null,
