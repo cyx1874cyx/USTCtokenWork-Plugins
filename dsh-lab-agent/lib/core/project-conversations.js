@@ -7,6 +7,9 @@ import { pipeline } from 'node:stream/promises';
 
 /** Keep a portable copy of project conversations and their attachments beside research files. */
 export class ProjectConversations {
+ // Each export holds the decoded log and attachment data until the ZIP is complete.
+ // Share the limit across all projects, including the shutdown flush.
+ lanes = [Promise.resolve(), Promise.resolve()];
  constructor(core, ctx) { this.core = core; this.ctx = ctx; this.pending = new Map(); this.jobs = new Map(); this.errors = new Map(); }
  schedule(projectId, sessionId) {
   if (!sessionId || this.pending.has(sessionId)) return;
@@ -19,7 +22,9 @@ export class ProjectConversations {
  async save(projectId, sessionId) {
   if (this.jobs.has(sessionId)) return this.jobs.get(sessionId);
   if (!this.ctx.get('sessionPersistence') || !this.ctx.get('attachments')) return;
-  const job = this.write(projectId, sessionId).then(() => { this.errors.delete(projectId); }, error => { this.errors.set(projectId, error.message); throw error; }).finally(() => this.jobs.delete(sessionId));
+  const previous = this.lanes.shift();
+  const job = previous.then(() => this.write(projectId, sessionId)).then(() => { this.errors.delete(projectId); }, error => { this.errors.set(projectId, error.message); throw error; }).finally(() => this.jobs.delete(sessionId));
+  this.lanes.push(job.catch(() => {}));
   this.jobs.set(sessionId, job); return job;
  }
  async write(projectId, sessionId) {
