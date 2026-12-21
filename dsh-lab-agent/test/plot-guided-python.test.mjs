@@ -114,3 +114,60 @@ print(json.dumps({"cmds": cmds}, ensure_ascii=False))
  assert.ok(res.cmds.includes('range ibmSeries1=!3;'));
  assert.ok(res.cmds.includes('range ibmErr1=!4;'));
 });
+
+test('plot_editor panels 模式保留各面板误差棒绑定与样式',{skip:!py},()=>{
+ const script=`
+import asyncio, json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor
+spec = {
+  "kind": "line_symbol",
+  "palette": "classic",
+  "lineWidth": 1.5,
+  "lineStyle": "solid",
+  "symbolSize": 8,
+  "widthCm": 12,
+  "heightCm": 8,
+  "fontFamily": "Arial",
+  "fontSize": 12,
+  "titleSize": 14,
+  "xLabel": "Time",
+  "yLabel": "Signal",
+  "titleText": "",
+  "showLegend": False,
+  "legendX": 0.7,
+  "legendY": 0.15,
+  "legendFrame": False,
+  "xAxis": {"scale": "linear"},
+  "yAxis": {"scale": "linear"},
+  "xTitleStyle": {},
+  "yTitleStyle": {},
+  "titleStyle": {},
+  "legendStyle": {},
+  "annotations": [],
+  "xCol": 0,
+  "yCols": [1, 3],
+  "yErrCols": {"1": 2, "3": 4},
+  "layout": {"mode": "panels", "columns": 2, "gap": 8, "labels": False, "panels": []},
+  "series": [
+    {"column": 1, "color": "#1F77B4", "lineWidth": 2},
+    {"column": 3, "color": "#D62728", "lineWidth": 2}
+  ]
+}
+calls = []
+async def fake_call(name, **kwargs):
+    calls.append({"name": name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.add_panels(fake_call, "G1", {"book_name": "Book1", "sheet_name": "Sheet1"}, spec))
+panel_cmds = plot_editor.series_commands(spec, [3])
+print(json.dumps({"calls": calls, "panel_cmds": panel_cmds}, ensure_ascii=False))
+`;
+ const res=JSON.parse(execFileSync(py,['-c',script],{encoding:'utf8'}));
+ const addPlot=res.calls.find(c=>c.name==='origin_add_plot_to_graph');
+ assert.ok(addPlot);
+ assert.equal(addPlot.kwargs.layer_index,1);
+ assert.equal(addPlot.kwargs.y_col,3);
+ assert.equal(addPlot.kwargs.y_error_col,4);
+ assert.ok(res.panel_cmds.includes('range ibmSeries0=!1;'));
+ assert.ok(res.panel_cmds.includes('range ibmErr0=!2;'));
+});

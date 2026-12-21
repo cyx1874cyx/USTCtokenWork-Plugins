@@ -69,8 +69,7 @@ def series_commands(spec, columns):
     Keep initial rendering and the retained-graph path on this single adapter.
     """
     commands=[];kind=spec['kind'];filled=kind in ('column','bar','box','histogram')
-    panel_mode=spec.get('layout',{}).get('mode')=='panels'
-    err_map={} if panel_mode or kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+    err_map={} if kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
     slot=1
     for index,column in enumerate(columns):
         style=next((s for s in spec.get('series',[]) if s['column']==column),{})
@@ -264,8 +263,7 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
     # Apply full text through the native value API. Reorder only legend entries;
     # series and original worksheet order remain unchanged.
     if spec.get('showLegend',True):
-        panel_mode=spec.get('layout',{}).get('mode')=='panels'
-        err_map={} if panel_mode or spec['kind'] not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+        err_map={} if spec['kind'] not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
         slot_for_col={};cur_slot=1
         for col_id in columns:
             slot_for_col[col_id]=cur_slot
@@ -349,8 +347,14 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
 async def add_panels(call,graph,sheet,spec,column_names=None):
     count=len(spec['yCols']);layout=spec['layout'];columns=min(layout['columns'],count);rows=math.ceil(count/columns)
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; layer.unit=3; double ibmBaseFactor=layer.factor;')
+    err_map={} if spec['kind'] not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+    plot_types={'line':'l','scatter':'s','line_symbol':'y','column':'c'}
     for index,column in enumerate(spec['yCols'][1:],1):
-        await call('origin_add_inset',graph_name=graph,worksheet=f'[{sheet["book_name"]}]{sheet["sheet_name"]}!',x_col=spec['xCol'],y_cols=[column],plot_type=spec['kind'])
+        if column in err_map:
+            await call('origin_run_labtalk',script=f'win -a {graph}; layadd type:=normal;')
+            await call('origin_add_plot_to_graph',worksheet=f'[{sheet["book_name"]}]{sheet["sheet_name"]}!',x_col=spec['xCol'],y_col=column,y_error_col=err_map[column],graph_name=graph,layer_index=index,plot_type=plot_types[spec['kind']])
+        else:
+            await call('origin_add_inset',graph_name=graph,worksheet=f'[{sheet["book_name"]}]{sheet["sheet_name"]}!',x_col=spec['xCol'],y_cols=[column],plot_type=spec['kind'])
     geometry=[]
     gap=layout['gap'];width=(80-(columns-1)*gap)/columns;height=(76-(rows-1)*gap)/rows
     if width<5 or height<5:

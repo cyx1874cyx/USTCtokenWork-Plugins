@@ -409,7 +409,7 @@ async def render_origin(args):
         panel_mode=spec.get('layout',{}).get('mode')=='panels'
         fixed_layout=args.get('layoutMode') in ('fixed','fixed-test','fixed-probe-test') and not panel_mode and args.get('tier')!='preview'
         initial_columns=spec['yCols'][:1] if panel_mode else spec['yCols']
-        err_map={} if panel_mode or kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None and int(k) in initial_columns}
+        err_map={} if kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None and int(k) in initial_columns}
         if args.get('dataOrigin') or packed or err_map:
             # Load the pre-imported workbook into our owned folder, not into a
             # replacement Origin project. Resolve names after load because
