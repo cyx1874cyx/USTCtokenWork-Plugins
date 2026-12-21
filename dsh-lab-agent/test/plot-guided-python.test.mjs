@@ -8,7 +8,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 
 const runtimeDir=fileURLToPath(new URL('../scripts/runtime',import.meta.url));
-function findPython(){
+function findPython(snippet='import sys; print(sys.version_info[0])'){
  const candidates=[
   process.env.IBM_PLOT_PYTHON,
   process.env.APPDATA?join(process.env.APPDATA,'tokenworks-desktop-harness','lab-agent','.venv','Scripts','python.exe'):'',
@@ -18,7 +18,7 @@ function findPython(){
  for(const bin of candidates){
   if(bin.includes('\\')||bin.includes('/')){if(!existsSync(bin))continue;}
   try{
-   execFileSync(bin,['-c','import sys; print(sys.version_info[0])'],{stdio:'pipe'});
+   execFileSync(bin,['-c',snippet],{stdio:'pipe'});
    return bin;
   }catch{}
  }
@@ -26,8 +26,9 @@ function findPython(){
 }
 
 const py=findPython();
+const pyWithPandas=findPython('import pandas; print(1)');
 
-test('plot_job.inspect_table 支持 rawPreview、空白分隔文本与声明式 extraction（去噪/取反/复孔 Mean+SD）',{skip:!py},async()=>{
+test('plot_job.inspect_table 支持 rawPreview、空白分隔文本与声明式 extraction（去噪/取反/复孔 Mean+SD）',{skip:!pyWithPandas},async()=>{
  const dir=await mkdtemp(join(tmpdir(),'dsh-plot-py-'));
  try{
   const rawTxt=join(dir,'chi_scan.txt');
@@ -66,7 +67,7 @@ out_ext = plot_job.inspect_table({
 })
 print(json.dumps({"raw": out_raw, "ext": out_ext}, ensure_ascii=False))
 `;
-  const res=JSON.parse(execFileSync(py,['-c',script],{encoding:'utf8'}));
+  const res=JSON.parse(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}));
   assert.ok(Array.isArray(res.raw.rawLines));
   assert.ok(res.raw.rawLines.length>=5);
   assert.equal(res.ext.rows,3);

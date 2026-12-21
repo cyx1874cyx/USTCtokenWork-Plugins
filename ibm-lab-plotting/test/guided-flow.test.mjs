@@ -13,9 +13,11 @@ import {
  isPlotWorkflowBusy,
  normalizeGuidedQuestionsResponse,
  plotNeedsAttention,
+ profileWithErrorBounds,
  resolveColumnsAgainstProfile,
  resolveGuidedPlanFromAnswers
 } from '../src/plot/guided.js';
+import {readableDraft} from '../src/plot/readable.js';
 import {plotSpecSchema,plotWorkflowSchema,validatePlotSelection} from '../src/plot/workspace.js';
 import {plotWorkspaceMethods} from '../lib/plot-workspace.js';
 
@@ -49,6 +51,23 @@ test('plotSpecSchema 与 validatePlotSelection 支持 openFrame 与 yErrCols',()
  const checked=validatePlotSelection(spec,sampleProfile);
  assert.deepEqual(checked.yErrCols,{'1':2,'3':4});
  assert.throws(()=>validatePlotSelection({...spec,yErrCols:{'1':99}},sampleProfile),/误差/);
+});
+
+test('profileWithErrorBounds 为误差棒扩展初始 Y 轴包络，避免裁切误差范围',()=>{
+ const errProfile={
+  sheet:'Sheet1',sheets:['Sheet1'],headerRow:0,rows:4,normalizedPath:'C:/proj/e.csv',
+  columns:[
+   {index:0,name:'X',type:'number',count:4,min:0,max:3},
+   {index:1,name:'Mean',type:'number',count:4,min:10,max:20},
+   {index:2,name:'SD',type:'number',count:4,min:1,max:5}
+  ]
+ };
+ const expanded=profileWithErrorBounds(errProfile,{'1':2});
+ assert.equal(expanded.columns[1].min,5);
+ assert.equal(expanded.columns[1].max,25);
+ const spec=readableDraft(plotSpecSchema.parse({kind:'line_symbol',xCol:0,yCols:[1],yErrCols:{'1':2}}),expanded);
+ assert.ok(spec.yAxis.min<=5,`expected yAxis.min <= 5, got ${spec.yAxis.min}`);
+ assert.ok(spec.yAxis.max>=25,`expected yAxis.max >= 25, got ${spec.yAxis.max}`);
 });
 
 test('plotNeedsAttention 正确区分待处理、忙碌与已完成条目',()=>{
@@ -228,7 +247,7 @@ test('后端 plotGuidedSetup / Ask / Answer / Build / Rework 全链路自动保�
   assert.ok(rowRef().workflow.guided.questions.length>=2);
   assert.equal(rowRef().workflow.guided.needsAttention,true);
 
-  const qs=rowRef().workflow.guided.questions.map((q,idx)=>idx===0?{...q,answer:q.options[0].value,answered:true,note:'优先保证可读性'}:q);
+  const qs=rowRef().workflow.guided.questions.map((q,idx)=>idx===0?{...q,answer:q.options[0].value,answered:true,note:'去掉顶部和右侧框线，隐藏图例'}:q);
   await host.plotGuidedAnswer({
    projectId:'proj-1',
    id:'plot-g-1',
@@ -244,6 +263,8 @@ test('后端 plotGuidedSetup / Ask / Answer / Build / Rework 全链路自动保�
   assert.equal(rowRef().workflow.status,'completed',rowRef().workflow.error);
   assert.equal(rowRef().workflow.guided.phase,'ready');
   assert.equal(rowRef().workflow.guided.needsAttention,false);
+  assert.equal(rowRef().workflow.spec.openFrame,true);
+  assert.equal(rowRef().workflow.spec.showLegend,false);
   assert.ok(rowRef().workflow.saved?.origin?.path);
   assert.ok(rowRef().workflow.saved?.preview?.path);
 

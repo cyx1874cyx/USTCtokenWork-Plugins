@@ -12,6 +12,7 @@ import {
  extractRawTextSnapshot,
  guidedReworkHeuristicPatch,
  normalizeGuidedQuestionsResponse,
+ profileWithErrorBounds,
  resolveColumnsAgainstProfile,
  resolveGuidedPlanFromAnswers
 } from '../src/plot/guided.js';
@@ -330,7 +331,62 @@ export const plotGuidedMethods={
    if(resolved.legendFrame!==undefined)draftSpec.legendFrame=resolved.legendFrame;
    if(resolved.showLegend!==undefined)draftSpec.showLegend=resolved.showLegend;
 
-   let spec=plotSpecSchema.parse(readableDraft(draftSpec,cleanProfile));
+   const effectiveProfile=profileWithErrorBounds(cleanProfile,draftSpec.yErrCols);
+   let spec=plotSpecSchema.parse(readableDraft(draftSpec,effectiveProfile));
+
+   // 若用户在提问阶段填写了补充要求，在渲染前解析并应用到图稿配置
+   if(resolved.notesSummary){
+    let notePatch=null;
+    const agents=this.ctx.get('agents'),modelSel=this.ctx.get('agentDefaultModel')?.currentSelection();
+    if(agents&&modelSel){
+     try{
+      const notePrompt=buildBoxReworkPrompt({
+       topic:(await this.get(id))?.topic||row.topic,
+       boxes:[],
+       promptText:`用户在引导提问中填写了以下补充要求，请据此输出需要调整的样式或列配置 JSON 补丁：${resolved.notesSummary}`,
+       currentSpec:spec,
+       profile:cleanProfile,
+       scene:null,
+       visual:false
+      });
+      const instance=await agents.create({
+       model:modelSel,
+       cwd:directory,
+       setup:runtimeCtx=>{
+        runtimeCtx.tools?.restrict?.({allow:[]});
+        runtimeCtx.systemPrompt?.section?.('ibm-plot-guided-notes','你是科研绘图配置助手。只输出合法 JSON 补丁对象，不要使用工具。');
+       }
+      });
+      try{
+       await instance.agent.followup(createUserMessage(notePrompt));
+       await instance.agent.whenIdle();
+       const events=instance.agent.session.snapshotEvents();
+       const lastText=[...events].reverse()
+        .filter(e=>e.type==='assistant/message')
+        .flatMap(e=>e.data?.message?.content||[])
+        .filter(c=>c.type==='text')
+        .map(c=>c.text)
+        .join('\n');
+       if(lastText)notePatch=JSON.parse(stripJsonFence(lastText));
+      }finally{
+       await instance.dispose();
+      }
+     }catch{
+      notePatch=null;
+     }
+    }
+    if(!notePatch){
+     notePatch=guidedReworkHeuristicPatch(spec,[],resolved.notesSummary);
+    }
+    if(notePatch){
+     try{
+      spec=applyBoxReworkPatch(spec,notePatch,cleanProfile);
+      if(notePatch.yErrCols!==undefined){
+       spec=plotSpecSchema.parse(readableDraft(spec,profileWithErrorBounds(cleanProfile,spec.yErrCols)));
+      }
+     }catch{}
+    }
+   }
 
    progress?.start('template','正在准备 Origin 数据工程');
    const prior=this.plotOriginQueue||Promise.resolve();

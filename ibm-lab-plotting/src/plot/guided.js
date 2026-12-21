@@ -485,6 +485,27 @@ export function buildBoxReworkPrompt({topic,boxes,promptText='',currentSpec,prof
  ].filter(Boolean).join('\n');
 }
 
+/** 为含误差棒的 Y 列扩展 min/max 包络，防止初始轴范围裁切误差棒。 */
+export function profileWithErrorBounds(profile,yErrCols={}){
+ if(!profile?.columns?.length||!yErrCols||!Object.keys(yErrCols).length)return profile;
+ const cols=profile.columns.map(c=>({...c}));
+ for(const [yk,ev] of Object.entries(yErrCols)){
+  const yi=Number(yk),ei=Number(ev);
+  const yCol=cols[yi],errCol=profile.columns[ei];
+  if(!yCol||!errCol||yCol.type!=='number'||errCol.type!=='number')continue;
+  if(!Number.isFinite(yCol.min)||!Number.isFinite(yCol.max))continue;
+  const maxErr=Math.max(
+   Number.isFinite(errCol.max)?Math.abs(errCol.max):0,
+   Number.isFinite(errCol.min)?Math.abs(errCol.min):0
+  );
+  if(maxErr>0){
+   yCol.min=yCol.min-maxErr;
+   yCol.max=yCol.max+maxErr;
+  }
+ }
+ return {...profile,columns:cols};
+}
+
 /** 安全合并并校验框选批注返修补丁。 */
 export function applyBoxReworkPatch(currentSpec,patch,profile){
  if(!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('AI 返修补丁格式无效');
@@ -529,7 +550,8 @@ export function applyBoxReworkPatch(currentSpec,patch,profile){
  next.legendOrder=(next.legendOrder||[]).filter(c=>next.yCols.includes(c));
  next.yErrCols=Object.fromEntries(Object.entries(next.yErrCols||{}).filter(([k,v])=>next.yCols.includes(Number(k))&&v!==next.xCol&&!next.yCols.includes(v)));
 
- return materializeNumericAxes(validatePlotSelection(plotSpecSchema.parse(next),profile),profile);
+ const effectiveProfile=profileWithErrorBounds(profile,next.yErrCols);
+ return materializeNumericAxes(validatePlotSelection(plotSpecSchema.parse(next),profile),effectiveProfile);
 }
 
 /** 未配置模型时的确定性中文框选批注解析兜底。 */
