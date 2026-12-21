@@ -178,6 +178,9 @@ test("绘图向导采用三步 M3 引导流程，成图与退出微调自动保�
 	assert.match(text, /embeddedAutoSave:true/);
 	assert.match(text, /autoSave:true/);
 	assert.match(text, /detailAction\('adjust',ready\?'框选与微调':'继续引导'/);
+	assert.match(text, /onPreview:setPreviewId/);
+	assert.match(text, /下载 PNG/);
+	assert.match(text, /下载 PDF/);
 	assert.doesNotMatch(text, /保存 Origin 工程/);
 });
 

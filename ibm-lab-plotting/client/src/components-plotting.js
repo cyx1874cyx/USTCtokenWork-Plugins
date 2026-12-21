@@ -254,10 +254,10 @@ export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=
   snackbar?createPortal(h('div',{className:'ib-m3-snackbar',role:'status'},snackbar),document.body):null,
   h('input',{ref:fileInput,type:'file',hidden:true,multiple:true,accept:'.csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif',onChange:e=>{const files=Array.from(e.target.files||[]);e.target.value='';if(files.length)void upload(files);}}),
   loading?h('p',{className:'ib-muted'},'正在读取绘图条目…'):!list.length?h('button',{className:'ib-plot-empty','data-plot-guide':'panel-empty',onClick:()=>setNewPlot(true)},h(ChartGlyph,{kind:'line_symbol'}),h('b',null,'创建第一张科研图'),h('span',null,'导入实验数据、填写绘图描述或上传参考图片')):
-   h(PlotGallery,{key:projectId,projectId,list,picked,setPicked,run,modify,progressFor,onMenu:setEntryMenu,onPreview:id=>{setOpenMode('annotate');setOpenId(id);},onRedraw:redraw,openFile}),
+   h(PlotGallery,{key:projectId,projectId,list,picked,setPicked,run,modify,progressFor,onMenu:setEntryMenu,onPreview:setPreviewId,onRedraw:redraw,openFile}),
   entryMenu?h(ReadingContextMenu,{menu:entryMenu,label:'绘图条目操作',onClose:()=>setEntryMenu(null),onDelete:ids=>void remove(ids)}):null,
   drag?h('div',{className:'ib-plot-drop-hint'},'松开以导入文件并创建条目'):null,
-  previewId&&rows.some(row=>row.id===previewId)?createPortal(h(PlotImagePreview,{row:rows.find(row=>row.id===previewId),projectId,onClose:()=>setPreviewId(null),onEdit:()=>{const id=previewId;setPreviewId(null);setOpenMode('manual');setOpenId(id);}}),document.body):null,
+  previewId&&rows.some(row=>row.id===previewId)?createPortal(h(PlotImagePreview,{row:rows.find(row=>row.id===previewId),projectId,onClose:()=>setPreviewId(null),onEdit:()=>{const id=previewId;setPreviewId(null);setOpenMode('annotate');setOpenId(id);}}),document.body):null,
   layoutPicker?createPortal(h(LayoutPicker,{rows,projectId,initialIds:layoutIds,onClose:()=>setLayoutPicker(false),onChoose:createLayout}),document.body):null,
   newPlot&&!current?createPortal(h(PlotWizard,{key:projectId+':new',row:null,projectId,call,initialStep3Mode:'annotate',onRecordCreated:record=>{setRows(old=>[record,...old.filter(r=>r.id!==record.id)]);setNewPlot(false);setOpenMode('annotate');setOpenId(record.id);},onRecordUpdated:record=>setRows(old=>old.map(r=>r.id===record.id?record:r)),onAutoSaveSpec:autoSaveSpec,onSnack:showSnack,onClose:()=>setNewPlot(false),onRefresh:refresh}),document.body):null,
   current?createPortal(current.layout?h(LayoutEditor,{key:projectId+current.id,row:current,rows,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onClose:()=>setOpenId(null),onSaved:record=>setRows(old=>old.map(item=>item.id===record.id?record:item))}):current.image?h(ImageEntryEditor,{key:projectId+current.id,row:current,projectId,call,onRequestGuide:requestGuide,onOpenGuide:openGuide,onClose:()=>setOpenId(null),onSaved:record=>{setRows(old=>old.map(item=>item.id===record.id?record:item));setOpenId(null);setNotice('图片已保存。');}}):h(PlotWizard,{key:projectId+current.id,row:current,projectId,call,initialStep3Mode:openMode,onRecordCreated:record=>{setRows(old=>[record,...old.filter(r=>r.id!==record.id)]);setOpenId(record.id);},onRecordUpdated:record=>setRows(old=>old.map(r=>r.id===record.id?record:r)),onAutoSaveSpec:autoSaveSpec,onSnack:showSnack,onClose:()=>setOpenId(null),onRefresh:refresh}),document.body):null,
@@ -972,6 +972,7 @@ function PlotWizard({row,projectId,call,initialStep3Mode='annotate',onRecordCrea
      h('button',{type:'button',className:'ib-m3-btn-filled','data-plot-guide':'wizard-begin',disabled:disabled||!questions.length,onClick:startGuidedBuild},'开始绘图')));
   }
   const isAnnot=step3Mode==='annotate';
+  const downloadSlot=slot=>{if(!row||!hasPlotReady)return;setError('');void downloadVerifiedBinary(artifact(projectId,row,slot),{silentCancel:true}).catch(e=>setError(e?.message||String(e)));};
   return h('footer',{className:'ib-m3-foot'},
    h('div',{className:'ib-m3-segmented',role:'group','aria-label':'调整模式'},
     h('button',{type:'button',className:'ib-m3-seg-btn','data-active':isAnnot||undefined,onClick:()=>switchStep3Mode('annotate')},
@@ -980,7 +981,10 @@ function PlotWizard({row,projectId,call,initialStep3Mode='annotate',onRecordCrea
     h('button',{type:'button',className:'ib-m3-seg-btn','data-active':!isAnnot||undefined,onClick:()=>switchStep3Mode('manual')},
      !isAnnot?h('svg',{width:15,height:15,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2.5,strokeLinecap:'round',strokeLinejoin:'round'},h('polyline',{points:'20 6 9 17 4 12'})):null,
      h('span',null,'手动微调'))),
-   h('button',{type:'button',className:'ib-m3-btn-filled','data-plot-guide':'wizard-begin',onClick:handleExit},'完成'));
+   h('div',{style:{display:'flex',alignItems:'center',gap:'8px'}},
+    hasPlotReady?h('button',{type:'button',className:'ib-m3-btn-text',disabled:submitting,onClick:()=>downloadSlot(unsavedPlot(w)?'draft-preview':'preview')},'下载 PNG'):null,
+    hasPlotReady?h('button',{type:'button',className:'ib-m3-btn-text',disabled:submitting,onClick:()=>downloadSlot(unsavedPlot(w)?'draft-pdf':'pdf')},'下载 PDF'):null,
+    h('button',{type:'button',className:'ib-m3-btn-filled','data-plot-guide':'wizard-begin',onClick:handleExit},'完成')));
  };
 
  const stepsMeta=[

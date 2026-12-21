@@ -24028,16 +24028,13 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       e.target.value = "";
       if (files.length) void upload(files);
     } }),
-    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "导入实验数据、填写绘图描述或上传参考图片")) : h(PlotGallery, { key: projectId, projectId, list, picked, setPicked, run, modify, progressFor, onMenu: setEntryMenu, onPreview: (id) => {
-      setOpenMode("annotate");
-      setOpenId(id);
-    }, onRedraw: redraw, openFile }),
+    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "导入实验数据、填写绘图描述或上传参考图片")) : h(PlotGallery, { key: projectId, projectId, list, picked, setPicked, run, modify, progressFor, onMenu: setEntryMenu, onPreview: setPreviewId, onRedraw: redraw, openFile }),
     entryMenu ? h(ReadingContextMenu, { menu: entryMenu, label: "绘图条目操作", onClose: () => setEntryMenu(null), onDelete: (ids) => void remove(ids) }) : null,
     drag ? h("div", { className: "ib-plot-drop-hint" }, "松开以导入文件并创建条目") : null,
     previewId && rows.some((row) => row.id === previewId) ? (0, import_react_dom4.createPortal)(h(PlotImagePreview, { row: rows.find((row) => row.id === previewId), projectId, onClose: () => setPreviewId(null), onEdit: () => {
       const id = previewId;
       setPreviewId(null);
-      setOpenMode("manual");
+      setOpenMode("annotate");
       setOpenId(id);
     } }), document.body) : null,
     layoutPicker ? (0, import_react_dom4.createPortal)(h(LayoutPicker, { rows, projectId, initialIds: layoutIds, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
@@ -25170,6 +25167,11 @@ function PlotWizard({ row, projectId, call, initialStep3Mode = "annotate", onRec
       );
     }
     const isAnnot = step3Mode === "annotate";
+    const downloadSlot = (slot) => {
+      if (!row || !hasPlotReady) return;
+      setError("");
+      void downloadVerifiedBinary(artifact(projectId, row, slot), { silentCancel: true }).catch((e) => setError(e?.message || String(e)));
+    };
     return h(
       "footer",
       { className: "ib-m3-foot" },
@@ -25189,7 +25191,13 @@ function PlotWizard({ row, projectId, call, initialStep3Mode = "annotate", onRec
           h("span", null, "手动微调")
         )
       ),
-      h("button", { type: "button", className: "ib-m3-btn-filled", "data-plot-guide": "wizard-begin", onClick: handleExit }, "完成")
+      h(
+        "div",
+        { style: { display: "flex", alignItems: "center", gap: "8px" } },
+        hasPlotReady ? h("button", { type: "button", className: "ib-m3-btn-text", disabled: submitting, onClick: () => downloadSlot(unsavedPlot(w) ? "draft-preview" : "preview") }, "下载 PNG") : null,
+        hasPlotReady ? h("button", { type: "button", className: "ib-m3-btn-text", disabled: submitting, onClick: () => downloadSlot(unsavedPlot(w) ? "draft-pdf" : "pdf") }, "下载 PDF") : null,
+        h("button", { type: "button", className: "ib-m3-btn-filled", "data-plot-guide": "wizard-begin", onClick: handleExit }, "完成")
+      )
     );
   };
   const stepsMeta = [
