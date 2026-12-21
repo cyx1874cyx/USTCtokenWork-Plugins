@@ -72,9 +72,9 @@ test('profileWithErrorBounds 为误差棒扩展初始 Y 轴包络，避免裁切
  const expanded=profileWithErrorBounds(errProfile,{'1':2});
  assert.equal(expanded.columns[1].min,5);
  assert.equal(expanded.columns[1].max,25);
- const spec=readableDraft(plotSpecSchema.parse({kind:'line_symbol',xCol:0,yCols:[1],yErrCols:{'1':2}}),expanded);
- assert.ok(spec.yAxis.min<=5,`expected yAxis.min <= 5, got ${spec.yAxis.min}`);
- assert.ok(spec.yAxis.max>=25,`expected yAxis.max >= 25, got ${spec.yAxis.max}`);
+ const spec=readableDraft(plotSpecSchema.parse({kind:'line_symbol',xCol:0,yCols:[1],yErrCols:{'1':2}}),errProfile);
+ assert.ok(spec.yAxis.min<=5&&spec.yAxis.min>=0,`expected 0 <= yAxis.min <= 5, got ${spec.yAxis.min}`);
+ assert.ok(spec.yAxis.max>=25&&spec.yAxis.max<=30,`expected 25 <= yAxis.max <= 30, got ${spec.yAxis.max}`);
 });
 
 test('buildFallbackGuidedAnalysis 按列名匹配误差列，不因列顺序错配误差棒',()=>{

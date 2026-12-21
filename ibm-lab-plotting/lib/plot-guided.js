@@ -12,7 +12,6 @@ import {
  extractRawTextSnapshot,
  guidedReworkHeuristicPatch,
  normalizeGuidedQuestionsResponse,
- profileWithErrorBounds,
  resolveColumnsAgainstProfile,
  resolveGuidedPlanFromAnswers
 } from '../src/plot/guided.js';
@@ -331,8 +330,7 @@ export const plotGuidedMethods={
    if(resolved.legendFrame!==undefined)draftSpec.legendFrame=resolved.legendFrame;
    if(resolved.showLegend!==undefined)draftSpec.showLegend=resolved.showLegend;
 
-   const effectiveProfile=profileWithErrorBounds(cleanProfile,draftSpec.yErrCols);
-   let spec=plotSpecSchema.parse(readableDraft(draftSpec,effectiveProfile));
+   let spec=plotSpecSchema.parse(readableDraft(draftSpec,cleanProfile));
 
    // 若用户在提问阶段填写了补充要求，在渲染前解析并应用到图稿配置
    if(resolved.notesSummary){
@@ -382,7 +380,7 @@ export const plotGuidedMethods={
      try{
       spec=applyBoxReworkPatch(spec,notePatch,cleanProfile);
       if(notePatch.yErrCols!==undefined){
-       spec=plotSpecSchema.parse(readableDraft(spec,profileWithErrorBounds(cleanProfile,spec.yErrCols)));
+       spec=plotSpecSchema.parse(readableDraft(spec,cleanProfile));
       }
      }catch{}
     }
