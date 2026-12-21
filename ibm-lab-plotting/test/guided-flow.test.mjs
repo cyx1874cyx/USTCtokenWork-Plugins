@@ -51,6 +51,7 @@ test('plotSpecSchema 与 validatePlotSelection 支持 openFrame 与 yErrCols',()
  const checked=validatePlotSelection(spec,sampleProfile);
  assert.deepEqual(checked.yErrCols,{'1':2,'3':4});
  assert.throws(()=>validatePlotSelection({...spec,yErrCols:{'1':99}},sampleProfile),/误差/);
+ assert.throws(()=>validatePlotSelection({...spec,kind:'bar'},sampleProfile),/当前图型不支持误差棒/);
 });
 
 test('profileWithErrorBounds 为误差棒扩展初始 Y 轴包络，避免裁切误差范围',()=>{

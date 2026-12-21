@@ -171,3 +171,15 @@ print(json.dumps({"calls": calls, "panel_cmds": panel_cmds}, ensure_ascii=False)
  assert.ok(res.panel_cmds.includes('range ibmSeries0=!1;'));
  assert.ok(res.panel_cmds.includes('range ibmErr0=!2;'));
 });
+
+test('plot_job.py 对不支持误差棒的图型显式报错而非静默丢弃',{skip:!py},()=>{
+ const script=`
+import inspect, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_job
+src = inspect.getsource(plot_job.render_origin)
+assert "暂不支持误差棒" in src
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});

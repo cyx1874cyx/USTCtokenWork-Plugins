@@ -20473,7 +20473,9 @@ function validatePlotSelection(spec, profile) {
   if (spec.layout.mode === "panels" && (spec.yCols.length < 2 || !["line", "line_symbol", "scatter", "column"].includes(spec.kind))) throw Error("多面板请至少选择两个 Y 列的折线、散点或柱状图");
   if (spec.layout.panels.some((panel) => panel.index >= spec.yCols.length || panel.left + panel.width > 100 || panel.top + panel.height > 100)) throw Error("面板范围超出页面");
   if (new Set(spec.yCols).size !== spec.yCols.length || !spec.yCols.every((i) => numeric(cols[i]))) throw Error("请选择不重复的数值列作为 Y");
-  for (const [yKey, errIdx] of Object.entries(spec.yErrCols || {})) {
+  const errEntries = Object.entries(spec.yErrCols || {});
+  if (errEntries.length && !["line", "line_symbol", "scatter", "column"].includes(spec.kind)) throw Error("当前图型不支持误差棒，请改用折线图、散点图或柱状图，或取消误差棒");
+  for (const [yKey, errIdx] of errEntries) {
     const yIdx = Number(yKey);
     if (!spec.yCols.includes(yIdx) || errIdx === yIdx || errIdx === spec.xCol || !numeric(cols[errIdx])) throw Error("误差列必须是独立于 X/Y 的数值列");
   }

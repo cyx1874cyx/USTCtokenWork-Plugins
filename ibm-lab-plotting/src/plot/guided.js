@@ -461,17 +461,24 @@ export function resolveColumnsAgainstProfile(resolved,profile){
  if(!yCols.length)throw Error('未找到可用于绘图的数值 Y 列，请在补充提问中指定列');
 
  let yErrCols={};
+ const errSupported=['line','line_symbol','scatter','column'].includes(kind);
  if(resolved.errorBar!=='none'){
-  if(resolved.yErrCols&&Object.keys(resolved.yErrCols).length){
-   for(const [k,v] of Object.entries(resolved.yErrCols)){
-    const yi=Number(k),ei=Number(v);
-    if(yCols.includes(yi)&&ei!==yi&&ei!==xCol&&cols[ei]?.type==='number'&&cols[ei].count>0){
-     yErrCols[String(yi)]=ei;
+  if(!errSupported){
+   if(resolved.errorBar==='sd'||resolved.errorBar==='sem'||(resolved.yErrCols&&Object.keys(resolved.yErrCols).length)){
+    throw Error('当前图型不支持误差棒，请改用折线图、散点图或柱状图，或取消误差棒');
+   }
+  }else{
+   if(resolved.yErrCols&&Object.keys(resolved.yErrCols).length){
+    for(const [k,v] of Object.entries(resolved.yErrCols)){
+     const yi=Number(k),ei=Number(v);
+     if(yCols.includes(yi)&&ei!==yi&&ei!==xCol&&cols[ei]?.type==='number'&&cols[ei].count>0){
+      yErrCols[String(yi)]=ei;
+     }
     }
    }
-  }
-  if(!Object.keys(yErrCols).length&&errCols.length){
-   yErrCols=pairErrorColumns(cols,xCol,yCols,errCols);
+   if(!Object.keys(yErrCols).length&&errCols.length){
+    yErrCols=pairErrorColumns(cols,xCol,yCols,errCols);
+   }
   }
  }
 

@@ -409,7 +409,10 @@ async def render_origin(args):
         panel_mode=spec.get('layout',{}).get('mode')=='panels'
         fixed_layout=args.get('layoutMode') in ('fixed','fixed-test','fixed-probe-test') and not panel_mode and args.get('tier')!='preview'
         initial_columns=spec['yCols'][:1] if panel_mode else spec['yCols']
-        err_map={} if kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None and int(k) in initial_columns}
+        raw_err_cols={int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+        if raw_err_cols and kind not in ('line','line_symbol','scatter','column'):
+            raise ValueError(f'图型 {kind} 暂不支持误差棒，请改用折线图、散点图或柱状图，或取消误差棒')
+        err_map={k:v for k,v in raw_err_cols.items() if k in initial_columns}
         if args.get('dataOrigin') or packed or err_map:
             # Load the pre-imported workbook into our owned folder, not into a
             # replacement Origin project. Resolve names after load because
