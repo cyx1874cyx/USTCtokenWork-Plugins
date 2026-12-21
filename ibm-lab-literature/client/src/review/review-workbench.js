@@ -203,7 +203,7 @@ export function ReviewWorkbench({
 		modal === "audit" && h(ReviewDialog, { title: "审校报告", close },
 			utilization && h("div", null,
 				h("strong", null, metric("有效精读文献", utilization.read), " · ", metric("优先文献", utilization.priority)),
-				h("p", null, "按论文去重，目标分别为 70% 和 90%。正文与前言 ", revision.quality.length, " / ", revision.quality.total, " 字。"),
+				h("p", null, "按论文去重，目标分别为 70% 和 90%。正文与前言 ", revision.quality.length, " 字", revision.quality.total ? "（参考篇幅 "+revision.quality.total+" 字）" : "（不限字数）"),
 				h("details", null,
 					h("summary", null, "未引用 ", utilization.omissions.length, " 篇 · 其中分节稿已引用 ", utilization.dropped.length, " 篇 · 缺少理由 ", utilization.missing.length, " 篇"),
 					utilization.omissions.map(item => h("p", {key:item.paperId}, item.previouslyCited ? "分节稿曾引用 · " : "", item.title || item.paperId, " — ", item.reason || "待说明")))),

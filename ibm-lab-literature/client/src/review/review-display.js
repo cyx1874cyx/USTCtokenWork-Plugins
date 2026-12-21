@@ -187,7 +187,7 @@ export function requirementRows(req = {}) {
 		["起始年份", range.from ?? "不限"], ["截止年份", range.to ?? "不限"],
 		["纳入范围", req.inclusion], ["排除范围", req.exclusion], ["对比维度", req.comparisonDimensions],
 		["起草语言", language.draft], ["定稿语言", language.final], ["投稿语言", language.submission],
-		["目标字数", formatLength(req.targetLength)],
+		["参考字数", req.targetLength?.value === 6000 && !req.targetLength?.explicit ? "不限" : formatLength(req.targetLength) || "不限"],
 		["引用格式", CITATION_FORMAT_OPTIONS.find(row => row.value === req.citationFormat)?.label ?? req.citationFormat],
 		["写作语域", ({ general: "通用", journal: "期刊", thesis: "学位论文" })[req.styleRegister] ?? req.styleRegister],
 		["目标期刊", req.targetJournal], ["其他要求", req.notes]

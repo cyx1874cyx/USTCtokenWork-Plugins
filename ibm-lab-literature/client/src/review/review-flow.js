@@ -51,7 +51,7 @@ export function formRequirements(data) {
 		topic: text("topic"), purpose: text("purpose"), timeRange: { from, to },
 		inclusion: list("inclusion"), exclusion: list("exclusion"), comparisonDimensions: list("comparisonDimensions"),
 		languagePlan: { draft: text("draft") || null, final: text("final") || null, submission: text("submission") || null },
-		targetLength: { unit: "words", value: Number(text("words")) },
+		targetLength: { unit: "words", value: Number(text("words")) || null, explicit: Boolean(text("words")) },
 		styleRegister: text("styleRegister"), targetJournal: text("targetJournal"), citationFormat: text("citationFormat"),
 		notes: text("notes")
 	};

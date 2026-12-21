@@ -195,7 +195,7 @@ export function downloadBlob(fileName, blob) {
 export const DEFAULT_REQUIREMENTS = Object.freeze({
 	topic: "", purpose: "", timeRange: { from: null, to: null },
 	inclusion: [], exclusion: [], languages: ["zh", "en"],
-	targetLength: { unit: "words", value: 6000 },
+	targetLength: { unit: "words", value: null },
 	comparisonDimensions: [], citationFormat: "numeric", notes: "",
 	styleRegister: "general", targetJournal: "", voice: ""
 });
@@ -463,8 +463,8 @@ export function createReviewApi(call, projectId) {
 
 		/* ── M09 整合与导出（integrate.js / export.js） ── */
 		integrate(reviewId, expectedRevision) { return invoke("review_integrate", { reviewId, expectedRevision }); },
-		exportReview(reviewId, { revisionId, formats, expectedRevision } = {}) {
-			return invoke("review_export", { reviewId, revisionId, formats, expectedRevision });
+		exportReview(reviewId, { revisionId, formats, journalTemplate, expectedRevision } = {}) {
+			return invoke("review_export", { reviewId, revisionId, formats, journalTemplate, expectedRevision });
 		},
 		async listExports(reviewId, filters = {}) {
 			const result = await invoke("review_list_exports", { reviewId, ...filters });

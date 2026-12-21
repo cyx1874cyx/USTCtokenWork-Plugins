@@ -45678,7 +45678,7 @@ var DEFAULT_REQUIREMENTS = Object.freeze({
   inclusion: [],
   exclusion: [],
   languages: ["zh", "en"],
-  targetLength: { unit: "words", value: 6e3 },
+  targetLength: { unit: "words", value: null },
   comparisonDimensions: [],
   citationFormat: "numeric",
   notes: "",
@@ -45963,8 +45963,8 @@ function createReviewApi(call, projectId) {
     integrate(reviewId, expectedRevision) {
       return invoke("review_integrate", { reviewId, expectedRevision });
     },
-    exportReview(reviewId, { revisionId, formats, expectedRevision } = {}) {
-      return invoke("review_export", { reviewId, revisionId, formats, expectedRevision });
+    exportReview(reviewId, { revisionId, formats, journalTemplate, expectedRevision } = {}) {
+      return invoke("review_export", { reviewId, revisionId, formats, journalTemplate, expectedRevision });
     },
     async listExports(reviewId, filters = {}) {
       const result = await invoke("review_list_exports", { reviewId, ...filters });
@@ -47298,7 +47298,7 @@ function requirementRows(req = {}) {
     ["起草语言", language.draft],
     ["定稿语言", language.final],
     ["投稿语言", language.submission],
-    ["目标字数", formatLength(req.targetLength)],
+    ["参考字数", req.targetLength?.value === 6e3 && !req.targetLength?.explicit ? "不限" : formatLength(req.targetLength) || "不限"],
     ["引用格式", CITATION_FORMAT_OPTIONS.find((row) => row.value === req.citationFormat)?.label ?? req.citationFormat],
     ["写作语域", { general: "通用", journal: "期刊", thesis: "学位论文" }[req.styleRegister] ?? req.styleRegister],
     ["目标期刊", req.targetJournal],
@@ -47390,7 +47390,7 @@ function formRequirements(data) {
     exclusion: list("exclusion"),
     comparisonDimensions: list("comparisonDimensions"),
     languagePlan: { draft: text("draft") || null, final: text("final") || null, submission: text("submission") || null },
-    targetLength: { unit: "words", value: Number(text("words")) },
+    targetLength: { unit: "words", value: Number(text("words")) || null, explicit: Boolean(text("words")) },
     styleRegister: text("styleRegister"),
     targetJournal: text("targetJournal"),
     citationFormat: text("citationFormat"),
@@ -47506,7 +47506,7 @@ function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhas
     h(
       "div",
       null,
-      field("words", "目标字数", req.targetLength.value, { type: "number", min: 500, max: 5e5, required: true }),
+      field("words", "参考字数（选填）", req.targetLength.value === 6e3 && !req.targetLength.explicit ? "" : req.targetLength.value ?? "", { type: "number", min: 500, max: 5e5, placeholder: "不限，按论证需要展开" }),
       choice("citationFormat", "引用格式", CITATION_FORMAT_OPTIONS.map((row) => [row.value, row.label])),
       choice("styleRegister", "写作语域", [["general", "通用"], ["journal", "期刊"], ["thesis", "学位论文"]])
     ),
@@ -49731,6 +49731,25 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
   const [error, setError] = (0, import_react24.useState)("");
   const [latestOutcome, setLatestOutcome] = (0, import_react24.useState)(null);
   const [exportRows, setExportRows] = (0, import_react24.useState)([]);
+  const [template, setTemplate] = (0, import_react24.useState)(null);
+  const [loadingTemplate, setLoadingTemplate] = (0, import_react24.useState)(false);
+  const importTemplate = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setError("");
+    setTemplate(null);
+    if (!/\.docx$/i.test(file.name) || !file.size || file.size > 8 * 1024 * 1024) {
+      setError("请选择 8 MB 以内的 DOCX 模板，旧版 .doc 请先用 Word 另存为 .docx。");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setTemplate({ name: file.name, data: String(reader.result).split(",")[1] });
+    reader.onerror = () => setError("读取模板失败，请重新选择。");
+    reader.onloadend = () => setLoadingTemplate(false);
+    setLoadingTemplate(true);
+    reader.readAsDataURL(file);
+  };
   const [historyExports, setHistoryExports] = (0, import_react24.useState)([]);
   const [downloadingId, setDownloadingId] = (0, import_react24.useState)("");
   const summary = (0, import_react24.useMemo)(() => {
@@ -49805,7 +49824,7 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
         revisionId = integrated.revisionId;
         await onRefresh?.();
       }
-      const outcome = await api.exportReview(review.id, { revisionId, formats: [...formats] });
+      const outcome = await api.exportReview(review.id, { revisionId, formats: [...formats], journalTemplate: formats.has("docx") ? template?.data : void 0 });
       const rows = outcome.exports ?? [];
       setExportRows(rows);
       for (const row of rows) {
@@ -49826,7 +49845,7 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
     setRetryingFormat(row.format);
     setError("");
     try {
-      const outcome = await api.exportReview(review.id, { revisionId: row.revisionId ?? summary.revisionId, formats: [row.format] });
+      const outcome = await api.exportReview(review.id, { revisionId: row.revisionId ?? summary.revisionId, formats: [row.format], journalTemplate: row.format === "docx" ? template?.data : void 0 });
       const updated = outcome.exports?.[0];
       if (updated) {
         setExportRows((prev) => prev.map((item) => item.format === row.format ? updated : item));
@@ -49943,6 +49962,18 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
           h("input", { type: "checkbox", checked: formats.has(format), onChange: () => toggleFormat(format) }),
           h("span", null, EXPORT_FORMAT_LABELS[format] ?? format)
         ))),
+        formats.has("docx") && h(
+          "div",
+          { className: "ib-rw-hint" },
+          h(
+            "label",
+            { className: "ib-rw-btn" },
+            loadingTemplate ? "正在读取…" : template ? "更换期刊模板" : "导入期刊模板",
+            h("input", { type: "file", hidden: true, accept: ".docx", disabled: loadingTemplate || integrating || exporting || !!retryingFormat, onChange: importTemplate })
+          ),
+          template ? h("span", null, " ", template.name, " ", h("button", { type: "button", className: "ib-rw-mini-btn", disabled: exporting || integrating || !!retryingFormat, onClick: () => setTemplate(null) }, "移除")) : " 可选 · DOCX ≤ 8 MB",
+          h("p", null, "仅用于本次 Word 排版，读取页面设置与段落样式。旧版 DOC 请先另存为 DOCX。图位仅导出题注。")
+        ),
         error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
         exportRows.length > 0 ? h("div", { className: "ib-rw-export-results" }, exportRows.map((row) => h(
           "div",
@@ -49980,7 +50011,7 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
           type: "button",
           className: "ib-rw-btn",
           "data-primary": true,
-          disabled: exporting || integrating || formats.size === 0 || summary.submittedChapterCount === 0,
+          disabled: loadingTemplate || exporting || integrating || formats.size === 0 || summary.submittedChapterCount === 0,
           onClick: () => void runExport()
         }, exporting ? "正在导出…" : summary.hasIntegrated && !summary.stale ? "一键导出" : "统稿并导出")
       )
@@ -50278,7 +50309,7 @@ function ReviewWorkbench({
         "div",
         null,
         h("strong", null, metric("有效精读文献", utilization.read), " · ", metric("优先文献", utilization.priority)),
-        h("p", null, "按论文去重，目标分别为 70% 和 90%。正文与前言 ", revision.quality.length, " / ", revision.quality.total, " 字。"),
+        h("p", null, "按论文去重，目标分别为 70% 和 90%。正文与前言 ", revision.quality.length, " 字", revision.quality.total ? "（参考篇幅 " + revision.quality.total + " 字）" : "（不限字数）"),
         h(
           "details",
           null,

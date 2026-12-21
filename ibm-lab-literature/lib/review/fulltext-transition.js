@@ -64,7 +64,7 @@ export function languagePlanLabel(languagePlan) {
 
 /**
  * 规范化转场配置（纯函数）：未提供的字段回落到需求卡当前值。
- * 目标字数必须为 500–500000 的整数；语言计划只接受 draft/final/submission。
+ * 目标字数可不填，填写时必须为 500–500000 的整数；语言计划只接受 draft/final/submission。
  */
 export function normalizeFulltextConfig(input = {}, requirements = {}) {
 	if (input === null || input === undefined) input = {};
@@ -73,9 +73,11 @@ export function normalizeFulltextConfig(input = {}, requirements = {}) {
 	if (unknown.length > 0) {
 		throw new ReviewError("INVALID_ARGUMENT", `转场配置含不支持的字段：${unknown.join("、")}（允许：${CONFIG_FIELDS.join("、")}）`, { unknown });
 	}
-	const requirementWords = Number(requirements?.targetLength?.value ?? 6000);
-	const rawWords = input.targetWordCount === undefined || input.targetWordCount === null ? requirementWords : Number(input.targetWordCount);
-	if (!Number.isInteger(rawWords) || rawWords < MIN_WORDS || rawWords > MAX_WORDS) {
+	const length = requirements?.targetLength;
+	const value = typeof length === "number" ? length : length?.value;
+	const requirementWords = value === 6000 && !length?.explicit ? null : value ?? null;
+	const rawWords = input.targetWordCount === undefined ? requirementWords : input.targetWordCount === null ? null : Number(input.targetWordCount);
+	if (rawWords !== null && (!Number.isInteger(rawWords) || rawWords < MIN_WORDS || rawWords > MAX_WORDS)) {
 		throw new ReviewError("INVALID_ARGUMENT", `目标字数必须是 ${MIN_WORDS}–${MAX_WORDS} 之间的整数`);
 	}
 
@@ -171,7 +173,7 @@ export function buildFulltextWorkPackageSpecs({ sections = [], config, splitSect
 			scope: trimmed(root.scope) || title,
 			priority: 1000 - index,
 			taskType: "direction",
-			outputRequirements: `按已确认大纲撰写「${title}」章节正文，目标约 ${share} 字；语言计划：${language}；目标期刊：${journal}；引用格式：${config.citationFormat}。引用仅限文献池内已完成全文精读的文献，跨文献综合而非逐篇罗列。`
+			outputRequirements: `按已确认大纲撰写「${title}」章节正文，${config.targetWordCount ? "目标约 "+share+" 字（仅供参考）" : "不限字数，完整保留证据和局限"}；语言计划：${language}；目标期刊：${journal}；引用格式：${config.citationFormat}。引用仅限文献池内已完成全文精读的文献，跨文献综合而非逐篇罗列。`
 		};
 	});
 }
@@ -302,7 +304,7 @@ export const reviewFulltextTransitionMethods = {
 			});
 			review.requirements = {
 				...previousRequirements,
-				targetLength: { unit: "words", value: normalized.targetWordCount },
+				targetLength: { unit: "words", value: normalized.targetWordCount, explicit: normalized.targetWordCount != null },
 				languagePlan: normalized.languagePlan,
 				targetJournal: normalized.targetJournal,
 				citationFormat: normalized.citationFormat
