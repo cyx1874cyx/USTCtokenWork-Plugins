@@ -28,7 +28,8 @@ export async function planNarrative(job, topic, requirements, chapters) {
 // only with an explanation, and never transfer sources to another section.
 export async function editNarrative(job, plan, keyed, cards, verifyText, keys) {
 	const report={chapter:"全文逻辑统稿",changes:[],checks:[],corrections:[]};
-	const sections=keyed.map(({key,title,content})=>({key,title,text:content}));
+	const sections=keyed.filter(r=>!r.frozen).map(({key,title,content})=>({key,title,text:content}));
+	if (!sections.length) return {...report,checks:[{focus:"正文",issues:["无通过验证的正文"]}]};
 	const repeated = new Map();
 	for(const s of sections) for(const k of new Set(keys(s.text))) {
 		if(!repeated.has(k)) repeated.set(k,[]);
@@ -42,20 +43,23 @@ export async function editNarrative(job, plan, keyed, cards, verifyText, keys) {
 	}
 	const repeatedPapers=[...papers.values()].filter(p=>new Set(p.uses.flatMap(([,ids])=>ids)).size>1);
 	const edits = await job("全文逻辑统稿 · 跨章重写",
-		"以独立主编身份从头读到尾。检查每节是否回答标题，逐章推理是否推进核心问题。合并重复论述，调整段落次序，让相邻段落存在具体的因果、转折、比较或追问关系。repeatedPapers 按论文归并不同摘录，uses 列出证据编号及使用位置。重复引用可以保留，但同一实验的数据只详述一次，其余位置解释对当前问题的意义。删去跑题材料。保留反例、关键条件和证据边界。不要新增事实或移动引文到其他小节。只有原节已有的 [E数字] 可用。"+
+		"以独立主编身份从头读到尾。plan.thesis 是反证复核后的结论，优先于原章计划。逐条处理 counterexamples，纠正冲突的章节论断，保留反例及其边界。检查每节是否回答标题，逐章推理是否推进核心问题。合并重复论述，调整段落次序，让相邻段落存在具体的因果、转折、比较或追问关系。repeatedPapers 按论文归并不同摘录，uses 列出证据编号及使用位置。重复引用可以保留，但同一实验的数据只详述一次，其余位置解释对当前问题的意义。删去跑题材料。保留反例、关键条件和证据边界。不要新增事实或移动引文到其他小节。只有原节已有的 [E数字] 可用。"+
 		'仅返回有必要修改的小节全文 {"edits":[{"key":"S1","reason":"问题与改动理由，说明删引依据","text":"改后整节，不含标题"}],"issues":["无法据现有正文解决的具体问题"]}。无改动时返回空数组。',
 		{plan,manuscript:sections,repeatedPapers},v=>{
 			if(!Array.isArray(v?.edits)||!Array.isArray(v.issues)) throw Error("需返回 edits 和 issues 数组");
-			const seen=new Set();
-			for(const edit of v.edits) {
-				const source=sections.find(s=>s.key===edit?.key);
-				if(!source || seen.has(edit.key) || !present(edit.reason)) throw Error("每节至多修改一次并说明理由");
-				seen.add(edit.key);
-				verifyText(edit.text,new Set(keys(source.text)));
-			}
 		});
+	const seen=new Set();
 	for(const edit of edits.edits) {
-		const row=keyed.find(r=>r.key===edit.key);
+		const row=keyed.find(r=>r.key===edit?.key && !r.frozen);
+		try {
+			if(!row || seen.has(edit.key) || !present(edit.reason)) throw Error("无效的修改位置或原因");
+			verifyText(edit.text,new Set(keys(row.content)));
+			if(keys(row.content).length && !keys(edit.text).length) throw Error("不得移除全节引文");
+			seen.add(edit.key);
+		} catch(error) {
+			edits.issues.push((row?.title ?? "未知小节")+" · 逻辑修订未应用，"+error.message);
+			continue;
+		}
 		report.changes.push({before:row.content,after:edit.text,reason:row.title+" · "+edit.reason,applied:true});
 		row.content=edit.text;
 	}
