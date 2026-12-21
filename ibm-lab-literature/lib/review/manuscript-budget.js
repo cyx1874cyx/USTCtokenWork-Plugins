@@ -1,13 +1,30 @@
-import { splitInput } from "./task-budget.js";
-
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const markers = text => text.match(/\[E\d+\]/g) ?? [];
+
+// A citation is one unit even when it straddles the UTF-8 byte limit.
+function splitPassages(text) {
+	if (Buffer.byteLength(text) <= 120000) return [text];
+	const parts = [];
+	let start = 0, size = 0;
+	for (const {0: unit, index} of text.matchAll(/\[E\d+\]|./gsu)) {
+		const length = Buffer.byteLength(unit);
+		if (length > 120000) throw Error("单个引文标记超出分段预算");
+		if (size + length > 120000) {
+			parts.push(text.slice(start, index));
+			start = index;
+			size = 0;
+		}
+		size += length;
+	}
+	parts.push(text.slice(start));
+	return parts;
+}
 
 // Keep the stored manuscript untouched. Only build an auxiliary index if the
 // complete serialized request (including its instructions) cannot fit.
 export async function fitManuscript(job, task, rows, payload) {
 	if (!job.fits || job.fits(task,payload(rows))) return rows;
-	const parts=rows.flatMap(({key,title,text})=>splitInput(text,120000).map((chunk,i)=>({
+	const parts=rows.flatMap(({key,title,text})=>splitPassages(text).map((chunk,i)=>({
 		key, title, part:i+1, text:chunk
 	})));
 	const batches=[];
