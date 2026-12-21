@@ -46,15 +46,19 @@ def inspect_table(args):
     source = Path(args['path']).resolve(strict=True)
     output = Path(args['output']).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    header = int(args.get('headerRow', 0))
-    if not -1 <= header <= 100:
-        raise ValueError('表头行必须为 0–100 或 -1（无表头）')
+    extraction = args.get('extraction') if isinstance(args.get('extraction'), dict) else None
+    raw_preview = bool(args.get('rawPreview'))
+    allow_raw_fallback = bool(args.get('allowRawFallback'))
+    header = int(extraction.get('headerRow', args.get('headerRow', 0)) if extraction else args.get('headerRow', 0))
+    if not -1 <= header <= 200:
+        raise ValueError('表头行必须为 0–200 或 -1（无表头）')
     header = None if header == -1 else header
-    auto_header = bool(args.get('autoHeader')) and header == 0
+    auto_header = bool(args.get('autoHeader')) and header == 0 and not extraction
     extension = source.suffix.lower()
     book = None
     text = None
     delimiter = ','
+    req_delim = extraction.get('delimiter', 'auto') if extraction else 'auto'
     if extension in ('.xlsx', '.xls'):
         if extension == '.xlsx':
             with zipfile.ZipFile(source) as archive:
@@ -62,7 +66,8 @@ def inspect_table(args):
                     raise ValueError('Excel 解压后超过 200 MB，请选择较小的工作簿')
         book = pd.ExcelFile(source)
         sheets = book.sheet_names
-        sheet = args.get('sheet') or sheets[0]
+        requested_sheet = (extraction.get('sheet') if extraction else None) or args.get('sheet')
+        sheet = requested_sheet if requested_sheet in sheets else (args.get('sheet') if not extraction and args.get('sheet') else sheets[0])
         if sheet not in sheets:
             book.close()
             raise ValueError('所选工作表不存在')
@@ -78,13 +83,42 @@ def inspect_table(args):
                 text = None
         if text is None:
             raise ValueError('无法识别文本编码，请另存为 UTF-8 CSV')
-        # csv.Sniffer chooses separators only; no values or rows are modified.
-        try:
-            delimiter = csv.Sniffer().sniff(text[:65536], delimiters=',\t;|').delimiter
-        except csv.Error:
-            delimiter = '\t' if extension == '.tsv' else ','
+        if req_delim in (',', '\t', ';', '|', 'whitespace'):
+            delimiter = req_delim
+        else:
+            # csv.Sniffer chooses separators only; no values or rows are modified.
+            try:
+                delimiter = csv.Sniffer().sniff(text[:65536], delimiters=',\t;|').delimiter
+            except csv.Error:
+                delimiter = '\t' if extension == '.tsv' else ('whitespace' if extension == '.txt' and '\t' not in text[:8192] and ',' not in text[:8192] else ',')
     else:
         raise ValueError('支持 CSV、TSV、TXT、XLSX 和 XLS 文件')
+
+    def collect_raw_preview():
+        raw_lines = []
+        raw_sheets = {}
+        if extension in ('.xlsx', '.xls') and book is not None:
+            for sname in sheets[:8]:
+                try:
+                    rf = pd.read_excel(book, sheet_name=sname, header=None, nrows=35, keep_default_na=False, na_values=[''])
+                    rows_txt = [[ '' if pd.isna(v) else str(v)[:100] for v in r[:28]] for r in rf.itertuples(index=False, name=None)]
+                    raw_sheets[sname] = rows_txt
+                    if sname == sheet:
+                        raw_lines = ['\t'.join(c for c in r if c)[:220] for r in rows_txt if any(r)][:20]
+                except Exception:
+                    raw_sheets[sname] = []
+        elif text is not None:
+            non_empty = [ln.strip('\r\n') for ln in text.splitlines() if ln.strip()]
+            raw_lines = [ln[:220] for ln in non_empty[:20]]
+            rows_txt = []
+            for ln in non_empty[:35]:
+                if delimiter == 'whitespace':
+                    cells = ln.split()[:28]
+                else:
+                    cells = next(csv.reader([ln], delimiter=delimiter), [ln])[:28]
+                rows_txt.append([str(c).strip()[:100] for c in cells])
+            raw_sheets[sheet] = rows_txt
+        return raw_lines, raw_sheets
 
     def read_frame(header_row):
         if extension in ('.xlsx', '.xls'):
@@ -94,7 +128,48 @@ def inspect_table(args):
                 if 'header' not in str(error).lower():
                     raise
                 return pd.DataFrame()
-        return pd.read_csv(io.StringIO(text), sep=delimiter, header=header_row, nrows=100001, keep_default_na=False, na_values=[''])
+        sep_arg = r'\s+' if delimiter == 'whitespace' else delimiter
+        engine_arg = 'python' if delimiter == 'whitespace' else 'c'
+        return pd.read_csv(io.StringIO(text), sep=sep_arg, engine=engine_arg, header=header_row, nrows=100001, keep_default_na=False, na_values=[''])
+
+    def apply_declarative_transforms(frame):
+        if not extraction or frame is None or frame.empty:
+            return frame
+        skip_after = int(extraction.get('skipRowsAfterHeader', 0) or 0)
+        if 0 < skip_after < len(frame):
+            frame = frame.iloc[skip_after:].reset_index(drop=True)
+        for neg_col in (extraction.get('negateCols') or []):
+            idx = int(neg_col)
+            if 0 <= idx < frame.shape[1]:
+                vals = pd.to_numeric(frame.iloc[:, idx], errors='coerce')
+                if vals.notna().any():
+                    frame.isetitem(idx, -vals)
+        rep_groups = extraction.get('replicateGroups') or []
+        if rep_groups:
+            merged_indices = set()
+            derived_cols = []
+            for grp in rep_groups:
+                gname = str(grp.get('name') or '').strip()
+                gcols = [int(c) for c in (grp.get('cols') or []) if 0 <= int(c) < frame.shape[1]]
+                if not gname or len(gcols) < 2:
+                    continue
+                merged_indices.update(gcols)
+                numeric_block = pd.concat([pd.to_numeric(frame.iloc[:, c], errors='coerce') for c in gcols], axis=1)
+                derived_cols.append((gname, numeric_block.mean(axis=1)))
+                if grp.get('includeSd', True):
+                    derived_cols.append((f'{gname} (SD)', numeric_block.std(axis=1, ddof=1).fillna(0.0)))
+            if derived_cols:
+                kept = [frame.iloc[:, i] for i in range(frame.shape[1]) if i not in merged_indices]
+                out_df = pd.concat(kept, axis=1) if kept else pd.DataFrame(index=frame.index)
+                for col_title, col_series in derived_cols:
+                    unique_title = col_title
+                    suffix = 2
+                    while unique_title in out_df.columns:
+                        unique_title = f'{col_title}_{suffix}'
+                        suffix += 1
+                    out_df[unique_title] = col_series
+                frame = out_df
+        return frame
 
     def analyze_frame(frame, header_row):
         if len(frame) > 100000 or frame.shape[1] > 256 or frame.size > 2000000:
@@ -142,7 +217,7 @@ def inspect_table(args):
         except ValueError:
             return False
 
-    def read_raw_prefix(limit=22):
+    def read_raw_prefix(limit=55):
         if extension in ('.xlsx', '.xls'):
             try:
                 raw_frame = pd.read_excel(book, sheet_name=sheet, header=None, nrows=limit, keep_default_na=False, na_values=[''])
@@ -152,7 +227,10 @@ def inspect_table(args):
         # Match pandas read_csv(skip_blank_lines=True) by ignoring blank physical lines
         # before feeding csv.reader so row indices stay aligned with pandas header=<n>.
         strip_chars = ' \r\n' if delimiter == '\t' else ' \t\r\n'
-        non_blank_text = '\n'.join(line for line in text.splitlines() if line.strip(strip_chars))
+        non_blank_lines = [line for line in text.splitlines() if line.strip(strip_chars)]
+        if delimiter == 'whitespace':
+            return [line.split() for line in non_blank_lines[:limit]]
+        non_blank_text = '\n'.join(non_blank_lines)
         rows_out = []
         for idx, row in enumerate(csv.reader(io.StringIO(non_blank_text), delimiter=delimiter)):
             if idx >= limit:
@@ -178,19 +256,22 @@ def inspect_table(args):
                 return False
         return True
 
+    raw_lines, raw_sheets = ([], {})
     with (book if book is not None else contextlib.nullcontext()):
+        if raw_preview or allow_raw_fallback:
+            raw_lines, raw_sheets = collect_raw_preview()
         used_header = header
         initial_error = None
         frame, columns, warnings, numeric_count = None, [], [], 0
         try:
-            frame, columns, warnings, numeric_count = analyze_frame(read_frame(header), header)
+            frame, columns, warnings, numeric_count = analyze_frame(apply_declarative_transforms(read_frame(header)), header)
         except (ValueError, pd.errors.ParserError, pd.errors.EmptyDataError) as error:
-            if not auto_header:
+            if not auto_header and not allow_raw_fallback:
                 raise
             initial_error = error
         if auto_header and (initial_error is not None or numeric_count == 0):
-            raw_prefix = read_raw_prefix(22)
-            for candidate in range(1, min(21, len(raw_prefix))):
+            raw_prefix = read_raw_prefix(55)
+            for candidate in range(1, min(50, len(raw_prefix))):
                 try:
                     cand_frame, cand_columns, cand_warnings, cand_numeric = analyze_frame(read_frame(candidate), candidate)
                 except (ValueError, pd.errors.ParserError, pd.errors.EmptyDataError):
@@ -200,17 +281,24 @@ def inspect_table(args):
                     warnings.insert(0, f'已自动跳过前 {candidate} 行说明并将第 {candidate + 1} 行识别为表头，可按需手动调整「表头所在行」')
                     initial_error = None
                     break
-            if initial_error is not None:
+            if initial_error is not None and not allow_raw_fallback:
                 raise initial_error
+        if initial_error is not None and allow_raw_fallback:
+            return {'sheets': sheets, 'sheet': sheet, 'headerRow': 0, 'rows': 0, 'columns': [], 'sample': [],
+                    'warnings': [str(initial_error)], 'rawLines': raw_lines, 'rawSheets': raw_sheets}
 
     destination = output / ('table-' + uuid.uuid4().hex[:12] + '.csv')
     frame.to_csv(destination, index=False, encoding='utf-8-sig')
     sample = []
     for row in frame.head(8).itertuples(index=False, name=None):
         sample.append([None if pd.isna(v) else float(v) if isinstance(v, (float, int)) else str(v)[:200] for v in row])
-    return {'sheets': sheets, 'sheet': sheet, 'headerRow': -1 if used_header is None else used_header,
-            'rows': len(frame), 'columns': columns, 'sample': sample, 'warnings': warnings,
-            'normalizedPath': str(destination), 'normalizedSha256': hashlib.sha256(destination.read_bytes()).hexdigest()}
+    res_payload = {'sheets': sheets, 'sheet': sheet, 'headerRow': -1 if used_header is None else used_header,
+                   'rows': len(frame), 'columns': columns, 'sample': sample, 'warnings': warnings,
+                   'normalizedPath': str(destination), 'normalizedSha256': hashlib.sha256(destination.read_bytes()).hexdigest()}
+    if raw_preview:
+        res_payload['rawLines'] = raw_lines
+        res_payload['rawSheets'] = raw_sheets
+    return res_payload
 
 
 def lt_quote(value):
@@ -321,11 +409,12 @@ async def render_origin(args):
         panel_mode=spec.get('layout',{}).get('mode')=='panels'
         fixed_layout=args.get('layoutMode') in ('fixed','fixed-test','fixed-probe-test') and not panel_mode and args.get('tier')!='preview'
         initial_columns=spec['yCols'][:1] if panel_mode else spec['yCols']
-        if args.get('dataOrigin') or packed:
+        err_map={} if panel_mode or kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None and int(k) in initial_columns}
+        if args.get('dataOrigin') or packed or err_map:
             # Load the pre-imported workbook into our owned folder, not into a
             # replacement Origin project. Resolve names after load because
             # Origin may rename pages that collide with the user's project.
-            if packed:
+            if packed or not args.get('dataOrigin'):
                 imported=await call('origin_import_file',path=str(native_input),book_name='iBMPacked'+uuid.uuid4().hex[:10],sheet_name='Data',dctype='CSV',keep_dc=False)
                 book={'name':imported['worksheet']['book_name']};loaded_sheet={'name':imported['worksheet']['sheet_name']}
                 await call('origin_set_column_labels',book_name=book['name'],sheet_name=loaded_sheet['name'],labels=native_names,label_type='L')
@@ -343,7 +432,7 @@ async def render_origin(args):
             # The bridge resolves integer indices to long names before adding
             # curves. A label like B can then select Origin's short column B.
             # Bind against unique neutral names in our copy until all layers exist.
-            if not packed and (len(initial_columns)>1 or panel_mode):
+            if not packed and (len(initial_columns)>1 or panel_mode or err_map):
                 await call('origin_set_column_labels',book_name=book['name'],sheet_name=loaded_sheet['name'],
                            labels=binding_labels(range(len(column_names))),label_type='L')
             templates={'line':('line','l'),'scatter':('scatter','s'),'line_symbol':('line','y'),'column':('column','c'),'bar':('bar','215'),'box':('box','206'),'histogram':('hist','219')}
@@ -366,6 +455,12 @@ async def render_origin(args):
                 finally:
                     if bin_width is not None:await call('origin_run_labtalk',script='@HBS=ibmPreviousHBS;')
                 created={'graph':{'graph_name':name}}
+            elif err_map:
+                await call('origin_run_labtalk',script=f'win -t plot {template}; win -r %H {name};')
+                for column in initial_columns:
+                    err_col=err_map.get(column)
+                    await call('origin_add_plot_to_graph',worksheet=f'[{book["name"]}]{loaded_sheet["name"]}!',x_col=spec['xCol'],y_col=column,graph_name=name,plot_type=plot_type,**({'y_error_col':err_col} if err_col is not None else {}))
+                created={'graph':{'graph_name':name}}
             else:
                 # add_plot(range) accepts one X/Y pair. Passing (X,Y1,Y2,...)
                 # may create an empty graph or silently omit later series.
@@ -386,6 +481,9 @@ async def render_origin(args):
         # In particular, do not silently lose literal category codes such as NA
         # to the native importer's missing-value defaults.
         chosen = spec['yCols'] if kind in ('box', 'histogram') else [spec['xCol']] + spec['yCols']
+        for err_col in err_map.values():
+            if err_col not in chosen:
+                chosen.append(err_col)
         sheet = {key: plotted['worksheet'][key] for key in ('book_name', 'sheet_name')}
         import_validated = False
         if args.get('tier')!='preview':
@@ -400,8 +498,9 @@ async def render_origin(args):
                        **({'end': settings['max']} if 'max' in settings else {}))
         info = await call('origin_get_graph_info', graph_name=graph)
         count = info['layers'][0]['plots_count']
-        if count!=len(initial_columns):
-            raise RuntimeError(f'Origin 曲线数量不匹配：期望 {len(initial_columns)}，实际 {count}')
+        expected_count = len(initial_columns) + len(err_map)
+        if count!=expected_count:
+            raise RuntimeError(f'Origin 曲线数量不匹配：期望 {expected_count}，实际 {count}')
         if spec['showLegend']:
             await call('origin_format_legend', graph_name=graph, font_size=spec['fontSize'], font_family='Arial', show_frame=False)
         # Values below are validated numbers. Labels go through declared MCP tools,

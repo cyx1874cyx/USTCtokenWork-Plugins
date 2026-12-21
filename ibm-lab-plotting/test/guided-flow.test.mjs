@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {
+ applyBoxReworkPatch,
+ buildFallbackGuidedAnalysis,
+ describeReworkBoxes,
+ extractRawTextSnapshot,
+ guidedReworkHeuristicPatch,
+ isPlotWorkflowBusy,
+ normalizeGuidedQuestionsResponse,
+ plotNeedsAttention,
+ resolveColumnsAgainstProfile,
+ resolveGuidedPlanFromAnswers
+} from '../src/plot/guided.js';
+import {plotSpecSchema,plotWorkflowSchema,validatePlotSelection} from '../src/plot/workspace.js';
+import {plotWorkspaceMethods} from '../lib/plot-workspace.js';
+
+const png1x1='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+
+const sampleProfile={
+ sheet:'Sheet1',
+ sheets:['Sheet1'],
+ headerRow:0,
+ rowCount:12,
+ normalizedPath:'C:/proj/data.csv',
+ columns:[
+  {index:0,name:'Time (h)',type:'number',count:12,min:0,max:24,sample:['0','1','2']},
+  {index:1,name:'Control',type:'number',count:12,min:10,max:30,sample:['10','20','30']},
+  {index:2,name:'Control_SD',type:'number',count:12,min:1,max:2,sample:['1','1.5','2']},
+  {index:3,name:'Treated',type:'number',count:12,min:12,max:45,sample:['12','28','45']},
+  {index:4,name:'Treated_SD',type:'number',count:12,min:1.2,max:2.5,sample:['1.2','1.8','2.5']}
+ ]
+};
+
+test('plotSpecSchema 与 validatePlotSelection 支持 openFrame 与 yErrCols',()=>{
+ const spec=plotSpecSchema.parse({
+  kind:'line_symbol',
+  xCol:0,
+  yCols:[1,3],
+  yErrCols:{'1':2,'3':4},
+  openFrame:true
+ });
+ assert.equal(spec.openFrame,true);
+ assert.deepEqual(spec.yErrCols,{'1':2,'3':4});
+ const checked=validatePlotSelection(spec,sampleProfile);
+ assert.deepEqual(checked.yErrCols,{'1':2,'3':4});
+ assert.throws(()=>validatePlotSelection({...spec,yErrCols:{'1':99}},sampleProfile),/误差/);
+});
+
+test('plotNeedsAttention 正确区分待处理、忙碌与已完成条目',()=>{
+ assert.equal(plotNeedsAttention({workflow:{status:'inspected',guided:{phase:'input',needsAttention:true}}}).attention,true);
+ assert.equal(plotNeedsAttention({workflow:{status:'inspected',guided:{phase:'questions',needsAttention:true}}}).attention,true);
+ assert.equal(plotNeedsAttention({workflow:{status:'failed',guided:{phase:'ready',needsAttention:false}}}).attention,true);
+ assert.equal(plotNeedsAttention({workflow:{status:'analyzing',guided:{phase:'questions',needsAttention:true}}}).attention,false);
+ assert.equal(plotNeedsAttention({workflow:{status:'generating',guided:{phase:'ready',needsAttention:true}}}).attention,false);
+ assert.equal(plotNeedsAttention({workflow:{status:'completed',guided:{phase:'ready',needsAttention:false},saved:{preview:{path:'a.png'}}}}).attention,false);
+ assert.equal(isPlotWorkflowBusy({status:'generating'}),true);
+ assert.equal(isPlotWorkflowBusy({status:'completed',autoStyle:{status:'running'}}),true);
+ assert.equal(isPlotWorkflowBusy({status:'completed'}),false);
+});
+
+test('extractRawTextSnapshot 与 buildFallbackGuidedAnalysis 能识别原始仪器数据并生成有序提问',()=>{
+ const rawText=[
+  'Instrument: CHI660E',
+  'Date: 2026-12-21',
+  '',
+  'Z_prime, -Z_double_prime, Freq',
+  '120.5, 45.2, 1000',
+  '135.0, 58.1, 500'
+ ].join('\n');
+ const snap=extractRawTextSnapshot(Buffer.from(rawText,'utf8'),'chi_scan.txt');
+ assert.equal(snap.rawLines.length,5);
+ assert.match(snap.rawLines[0],/CHI660E/);
+
+ const fallback=buildFallbackGuidedAnalysis({
+  profile:sampleProfile,
+  description:'不同时间点的累积释放对比，需要误差棒',
+  hasReference:true
+ });
+ assert.ok(fallback.questions.length>=3);
+ assert.ok(fallback.questions.every(q=>q.id&&q.title&&q.options.length>=2));
+
+ const normalized=normalizeGuidedQuestionsResponse(fallback,{profile:sampleProfile,hasReference:true});
+ assert.ok(normalized.questions.length>=2);
+
+ const answeredQuestions=normalized.questions.map(q=>({...q,answer:q.options[0].value,answered:true}));
+ const resolved=resolveGuidedPlanFromAnswers({
+  questions:answeredQuestions,
+  baseExtraction:normalized.extraction,
+  hasReference:true
+ });
+ assert.ok(resolved.kind);
+ assert.ok(Array.isArray(resolved.yCols)&&resolved.yCols.length>=1);
+});
+
+test('resolveColumnsAgainstProfile 按误差列与数值列解析 X/Y/误差列',()=>{
+ const cols=resolveColumnsAgainstProfile(
+  {kind:'line_symbol',xCol:0,yCols:[1,3],yErrCols:{'1':2,'3':4},errorBar:'sd'},
+  sampleProfile
+ );
+ assert.equal(cols.xCol,0);
+ assert.deepEqual(cols.yCols,[1,3]);
+ assert.deepEqual(cols.yErrCols,{'1':2,'3':4});
+});
+
+test('框选批注描述、启发式补丁与安全合并正常工作',()=>{
+ const boxes=[{id:'b1',x:65,y:12,w:25,h:18,text:'图例移到右下角，去掉顶部和右侧框线'}];
+ const lines=describeReworkBoxes(boxes);
+ assert.match(lines[0],/#1 框选区域/);
+ assert.match(lines[0],/右下角/);
+
+ const base=plotSpecSchema.parse({kind:'line_symbol',xCol:0,yCols:[1,3]});
+ const patch=guidedReworkHeuristicPatch(base,boxes,'');
+ assert.equal(patch.openFrame,true);
+ assert.equal(patch.legendX,0.74);
+ assert.equal(patch.legendY,0.78);
+
+ const merged=applyBoxReworkPatch(base,patch,sampleProfile);
+ assert.equal(merged.openFrame,true);
+ assert.equal(merged.legendX,0.74);
+ assert.equal(merged.xCol,0);
+ assert.deepEqual(merged.yCols,[1,3]);
+});
+
+function createGuidedHost(workspace,rawSha){
+ const state={
+  row:{
+   id:'plot-g-1',
+   projectId:'proj-1',
+   topic:'EIS 阻抗测试',
+   workflow:plotWorkflowSchema.parse({
+    version:1,
+    status:'inspected',
+    stage:'已上传数据',
+    revision:1,
+    headerRow:0,
+    raw:{path:join(workspace,'data.csv'),fileName:'data.csv',sha256:rawSha,byteLength:64},
+    guided:{phase:'input',description:'',questions:[],activeQuestionIdx:0,reworkBoxes:[],needsAttention:true}
+   })
+  },
+  savedCount:0
+ };
+ const host=Object.create(plotWorkspaceMethods);
+ host.plotJobs=new Map();
+ host.plotStarting=new Set();
+ host.plotProgressState=new Map();
+ host.plotPreviews=new Map();
+ host.get=async()=>state.row;
+ host.plotEntry=async()=>state.row;
+ host.plotDirectory=async()=>workspace;
+ host.plotSafePath=async(_projectId,p)=>p;
+ host.update=async(_id,patch)=>{
+  state.row={...state.row,...patch};
+  return state.row;
+ };
+ const runtime={
+  plot:async(_projectId,cmd,payload)=>{
+   if(cmd==='inspect'){
+    return {...sampleProfile,rows:12,sample:[[0,10,1,12,1.2]],warnings:[],normalizedPath:join(workspace,'data.csv'),normalizedSha256:rawSha};
+   }
+   if(cmd==='prepare'){
+    const dataOpju=join(workspace,'data-origin.opju');
+    const buf=Buffer.from('opju-data');
+    await writeFile(dataOpju,buf);
+    return {path:dataOpju,fileName:'data-origin.opju',sha256:createHash('sha256').update(buf).digest('hex'),byteLength:buf.length};
+   }
+   if(cmd==='render'){
+    state.savedCount+=1;
+    const outDir=payload?.output||workspace;
+    await mkdir(outDir,{recursive:true});
+    const pngPath=join(outDir,`out-${state.savedCount}.png`);
+    const pdfPath=join(outDir,`out-${state.savedCount}.pdf`);
+    const opjuPath=join(outDir,`out-${state.savedCount}.opju`);
+    const pngBuf=Buffer.from(png1x1,'base64');
+    const pdfBuf=Buffer.from('%PDF-1.4\n%%EOF\n');
+    const opjuBuf=Buffer.from('opju-mock');
+    await writeFile(pngPath,pngBuf);
+    await writeFile(pdfPath,pdfBuf);
+    await writeFile(opjuPath,opjuBuf);
+    return {
+     origin:{path:opjuPath,fileName:`out-${state.savedCount}.opju`,sha256:createHash('sha256').update(opjuBuf).digest('hex'),byteLength:opjuBuf.length},
+     pdf:{path:pdfPath,fileName:`out-${state.savedCount}.pdf`,sha256:createHash('sha256').update(pdfBuf).digest('hex'),byteLength:pdfBuf.length},
+     preview:{path:pngPath,fileName:`out-${state.savedCount}.png`,sha256:createHash('sha256').update(pngBuf).digest('hex'),byteLength:pngBuf.length,width:800,height:600},
+     scene:{page:{width:800,height:600},layers:[]}
+    };
+   }
+   throw Error(`unexpected cmd ${cmd}`);
+  }
+ };
+ host.ctx={
+  get:key=>key==='ibmRuntime'?runtime:null,
+  ibmCore:{
+   requireProject:()=>({workspacePath:workspace}),
+   ensureProjectWorkspace:async()=>({path:workspace})
+  }
+ };
+ return {host,rowRef:()=>state.row,savedCount:()=>state.savedCount};
+}
+
+test('后端 plotGuidedSetup / Ask / Answer / Build / Rework 全链路自动保存并正确维护 needsAttention',async()=>{
+ const workspace=await mkdtemp(join(tmpdir(),'ibm-plot-guided-'));
+ try{
+  const {createHash}=await import('node:crypto');
+  const csv='Time (h),Control,Control_SD,Treated,Treated_SD\n0,10,1,12,1.2\n1,20,1.5,28,1.8\n';
+  await writeFile(join(workspace,'data.csv'),csv);
+  const rawSha=createHash('sha256').update(csv).digest('hex');
+  const {host,rowRef}=createGuidedHost(workspace,rawSha);
+
+  await host.plotGuidedSetup({
+   projectId:'proj-1',
+   id:'plot-g-1',
+   topic:'释放动力学',
+   description:'对比 Control 与 Treated 随时间变化',
+   referenceBase64:png1x1,
+   referenceRatio:1.33
+  });
+  assert.equal(rowRef().topic,'释放动力学');
+  assert.ok(rowRef().workflow.guided.referenceFile?.path);
+  assert.equal(rowRef().workflow.guided.needsAttention,true);
+
+  await host.plotGuidedAsk({projectId:'proj-1',id:'plot-g-1',description:'对比 Control 与 Treated'});
+  await host.plotJobs.get('plot-g-1')?.job;
+  assert.equal(rowRef().workflow.guided.phase,'questions');
+  assert.ok(rowRef().workflow.guided.questions.length>=2);
+  assert.equal(rowRef().workflow.guided.needsAttention,true);
+
+  const qs=rowRef().workflow.guided.questions.map((q,idx)=>idx===0?{...q,answer:q.options[0].value,answered:true,note:'优先保证可读性'}:q);
+  await host.plotGuidedAnswer({
+   projectId:'proj-1',
+   id:'plot-g-1',
+   questions:qs,
+   activeQuestionIdx:1
+  });
+  assert.equal(rowRef().workflow.guided.questions[0].answer,qs[0].options[0].value);
+  assert.equal(rowRef().workflow.guided.questions[0].answered,true);
+  assert.equal(rowRef().workflow.guided.activeQuestionIdx,1);
+
+  await host.plotGuidedBuild({projectId:'proj-1',id:'plot-g-1'});
+  await host.plotJobs.get('plot-g-1')?.job;
+  assert.equal(rowRef().workflow.status,'completed',rowRef().workflow.error);
+  assert.equal(rowRef().workflow.guided.phase,'ready');
+  assert.equal(rowRef().workflow.guided.needsAttention,false);
+  assert.ok(rowRef().workflow.saved?.origin?.path);
+  assert.ok(rowRef().workflow.saved?.preview?.path);
+
+  await host.plotGuidedRework({
+   projectId:'proj-1',
+   id:'plot-g-1',
+   boxes:[{id:'b1',x:60,y:10,w:30,h:20,text:'去掉顶右框线并把图例放右侧'}],
+   prompt:'按批注调整'
+  });
+  await host.plotJobs.get('plot-g-1')?.job;
+  assert.equal(rowRef().workflow.status,'completed');
+  assert.equal(rowRef().workflow.guided.needsAttention,false);
+  assert.equal(rowRef().workflow.spec.openFrame,true);
+  assert.equal(rowRef().workflow.history.length,1);
+  assert.deepEqual(rowRef().workflow.guided.reworkBoxes,[]);
+ }finally{
+  await rm(workspace,{recursive:true,force:true});
+ }
+});

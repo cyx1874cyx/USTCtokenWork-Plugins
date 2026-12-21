@@ -69,6 +69,9 @@ def series_commands(spec, columns):
     Keep initial rendering and the retained-graph path on this single adapter.
     """
     commands=[];kind=spec['kind'];filled=kind in ('column','bar','box','histogram')
+    panel_mode=spec.get('layout',{}).get('mode')=='panels'
+    err_map={} if panel_mode or kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+    slot=1
     for index,column in enumerate(columns):
         style=next((s for s in spec.get('series',[]) if s['column']==column),{})
         source_index=spec['yCols'].index(column)
@@ -77,9 +80,9 @@ def series_commands(spec, columns):
         width=style.get('lineWidth',spec['lineWidth'])
         pattern=style.get('lineStyle',0 if spec['lineStyle']=='solid' or filled else source_index%2)
         name=f'ibmSeries{index}'
-        commands.extend([f'range {name}=!{index+1};',f'set {name} -gm 1;',f'set {name} -c {color(base)};',
+        commands.extend([f'range {name}=!{slot};',f'set {name} -gm 1;',f'set {name} -c {color(base)};',
                          f'set {name} -w {round(width*500)};',f'set {name} -wp {width};',f'set {name} -d {pattern};',
-                         f'layer.plot{index+1}.transparency={(1-style.get("opacity",1))*100};',
+                         f'layer.plot{slot}.transparency={(1-style.get("opacity",1))*100};',
                          f'set {name} -s {int(style.get("visible",True))};'])
         if filled:
             # Box templates store opacity on Patterns.Above; following the
@@ -100,7 +103,13 @@ def series_commands(spec, columns):
         if kind in ('column','bar'):
             commands.append(f'set {name} -vg {style.get("barGap",20)};')
         if kind=='box':
-            commands.append(f'layer.plot{index+1}.boxchart.width={style.get("boxWidth",20)};')
+            commands.append(f'layer.plot{slot}.boxchart.width={style.get("boxWidth",20)};')
+        if column in err_map:
+            err_name=f'ibmErr{index}'
+            commands.extend([f'range {err_name}=!{slot+1};',f'set {err_name} -c {color(base)};',f'set {err_name} -w {round(max(1,width*.75)*500)};'])
+            slot+=2
+        else:
+            slot+=1
         # Histogram bin width is set at graph creation. Updating -hbs here can
         # invalidate cached counts after rescale; plot_session rebuilds for it.
     return ' '.join(commands)
@@ -216,6 +225,9 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {layer+1};')
     commands = [f'layer.color={color(spec.get("background", "#FFFFFF"))};',
                 f'layer.x.label.font=font({spec["fontFamily"]}); layer.y.label.font=font({spec["fontFamily"]}); layer.x.label.pt={spec["fontSize"]}; layer.y.label.pt={spec["fontSize"]};']
+    opp_vis = 0 if spec.get('openFrame') else 1
+    opp_axes = 0 if spec.get('openFrame') else 3
+    commands.append(f'layer.showX2={opp_vis}; layer.showY2={opp_vis}; layer.x2.showAxes={opp_axes}; layer.y2.showAxes={opp_axes};')
     positions=[]
     commands.append(series_commands(spec,columns))
     for axis, obj in [('x','xb'),('y','yl')]:
@@ -252,6 +264,12 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
     # Apply full text through the native value API. Reorder only legend entries;
     # series and original worksheet order remain unchanged.
     if spec.get('showLegend',True):
+        panel_mode=spec.get('layout',{}).get('mode')=='panels'
+        err_map={} if panel_mode or spec['kind'] not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+        slot_for_col={};cur_slot=1
+        for col_id in columns:
+            slot_for_col[col_id]=cur_slot
+            cur_slot+=2 if col_id in err_map else 1
         order=[c for c in spec.get('legendOrder',[]) if c in columns]+[c for c in columns if c not in spec.get('legendOrder',[])]
         entries=[]
         for column in order:
@@ -260,8 +278,8 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
                 continue
             label=style.get('label')
             if label is None:
-                label=column_names[column] if column_names is not None else r'%('+str(columns.index(column)+1)+')'
-            entries.append(r'\l('+str(columns.index(column)+1)+') '+label)
+                label=column_names[column] if column_names is not None else r'%('+str(slot_for_col[column])+')'
+            entries.append(r'\l('+str(slot_for_col[column])+') '+label)
         # The formatting API addresses the first layer; other layers are rebuilt
         # with a native named Legend text object in their own layer.
         legend_text=rich_text('\n'.join(entries),spec.get('legendStyle',{}))

@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+
+const runtimeDir=fileURLToPath(new URL('../scripts/runtime',import.meta.url));
+function findPython(){
+ const candidates=[
+  process.env.IBM_PLOT_PYTHON,
+  process.env.APPDATA?join(process.env.APPDATA,'tokenworks-desktop-harness','lab-agent','.venv','Scripts','python.exe'):'',
+  'python3',
+  'python'
+ ].filter(Boolean);
+ for(const bin of candidates){
+  if(bin.includes('\\')||bin.includes('/')){if(!existsSync(bin))continue;}
+  try{
+   execFileSync(bin,['-c','import sys; print(sys.version_info[0])'],{stdio:'pipe'});
+   return bin;
+  }catch{}
+ }
+ return null;
+}
+
+const py=findPython();
+
+test('plot_job.inspect_table 支持 rawPreview、空白分隔文本与声明式 extraction（去噪/取反/复孔 Mean+SD）',{skip:!py},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'dsh-plot-py-'));
+ try{
+  const rawTxt=join(dir,'chi_scan.txt');
+  await writeFile(rawTxt,[
+   'Instrument: CHI660E Electrochemical Workstation',
+   'Scan Rate: 50 mV/s',
+   '',
+   'Time  Rep1  Rep2  Rep3  ImZ',
+   '(s)   (mA)  (mA)  (mA)  (Ohm)',
+   '0     10    12    14    -5.0',
+   '1     20    22    24    -8.5',
+   '2     30    33    36    -12.0'
+  ].join('\n'),'utf8');
+
+  const script=`
+import json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_job
+out_raw = plot_job.inspect_table({
+  "path": ${JSON.stringify(rawTxt)},
+  "output": ${JSON.stringify(dir)},
+  "headerRow": 0,
+  "rawPreview": True,
+  "allowRawFallback": True
+})
+out_ext = plot_job.inspect_table({
+  "path": ${JSON.stringify(rawTxt)},
+  "output": ${JSON.stringify(dir)},
+  "extraction": {
+    "headerRow": 2,
+    "skipRowsAfterHeader": 1,
+    "delimiter": "whitespace",
+    "negateCols": [4],
+    "replicateGroups": [{"name": "Current", "cols": [1, 2, 3]}]
+  }
+})
+print(json.dumps({"raw": out_raw, "ext": out_ext}, ensure_ascii=False))
+`;
+  const res=JSON.parse(execFileSync(py,['-c',script],{encoding:'utf8'}));
+  assert.ok(Array.isArray(res.raw.rawLines));
+  assert.ok(res.raw.rawLines.length>=5);
+  assert.equal(res.ext.rows,3);
+  const names=res.ext.columns.map(c=>c.name);
+  assert.ok(names.includes('Current'));
+  assert.ok(names.includes('Current (SD)'));
+  assert.ok(names.includes('ImZ'));
+  const imzIdx=res.ext.columns.findIndex(c=>c.name==='ImZ');
+  assert.equal(Number(res.ext.sample[0][imzIdx]),5);
+  const curIdx=res.ext.columns.findIndex(c=>c.name==='Current');
+  assert.equal(Number(res.ext.sample[0][curIdx]),12);
+ }finally{
+  await rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('plot_editor 支持 openFrame 开放式坐标框与 yErrCols 槽位偏移',{skip:!py},()=>{
+ const script=`
+import json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor
+spec = {
+  "kind": "line_symbol",
+  "palette": "classic",
+  "lineWidth": 1.5,
+  "lineStyle": "solid",
+  "symbolSize": 8,
+  "xCol": 0,
+  "yCols": [1, 3],
+  "yErrCols": {"1": 2, "3": 4},
+  "openFrame": True,
+  "series": [
+    {"column": 1, "color": "#1F77B4", "lineWidth": 2},
+    {"column": 3, "color": "#D62728", "lineWidth": 2}
+  ]
+}
+cmds = plot_editor.series_commands(spec, [1, 3])
+print(json.dumps({"cmds": cmds}, ensure_ascii=False))
+`;
+ const res=JSON.parse(execFileSync(py,['-c',script],{encoding:'utf8'}));
+ assert.equal(typeof res.cmds,'string');
+ assert.ok(res.cmds.includes('range ibmSeries0=!1;'));
+ assert.ok(res.cmds.includes('range ibmErr0=!2;'));
+ assert.ok(res.cmds.includes('range ibmSeries1=!3;'));
+ assert.ok(res.cmds.includes('range ibmErr1=!4;'));
+});

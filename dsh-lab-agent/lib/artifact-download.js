@@ -65,7 +65,7 @@ export function createArtifactDownloadHandler(tasks, { renderPreview, characteri
 			let file;
 			if(kind==='plotting'){
     const projectId=url.searchParams.get('projectId')||'',recordId=url.searchParams.get('recordId')||'',slot=url.searchParams.get('slot');
-    if(!ID_RE.test(projectId)||!ID_RE.test(recordId)||!['layout-asset','layout-png','layout-tiff','raw','image-source','image-export','preview','draft-preview','working-preview','quick-preview','quick-scene','origin','draft-origin','data-origin','pdf','draft-pdf','scene','draft-scene','data','local-preview','draft-local-preview'].includes(slot))throw Error('invalid plotting artifact');
+    if(!ID_RE.test(projectId)||!ID_RE.test(recordId)||!['layout-asset','layout-png','layout-tiff','raw','image-source','image-export','guided-reference','preview','draft-preview','working-preview','quick-preview','quick-scene','origin','draft-origin','data-origin','pdf','draft-pdf','scene','draft-scene','data','local-preview','draft-local-preview'].includes(slot))throw Error('invalid plotting artifact');
     file=await plotting().plotArtifactFile(recordId,projectId,slot,slot==='layout-asset'?url.searchParams.get('asset'):['quick-preview','quick-scene','working-preview'].includes(slot)?url.searchParams.get('v'):undefined);
    }
 			else if(kind==='translation'){file=await resolveDesktopArtifact(tasks,req.url,{translationFile});}

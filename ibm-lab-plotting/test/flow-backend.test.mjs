@@ -192,14 +192,14 @@ test("plotRecommend 预览新工作表时清除不再兼容的旧选择而不是
 	}
 });
 
-test("client 确认数据列时带上工作表，第二步无需推荐请求", async () => {
+test("client 三步 M3 引导流程通过 guidedAction 驱动提问、建图与框选返修", async () => {
 	const source = await readFile(fileURLToPath(new URL("../client/src/components-plotting.js", import.meta.url)), "utf8");
-	assert.match(source, /plot_workspace_select[^\n]+sheet:profile\.sheet,headerRow:w\.headerRow/);
-	const choose=source.slice(source.indexOf('const choose=()=>void run'),source.indexOf('const begin=()=>void run',source.indexOf('const choose=()=>void run')));
-	assert.match(choose,/setStep\(2\)/);
-	assert.doesNotMatch(choose,/plot_workspace_recommend/);
-	assert.match(source,/onCompose\(reference\?undefined:/);
-	assert.match(source,/!reference&&h\('div',\{className:'ib-plot-templates'/);
+	assert.match(source, /guidedAction:'setup'/);
+	assert.match(source, /guidedAction:'ask'/);
+	assert.match(source, /guidedAction:'answer'/);
+	assert.match(source, /guidedAction:'build'/);
+	assert.match(source, /guidedAction:'rework'/);
+	assert.doesNotMatch(source, /plot_workspace_select[^\n]+sheet:profile\.sheet,headerRow:w\.headerRow/);
 });
 
 const {referencePlan}=await import('../lib/plot-reference.js');

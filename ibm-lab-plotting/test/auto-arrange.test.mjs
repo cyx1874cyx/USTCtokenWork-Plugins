@@ -160,7 +160,7 @@ test("自动完善期间拒绝用户保存、数据映射修改与手动编辑",
 test("客户端在完善期间显示忙碌状态与提示", async () => {
 	const source = readFileSync(fileURLToPath(new URL("../client/src/components-plotting.js", import.meta.url)), "utf8");
 	assert.match(source, /const workflowBusy=w=>busyStatus\.has\(w\?\.status\)\|\|w\?\.autoStyle\?\.status==='running'/);
-	assert.match(source, /AI 正在生成并完善图稿/);
+	assert.match(source, /AI 正在分析数据结构并整理补充提问/);
 });
 
 const {figureBrief,designCandidate}=await import('../lib/figure-design.js');
