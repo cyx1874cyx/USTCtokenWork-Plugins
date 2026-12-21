@@ -695,7 +695,11 @@ function journalBody(document, relFor, template) {
 		for (const block of section.blocks) {
 			const suffix = block.hasInlineCitations ? "" : (block.citations ?? []).map(n=>"[" + n + "]").join("");
 			parts.push(docxMarkdownBlocks(block.text, depth, true));
-			if (suffix) parts.push(docxParagraph(docxRun(suffix),"Body"));
+			if (suffix) parts.push(docxParagraph(docxInlineRuns(suffix),"Body"));
+		}
+		if (!section.hasInlineCitations && section.citations?.length) {
+			const citations = section.citations.map(n => "[" + n + "]").join("");
+			parts.push(docxParagraph(docxInlineRuns(citations), "Body"));
 		}
 	}
 	extra(english ? "Conclusions" : "结论",front?.conclusion?.text);

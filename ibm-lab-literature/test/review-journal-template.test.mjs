@@ -30,6 +30,19 @@ test("template DOCX carries page and style settings but no sample content or ext
 		assert.equal(xml.includes("superscript"),!aim);
 	}
 });
+test("journal export keeps section-only citations with their section and avoids repeating inline citations",async()=>{
+	const doc={title:"Study",sections:[
+		{title:"First",blocks:[{text:"Evidence"}],citations:[1,2]},
+		{title:"Second",blocks:[{text:"Inline [3]",hasInlineCitations:true}],hasInlineCitations:true,citations:[3]}
+	],bibliography:[1,2,3].map(number=>({number,title:"Publication"}))};
+	for(const aim of [true,false]){
+		const template=await fixture(aim).generateAsync({type:"base64"});
+		const zip=await JSZip.loadAsync(await reviewExportMethods._reviewRenderExport("docx",doc,template));
+		const xml=await zip.file("word/document.xml").async("string");
+		assert.equal(xml.replace(/<[^>]+>/g,"").split("References")[0].trim(),"StudyFirstEvidence[1][2]SecondInline [3]");
+	}
+});
+
 test("invalid or macro-enabled templates fail closed",async()=>{
 	const z=fixture();
 	z.file("word/vbaProject.bin","ignored");
