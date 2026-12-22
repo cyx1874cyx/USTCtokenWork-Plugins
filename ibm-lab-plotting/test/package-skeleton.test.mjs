@@ -39,7 +39,7 @@ const SELF_SPECIFIERS = [
 
 test("包身份与版本", () => {
 	assert.equal(pkg.name, PACKAGE_NAME);
-	assert.equal(pkg.version, "0.1.22");
+	assert.equal(pkg.version, "0.1.23");
 	assert.equal(pkg.private, true);
 	assert.equal(pkg.type, "module");
 	assert.equal(pkg.main, "./lib/index.js");
@@ -47,7 +47,7 @@ test("包身份与版本", () => {
 });
 
 test("peerDependencies 锁定母插件与宿主运行时兼容范围", () => {
-	assert.equal(pkg.peerDependencies["dsh-lab-agent"], ">=0.10.0-preview.14 <=0.10.0-rc.0");
+	assert.equal(pkg.peerDependencies["dsh-lab-agent"], ">=0.10.0-preview.15 <=0.10.0-rc.0");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/cordis"], "^4.0.4");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-tools"], "*");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-llm"], "*");
