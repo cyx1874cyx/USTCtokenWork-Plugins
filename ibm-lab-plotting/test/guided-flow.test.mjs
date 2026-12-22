@@ -92,6 +92,20 @@ test('buildFallbackGuidedAnalysis 按列名匹配误差列，不因列顺序错�
  const colQ=fallback.questions[0];
  assert.deepEqual(colQ.options[0].effect.yCols,[1,2]);
  assert.deepEqual(colQ.options[0].effect.yErrCols,{'1':4,'2':3});
+
+ const dupSdProfile={
+  sheet:'Sheet1',sheets:['Sheet1'],headerRow:0,rows:6,normalizedPath:'C:/proj/dupsd.csv',
+  columns:[
+   {index:0,name:'Time',type:'number',count:6,min:0,max:5},
+   {index:1,name:'Control',type:'number',count:6,min:10,max:20},
+   {index:2,name:'SD',type:'number',count:6,min:0.5,max:1.5},
+   {index:3,name:'Treated',type:'number',count:6,min:15,max:30},
+   {index:4,name:'SD.1',type:'number',count:6,min:1,max:3}
+  ]
+ };
+ const dupFb=buildFallbackGuidedAnalysis({profile:dupSdProfile});
+ assert.deepEqual(dupFb.questions[0].options[0].effect.yCols,[1,3]);
+ assert.deepEqual(dupFb.questions[0].options[0].effect.yErrCols,{'1':2,'3':4});
 });
 
 test('类别 X 列不被静默替换，固定尺寸模板关闭参考图覆盖，返修新增误差棒重算轴范围',()=>{

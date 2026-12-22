@@ -81,7 +81,7 @@ export function extractRawTextSnapshot(buffer,fileName=''){
 }
 
 function detectErrorPairs(columns=[]){
- const errRe=/(?:^|[\s_\-(])(sd|std|sem|se|err|error)(?:$|[\s_\-)\d])/i;
+ const errRe=/(?:^|[\s_\-(])(sd|std|sem|se|err|error)(?:$|[\s_\-).\d])/i;
  const numeric=columns.filter(c=>c.type==='number'&&c.count>0);
  const errCols=numeric.filter(c=>errRe.test(c.name));
  const mainCols=numeric.filter(c=>!errRe.test(c.name));
