@@ -125,14 +125,18 @@ def inspect_table(args):
         read_limit = 100001 + max(0, skip_after)
         if extension in ('.xlsx', '.xls'):
             try:
-                return pd.read_excel(book, sheet_name=sheet, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
+                df = pd.read_excel(book, sheet_name=sheet, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
             except ValueError as error:
                 if 'header' not in str(error).lower():
                     raise
                 return pd.DataFrame()
-        sep_arg = r'\s+' if delimiter == 'whitespace' else delimiter
-        engine_arg = 'python' if delimiter == 'whitespace' else 'c'
-        return pd.read_csv(io.StringIO(text), sep=sep_arg, engine=engine_arg, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
+        else:
+            sep_arg = r'\s+' if delimiter == 'whitespace' else delimiter
+            engine_arg = 'python' if delimiter == 'whitespace' else 'c'
+            df = pd.read_csv(io.StringIO(text), sep=sep_arg, engine=engine_arg, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
+        if len(df) >= read_limit:
+            raise ValueError('数据超过 10 万行、256 列或 200 万单元格，请拆分后导入')
+        return df
 
     def apply_declarative_transforms(frame):
         if not extraction or frame is None or frame.empty:
