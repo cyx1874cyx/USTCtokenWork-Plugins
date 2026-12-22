@@ -412,6 +412,8 @@ lin = plot_fit.compute_curve_fit([0, 1, 2, 3, 4], [1, 3, 5, 7, 9], kind="linear"
 assert lin is not None and abs(lin["r2"] - 1.0) < 1e-9 and "R^2 = 1.0000" in lin["equation"]
 p2 = plot_fit.compute_curve_fit([0, 1, 2, 3, 4], [0, 1, 4, 9, 16], kind="poly2")
 assert p2 is not None and p2["r2"] > 0.999
+ef = plot_fit.compute_curve_fit([100, 101, 102, 103], [1, 2, 4, 8], kind="exp")
+assert ef is not None and ef["r2"] > 0.999
 g_x = [i * 0.5 for i in range(-6, 7)]
 g_y = [2.0 * math.exp(-0.5 * (t / 1.0) ** 2) + 0.1 for t in g_x]
 g = plot_fit.compute_curve_fit(g_x, g_y, kind="gaussian")

@@ -151,10 +151,15 @@ export function validatePlotSelection(spec,profile){
   if(['line','line_symbol','scatter','stacked_lines','area'].includes(spec.kind)&&!numeric(cols[spec.xCol]))throw Error('该图型的 X 必须是数值列');
  }
  // No averaging, sorting, fitting or uncertainty semantics are inferred here.
- const xIndices=['histogram','bar'].includes(spec.kind)?spec.yCols:[spec.xCol];
- const yIndices=spec.kind==='bar'?[spec.xCol]:spec.kind==='histogram'?[]:spec.yCols;
- for(const [axis,indices] of [[spec.xAxis,xIndices],[spec.yAxis,yIndices]]){
-  if(axis.scale==='log10'&&(axis===spec.xAxis&&spec.kind==='box'||axis===spec.yAxis&&spec.kind==='bar'||indices.some(i=>!numeric(cols[i]))))throw Error('类别坐标轴不能使用对数尺度');
+ const xIndices=['histogram','bar'].includes(spec.kind)?spec.yCols:['box','violin','heatmap'].includes(spec.kind)?[]:[spec.xCol];
+ const dualY=spec.layout.mode!=='panels'&&['line','line_symbol','scatter','column'].includes(spec.kind);
+ const styleByCol=new Map((spec.series||[]).map(s=>[s.column,s]));
+ let leftY=dualY?spec.yCols.filter(c=>styleByCol.get(c)?.yAxis!=='right'):spec.yCols;
+ let rightY=dualY?spec.yCols.filter(c=>styleByCol.get(c)?.yAxis==='right'):[];
+ if(!leftY.length&&rightY.length){leftY=rightY;rightY=[];}
+ const yIndices=spec.kind==='bar'?[spec.xCol]:spec.kind==='histogram'?[]:leftY;
+ for(const [axis,indices] of [[spec.xAxis,xIndices],[spec.yAxis,yIndices],...(rightY.length&&spec.yAxis2?[[spec.yAxis2,rightY]]:[])]){
+  if(axis.scale==='log10'&&(axis===spec.xAxis&&['box','violin','heatmap'].includes(spec.kind)||axis===spec.yAxis&&spec.kind==='bar'||indices.some(i=>!numeric(cols[i]))))throw Error('类别坐标轴不能使用对数尺度');
   if(axis.scale==='log10'&&indices.some(i=>cols[i]?.min!==null&&cols[i]?.min<=0))throw Error('所选数据含零或负数，不能使用对数坐标');
  }
  return spec;

@@ -65,21 +65,25 @@ def compute_curve_fit(x_vals, y_vals, kind='linear', n_points=120):
     if kind == 'exp':
         if len(x) < 3:
             return None
+        x0 = float(np.min(x))
+        u = x - x0
+        us = xs - x0
         y_min = float(np.min(y))
         c0 = y_min - 0.05 * max(1.0, float(np.max(y) - y_min))
         pos = y - c0
-        b0, ln_a0 = np.polyfit(x, np.log(np.maximum(pos, 1e-12)), 1)
+        b0, ln_a0 = np.polyfit(u, np.log(np.maximum(pos, 1e-12)), 1)
         a0 = math.exp(ln_a0)
         fn = lambda t, a, b, c: a * np.exp(np.clip(b * t, -50, 50)) + c
         try:
-            popt, _ = curve_fit(fn, x, y, p0=[a0, b0, c0], maxfev=5000)
+            popt, _ = curve_fit(fn, u, y, p0=[a0, b0, c0], maxfev=5000)
             a, b, c = [float(v) for v in popt]
         except Exception as exc:
             raise ValueError('指数拟合未收敛，请检查数据分布或切换其他拟合模型') from exc
-        yp = a * np.exp(np.clip(b * x, -50, 50)) + c
-        ys = a * np.exp(np.clip(b * xs, -50, 50)) + c
+        yp = a * np.exp(np.clip(b * u, -50, 50)) + c
+        ys = a * np.exp(np.clip(b * us, -50, 50)) + c
         r2 = _r2(y, yp)
-        eq = f'y = {_fmt(a)}·exp({_fmt(b)}x) {"+" if c >= 0 else "-"} {_fmt(abs(c))}\nR^2 = {r2:.4f}'
+        x_expr = f'(x - {_fmt(x0)})' if x0 > 0 else (f'(x + {_fmt(abs(x0))})' if x0 < 0 else 'x')
+        eq = f'y = {_fmt(a)}·exp({_fmt(b)}·{x_expr}) {"+" if c >= 0 else "-"} {_fmt(abs(c))}\nR^2 = {r2:.4f}'
         return {'x': xs.tolist(), 'y': ys.tolist(), 'r2': r2, 'equation': eq}
 
     if kind == 'gaussian':
