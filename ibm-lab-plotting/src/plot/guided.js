@@ -605,9 +605,19 @@ export function applyBoxReworkPatch(currentSpec,patch,profile){
  next.legendOrder=(next.legendOrder||[]).filter(c=>next.yCols.includes(c));
  next.yErrCols=Object.fromEntries(Object.entries(next.yErrCols||{}).filter(([k,v])=>next.yCols.includes(Number(k))&&v!==next.xCol&&!next.yCols.includes(v)));
 
- // 若返修增删了误差棒且补丁未显式指定 Y 轴范围，清除旧自动范围以便按新误差棒包络重新计算
+ // 若返修改变了数据列映射、误差棒或图型角色，且补丁未显式指定对应轴范围，清除旧自动范围以便按新数据重新计算
+ const xChanged=next.xCol!==current.xCol;
+ const yChanged=JSON.stringify(next.yCols)!==JSON.stringify(current.yCols);
  const errChanged=JSON.stringify(next.yErrCols||{})!==JSON.stringify(current.yErrCols||{});
- if(errChanged&&patch.yAxis?.min===undefined&&patch.yAxis?.max===undefined){
+ const kindChanged=next.kind!==current.kind;
+ if((xChanged||kindChanged||(next.kind==='bar'&&yChanged))&&patch.xAxis?.min===undefined&&patch.xAxis?.max===undefined){
+  const nextXAxis={...(next.xAxis||{})};
+  delete nextXAxis.min;
+  delete nextXAxis.max;
+  delete nextXAxis.step;
+  next.xAxis=nextXAxis;
+ }
+ if((yChanged||errChanged||kindChanged||(next.kind==='bar'&&xChanged))&&patch.yAxis?.min===undefined&&patch.yAxis?.max===undefined){
   const nextYAxis={...(next.yAxis||{})};
   delete nextYAxis.min;
   delete nextYAxis.max;

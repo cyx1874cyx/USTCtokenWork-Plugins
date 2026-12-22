@@ -134,6 +134,9 @@ test('类别 X 列不被静默替换，固定尺寸模板关闭参考图覆盖�
  const reworked=applyBoxReworkPatch(base,{yErrCols:{'1':3}},catProfile);
  assert.ok(reworked.yAxis.min<=5,`expected reworked.yAxis.min <= 5, got ${reworked.yAxis.min}`);
  assert.ok(reworked.yAxis.max>=25,`expected reworked.yAxis.max >= 25, got ${reworked.yAxis.max}`);
+
+ const switchedY=applyBoxReworkPatch(base,{yCols:[2]},catProfile);
+ assert.ok(switchedY.yAxis.max>=25,`expected switchedY.yAxis.max >= 25, got ${switchedY.yAxis.max}`);
 });
 
 test('plotNeedsAttention 正确区分待处理、忙碌与已完成条目',()=>{
