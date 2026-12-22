@@ -21,6 +21,7 @@
 
 import { sectionEligiblePoolPaperIds } from "./revisions.js";
 import { join } from "node:path";
+import { incompleteBody, validateSource } from "./targeted-revision.js";
 import { compose } from "./composition.js";
 import { setTimeout, clearTimeout } from "node:timers";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
@@ -400,7 +401,7 @@ export function buildSuggestions(raw, reviewId, assembled) {
 	}
 	const sectionTitles = new Map(Object.values(raw?.sections ?? {}).map(section => [section.id, section.title]));
 	for (const sectionId of assembled?.unwrittenSectionIds ?? []) {
-		push({ kind: "section_unwritten", message: `章节《${sectionTitles.get(sectionId) ?? sectionId}》尚无正文，未纳入全文（待写作）`, sectionId });
+		push({ kind: "section_unwritten", message: `章节《${sectionTitles.get(sectionId) ?? sectionId}》正文缺失或仅有占位提示，请补写`, sectionId });
 	}
 	// 文献覆盖与浓缩账本检查（只读提示，不阻断保存/导出）。
 	const review = raw?.reviews?.[reviewId];
@@ -534,7 +535,7 @@ export const reviewIntegrateMethods = {
 		}
 	},
 
-	async _integrateDocument({ projectId, reviewId, expectedRevision, mode = "editorial" }, progress) {
+	async _integrateDocument({ projectId, reviewId, expectedRevision, mode = "editorial", sourceRevisionId }, progress) {
 		requireProject(projectId);
 		requireId(reviewId, "综述任务编号 reviewId");
 		const effectiveMode = mode === "deterministic" ? "deterministic" : "editorial";
@@ -548,14 +549,25 @@ export const reviewIntegrateMethods = {
 		// 章节正文以 git md 为唯一来源：事务外读取（readSection 对未写作章节返回空串）。
 		const dir = await this.reviewArticleDir(projectId);
 		const bodyBySectionId = {};
-		for (const sectionId of sectionIds) bodyBySectionId[sectionId] = await readRevisionBody(dir, sectionId, latestSectionRevision(raw, reviewId, sectionId), raw.reviews[reviewId]);
+		const targeted = mode === "targeted";
+		const source = targeted ? latestSectionRevision(raw,reviewId,null) : null;
+		if (targeted && (!source || source.id !== sourceRevisionId))
+			throw new ReviewError("STALE_INPUT","当前统稿版本已变化，请刷新后再返修");
+		const readIds = targeted ? source.blocks.filter(b=>incompleteBody(b.text)).map(b=>b.sectionId) : sectionIds;
+		for (const sectionId of readIds) bodyBySectionId[sectionId] = await readRevisionBody(dir, sectionId, latestSectionRevision(raw, reviewId, sectionId), raw.reviews[reviewId]);
 		const inputs = collectSectionInputs(raw, reviewId, bodyBySectionId);
 		const chain = review.config?.panelPlanning && review.fulltextTransition && this.ctx?.get?.("agents")?.create;
 		if (chain && review.runStatus !== "completed")
 			throw new ReviewError("INVALID_ARGUMENT", "请先完成精读和分节撰写再统稿");
 		const useEditorialPass = effectiveMode === "editorial" && Boolean(this.ctx?.get?.("agents")?.create);
+		if (targeted) {
+			if (!chain || !this.ctx.get("llm")?.prepareCall)
+				throw new ReviewError("DEPENDENCY_UNAVAILABLE","当前环境不支持定向返修，已保留统稿");
+			validateSource(source,review,inputs);
+			progress.label = "Agent 正在核对终审意见";
+		}
 		if (chain && useEditorialPass) progress.snapshot = snapshotReviewRevision;
-		const composed = chain && useEditorialPass && this.ctx.get("llm")?.prepareCall ? await compose(this, review, raw, inputs, progress, join(dir,"..","review-editor-cache")) : null;
+		const composed = chain && useEditorialPass && this.ctx.get("llm")?.prepareCall ? await compose(this, review, raw, inputs, progress, join(dir,"..","review-editor-cache"), undefined, source) : null;
 		const reports = chain && useEditorialPass && !composed ? await editChapters(this, review, raw, inputs, progress) : [];
 		if(composed) for(const item of inputs) {
 			const prev=latestSectionRevision(raw,reviewId,item.sectionId);
@@ -600,6 +612,12 @@ export const reviewIntegrateMethods = {
 			review, sections: inputs, papers: raw.papers ?? {},
 			frontMatter, sectionsById: raw.sections ?? {}
 		});
+		if (composed) for (const input of inputs) {
+			if (!incompleteBody(input.content)) continue;
+			if (targeted) throw Error(input.title+" 正文仍不完整，保留上版统稿");
+			assembled.unwrittenSectionIds.push(input.sectionId);
+			composed.quality.issues.push(input.title+" 正文不完整，需定向返修");
+		}
 		const suggestions = buildSuggestions(raw, reviewId, assembled);
 		const citationIntegrity = verifyCitationIntegrity(assembled, suggestions);
 		if (composed && (!citationIntegrity.passed || citationIntegrity.withoutEvidenceCount)) throw new ReviewError("INVALID_ARGUMENT","全文引文校验未通过");
@@ -608,7 +626,14 @@ export const reviewIntegrateMethods = {
 			.map(row => row.id)
 			.sort((a, b) => a.localeCompare(b));
 		// 全文 git 提交在事务外（article-git 自有 per-repo 串行队列）。
-		const commitMessage = `整合全文：${review.title || review.requirements?.topic || reviewId}`;
+		if (targeted) {
+			const current = await this.reviewStore().snapshot(projectId);
+			if (current.reviews[reviewId]?.revision !== snapshotReviewRevision ||
+				latestSectionRevision(current,reviewId,null)?.id !== source.id ||
+				inputs.some(r=>latestSectionRevision(current,reviewId,r.sectionId)?.id !== r.revisionId))
+				throw new ReviewError("STALE_INPUT","返修期间原稿或上游内容已改变，已保留原版本");
+		}
+		const commitMessage = (targeted ? "定向返修：" : "整合全文：") + `${review.title || review.requirements?.topic || reviewId}`;
 		const commitHash = await saveSection(dir, "_integrated", assembled.content, commitMessage);
 
 		return this.reviewStore().mutate(projectId, disk => {
@@ -637,6 +662,11 @@ export const reviewIntegrateMethods = {
 				if (diskReview.outlineVersion !== review.outlineVersion || diskReview.requirementsVersion !== review.requirementsVersion ||
 					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== r.revisionId))
 					throw new ReviewError("STALE_INPUT", "统稿期间上游产物已改变，请重新统稿");
+				if (targeted) {
+					if (diskReview.revision !== snapshotReviewRevision || latestSectionRevision(disk,reviewId,null)?.id !== source.id)
+						throw new ReviewError("STALE_INPUT","返修底稿已变化，请刷新");
+					row.inputVersions.sourceRevisionId = source.id;
+				}
 				row.audit = audit;
 				row.quality = composed?.quality;
 				diskReview.editorialStatus = composed?.quality.issues.length ? "needs_review" : "ready";

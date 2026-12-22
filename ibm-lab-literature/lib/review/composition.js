@@ -1,3 +1,4 @@
+import { reviseManuscript } from "./targeted-revision.js";
 import { fitManuscript } from "./manuscript-budget.js";
 ﻿import { setTimeout as sleep } from "node:timers/promises";
 import { serializeFigureSlotBlock } from "./figures.js";
@@ -103,7 +104,10 @@ export async function checkpoint(path, identity, execute, validate) {
 			result = await execute(hint);
 			validate(result);
 		} catch (error) {
-			if (i===2 || error.permanent) throw error;
+			if (i===2 || error.permanent) {
+				if (error instanceof SyntaxError) error.invalidEditorOutput=true;
+				throw error;
+			}
 			if (error.providerFailure) {
 				await sleep(Math.max(error.retryAfter, i===0 ? 6000 : 30000));
 				continue;
@@ -132,8 +136,8 @@ export function bindEvidence(row, text, cards) {
 	row.blocks = [{blockId:row.sectionId, text, citationRefs:refs, evidenceKeys:[...new Set(keys(text))]}];
 }
 
-export async function compose(service, review, raw, inputs, progress, path, run = generate) {
-	if (inputs.some(s => !s.revisionId || !s.content.trim())) fail("分节稿不完整，已保留现有内容");
+export async function compose(service, review, raw, inputs, progress, path, run = generate, source = null) {
+	if (!source && inputs.some(s => !s.revisionId || !s.content.trim())) fail("分节稿不完整，已保留现有内容");
 	const cards = evidenceMatrix(raw, review.id);
 	if (!cards.length) fail("没有可核对的全文证据");
 	const req = { ...review.requirements };
@@ -151,13 +155,17 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 		const prompt = task+"\n"+JSON.stringify(data);
 		if (Buffer.byteLength(prompt+system)>INPUT_BYTES-12000) fail(label+"超出单次上下文预算");
 		try { return await checkpoint(path, [review.id,review.restartVersion,review.requirementsVersion,review.outlineVersion,system,prompt],
-			hint => { if (outage) throw outage; return run(service, review, system, task+(hint?"\n上次输出无效，请修正："+hint:"")+"\n"+JSON.stringify(data)); }, check); }
+			hint => { if (outage) throw outage; return run(service, review, system, task+(hint?"\n上次输出无效，请修正："+hint:"")+"\n"+JSON.stringify(data)); }, value=>{
+				try { check(value); }
+				catch (error) { error.invalidEditorOutput=true; throw error; }
+			}); }
 		catch(error) {
 			if(error.providerFailure) { error.permanent=true; outage=error; }
 			throw error;
 		}
 	};
 	job.fits=(task,data)=>Buffer.byteLength(task+"\n"+JSON.stringify(data)+system)<=INPUT_BYTES-12000;
+	if (source) return reviseManuscript({source,review,raw,inputs,cards,job,verifyText,bindEvidence});
 	const dimensions = req.comparisonDimensions ?? [];
 	const keyed = inputs.map((r,i)=>({...r,key:"S"+(i+1)}));
 	const chapters = groups.map(([root,rows])=>({root,rows,members:rows.map(s=>keyed.find(r=>r.sectionId===s.id))}));
