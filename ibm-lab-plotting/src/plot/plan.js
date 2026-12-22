@@ -14,7 +14,7 @@ export function defaultSelection(profile){
  return {xCol:undefined,yCols:[]};
 }
 
-const SCALAR_KEYS=['fontFamily','fontSize','titleSize','palette','lineStyle','lineWidth','symbolSize','pageFit','widthCm','heightCm','background','showLegend','legendX','legendY','legendFrame','legendOrder','openFrame','yErrCols','y2Label'];
+const SCALAR_KEYS=['fontFamily','fontSize','titleSize','palette','lineStyle','lineWidth','symbolSize','pageFit','widthCm','heightCm','background','showLegend','legendX','legendY','legendFrame','legendOrder','openFrame','yErrCols','y2Label','referenceLines','referenceBands'];
 const OBJECT_KEYS=['titleStyle','xTitleStyle','yTitleStyle','y2TitleStyle','legendStyle','xAxis','yAxis','yAxis2','inset'];
 
 /** 按列合并系列样式，避免 AI 的局部补丁覆盖其他系列。 */

@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {axisEditorFields,axisLimitsSchema,colorSchema,editorFields,fonts,insetSchema,textStyleSchema} from './editor.js';
+import {axisEditorFields,axisLimitsSchema,colorSchema,curveFitSchema,editorFields,fonts,insetSchema,referenceBandSchema,referenceLineSchema,textStyleSchema} from './editor.js';
 
 export const chartCatalog = [
  {id:'line',name:'折线图',description:'有序连续变量的变化趋势'},
@@ -35,7 +35,7 @@ const seriesVisualPatch=z.object({
  symbolKind:z.number().int().min(1).max(10).optional(),symbolSize:z.number().min(1).max(30).optional(),
  symbolFill:z.enum(['solid','open']).optional(),symbolEdgeWidth:z.number().min(0).max(100).optional(),
  barGap:z.number().min(0).max(100).optional(),boxWidth:z.number().min(1).max(100).optional(),
- binWidth:z.number().positive().finite().optional(),errColor:colorSchema.optional(),errLineWidth:z.number().min(.5).max(8).optional(),errCapWidth:z.number().min(0).max(50).optional(),errDirection:z.enum(['both','plus','minus']).optional(),errStyle:z.enum(['bar','band']).optional(),errBandOpacity:z.number().min(.05).max(1).optional(),showPoints:z.boolean().optional(),opacity:z.number().min(0).max(1).optional(),visible:z.boolean().optional()
+ binWidth:z.number().positive().finite().optional(),errColor:colorSchema.optional(),errLineWidth:z.number().min(.5).max(8).optional(),errCapWidth:z.number().min(0).max(50).optional(),errDirection:z.enum(['both','plus','minus']).optional(),errStyle:z.enum(['bar','band']).optional(),errBandOpacity:z.number().min(.05).max(1).optional(),showPoints:z.boolean().optional(),fit:curveFitSchema.optional(),opacity:z.number().min(0).max(1).optional(),visible:z.boolean().optional()
 }).strict();
 /** AI 只能提交视觉字段；数据映射、文字内容、坐标范围与科学含义不在白名单内。 */
 export const plotStylePatchSchema=z.object({
@@ -44,7 +44,7 @@ export const plotStylePatchSchema=z.object({
  pageFit:z.enum(['border','tight']).optional(),widthCm:z.number().min(4).max(30).optional(),heightCm:z.number().min(4).max(30).optional(),background:colorSchema.optional(),
  showLegend:z.boolean().optional(),legendX:z.number().min(0).max(1).optional(),legendY:z.number().min(0).max(1).optional(),legendFrame:z.boolean().optional(),legendOrder:z.array(index).max(16).optional(),
  openFrame:z.boolean().optional(),yErrCols:z.record(z.string().regex(/^\d+$/),index).optional(),
- titleStyle:textStyleSchema.optional(),xTitleStyle:textStyleSchema.optional(),yTitleStyle:textStyleSchema.optional(),y2Label:label.optional(),y2TitleStyle:textStyleSchema.optional(),yAxis2:axisLimitsSchema.optional(),inset:insetSchema.optional(),legendStyle:textStyleSchema.optional(),
+ titleStyle:textStyleSchema.optional(),xTitleStyle:textStyleSchema.optional(),yTitleStyle:textStyleSchema.optional(),y2Label:label.optional(),y2TitleStyle:textStyleSchema.optional(),yAxis2:axisLimitsSchema.optional(),inset:insetSchema.optional(),referenceLines:z.array(referenceLineSchema).max(20).optional(),referenceBands:z.array(referenceBandSchema).max(10).optional(),legendStyle:textStyleSchema.optional(),
  series:z.array(seriesVisualPatch).max(16).optional(),xAxis:axisVisualSchema.optional(),yAxis:axisVisualSchema.optional()
 }).strict();
 export const plotSelectionSchema=z.object({

@@ -19,6 +19,7 @@ async def call(tool_name,/,**fields):
 def structural(s):
  result={k:s.get(k) for k in ('kind','xCol','yCols','yErrCols','layout','widthCm','heightCm','inset','yAxis2','y2Label')}
  result['rightCols']=[s0['column'] for s0 in s.get('series',[]) if s0.get('yAxis')=='right']
+ result['fits']=[(s0['column'],s0.get('fit')) for s0 in s.get('series',[]) if (s0.get('fit') or {}).get('kind') not in (None,'none')]
  # Binning changes derived data, so rebuild the histogram with its requested
  # bin width rather than merely restyling stale cached counts.
  if s.get('kind')=='histogram':result['binWidths']=[(s0['column'],s0.get('binWidth')) for s0 in s.get('series',[]) if s0.get('binWidth') is not None]
@@ -66,7 +67,7 @@ async def render_session(args):
   window=next((x.split('=',1)[1] for x in active.get('message_log',{}).get('lines',[]) if x.startswith('IBM_ACTIVE=')),'')
  try:
   # Remove app-owned labels before replay so deleted notes never survive.
-  names=['ibmTitle','ibmInsetBox']+[f'ibmNote{i}{suffix}' for i in range(len(old['spec'].get('annotations',[]))) for suffix in ('','A','B','L','T','R')]
+  names=['ibmTitle','ibmInsetBox']+[f'ibmNote{i}{suffix}' for i in range(len(old['spec'].get('annotations',[]))) for suffix in ('','A','B','L','T','R')]+[f'ibmRefBand{i}' for i in range(len(old['spec'].get('referenceBands',[])))]+[f'ibmRefLine{i}' for i in range(len(old['spec'].get('referenceLines',[])))]+[f'ibmRefLineLbl{i}' for i in range(len(old['spec'].get('referenceLines',[])))]
   if not fast:
    for layer in range(len(spec['yCols']) if multi else 1):
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {layer+1}; '+''.join(f'label -r {n};' for n in names))

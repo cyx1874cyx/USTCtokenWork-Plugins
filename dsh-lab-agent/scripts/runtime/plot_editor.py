@@ -388,6 +388,30 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
                             commands.append(f'draw -n {head_name} -lm {{({coordinate("x",hx,spec)}),({coordinate("y",hy,spec)}),({x2}),({y2})}}; {head_name}.color={color(style.get("color","#000000"))}; {head_name}.lineWidth={note["lineWidth"]}; {head_name}.show={int(style.get("visible",True))};')
             commands.append(f'{name}.color={color(style.get("color","#000000"))}; {name}.lineWidth={note["lineWidth"]}; {name}.show={int(style.get("visible",True))};')
             commands.append(f'draw -n {name} -u;')
+    if layer==0:
+        for bi,band in enumerate(spec.get('referenceBands') or []):
+            bname=f'ibmRefBand{bi}'
+            if band['axis']=='x':
+                commands.append(f'draw -n {bname} -b; {bname}.x1=({band["from"]}); {bname}.x3=({band["to"]}); {bname}.y1=layer.y.from; {bname}.y3=layer.y.to;')
+            else:
+                commands.append(f'draw -n {bname} -b; {bname}.x1=layer.x.from; {bname}.x3=layer.x.to; {bname}.y1=({band["from"]}); {bname}.y3=({band["to"]});')
+            bc=color(band.get('color') or '#3B82F6')
+            commands.append(f'{bname}.fillcolor={bc}; {bname}.border=0; {bname}.transparency={round((1-band.get("opacity",.18))*100)}; {bname}.behind=1;')
+        for ri,rline in enumerate(spec.get('referenceLines') or []):
+            rname=f'ibmRefLine{ri}'
+            val=rline['value']
+            if rline['axis']=='x':
+                commands.append(f'draw -n {rname} -l {{{val},layer.y.from,{val},layer.y.to}};')
+            else:
+                commands.append(f'draw -n {rname} -l {{layer.x.from,{val},layer.x.to,{val}}};')
+            rc=color(rline.get('color') or '#666666')
+            commands.append(f'{rname}.color={rc}; {rname}.linewidth={rline.get("lineWidth",1.5)}; {rname}.linetype={rline.get("lineStyle",1)};')
+            if (rline.get('label') or '').strip():
+                lbl_name=f'ibmRefLineLbl{ri}'
+                await call('origin_add_graph_label',graph_name=graph,layer_index=layer,name=lbl_name,text=rline['label'].strip(),font_size=max(8,round(spec['fontSize']*0.85)))
+                lbl_x=f'({val})' if rline['axis']=='x' else coordinate('x',.92,spec)
+                lbl_y=coordinate('y',.06,spec) if rline['axis']=='x' else f'({val})'
+                commands.append(f'layer -s {layer+1}; {lbl_name}.attach=2; {lbl_name}.color={rc}; {lbl_name}.x={lbl_x}; {lbl_name}.y={lbl_y};')
     if panel_number is not None and spec.get('layout',{}).get('labels',True):
         await call('origin_add_graph_label',graph_name=graph,layer_index=layer,name='ibmPanel',text='('+chr(97+panel_number)+')',font_size=spec['fontSize'])
         commands.append(f'layer -s {layer+1}; '+object_style('ibmPanel',{'x':.04,'y':.04},spec))
@@ -544,6 +568,76 @@ async def add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=2):
         if x1<x2 and y1<y2:
             cmds.append(f'layer -s 1; label -r ibmInsetBox; draw -n ibmInsetBox -r {x1} {y1} {x2} {y2}; ibmInsetBox.bordercolor=color(80,80,80); ibmInsetBox.linewidth=1.5; ibmInsetBox.linetype=1; ibmInsetBox.fill=0;')
     await call('origin_run_labtalk',script=' '.join(cmds))
+
+
+async def add_curve_fits(call,graph,source_path,output_dir,spec,left_cols,right_cols):
+    """Compute smooth curve fits in Python and overlay them onto Origin layers."""
+    if spec['kind'] not in ('line','line_symbol','scatter'):
+        return
+    fits=[]
+    for idx,s in enumerate(spec.get('series') or []):
+        fit=s.get('fit')
+        if fit and fit.get('kind') and fit['kind']!='none' and s['column'] in spec['yCols']:
+            fits.append((idx,s,fit))
+    if not fits:
+        return
+    import csv as _csv, uuid as _uuid
+    from plot_fit import compute_curve_fit
+    x_idx=spec['xCol']
+    rows=[]
+    with open(source_path,'r',encoding='utf-8-sig',newline='') as f:
+        reader=_csv.reader(f)
+        next(reader,None)
+        for row in reader:
+            rows.append(row)
+    def col_floats(ci):
+        out=[]
+        for r in rows:
+            if ci<len(r) and r[ci].strip()!='':
+                try:out.append(float(r[ci]))
+                except ValueError:out.append(None)
+            else:
+                out.append(None)
+        return out
+    x_vals=col_floats(x_idx)
+    computed=[]
+    for _,s,fit in fits:
+        res=compute_curve_fit(x_vals,col_floats(s['column']),kind=fit['kind'])
+        if res:
+            computed.append((s,fit,res))
+    if not computed:
+        return
+    fit_csv=output_dir/'fit-curves.csv'
+    max_len=max(len(r['x']) for _,_,r in computed)
+    headers=[]
+    for fi,(s,_,_) in enumerate(computed):
+        headers.extend([f'FitX_{fi}',f'FitY_{fi}'])
+    with open(fit_csv,'w',encoding='utf-8',newline='') as f:
+        w=_csv.writer(f)
+        w.writerow(headers)
+        for row_i in range(max_len):
+            line=[]
+            for _,_,r in computed:
+                line.append(r['x'][row_i] if row_i<len(r['x']) else '')
+                line.append(r['y'][row_i] if row_i<len(r['y']) else '')
+            w.writerow(line)
+    book_name='iBMFit'+_uuid.uuid4().hex[:8]
+    imported=await call('origin_import_file',path=str(fit_csv),book_name=book_name,sheet_name='Fit',dctype='CSV',keep_dc=False)
+    fb=imported['worksheet']['book_name'];fs=imported['worksheet']['sheet_name']
+    for fi,(s,fit,res) in enumerate(computed):
+        target_layer=2 if (right_cols and s['column'] in right_cols) else 1
+        src_idx=spec['yCols'].index(s['column'])
+        base_col=s.get('color',PALETTES[spec['palette']][src_idx%6])
+        fc=color(fit.get('color') or base_col)
+        fw=fit.get('lineWidth',2)
+        fls=fit.get('lineStyle',1)
+        xc=fi*2+1;yc=fi*2+2
+        await call('origin_run_labtalk',script=f'plotxy iy:=[{fb}]{fs}!({xc},{yc}) plot:=200 ogl:=[{graph}]{target_layer}!; win -a {graph}; layer -s {target_layer}; range ibmFit{fi}=!$(layer.count); set ibmFit{fi} -c {fc}; set ibmFit{fi} -w {round(fw*500)}; set ibmFit{fi} -wp {fw}; set ibmFit{fi} -d {fls};')
+        if fit.get('showEquation',True):
+            lbl_name=f'ibmFitLabel{fi}'
+            await call('origin_add_graph_label',graph_name=graph,layer_index=target_layer-1,name=lbl_name,text=res['equation'],font_size=max(8,round(spec['fontSize']*0.85)))
+            y_frac=min(0.88,0.12+fi*0.14)
+            await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {target_layer}; {lbl_name}.attach=2; {lbl_name}.color={fc}; {lbl_name}.x={coordinate("x",.08,spec)}; {lbl_name}.y={coordinate("y",y_frac,spec)};')
 
 
 async def native_scene(call,graph,spec,panel_geometry=None,raster=None):

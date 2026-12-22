@@ -392,3 +392,68 @@ print("ok")
 `;
  assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
 });
+
+test('plot_fit 曲线拟合与 plot_editor 参考线/高亮区间支持',{skip:!pyWithPandas},()=>{
+ const script=`
+import asyncio, math, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_fit, plot_editor
+lin = plot_fit.compute_curve_fit([0, 1, 2, 3, 4], [1, 3, 5, 7, 9], kind="linear")
+assert lin is not None and abs(lin["r2"] - 1.0) < 1e-9 and "R^2 = 1.0000" in lin["equation"]
+p2 = plot_fit.compute_curve_fit([0, 1, 2, 3, 4], [0, 1, 4, 9, 16], kind="poly2")
+assert p2 is not None and p2["r2"] > 0.999
+g_x = [i * 0.5 for i in range(-6, 7)]
+g_y = [2.0 * math.exp(-0.5 * (t / 1.0) ** 2) + 0.1 for t in g_x]
+g = plot_fit.compute_curve_fit(g_x, g_y, kind="gaussian")
+assert g is not None and g["r2"] > 0.95
+s_x = [-4, -2, -1, 0, 1, 2, 4]
+s_y = [1.0 / (1.0 + math.exp(-t)) for t in s_x]
+sg = plot_fit.compute_curve_fit(s_x, s_y, kind="sigmoid")
+assert sg is not None and sg["r2"] > 0.95
+spec = {
+  "kind": "scatter",
+  "palette": "classic",
+  "lineWidth": 2,
+  "lineStyle": "solid",
+  "symbolSize": 6,
+  "widthCm": 12,
+  "heightCm": 8,
+  "fontFamily": "Arial",
+  "fontSize": 12,
+  "titleSize": 14,
+  "xLabel": "X",
+  "yLabel": "Y",
+  "titleText": "",
+  "showLegend": False,
+  "legendX": 0.7,
+  "legendY": 0.15,
+  "legendFrame": False,
+  "xAxis": {"scale": "linear"},
+  "yAxis": {"scale": "linear"},
+  "xTitleStyle": {},
+  "yTitleStyle": {},
+  "titleStyle": {},
+  "legendStyle": {},
+  "annotations": [],
+  "referenceLines": [{"id": "ref1", "axis": "y", "value": 5, "label": "Threshold", "color": "#FF0000", "lineWidth": 1.5, "lineStyle": 1}],
+  "referenceBands": [{"id": "band1", "axis": "x", "from": 1, "to": 3, "color": "#3B82F6", "opacity": 0.2}],
+  "xCol": 0,
+  "yCols": [1],
+  "yErrCols": {},
+  "layout": {"mode": "single", "columns": 2, "gap": 8, "labels": False, "panels": []},
+  "series": [{"column": 1}]
+}
+calls = []
+async def fake_call(tool_name, /, **kwargs):
+    calls.append({"name": tool_name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.apply_editor(fake_call, "G1", spec, [1], settle=False))
+scripts = " ".join(c["kwargs"].get("script", "") for c in calls if c["name"] == "origin_run_labtalk")
+assert "draw -n ibmRefBand0 -b;" in scripts
+assert "ibmRefBand0.behind=1;" in scripts
+assert "draw -n ibmRefLine0 -l {layer.x.from,5,layer.x.to,5};" in scripts
+assert any(c["name"] == "origin_add_graph_label" and c["kwargs"].get("text") == "Threshold" for c in calls)
+print("ok")
+`;
+ assert.equal(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});

@@ -133,6 +133,13 @@ export function EditorProperties({selected,spec,change,profile,disabled,scene,on
   ['column','bar'].includes(spec.kind)?num('柱间距（%）',current.barGap??20,barGap=>seriesPatch({barGap}),disabled,0,100):null,
   spec.kind==='box'?num('箱体宽度（pt）',current.boxWidth??20,boxWidth=>seriesPatch({boxWidth}),disabled,1,100):null,
   ['box','column'].includes(spec.kind)?check('叠加原始数据散点',!!current.showPoints,showPoints=>seriesPatch({showPoints}),disabled):null,
+  ['line','line_symbol','scatter'].includes(spec.kind)?(()=>{const fit=current.fit||{kind:'none',showEquation:true};const patchFit=v=>seriesPatch({fit:{...fit,...v}});return h('fieldset',{className:'ib-plot-panel-editor'},h('legend',null,'曲线拟合（Curve Fit）'),
+   select('拟合模型',fit.kind||'none',[['none','无拟合'],['linear','线性拟合 (y = ax + b)'],['poly2','二次多项式'],['poly3','三次多项式'],['exp','指数拟合'],['gaussian','高斯峰拟合'],['sigmoid','Sigmoid 拟合']],kind=>patchFit({kind}),disabled),
+   fit.kind&&fit.kind!=='none'?h('div',null,
+    check('在图中显示方程与 R²',fit.showEquation!==false,showEquation=>patchFit({showEquation}),disabled),
+    input('拟合线颜色',fit.color||seriesColor(spec,seriesColumn),color=>patchFit({color}),disabled,{type:'color'}),
+    num('拟合线宽（pt）',fit.lineWidth??2,lineWidth=>patchFit({lineWidth}),disabled,.5,8,.5),
+    select('拟合线型',String(fit.lineStyle??1),[['0','实线'],['1','虚线'],['2','点线'],['3','点划线']],v=>patchFit({lineStyle:Number(v)}),disabled)):null);})():null,
   spec.kind==='histogram'?num('分箱宽度（留空自动）',current.binWidth,binWidth=>seriesPatch({binWidth}),disabled,0,undefined,'any'):null,
   symbols?num('符号边框宽度（% 半径）',current.symbolEdgeWidth??15,symbolEdgeWidth=>seriesPatch({symbolEdgeWidth}),disabled,0,100):null,
   num(spec.kind==='box'?'箱体不透明度':'不透明度',current.opacity??1,opacity=>seriesPatch({opacity}),disabled,0,1,.05),check('显示此系列',current.visible!==false,visible=>seriesPatch({visible}),disabled));}
@@ -147,7 +154,24 @@ export function EditorProperties({selected,spec,change,profile,disabled,scene,on
   return h('div',null,h('div',{className:'ib-plot-annotation-add'},...['text','arrow','line','rectangle','bracket'].map(kind=>action({text:'＋文字',arrow:'＋箭头',line:'＋直线',rectangle:'＋矩形',bracket:'＋显著性支架'}[kind],()=>{const id='note'+crypto.randomUUID().replaceAll('-','').slice(0,10);change({annotations:[...spec.annotations,{id,kind,text:kind==='text'?'Text':kind==='bracket'?'***':'',x:.3,y:.2,x2:.6,y2:.35,...(kind==='bracket'?{drop:.03}:{}),style:{},lineWidth:kind==='bracket'?1.5:2,opacity:1}]});onSelect('note:'+id);},disabled))),
    ...spec.annotations.map(row=>h('button',{className:'ib-plot-object-button',key:row.id,onClick:()=>onSelect('note:'+row.id),'data-selected':row.id===note?.id},row.text||{arrow:'箭头',line:'直线',rectangle:'矩形',bracket:'显著性支架'}[row.kind])),
    note?h('div',null,note.kind==='text'?h(TextProperties,{text:note.text,onText:text=>patch({text}),style:note.style,onChange:value=>patch({style:{...note.style,...value}}),spec,disabled,position:false}):note.kind==='bracket'?h('div',null,input('显著性标签',note.text||'',text=>patch({text}),disabled),h('div',{className:'ib-plot-annotation-add'},...['*','**','***','ns'].map(sig=>action(sig,()=>patch({text:sig}),disabled))),input('颜色',note.style.color||'#000000',color=>patch({style:{...note.style,color}}),disabled,{type:'color'}),num('线宽',note.lineWidth,lineWidth=>patch({lineWidth}),disabled,.5,8,.5),num('支架腿高',note.drop??.03,drop=>patch({drop}),disabled,0,.3,.005)):h('div',null,input('颜色',note.style.color||'#000000',color=>patch({style:{...note.style,color}}),disabled,{type:'color'}),num('线宽',note.lineWidth,lineWidth=>patch({lineWidth}),disabled,.5,8,.5),note.kind==='rectangle'?h('div',null,input('填充色',note.fill||'#FFFFFF',fill=>patch({fill}),disabled,{type:'color'}),num('不透明度',note.opacity,opacity=>patch({opacity}),disabled,0,1,.05)):null),
-    num('起点 X',note.x,x=>patch({x}),disabled,-1,2,.01),num('起点 Y',note.y,y=>patch({y}),disabled,-1,2,.01),note.kind!=='text'?h('div',null,num('终点 X',note.x2,x2=>patch({x2}),disabled,-1,2,.01),note.kind!=='bracket'?num('终点 Y',note.y2,y2=>patch({y2}),disabled,-1,2,.01):null):null,action('删除此标注',()=>{change({annotations:spec.annotations.filter(row=>row.id!==note.id)});onSelect('annotations');},disabled)):null);
+    num('起点 X',note.x,x=>patch({x}),disabled,-1,2,.01),num('起点 Y',note.y,y=>patch({y}),disabled,-1,2,.01),note.kind!=='text'?h('div',null,num('终点 X',note.x2,x2=>patch({x2}),disabled,-1,2,.01),note.kind!=='bracket'?num('终点 Y',note.y2,y2=>patch({y2}),disabled,-1,2,.01):null):null,action('删除此标注',()=>{change({annotations:spec.annotations.filter(row=>row.id!==note.id)});onSelect('annotations');},disabled)):null,
+   h('fieldset',{className:'ib-plot-panel-editor'},h('legend',null,'参考线与高亮区间'),
+    h('div',{className:'ib-plot-annotation-add'},
+     action('＋水平参考线',()=>{const id='ref'+crypto.randomUUID().replaceAll('-','').slice(0,8);change({referenceLines:[...(spec.referenceLines||[]),{id,axis:'y',value:0,color:'#666666',lineWidth:1.5,lineStyle:1}]});},disabled),
+     action('＋垂直参考线',()=>{const id='ref'+crypto.randomUUID().replaceAll('-','').slice(0,8);change({referenceLines:[...(spec.referenceLines||[]),{id,axis:'x',value:0,color:'#666666',lineWidth:1.5,lineStyle:1}]});},disabled),
+     action('＋X 高亮区间',()=>{const id='band'+crypto.randomUUID().replaceAll('-','').slice(0,8);change({referenceBands:[...(spec.referenceBands||[]),{id,axis:'x',from:0,to:1,color:'#3B82F6',opacity:.18}]});},disabled),
+     action('＋Y 高亮区间',()=>{const id='band'+crypto.randomUUID().replaceAll('-','').slice(0,8);change({referenceBands:[...(spec.referenceBands||[]),{id,axis:'y',from:0,to:1,color:'#3B82F6',opacity:.18}]});},disabled)),
+    ...(spec.referenceLines||[]).map(rl=>h('div',{key:rl.id,className:'ib-plot-panel-editor'},
+     num((rl.axis==='y'?'水平 Y=':'垂直 X=')+'参考值',rl.value,value=>{if(value!==undefined)change({referenceLines:spec.referenceLines.map(r=>r.id===rl.id?{...r,value}:r)});},disabled,undefined,undefined,'any'),
+     input('标签（可选）',rl.label||'',label=>change({referenceLines:spec.referenceLines.map(r=>r.id===rl.id?{...r,label}:r)}),disabled),
+     input('颜色',rl.color||'#666666',color=>change({referenceLines:spec.referenceLines.map(r=>r.id===rl.id?{...r,color}:r)}),disabled,{type:'color'}),
+     action('删除参考线',()=>change({referenceLines:spec.referenceLines.filter(r=>r.id!==rl.id)}),disabled))),
+    ...(spec.referenceBands||[]).map(rb=>h('div',{key:rb.id,className:'ib-plot-panel-editor'},
+     num((rb.axis==='x'?'X':'Y')+' 区间起点',rb.from,from=>{if(from!==undefined)change({referenceBands:spec.referenceBands.map(b=>b.id===rb.id?{...b,from,to:b.to>from?b.to:from+1}:b)});},disabled,undefined,undefined,'any'),
+     num((rb.axis==='x'?'X':'Y')+' 区间终点',rb.to,to=>{if(to!==undefined)change({referenceBands:spec.referenceBands.map(b=>b.id===rb.id?{...b,to,from:b.from<to?b.from:to-1}:b)});},disabled,undefined,undefined,'any'),
+     input('填充色',rb.color||'#3B82F6',color=>change({referenceBands:spec.referenceBands.map(b=>b.id===rb.id?{...b,color}:b)}),disabled,{type:'color'}),
+     num('不透明度',rb.opacity??.18,opacity=>change({referenceBands:spec.referenceBands.map(b=>b.id===rb.id?{...b,opacity}:b)}),disabled,.05,.8,.05),
+     action('删除高亮区',()=>change({referenceBands:spec.referenceBands.filter(b=>b.id!==rb.id)}),disabled)))));
  }
  if(selected==='layout'){
   const layout=spec.layout,patch=value=>change({layout:{...layout,...value}}),frames=layout.panels.length?layout.panels:(scene?.panelGeometry||[]);

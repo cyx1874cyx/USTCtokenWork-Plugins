@@ -20280,6 +20280,9 @@ var axisBreakSchema = external_exports.object({ from: external_exports.number().
 var axisEditorFields = { step: external_exports.number().positive().optional(), minorTicks: external_exports.number().int().min(0).max(20).optional(), grid: external_exports.enum(["none", "major", "both"]).optional(), ticks: external_exports.enum(["none", "in", "out", "both"]).optional(), color: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), visible: external_exports.boolean().optional(), reverse: external_exports.boolean().optional(), breaks: external_exports.array(axisBreakSchema).max(3).optional(), tickSize: external_exports.number().min(6).max(100).optional(), tickFont: external_exports.enum(fonts).optional(), tickColor: colorSchema.optional(), tickOffsetX: external_exports.number().min(-500).max(500).optional(), tickOffsetY: external_exports.number().min(-500).max(500).optional(), tickRotation: external_exports.number().min(-180).max(180).optional(), decimals: external_exports.number().int().min(-1).max(12).optional(), format: external_exports.enum(["decimal", "scientific", "engineering"]).optional() };
 var axisLimitsSchema = external_exports.object({ ...axisEditorFields, scale: external_exports.enum(["linear", "log10"]).default("linear"), min: external_exports.number().finite().optional(), max: external_exports.number().finite().optional() }).refine((row) => row.min === void 0 || row.max === void 0 || row.min < row.max, "坐标上限必须大于下限").refine((row) => row.scale !== "log10" || (row.min === void 0 || row.min > 0) && (row.max === void 0 || row.max > 0), "对数坐标范围必须为正数");
 var insetSchema = external_exports.object({ enabled: external_exports.boolean().default(false), xMin: external_exports.number().finite().optional(), xMax: external_exports.number().finite().optional(), yMin: external_exports.number().finite().optional(), yMax: external_exports.number().finite().optional(), left: external_exports.number().min(5).max(90).default(55), top: external_exports.number().min(5).max(90).default(12), width: external_exports.number().min(10).max(70).default(36), height: external_exports.number().min(10).max(70).default(34), showBox: external_exports.boolean().default(true) }).strict();
+var curveFitSchema = external_exports.object({ kind: external_exports.enum(["none", "linear", "poly2", "poly3", "exp", "gaussian", "sigmoid"]).default("none"), showEquation: external_exports.boolean().default(true), color: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional() }).strict();
+var referenceLineSchema = external_exports.object({ id: external_exports.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/), axis: external_exports.enum(["x", "y"]), value: external_exports.number().finite(), label: external_exports.string().max(120).optional(), color: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).default(1.5), lineStyle: external_exports.number().int().min(0).max(4).default(1) }).strict();
+var referenceBandSchema = external_exports.object({ id: external_exports.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/), axis: external_exports.enum(["x", "y"]), from: external_exports.number().finite(), to: external_exports.number().finite(), label: external_exports.string().max(120).optional(), color: colorSchema.optional(), opacity: external_exports.number().min(0.05).max(0.8).default(0.18) }).strict().refine((b) => b.from < b.to, "高亮区间起点必须小于终点");
 var editorFields = {
   fontFamily: external_exports.enum(fonts).default("Arial"),
   background: colorSchema.default("#FFFFFF"),
@@ -20291,8 +20294,10 @@ var editorFields = {
   y2TitleStyle: textStyleSchema.default({}),
   yAxis2: axisLimitsSchema.optional(),
   inset: insetSchema.optional(),
+  referenceLines: external_exports.array(referenceLineSchema).max(20).default([]),
+  referenceBands: external_exports.array(referenceBandSchema).max(10).default([]),
   legendStyle: textStyleSchema.default({}),
-  series: external_exports.array(external_exports.object({ column: external_exports.number().int().min(0).max(255), label: external_exports.string().max(160).optional(), yAxis: external_exports.enum(["left", "right"]).optional(), color: colorSchema.optional(), fillColor: colorSchema.optional(), borderColor: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional(), symbolKind: external_exports.number().int().min(1).max(10).optional(), symbolSize: external_exports.number().min(1).max(30).optional(), symbolFill: external_exports.enum(["solid", "open"]).optional(), symbolEdgeWidth: external_exports.number().min(0).max(100).optional(), barGap: external_exports.number().min(0).max(100).optional(), boxWidth: external_exports.number().min(1).max(100).optional(), binWidth: external_exports.number().positive().finite().optional(), errColor: colorSchema.optional(), errLineWidth: external_exports.number().min(0.5).max(8).optional(), errCapWidth: external_exports.number().min(0).max(50).optional(), errDirection: external_exports.enum(["both", "plus", "minus"]).optional(), errStyle: external_exports.enum(["bar", "band"]).optional(), errBandOpacity: external_exports.number().min(0.05).max(1).optional(), showPoints: external_exports.boolean().optional(), opacity: external_exports.number().min(0).max(1).optional(), visible: external_exports.boolean().optional() }).strict()).max(16).default([]),
+  series: external_exports.array(external_exports.object({ column: external_exports.number().int().min(0).max(255), label: external_exports.string().max(160).optional(), yAxis: external_exports.enum(["left", "right"]).optional(), color: colorSchema.optional(), fillColor: colorSchema.optional(), borderColor: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional(), symbolKind: external_exports.number().int().min(1).max(10).optional(), symbolSize: external_exports.number().min(1).max(30).optional(), symbolFill: external_exports.enum(["solid", "open"]).optional(), symbolEdgeWidth: external_exports.number().min(0).max(100).optional(), barGap: external_exports.number().min(0).max(100).optional(), boxWidth: external_exports.number().min(1).max(100).optional(), binWidth: external_exports.number().positive().finite().optional(), errColor: colorSchema.optional(), errLineWidth: external_exports.number().min(0.5).max(8).optional(), errCapWidth: external_exports.number().min(0).max(50).optional(), errDirection: external_exports.enum(["both", "plus", "minus"]).optional(), errStyle: external_exports.enum(["bar", "band"]).optional(), errBandOpacity: external_exports.number().min(0.05).max(1).optional(), showPoints: external_exports.boolean().optional(), fit: curveFitSchema.optional(), opacity: external_exports.number().min(0).max(1).optional(), visible: external_exports.boolean().optional() }).strict()).max(16).default([]),
   legendOrder: external_exports.array(external_exports.number().int().min(0).max(255)).max(16).default([]),
   legendFrame: external_exports.boolean().default(false),
   annotations: external_exports.array(external_exports.object({ id: external_exports.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/), kind: external_exports.enum(["text", "arrow", "line", "rectangle", "bracket"]), text: external_exports.string().max(500).default(""), x: fraction, y: fraction, x2: fraction.optional(), y2: fraction.optional(), drop: external_exports.number().min(0).max(0.3).optional(), style: textStyleSchema.default({}), lineWidth: external_exports.number().min(0.5).max(8).default(2), fill: colorSchema.optional(), opacity: external_exports.number().min(0).max(1).default(1) }).strict()).max(50).default([]),
@@ -20368,6 +20373,7 @@ var seriesVisualPatch = external_exports.object({
   errStyle: external_exports.enum(["bar", "band"]).optional(),
   errBandOpacity: external_exports.number().min(0.05).max(1).optional(),
   showPoints: external_exports.boolean().optional(),
+  fit: curveFitSchema.optional(),
   opacity: external_exports.number().min(0).max(1).optional(),
   visible: external_exports.boolean().optional()
 }).strict();
@@ -20397,6 +20403,8 @@ var plotStylePatchSchema = external_exports.object({
   y2TitleStyle: textStyleSchema.optional(),
   yAxis2: axisLimitsSchema.optional(),
   inset: insetSchema.optional(),
+  referenceLines: external_exports.array(referenceLineSchema).max(20).optional(),
+  referenceBands: external_exports.array(referenceBandSchema).max(10).optional(),
   legendStyle: textStyleSchema.optional(),
   series: external_exports.array(seriesVisualPatch).max(16).optional(),
   xAxis: axisVisualSchema.optional(),
@@ -21042,6 +21050,24 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       ["column", "bar"].includes(spec.kind) ? num("柱间距（%）", current.barGap ?? 20, (barGap) => seriesPatch({ barGap }), disabled, 0, 100) : null,
       spec.kind === "box" ? num("箱体宽度（pt）", current.boxWidth ?? 20, (boxWidth) => seriesPatch({ boxWidth }), disabled, 1, 100) : null,
       ["box", "column"].includes(spec.kind) ? check2("叠加原始数据散点", !!current.showPoints, (showPoints) => seriesPatch({ showPoints }), disabled) : null,
+      ["line", "line_symbol", "scatter"].includes(spec.kind) ? (() => {
+        const fit = current.fit || { kind: "none", showEquation: true };
+        const patchFit = (v) => seriesPatch({ fit: { ...fit, ...v } });
+        return h(
+          "fieldset",
+          { className: "ib-plot-panel-editor" },
+          h("legend", null, "曲线拟合（Curve Fit）"),
+          select("拟合模型", fit.kind || "none", [["none", "无拟合"], ["linear", "线性拟合 (y = ax + b)"], ["poly2", "二次多项式"], ["poly3", "三次多项式"], ["exp", "指数拟合"], ["gaussian", "高斯峰拟合"], ["sigmoid", "Sigmoid 拟合"]], (kind) => patchFit({ kind }), disabled),
+          fit.kind && fit.kind !== "none" ? h(
+            "div",
+            null,
+            check2("在图中显示方程与 R²", fit.showEquation !== false, (showEquation) => patchFit({ showEquation }), disabled),
+            input2("拟合线颜色", fit.color || seriesColor(spec, seriesColumn), (color2) => patchFit({ color: color2 }), disabled, { type: "color" }),
+            num("拟合线宽（pt）", fit.lineWidth ?? 2, (lineWidth) => patchFit({ lineWidth }), disabled, 0.5, 8, 0.5),
+            select("拟合线型", String(fit.lineStyle ?? 1), [["0", "实线"], ["1", "虚线"], ["2", "点线"], ["3", "点划线"]], (v) => patchFit({ lineStyle: Number(v) }), disabled)
+          ) : null
+        );
+      })() : null,
       spec.kind === "histogram" ? num("分箱宽度（留空自动）", current.binWidth, (binWidth) => seriesPatch({ binWidth }), disabled, 0, void 0, "any") : null,
       symbols ? num("符号边框宽度（% 半径）", current.symbolEdgeWidth ?? 15, (symbolEdgeWidth) => seriesPatch({ symbolEdgeWidth }), disabled, 0, 100) : null,
       num(spec.kind === "box" ? "箱体不透明度" : "不透明度", current.opacity ?? 1, (opacity) => seriesPatch({ opacity }), disabled, 0, 1, 0.05),
@@ -21095,7 +21121,55 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
           change({ annotations: spec.annotations.filter((row) => row.id !== note.id) });
           onSelect("annotations");
         }, disabled)
-      ) : null
+      ) : null,
+      h(
+        "fieldset",
+        { className: "ib-plot-panel-editor" },
+        h("legend", null, "参考线与高亮区间"),
+        h(
+          "div",
+          { className: "ib-plot-annotation-add" },
+          action("＋水平参考线", () => {
+            const id = "ref" + crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+            change({ referenceLines: [...spec.referenceLines || [], { id, axis: "y", value: 0, color: "#666666", lineWidth: 1.5, lineStyle: 1 }] });
+          }, disabled),
+          action("＋垂直参考线", () => {
+            const id = "ref" + crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+            change({ referenceLines: [...spec.referenceLines || [], { id, axis: "x", value: 0, color: "#666666", lineWidth: 1.5, lineStyle: 1 }] });
+          }, disabled),
+          action("＋X 高亮区间", () => {
+            const id = "band" + crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+            change({ referenceBands: [...spec.referenceBands || [], { id, axis: "x", from: 0, to: 1, color: "#3B82F6", opacity: 0.18 }] });
+          }, disabled),
+          action("＋Y 高亮区间", () => {
+            const id = "band" + crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+            change({ referenceBands: [...spec.referenceBands || [], { id, axis: "y", from: 0, to: 1, color: "#3B82F6", opacity: 0.18 }] });
+          }, disabled)
+        ),
+        ...(spec.referenceLines || []).map((rl) => h(
+          "div",
+          { key: rl.id, className: "ib-plot-panel-editor" },
+          num((rl.axis === "y" ? "水平 Y=" : "垂直 X=") + "参考值", rl.value, (value) => {
+            if (value !== void 0) change({ referenceLines: spec.referenceLines.map((r) => r.id === rl.id ? { ...r, value } : r) });
+          }, disabled, void 0, void 0, "any"),
+          input2("标签（可选）", rl.label || "", (label2) => change({ referenceLines: spec.referenceLines.map((r) => r.id === rl.id ? { ...r, label: label2 } : r) }), disabled),
+          input2("颜色", rl.color || "#666666", (color2) => change({ referenceLines: spec.referenceLines.map((r) => r.id === rl.id ? { ...r, color: color2 } : r) }), disabled, { type: "color" }),
+          action("删除参考线", () => change({ referenceLines: spec.referenceLines.filter((r) => r.id !== rl.id) }), disabled)
+        )),
+        ...(spec.referenceBands || []).map((rb) => h(
+          "div",
+          { key: rb.id, className: "ib-plot-panel-editor" },
+          num((rb.axis === "x" ? "X" : "Y") + " 区间起点", rb.from, (from) => {
+            if (from !== void 0) change({ referenceBands: spec.referenceBands.map((b) => b.id === rb.id ? { ...b, from, to: b.to > from ? b.to : from + 1 } : b) });
+          }, disabled, void 0, void 0, "any"),
+          num((rb.axis === "x" ? "X" : "Y") + " 区间终点", rb.to, (to) => {
+            if (to !== void 0) change({ referenceBands: spec.referenceBands.map((b) => b.id === rb.id ? { ...b, to, from: b.from < to ? b.from : to - 1 } : b) });
+          }, disabled, void 0, void 0, "any"),
+          input2("填充色", rb.color || "#3B82F6", (color2) => change({ referenceBands: spec.referenceBands.map((b) => b.id === rb.id ? { ...b, color: color2 } : b) }), disabled, { type: "color" }),
+          num("不透明度", rb.opacity ?? 0.18, (opacity) => change({ referenceBands: spec.referenceBands.map((b) => b.id === rb.id ? { ...b, opacity } : b) }), disabled, 0.05, 0.8, 0.05),
+          action("删除高亮区", () => change({ referenceBands: spec.referenceBands.filter((b) => b.id !== rb.id) }), disabled)
+        ))
+      )
     );
   }
   if (selected === "layout") {

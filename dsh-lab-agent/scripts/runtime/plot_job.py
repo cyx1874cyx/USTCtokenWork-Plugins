@@ -14,7 +14,7 @@ import sys
 import uuid
 import zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from plot_editor import apply_editor,add_panels,add_double_y_layer,add_inset_layer,split_y_axes,native_scene,position_editor,editor_readback,native_spec,physical_graph_info
+from plot_editor import apply_editor,add_panels,add_double_y_layer,add_inset_layer,add_curve_fits,split_y_axes,native_scene,position_editor,editor_readback,native_spec,physical_graph_info
 from plot_collision import check_legend,text_boxes,page_text_bounds
 
 # Embedded Windows Python otherwise writes JSON in the local ANSI code page.
@@ -542,6 +542,7 @@ async def render_origin(args):
             await apply_editor(call,graph,spec,initial_columns,settle=not fixed_layout,column_names=column_names)
             if right_cols:
                 await add_double_y_layer(call,graph,sheet,spec,right_cols,column_names=column_names)
+            await add_curve_fits(call,graph,source,output,spec,left_cols,right_cols)
             if inset_enabled:
                 await add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=3 if right_cols else 2)
         await call('origin_set_column_labels',**sheet,labels=native_names,label_type='L')
