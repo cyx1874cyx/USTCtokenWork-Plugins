@@ -106,6 +106,51 @@ test('buildFallbackGuidedAnalysis 按列名匹配误差列，不因列顺序错�
  const dupFb=buildFallbackGuidedAnalysis({profile:dupSdProfile});
  assert.deepEqual(dupFb.questions[0].options[0].effect.yCols,[1,3]);
  assert.deepEqual(dupFb.questions[0].options[0].effect.yErrCols,{'1':2,'3':4});
+
+ const zhProfile={
+  sheet:'Sheet1',sheets:['Sheet1'],headerRow:0,rows:6,normalizedPath:'C:/proj/zh.csv',
+  columns:[
+   {index:0,name:'时间(h)',type:'number',count:6,min:0,max:24},
+   {index:1,name:'药物组',type:'number',count:6,min:10,max:80},
+   {index:2,name:'药物组_标准差',type:'number',count:6,min:1,max:4},
+   {index:3,name:'对照组',type:'number',count:6,min:5,max:40},
+   {index:4,name:'对照组误差',type:'number',count:6,min:0.5,max:2}
+  ]
+ };
+ const zhFb=buildFallbackGuidedAnalysis({profile:zhProfile});
+ assert.deepEqual(zhFb.questions[0].options[0].effect.yCols,[1,3]);
+ assert.deepEqual(zhFb.questions[0].options[0].effect.yErrCols,{'1':2,'3':4});
+
+ const repMergedProfile={
+  sheet:'Sheet1',sheets:['Sheet1'],headerRow:0,rows:6,normalizedPath:'C:/proj/rep.csv',
+  columns:[
+   {index:0,name:'Time',type:'number',count:6,min:0,max:10},
+   {index:1,name:'Control',type:'number',count:6,min:10,max:20},
+   {index:2,name:'Control (SD)',type:'number',count:6,min:1,max:2},
+   {index:3,name:'Treated',type:'number',count:6,min:15,max:30},
+   {index:4,name:'Treated (SD)',type:'number',count:6,min:1.5,max:3}
+  ]
+ };
+ // 即使 AI 的 yCols 误填了合并前的旧索引 [1,2,3]，仍应按 replicateGroups 映射主列并绑定 SD 误差列
+ const repMapped=resolveColumnsAgainstProfile({
+  kind:'line_symbol',xCol:0,yCols:[1,2,3],errorBar:'sd_cap',
+  extraction:{replicateGroups:[{name:'Control',cols:[1,2,3],includeSd:true},{name:'Treated',cols:[4,5,6],includeSd:true}]}
+ },repMergedProfile);
+ assert.deepEqual(repMapped.yCols,[1,3]);
+ assert.deepEqual(repMapped.yErrCols,{'1':2,'3':4});
+
+ // 若用户/AI 已给出合法的合并后列子集（如仅选 Control），应原样保留，不强行补入其他组
+ const repSubset=resolveColumnsAgainstProfile({
+  kind:'line_symbol',xCol:0,yCols:[1],errorBar:'sd_cap',
+  extraction:{replicateGroups:[{name:'Control',cols:[1,2,3],includeSd:true},{name:'Treated',cols:[4,5,6],includeSd:true}]}
+ },repMergedProfile);
+ assert.deepEqual(repSubset.yCols,[1]);
+ assert.deepEqual(repSubset.yErrCols,{'1':2});
+
+ // 直方图显式选择 SD 列分析分布时不应被误差列过滤掉
+ const histOnSd=resolveColumnsAgainstProfile({kind:'histogram',yCols:[2]},repMergedProfile);
+ assert.deepEqual(histOnSd.yCols,[2]);
+ assert.deepEqual(histOnSd.yErrCols,{});
 });
 
 test('类别 X 列不被静默替换，固定尺寸模板关闭参考图覆盖，返修新增误差棒重算轴范围',()=>{

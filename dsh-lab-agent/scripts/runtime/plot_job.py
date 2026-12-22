@@ -461,10 +461,18 @@ async def render_origin(args):
                     if bin_width is not None:await call('origin_run_labtalk',script='@HBS=ibmPreviousHBS;')
                 created={'graph':{'graph_name':name}}
             elif err_map:
+                plotxy_ids={'line':200,'scatter':201,'line_symbol':202,'column':203}
+                px_id=plotxy_ids[kind]
                 await call('origin_run_labtalk',script=f'win -t plot {template}; win -r %H {name};')
                 for column in initial_columns:
                     err_col=err_map.get(column)
-                    await call('origin_add_plot_to_graph',worksheet=f'[{book["name"]}]{loaded_sheet["name"]}!',x_col=spec['xCol'],y_col=column,graph_name=name,plot_type=plot_type,**({'y_error_col':err_col} if err_col is not None else {}))
+                    if err_col is not None:
+                        await call('origin_run_labtalk',script=f'win -a {book["name"]}; wks.col{err_col+1}.type=3; plotxy iy:=[{book["name"]}]{loaded_sheet["name"]}!({spec["xCol"]+1},{column+1},{err_col+1}) plot:={px_id} ogl:=[{name}]1!;')
+                    else:
+                        await call('origin_run_labtalk',script=f'plotxy iy:=[{book["name"]}]{loaded_sheet["name"]}!({spec["xCol"]+1},{column+1}) plot:={px_id} ogl:=[{name}]1!;')
+                if kind=='column' and len(initial_columns)>1:
+                    await call('origin_run_labtalk',script=f'win -a {name}; layer -s 1; layer -g;')
+                await call('origin_run_labtalk',script=f'win -a {name}; layer -s 1; layer -a;')
                 created={'graph':{'graph_name':name}}
             else:
                 # add_plot(range) accepts one X/Y pair. Passing (X,Y1,Y2,...)

@@ -105,7 +105,7 @@ def series_commands(spec, columns):
             commands.append(f'layer.plot{slot}.boxchart.width={style.get("boxWidth",20)};')
         if column in err_map:
             err_name=f'ibmErr{index}'
-            commands.extend([f'range {err_name}=!{slot+1};',f'set {err_name} -c {color(base)};',f'set {err_name} -w {round(max(1,width*.75)*500)};'])
+            commands.extend([f'range {err_name}=!{slot+1};',f'set {err_name} -c {color(base)};',f'set {err_name} -w {round(max(1,width*.75)*500)};',f'set {err_name} -s {int(style.get("visible",True))};'])
             slot+=2
         else:
             slot+=1
@@ -348,11 +348,13 @@ async def add_panels(call,graph,sheet,spec,column_names=None):
     count=len(spec['yCols']);layout=spec['layout'];columns=min(layout['columns'],count);rows=math.ceil(count/columns)
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; layer.unit=3; double ibmBaseFactor=layer.factor;')
     err_map={} if spec['kind'] not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
-    plot_types={'line':'l','scatter':'s','line_symbol':'y','column':'c'}
+    plotxy_ids={'line':200,'scatter':201,'line_symbol':202,'column':203}
     for index,column in enumerate(spec['yCols'][1:],1):
         if column in err_map:
+            err_col=err_map[column]
+            px_id=plotxy_ids[spec['kind']]
             await call('origin_run_labtalk',script=f'win -a {graph}; layadd type:=normal;')
-            await call('origin_add_plot_to_graph',worksheet=f'[{sheet["book_name"]}]{sheet["sheet_name"]}!',x_col=spec['xCol'],y_col=column,y_error_col=err_map[column],graph_name=graph,layer_index=index,plot_type=plot_types[spec['kind']])
+            await call('origin_run_labtalk',script=f'win -a {sheet["book_name"]}; wks.col{err_col+1}.type=3; plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{column+1},{err_col+1}) plot:={px_id} ogl:=[{graph}]{index+1}!; win -a {graph}; layer -s {index+1}; layer -a;')
         else:
             await call('origin_add_inset',graph_name=graph,worksheet=f'[{sheet["book_name"]}]{sheet["sheet_name"]}!',x_col=spec['xCol'],y_cols=[column],plot_type=spec['kind'])
     geometry=[]

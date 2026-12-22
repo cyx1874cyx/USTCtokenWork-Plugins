@@ -20938,11 +20938,40 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
     ) : h("section", { "data-axis-section": "digits" }, h("h5", null, "刻度文字"), positionFields, select("刻度字体", settings.tickFont || spec.fontFamily, fonts.map((font) => [font, font]), (tickFont) => patch({ tickFont }), disabled), num("刻度字号", settings.tickSize ?? spec.fontSize, (tickSize) => patch({ tickSize }), disabled, 6, 100), input2("刻度颜色", settings.tickColor || "#000000", (tickColor) => patch({ tickColor }), disabled, { type: "color" }), num("刻度文字旋转（°）", settings.tickRotation || 0, (tickRotation) => patch({ tickRotation }), disabled, -180, 180), select("数字格式", settings.format || "decimal", [["decimal", "小数"], ["scientific", "科学计数"], ["engineering", "工程计数"]], (format) => patch({ format }), disabled), num("小数位（-1 自动）", settings.decimals ?? -1, (decimals) => patch({ decimals }), disabled, -1, 12)));
   }
   if (selected === "series" || selected.startsWith("series:")) {
-    const filled = ["column", "bar", "box", "histogram"].includes(spec.kind), symbols = ["scatter", "line_symbol"].includes(spec.kind);
+    const filled = ["column", "bar", "box", "histogram"].includes(spec.kind), symbols = ["scatter", "line_symbol"].includes(spec.kind), errSupported = ["line", "line_symbol", "scatter", "column"].includes(spec.kind), currentErr = spec.yErrCols?.[String(seriesColumn)], errCandidates = (profile?.columns || []).filter((c) => c.type === "number" && c.count > 0 && c.index !== spec.xCol && !spec.yCols.includes(c.index));
+    const setErrCol = (val) => {
+      const nextErr = { ...spec.yErrCols || {} };
+      if (val === "") delete nextErr[String(seriesColumn)];
+      else nextErr[String(seriesColumn)] = Number(val);
+      const patch = { yErrCols: nextErr };
+      if (val !== "") {
+        const yCol = profile?.columns?.[seriesColumn], eCol = profile?.columns?.[Number(val)];
+        if (yCol?.type === "number" && eCol?.type === "number" && Number.isFinite(yCol.min) && Number.isFinite(yCol.max)) {
+          const maxErr = Math.max(Number.isFinite(eCol.max) ? Math.abs(eCol.max) : 0, Number.isFinite(eCol.min) ? Math.abs(eCol.min) : 0);
+          if (maxErr > 0) {
+            const yAxis = { ...spec.yAxis || {} };
+            let expanded = false;
+            if (Number.isFinite(yAxis.min) && yCol.min - maxErr < yAxis.min) {
+              delete yAxis.min;
+              delete yAxis.step;
+              expanded = true;
+            }
+            if (Number.isFinite(yAxis.max) && yCol.max + maxErr > yAxis.max) {
+              delete yAxis.max;
+              delete yAxis.step;
+              expanded = true;
+            }
+            if (expanded) patch.yAxis = yAxis;
+          }
+        }
+      }
+      change(patch);
+    };
     return h(
       "div",
       null,
       select("数据系列", String(seriesColumn), spec.yCols.map((col) => [String(col), profile?.columns[col]?.name || "系列 " + (col + 1)]), (col) => onSelect("series:" + col), disabled),
+      errSupported && (errCandidates.length || currentErr !== void 0) ? select("误差棒列（±Y Error）", currentErr !== void 0 ? String(currentErr) : "", [["", "无误差棒"], ...errCandidates.map((c) => [String(c.index), c.name])], setErrCol, disabled) : null,
       input2("系列颜色", seriesColor(spec, seriesColumn), (color2) => seriesPatch({ color: color2, ...current.fillColor ? { fillColor: color2 } : {}, ...current.borderColor ? { borderColor: color2 } : {} }), disabled, { type: "color" }),
       filled || symbols ? h("div", null, input2(symbols ? "符号填充颜色" : "填充颜色", current.fillColor || seriesColor(spec, seriesColumn), (fillColor) => seriesPatch({ fillColor }), disabled, { type: "color" }), input2(symbols ? "符号边框颜色" : "边框颜色", current.borderColor || seriesColor(spec, seriesColumn), (borderColor) => seriesPatch({ borderColor }), disabled, { type: "color" })) : null,
       spec.kind !== "scatter" ? num(filled ? "边框宽度（pt）" : "线宽（pt）", current.lineWidth ?? spec.lineWidth, (lineWidth) => seriesPatch({ lineWidth }), disabled, 0.5, 8, 0.5) : null,
