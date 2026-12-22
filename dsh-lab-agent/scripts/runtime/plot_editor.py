@@ -103,11 +103,20 @@ def series_commands(spec, columns):
             commands.append(f'set {name} -vg {style.get("barGap",20)};')
         if kind=='box':
             commands.append(f'layer.plot{slot}.boxchart.width={style.get("boxWidth",20)};')
+            commands.append(f'layer.plot{slot}.boxchart.type={2 if style.get("showPoints") else 0};')
+        if kind=='column' and style.get('showPoints'):
+            commands.extend([f'set {name} -k {style.get("symbolKind",2)};',f'set {name} -z {style.get("symbolSize",6)};'])
         if column in err_map:
             err_name=f'ibmErr{index}'
             err_color=color(style.get('errColor',base))
             err_width=style.get('errLineWidth',max(1,width*.75))
-            err_cmds=[f'range {err_name}=!{slot+1};',f'set {err_name} -c {err_color};',f'set {err_name} -w {round(err_width*500)};',f'set {err_name} -erw {err_width};',f'set {err_name} -s {int(style.get("visible",True))};']
+            err_dir={'both':0,'plus':1,'minus':2}.get(style.get('errDirection','both'),0)
+            is_band=style.get('errStyle')=='band' and kind!='column'
+            err_cmds=[f'range {err_name}=!{slot+1};',f'set {err_name} -c {err_color};',f'set {err_name} -w {round(err_width*500)};',f'set {err_name} -erw {err_width};',f'set {err_name} -erdy {err_dir};',f'set {err_name} -erft {1 if is_band else 0};',f'set {err_name} -s {int(style.get("visible",True))};']
+            if is_band:
+                err_cmds.append(f'layer.plot{slot+1}.transparency={round((1-style.get("errBandOpacity",.25))*100)};')
+            else:
+                err_cmds.append(f'layer.plot{slot+1}.transparency=0;')
             if style.get('errCapWidth') is not None:
                 err_cmds.append(f'set {err_name} -erwc {style["errCapWidth"]};')
             commands.extend(err_cmds)
@@ -330,6 +339,25 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
             await call('origin_add_graph_label',graph_name=graph,layer_index=layer,name=name,text=rich_text(note['text'],style),font_size=style.get('size',spec['fontSize']))
             commands.append(f'layer -s {layer+1}; '+object_style(name,style,spec))
             positions.extend(f'{name}.{axis_name}={coordinate(axis_name,style[axis_name],spec)};' for axis_name in ('x','y'))
+        elif note['kind']=='bracket':
+            drop=note.get('drop',0.03)
+            bx1,bx2=note['x'],note.get('x2',min(0.95,note['x']+.2))
+            by_top=note['y']
+            by_bot=min(1.0,by_top+drop)
+            x1,x2=coordinate('x',bx1,spec),coordinate('x',bx2,spec)
+            yt,yb=coordinate('y',by_top,spec),coordinate('y',by_bot,spec)
+            lw=note.get('lineWidth',1.5)
+            bc=color(style.get('color','#000000'))
+            commands.append(f'draw -n {name}L -l {{{x1},{yb},{x1},{yt}}}; {name}L.color={bc}; {name}L.linewidth={lw};')
+            commands.append(f'draw -n {name}T -l {{{x1},{yt},{x2},{yt}}}; {name}T.color={bc}; {name}T.linewidth={lw};')
+            commands.append(f'draw -n {name}R -l {{{x2},{yb},{x2},{yt}}}; {name}R.color={bc}; {name}R.linewidth={lw};')
+            if note.get('text','').strip():
+                mid_x=(bx1+bx2)/2
+                lbl_y=max(0.01,by_top-0.025)
+                lbl_style={**style,'x':mid_x,'y':lbl_y}
+                await call('origin_add_graph_label',graph_name=graph,layer_index=layer,name=name,text=rich_text(note['text'],lbl_style),font_size=lbl_style.get('size',spec['fontSize']))
+                commands.append(f'layer -s {layer+1}; '+object_style(name,lbl_style,spec))
+                positions.extend(f'{name}.{axis_name}={coordinate(axis_name,lbl_style[axis_name],spec)};' for axis_name in ('x','y'))
         else:
             # draw -l creates an ordinary two-point line; arrow heads and
             # rectangle shape are documented graphic-object properties.

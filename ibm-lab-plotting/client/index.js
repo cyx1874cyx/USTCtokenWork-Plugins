@@ -20292,10 +20292,10 @@ var editorFields = {
   yAxis2: axisLimitsSchema.optional(),
   inset: insetSchema.optional(),
   legendStyle: textStyleSchema.default({}),
-  series: external_exports.array(external_exports.object({ column: external_exports.number().int().min(0).max(255), label: external_exports.string().max(160).optional(), yAxis: external_exports.enum(["left", "right"]).optional(), color: colorSchema.optional(), fillColor: colorSchema.optional(), borderColor: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional(), symbolKind: external_exports.number().int().min(1).max(10).optional(), symbolSize: external_exports.number().min(1).max(30).optional(), symbolFill: external_exports.enum(["solid", "open"]).optional(), symbolEdgeWidth: external_exports.number().min(0).max(100).optional(), barGap: external_exports.number().min(0).max(100).optional(), boxWidth: external_exports.number().min(1).max(100).optional(), binWidth: external_exports.number().positive().finite().optional(), errColor: colorSchema.optional(), errLineWidth: external_exports.number().min(0.5).max(8).optional(), errCapWidth: external_exports.number().min(0).max(50).optional(), opacity: external_exports.number().min(0).max(1).optional(), visible: external_exports.boolean().optional() }).strict()).max(16).default([]),
+  series: external_exports.array(external_exports.object({ column: external_exports.number().int().min(0).max(255), label: external_exports.string().max(160).optional(), yAxis: external_exports.enum(["left", "right"]).optional(), color: colorSchema.optional(), fillColor: colorSchema.optional(), borderColor: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional(), symbolKind: external_exports.number().int().min(1).max(10).optional(), symbolSize: external_exports.number().min(1).max(30).optional(), symbolFill: external_exports.enum(["solid", "open"]).optional(), symbolEdgeWidth: external_exports.number().min(0).max(100).optional(), barGap: external_exports.number().min(0).max(100).optional(), boxWidth: external_exports.number().min(1).max(100).optional(), binWidth: external_exports.number().positive().finite().optional(), errColor: colorSchema.optional(), errLineWidth: external_exports.number().min(0.5).max(8).optional(), errCapWidth: external_exports.number().min(0).max(50).optional(), errDirection: external_exports.enum(["both", "plus", "minus"]).optional(), errStyle: external_exports.enum(["bar", "band"]).optional(), errBandOpacity: external_exports.number().min(0.05).max(1).optional(), showPoints: external_exports.boolean().optional(), opacity: external_exports.number().min(0).max(1).optional(), visible: external_exports.boolean().optional() }).strict()).max(16).default([]),
   legendOrder: external_exports.array(external_exports.number().int().min(0).max(255)).max(16).default([]),
   legendFrame: external_exports.boolean().default(false),
-  annotations: external_exports.array(external_exports.object({ id: external_exports.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/), kind: external_exports.enum(["text", "arrow", "line", "rectangle"]), text: external_exports.string().max(500).default(""), x: fraction, y: fraction, x2: fraction.optional(), y2: fraction.optional(), style: textStyleSchema.default({}), lineWidth: external_exports.number().min(0.5).max(8).default(2), fill: colorSchema.optional(), opacity: external_exports.number().min(0).max(1).default(1) }).strict()).max(50).default([]),
+  annotations: external_exports.array(external_exports.object({ id: external_exports.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/), kind: external_exports.enum(["text", "arrow", "line", "rectangle", "bracket"]), text: external_exports.string().max(500).default(""), x: fraction, y: fraction, x2: fraction.optional(), y2: fraction.optional(), drop: external_exports.number().min(0).max(0.3).optional(), style: textStyleSchema.default({}), lineWidth: external_exports.number().min(0.5).max(8).default(2), fill: colorSchema.optional(), opacity: external_exports.number().min(0).max(1).default(1) }).strict()).max(50).default([]),
   layout: external_exports.object({ mode: external_exports.enum(["single", "panels"]).default("single"), columns: external_exports.number().int().min(1).max(4).default(2), gap: external_exports.number().min(0).max(30).default(8), labels: external_exports.boolean().default(true), panels: external_exports.array(external_exports.object({ index: external_exports.number().int().min(0).max(15), left: external_exports.number().min(0).max(95), top: external_exports.number().min(0).max(95), width: external_exports.number().min(5).max(100), height: external_exports.number().min(5).max(100) })).max(16).default([]) }).default({ mode: "single", columns: 2, gap: 8, labels: true, panels: [] })
 };
 function seriesStyle(spec, column) {
@@ -20364,6 +20364,10 @@ var seriesVisualPatch = external_exports.object({
   errColor: colorSchema.optional(),
   errLineWidth: external_exports.number().min(0.5).max(8).optional(),
   errCapWidth: external_exports.number().min(0).max(50).optional(),
+  errDirection: external_exports.enum(["both", "plus", "minus"]).optional(),
+  errStyle: external_exports.enum(["bar", "band"]).optional(),
+  errBandOpacity: external_exports.number().min(0.05).max(1).optional(),
+  showPoints: external_exports.boolean().optional(),
   opacity: external_exports.number().min(0).max(1).optional(),
   visible: external_exports.boolean().optional()
 }).strict();
@@ -21025,7 +21029,10 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
         null,
         input2("误差棒颜色", current.errColor || seriesColor(spec, seriesColumn), (errColor) => seriesPatch({ errColor }), disabled, { type: "color" }),
         num("误差棒线宽（pt）", current.errLineWidth ?? Number(Math.max(1, (current.lineWidth ?? spec.lineWidth) * 0.75).toFixed(2)), (errLineWidth) => seriesPatch({ errLineWidth }), disabled, 0.5, 8, 0.5),
-        num("误差棒端帽宽度（pt，留空自动）", current.errCapWidth, (errCapWidth) => seriesPatch({ errCapWidth }), disabled, 0, 50, 0.5)
+        num("误差棒端帽宽度（pt，留空自动）", current.errCapWidth, (errCapWidth) => seriesPatch({ errCapWidth }), disabled, 0, 50, 0.5),
+        select("误差棒方向", current.errDirection || "both", [["both", "双向（±）"], ["plus", "仅向上（+，柱状图常用）"], ["minus", "仅向下（-）"]], (errDirection) => seriesPatch({ errDirection }), disabled),
+        spec.kind !== "column" ? select("误差展示形式", current.errStyle || "bar", [["bar", "经典误差棒"], ["band", "半透明误差阴影带"]], (errStyle) => seriesPatch({ errStyle }), disabled) : null,
+        spec.kind !== "column" && current.errStyle === "band" ? num("阴影带不透明度", current.errBandOpacity ?? 0.25, (errBandOpacity) => seriesPatch({ errBandOpacity }), disabled, 0.05, 1, 0.05) : null
       ) : null,
       input2("系列颜色", seriesColor(spec, seriesColumn), (color2) => seriesPatch({ color: color2, ...current.fillColor ? { fillColor: color2 } : {}, ...current.borderColor ? { borderColor: color2 } : {} }), disabled, { type: "color" }),
       filled || symbols ? h("div", null, input2(symbols ? "符号填充颜色" : "填充颜色", current.fillColor || seriesColor(spec, seriesColumn), (fillColor) => seriesPatch({ fillColor }), disabled, { type: "color" }), input2(symbols ? "符号边框颜色" : "边框颜色", current.borderColor || seriesColor(spec, seriesColumn), (borderColor) => seriesPatch({ borderColor }), disabled, { type: "color" })) : null,
@@ -21034,6 +21041,7 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       symbols ? h("div", null, num("符号大小", current.symbolSize ?? spec.symbolSize, (symbolSize) => seriesPatch({ symbolSize }), disabled, 1, 30), select("符号形状", String(current.symbolKind ?? spec.yCols.indexOf(seriesColumn) % 5 + 1), [["1", "方形"], ["2", "圆形"], ["3", "上三角"], ["4", "下三角"], ["5", "菱形"]], (value) => seriesPatch({ symbolKind: Number(value) }), disabled), select("符号填充", current.symbolFill || "solid", [["solid", "实心"], ["open", "空心"]], (symbolFill) => seriesPatch({ symbolFill }), disabled)) : null,
       ["column", "bar"].includes(spec.kind) ? num("柱间距（%）", current.barGap ?? 20, (barGap) => seriesPatch({ barGap }), disabled, 0, 100) : null,
       spec.kind === "box" ? num("箱体宽度（pt）", current.boxWidth ?? 20, (boxWidth) => seriesPatch({ boxWidth }), disabled, 1, 100) : null,
+      ["box", "column"].includes(spec.kind) ? check2("叠加原始数据散点", !!current.showPoints, (showPoints) => seriesPatch({ showPoints }), disabled) : null,
       spec.kind === "histogram" ? num("分箱宽度（留空自动）", current.binWidth, (binWidth) => seriesPatch({ binWidth }), disabled, 0, void 0, "any") : null,
       symbols ? num("符号边框宽度（% 半径）", current.symbolEdgeWidth ?? 15, (symbolEdgeWidth) => seriesPatch({ symbolEdgeWidth }), disabled, 0, 100) : null,
       num(spec.kind === "box" ? "箱体不透明度" : "不透明度", current.opacity ?? 1, (opacity) => seriesPatch({ opacity }), disabled, 0, 1, 0.05),
@@ -21070,19 +21078,19 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
     return h(
       "div",
       null,
-      h("div", { className: "ib-plot-annotation-add" }, ...["text", "arrow", "line", "rectangle"].map((kind) => action({ text: "＋文字", arrow: "＋箭头", line: "＋直线", rectangle: "＋矩形" }[kind], () => {
+      h("div", { className: "ib-plot-annotation-add" }, ...["text", "arrow", "line", "rectangle", "bracket"].map((kind) => action({ text: "＋文字", arrow: "＋箭头", line: "＋直线", rectangle: "＋矩形", bracket: "＋显著性支架" }[kind], () => {
         const id = "note" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
-        change({ annotations: [...spec.annotations, { id, kind, text: kind === "text" ? "Text" : "", x: 0.35, y: 0.25, x2: 0.6, y2: 0.4, style: {}, lineWidth: 2, opacity: 1 }] });
+        change({ annotations: [...spec.annotations, { id, kind, text: kind === "text" ? "Text" : kind === "bracket" ? "***" : "", x: 0.3, y: 0.2, x2: 0.6, y2: 0.35, ...kind === "bracket" ? { drop: 0.03 } : {}, style: {}, lineWidth: kind === "bracket" ? 1.5 : 2, opacity: 1 }] });
         onSelect("note:" + id);
       }, disabled))),
-      ...spec.annotations.map((row) => h("button", { className: "ib-plot-object-button", key: row.id, onClick: () => onSelect("note:" + row.id), "data-selected": row.id === note?.id }, row.text || { arrow: "箭头", line: "直线", rectangle: "矩形" }[row.kind])),
+      ...spec.annotations.map((row) => h("button", { className: "ib-plot-object-button", key: row.id, onClick: () => onSelect("note:" + row.id), "data-selected": row.id === note?.id }, row.text || { arrow: "箭头", line: "直线", rectangle: "矩形", bracket: "显著性支架" }[row.kind])),
       note ? h(
         "div",
         null,
-        note.kind === "text" ? h(TextProperties, { text: note.text, onText: (text) => patch({ text }), style: note.style, onChange: (value) => patch({ style: { ...note.style, ...value } }), spec, disabled, position: false }) : h("div", null, input2("颜色", note.style.color || "#000000", (color2) => patch({ style: { ...note.style, color: color2 } }), disabled, { type: "color" }), num("线宽", note.lineWidth, (lineWidth) => patch({ lineWidth }), disabled, 0.5, 8, 0.5), note.kind === "rectangle" ? h("div", null, input2("填充色", note.fill || "#FFFFFF", (fill) => patch({ fill }), disabled, { type: "color" }), num("不透明度", note.opacity, (opacity) => patch({ opacity }), disabled, 0, 1, 0.05)) : null),
+        note.kind === "text" ? h(TextProperties, { text: note.text, onText: (text) => patch({ text }), style: note.style, onChange: (value) => patch({ style: { ...note.style, ...value } }), spec, disabled, position: false }) : note.kind === "bracket" ? h("div", null, input2("显著性标签", note.text || "", (text) => patch({ text }), disabled), h("div", { className: "ib-plot-annotation-add" }, ...["*", "**", "***", "ns"].map((sig) => action(sig, () => patch({ text: sig }), disabled))), input2("颜色", note.style.color || "#000000", (color2) => patch({ style: { ...note.style, color: color2 } }), disabled, { type: "color" }), num("线宽", note.lineWidth, (lineWidth) => patch({ lineWidth }), disabled, 0.5, 8, 0.5), num("支架腿高", note.drop ?? 0.03, (drop) => patch({ drop }), disabled, 0, 0.3, 5e-3)) : h("div", null, input2("颜色", note.style.color || "#000000", (color2) => patch({ style: { ...note.style, color: color2 } }), disabled, { type: "color" }), num("线宽", note.lineWidth, (lineWidth) => patch({ lineWidth }), disabled, 0.5, 8, 0.5), note.kind === "rectangle" ? h("div", null, input2("填充色", note.fill || "#FFFFFF", (fill) => patch({ fill }), disabled, { type: "color" }), num("不透明度", note.opacity, (opacity) => patch({ opacity }), disabled, 0, 1, 0.05)) : null),
         num("起点 X", note.x, (x) => patch({ x }), disabled, -1, 2, 0.01),
         num("起点 Y", note.y, (y) => patch({ y }), disabled, -1, 2, 0.01),
-        note.kind !== "text" ? h("div", null, num("终点 X", note.x2, (x2) => patch({ x2 }), disabled, -1, 2, 0.01), num("终点 Y", note.y2, (y2) => patch({ y2 }), disabled, -1, 2, 0.01)) : null,
+        note.kind !== "text" ? h("div", null, num("终点 X", note.x2, (x2) => patch({ x2 }), disabled, -1, 2, 0.01), note.kind !== "bracket" ? num("终点 Y", note.y2, (y2) => patch({ y2 }), disabled, -1, 2, 0.01) : null) : null,
         action("删除此标注", () => {
           change({ annotations: spec.annotations.filter((row) => row.id !== note.id) });
           onSelect("annotations");

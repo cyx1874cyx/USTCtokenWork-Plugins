@@ -140,6 +140,8 @@ print(json.dumps({"cmds": cmds}, ensure_ascii=False))
  assert.ok(res.cmds.includes('set ibmErr0 -w 625;'));
  assert.ok(res.cmds.includes('set ibmErr0 -erw 1.25;'));
  assert.ok(res.cmds.includes('set ibmErr0 -erwc 6;'));
+ assert.ok(res.cmds.includes('set ibmErr0 -erdy 0;'));
+ assert.ok(res.cmds.includes('set ibmErr0 -erft 0;'));
  assert.ok(res.cmds.includes('range ibmSeries1=!3;'));
  assert.ok(res.cmds.includes('range ibmErr1=!4;'));
  assert.ok(res.cmds.includes('set ibmErr1 -c color(214,39,40);'));
@@ -204,8 +206,8 @@ spec = {
   ]
 }
 calls = []
-async def fake_call(name, **kwargs):
-    calls.append({"name": name, "kwargs": kwargs})
+async def fake_call(tool_name, /, **kwargs):
+    calls.append({"name": tool_name, "kwargs": kwargs})
     return {}
 asyncio.run(plot_editor.add_panels(fake_call, "G1", {"book_name": "Book1", "sheet_name": "Sheet1"}, spec))
 panel_cmds = plot_editor.series_commands(spec, [3])
@@ -314,8 +316,8 @@ spec = {
 left_cols, right_cols = plot_editor.split_y_axes(spec)
 assert left_cols == [1] and right_cols == [2]
 calls = []
-async def fake_call(name, **kwargs):
-    calls.append({"name": name, "kwargs": kwargs})
+async def fake_call(tool_name, /, **kwargs):
+    calls.append({"name": tool_name, "kwargs": kwargs})
     return {}
 asyncio.run(plot_editor.apply_editor(fake_call, "G1", spec, left_cols, settle=False))
 asyncio.run(plot_editor.add_double_y_layer(fake_call, "G1", {"book_name": "B1", "sheet_name": "S1"}, spec, right_cols))
@@ -329,6 +331,63 @@ assert "ogl:=[G1]2!;" in scripts
 assert "layer -n; layer -s 3;" in scripts
 assert "ogl:=[G1]3!;" in scripts
 assert "draw -n ibmInsetBox -r 400 0 1000 0.5;" in scripts
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});
+
+test('plot_editor 支持单向误差棒、误差阴影带、叠加散点与显著性支架',{skip:!py},()=>{
+ const script=`
+import asyncio, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor
+spec = {
+  "kind": "line",
+  "palette": "classic",
+  "lineWidth": 2,
+  "lineStyle": "solid",
+  "symbolSize": 6,
+  "widthCm": 12,
+  "heightCm": 8,
+  "fontFamily": "Arial",
+  "fontSize": 12,
+  "titleSize": 14,
+  "xLabel": "Time",
+  "yLabel": "Signal",
+  "titleText": "",
+  "showLegend": False,
+  "legendX": 0.7,
+  "legendY": 0.15,
+  "legendFrame": False,
+  "xAxis": {"scale": "linear"},
+  "yAxis": {"scale": "linear"},
+  "xTitleStyle": {},
+  "yTitleStyle": {},
+  "titleStyle": {},
+  "legendStyle": {},
+  "annotations": [{"id": "sig1", "kind": "bracket", "text": "***", "x": 0.2, "y": 0.18, "x2": 0.6, "drop": 0.04, "lineWidth": 1.5, "style": {}}],
+  "xCol": 0,
+  "yCols": [1],
+  "yErrCols": {"1": 2},
+  "layout": {"mode": "single", "columns": 2, "gap": 8, "labels": False, "panels": []},
+  "series": [{"column": 1, "errDirection": "plus", "errStyle": "band", "errBandOpacity": 0.3}]
+}
+cmds = plot_editor.series_commands(spec, [1])
+assert "set ibmErr0 -erdy 1;" in cmds
+assert "set ibmErr0 -erft 1;" in cmds
+assert "layer.plot2.transparency=70;" in cmds
+box_cmds = plot_editor.series_commands({**spec, "kind": "box", "yErrCols": {}, "series": [{"column": 1, "showPoints": True}]}, [1])
+assert "layer.plot1.boxchart.type=2;" in box_cmds
+calls = []
+async def fake_call(tool_name, /, **kwargs):
+    calls.append({"name": tool_name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.apply_editor(fake_call, "G1", spec, [1], settle=False))
+scripts = " ".join(c["kwargs"].get("script", "") for c in calls if c["name"] == "origin_run_labtalk")
+assert "draw -n ibmNote0L -l" in scripts
+assert "draw -n ibmNote0T -l" in scripts
+assert "draw -n ibmNote0R -l" in scripts
+assert any(c["name"] == "origin_add_graph_label" and c["kwargs"].get("text") == "***" for c in calls)
 print("ok")
 `;
  assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
