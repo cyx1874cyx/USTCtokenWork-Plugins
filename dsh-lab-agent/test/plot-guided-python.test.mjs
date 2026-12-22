@@ -109,6 +109,48 @@ print(json.dumps(out, ensure_ascii=False))
  }
 });
 
+test('plot_job.inspect_table 自动剔除全空行并支持 dropFooterRows / keepRowsWhereNotEmpty / coerceNumericCols',{skip:!pyWithPandas},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'dsh-plot-clean-'));
+ try{
+  const csvPath=join(dir,'messy.csv');
+  await writeFile(csvPath,[
+   'Group,Val1,Val2',
+   'A,10.5%,12.0',
+   'B,NA,14.5',
+   'C,18.2 ± 0.3,--',
+   ',,',
+   '注：n=3,,'
+  ].join('\n'),'utf8');
+  const script=`
+import json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_job
+out = plot_job.inspect_table({
+  "path": ${JSON.stringify(csvPath)},
+  "output": ${JSON.stringify(dir)},
+  "extraction": {
+    "headerRow": 0,
+    "dropEmptyRows": True,
+    "dropFooterRows": 1,
+    "keepRowsWhereNotEmpty": [0],
+    "coerceNumericCols": [1, 2]
+  }
+})
+print(json.dumps(out, ensure_ascii=False))
+`;
+  const res=JSON.parse(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}));
+  assert.equal(res.rows,3);
+  assert.equal(res.columns[1].type,'number');
+  assert.equal(res.columns[1].missing,1);
+  assert.equal(res.columns[2].type,'number');
+  assert.equal(res.columns[2].missing,1);
+  assert.equal(Number(res.sample[0][1]),10.5);
+  assert.equal(Number(res.sample[2][1]),18.2);
+ }finally{
+  await rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('plot_job.inspect_table 对单次有效观测的复孔保留缺失 SD 而非伪造 0',{skip:!pyWithPandas},async()=>{
  const dir=await mkdtemp(join(tmpdir(),'dsh-plot-sd-'));
  try{
