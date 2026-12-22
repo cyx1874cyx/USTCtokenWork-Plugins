@@ -455,6 +455,7 @@ export function resolveColumnsAgainstProfile(resolved,profile){
   xCol=['line','line_symbol','scatter'].includes(kind)?numeric[0].index:(fallbackSel.xCol??numeric[0].index);
  }
 
+ const errSupported=['line','line_symbol','scatter','column'].includes(kind);
  const errIndexSet=new Set(errCols.map(c=>c.index));
  const repGroups=resolved.extraction?.replicateGroups||[];
  const explicitY=(resolved.yCols||[]).filter(i=>Number.isInteger(i)&&i!==xCol&&cols[i]?.type==='number'&&cols[i].count>0);
@@ -467,8 +468,8 @@ export function resolveColumnsAgainstProfile(resolved,profile){
   if(derivedMains.length)yCols=derivedMains;
  }
  if(!yCols.length){
-  // 若开启误差棒且用户/AI 未显式指定 yErrCols，过滤误混入 yCols 的误差列以便自动配对
-  const filteredY=resolved.errorBar!=='none'&&!(resolved.yErrCols&&Object.keys(resolved.yErrCols).length)&&errIndexSet.size
+  // 仅对支持误差棒的图型过滤误混入 yCols 的误差列，不覆盖直方图/箱线图对误差列本身的分布分析
+  const filteredY=errSupported&&resolved.errorBar!=='none'&&!(resolved.yErrCols&&Object.keys(resolved.yErrCols).length)&&errIndexSet.size
    ?explicitY.filter(i=>!errIndexSet.has(i))
    :explicitY;
   yCols=filteredY;
@@ -485,7 +486,6 @@ export function resolveColumnsAgainstProfile(resolved,profile){
  if(!yCols.length)throw Error('未找到可用于绘图的数值 Y 列，请在补充提问中指定列');
 
  let yErrCols={};
- const errSupported=['line','line_symbol','scatter','column'].includes(kind);
  if(resolved.errorBar!=='none'){
   if(!errSupported){
    if(resolved.errorBar==='sd'||resolved.errorBar==='sem'||(resolved.yErrCols&&Object.keys(resolved.yErrCols).length)){

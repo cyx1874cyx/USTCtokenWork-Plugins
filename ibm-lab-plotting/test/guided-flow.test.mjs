@@ -146,6 +146,11 @@ test('buildFallbackGuidedAnalysis 按列名匹配误差列，不因列顺序错�
  },repMergedProfile);
  assert.deepEqual(repSubset.yCols,[1]);
  assert.deepEqual(repSubset.yErrCols,{'1':2});
+
+ // 直方图显式选择 SD 列分析分布时不应被误差列过滤掉
+ const histOnSd=resolveColumnsAgainstProfile({kind:'histogram',yCols:[2]},repMergedProfile);
+ assert.deepEqual(histOnSd.yCols,[2]);
+ assert.deepEqual(histOnSd.yErrCols,{});
 });
 
 test('类别 X 列不被静默替换，固定尺寸模板关闭参考图覆盖，返修新增误差棒重算轴范围',()=>{
