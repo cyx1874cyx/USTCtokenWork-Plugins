@@ -1,6 +1,6 @@
 {
   "name": "@ibm-lab/plotting",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "description": "iBM Lab 科研绘图子插件：Origin 图稿生成、编辑与多面板排版。",
   "private": true,
   "type": "module",
@@ -38,7 +38,7 @@
     "@deepseek-ai/dsh-mcp-client": "*",
     "@deepseek-ai/dsh-storage-domain": "*",
     "@deepseek-ai/dsh-tools": "*",
-    "dsh-lab-agent": ">=0.10.0-preview.9 <=0.10.0-rc.0"
+    "dsh-lab-agent": ">=0.10.0-preview.10 <=0.10.0-rc.0"
   },
   "dsh": {
     "bundle": {
