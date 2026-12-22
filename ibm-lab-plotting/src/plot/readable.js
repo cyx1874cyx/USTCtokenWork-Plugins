@@ -32,7 +32,7 @@ export function readableDraft(input,profile,reference={}){
   const x=key==='xAxis',axis=spec[key]={...input[key]};
   axis.tickSize=Math.min(axis.tickSize??tick,tick);
   axis.lineWidth=Math.min(axis.lineWidth??2,Math.max(1,tick/8));
-  if(spec.kind==='histogram'||(x&&spec.kind==='box')||(!x&&spec.kind==='bar'))continue;
+  if(spec.kind==='histogram'||spec.kind==='heatmap'||(x&&['box','violin'].includes(spec.kind))||(!x&&['bar','stacked_lines','stacked_column'].includes(spec.kind)))continue;
   const colIndices=x&&spec.kind!=='bar'?[spec.xCol]:spec.yCols;
   const cols=colIndices.map(i=>profile.columns[i]);
   if(!cols.length||cols.some(c=>c?.type!=='number'||!Number.isFinite(c.min)||!Number.isFinite(c.max)))continue;

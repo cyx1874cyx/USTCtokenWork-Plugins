@@ -320,9 +320,11 @@ async def fake_call(tool_name, /, **kwargs):
     calls.append({"name": tool_name, "kwargs": kwargs})
     return {}
 asyncio.run(plot_editor.apply_editor(fake_call, "G1", spec, left_cols, settle=False))
-asyncio.run(plot_editor.add_double_y_layer(fake_call, "G1", {"book_name": "B1", "sheet_name": "S1"}, spec, right_cols))
+asyncio.run(plot_editor.add_double_y_layer(fake_call, "G1", {"book_name": "B1", "sheet_name": "S1"}, {**spec, "showLegend": True}, right_cols, column_names=["Wavenumber", "Abs", "Phase"]))
 asyncio.run(plot_editor.add_inset_layer(fake_call, "G1", {"book_name": "B1", "sheet_name": "S1"}, spec, left_cols, layer_index=3))
 scripts = " ".join(c["kwargs"].get("script", "") for c in calls if c["name"] == "origin_run_labtalk")
+legend_calls = [c["kwargs"].get("text", "") for c in calls if c["name"] == "origin_format_legend"]
+assert any("\\l(1.1) Abs" in t and "\\l(2.1) Phase" in t for t in legend_calls)
 assert "layer.x.reverse=1;" in scripts
 assert "layer.x.breaks.enable=1; layer.x.breaks.count=1;" in scripts
 assert "layer.x.break1.from=1800; layer.x.break1.to=2600;" in scripts

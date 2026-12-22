@@ -586,9 +586,11 @@ async def render_origin(args):
             await apply_editor(call,graph,spec,initial_columns,settle=not fixed_layout,column_names=column_names)
             if right_cols:
                 await add_double_y_layer(call,graph,sheet,spec,right_cols,column_names=column_names)
-            await add_curve_fits(call,graph,source,output,spec,left_cols,right_cols)
+            await add_curve_fits(call,graph,source,output,spec,left_cols,right_cols,panel_mode=False)
             if inset_enabled:
                 await add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=3 if right_cols else 2)
+        else:
+            await add_curve_fits(call,graph,source,output,spec,left_cols,right_cols,panel_mode=True)
         await call('origin_set_column_labels',**sheet,labels=native_names,label_type='L')
         # Settle the same layer scale before either export. A quick graph can later be saved in place.
         if not panel_mode and not fixed_layout:

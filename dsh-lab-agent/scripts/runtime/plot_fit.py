@@ -59,8 +59,8 @@ def compute_curve_fit(x_vals, y_vals, kind='linear', n_points=120):
 
     try:
         from scipy.optimize import curve_fit
-    except Exception:
-        curve_fit = None
+    except Exception as exc:
+        raise ValueError(f'非线性拟合（{kind}）需要 SciPy，但当前 Python 环境未安装 scipy') from exc
 
     if kind == 'exp':
         if len(x) < 3:
@@ -70,15 +70,12 @@ def compute_curve_fit(x_vals, y_vals, kind='linear', n_points=120):
         pos = y - c0
         b0, ln_a0 = np.polyfit(x, np.log(np.maximum(pos, 1e-12)), 1)
         a0 = math.exp(ln_a0)
-        if curve_fit is not None:
-            try:
-                fn = lambda t, a, b, c: a * np.exp(np.clip(b * t, -50, 50)) + c
-                popt, _ = curve_fit(fn, x, y, p0=[a0, b0, c0], maxfev=5000)
-                a, b, c = [float(v) for v in popt]
-            except Exception:
-                a, b, c = float(a0), float(b0), float(c0)
-        else:
-            a, b, c = float(a0), float(b0), float(c0)
+        fn = lambda t, a, b, c: a * np.exp(np.clip(b * t, -50, 50)) + c
+        try:
+            popt, _ = curve_fit(fn, x, y, p0=[a0, b0, c0], maxfev=5000)
+            a, b, c = [float(v) for v in popt]
+        except Exception as exc:
+            raise ValueError('指数拟合未收敛，请检查数据分布或切换其他拟合模型') from exc
         yp = a * np.exp(np.clip(b * x, -50, 50)) + c
         ys = a * np.exp(np.clip(b * xs, -50, 50)) + c
         r2 = _r2(y, yp)
@@ -94,15 +91,12 @@ def compute_curve_fit(x_vals, y_vals, kind='linear', n_points=120):
         mu0 = float(x[idx])
         sig0 = max(1e-6, float(np.max(x) - np.min(x)) / 6.0)
         fn = lambda t, a, mu, sig, c: a * np.exp(-0.5 * ((t - mu) / sig) ** 2) + c
-        if curve_fit is not None:
-            try:
-                popt, _ = curve_fit(fn, x, y, p0=[amp0, mu0, sig0, y0], maxfev=5000)
-                amp, mu, sig, c = [float(v) for v in popt]
-                sig = abs(sig)
-            except Exception:
-                amp, mu, sig, c = amp0, mu0, sig0, y0
-        else:
-            amp, mu, sig, c = amp0, mu0, sig0, y0
+        try:
+            popt, _ = curve_fit(fn, x, y, p0=[amp0, mu0, sig0, y0], maxfev=5000)
+            amp, mu, sig, c = [float(v) for v in popt]
+            sig = abs(sig)
+        except Exception as exc:
+            raise ValueError('高斯拟合未收敛，请检查数据峰形或切换其他拟合模型') from exc
         yp = fn(x, amp, mu, sig, c)
         ys = fn(xs, amp, mu, sig, c)
         r2 = _r2(y, yp)
@@ -118,14 +112,11 @@ def compute_curve_fit(x_vals, y_vals, kind='linear', n_points=120):
         if y[-1] < y[0]:
             k0 = -k0
         fn = lambda t, lo, hi, x0, k: lo + (hi - lo) / (1.0 + np.exp(np.clip(-k * (t - x0), -50, 50)))
-        if curve_fit is not None:
-            try:
-                popt, _ = curve_fit(fn, x, y, p0=[y_lo, y_hi, x_mid, k0], maxfev=5000)
-                lo, hi, x0, k = [float(v) for v in popt]
-            except Exception:
-                lo, hi, x0, k = y_lo, y_hi, x_mid, k0
-        else:
-            lo, hi, x0, k = y_lo, y_hi, x_mid, k0
+        try:
+            popt, _ = curve_fit(fn, x, y, p0=[y_lo, y_hi, x_mid, k0], maxfev=5000)
+            lo, hi, x0, k = [float(v) for v in popt]
+        except Exception as exc:
+            raise ValueError('Sigmoid 拟合未收敛，请检查数据形态或切换其他拟合模型') from exc
         yp = fn(x, lo, hi, x0, k)
         ys = fn(xs, lo, hi, x0, k)
         r2 = _r2(y, yp)

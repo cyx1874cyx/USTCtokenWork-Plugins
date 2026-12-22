@@ -544,6 +544,31 @@ async def add_double_y_layer(call,graph,sheet,spec,right_cols,column_names=None)
     if not ('min' in y2 or 'max' in y2):
         cmds.append('layer -a;')
     await call('origin_run_labtalk',script=' '.join(cmds))
+    if spec.get('showLegend',True):
+        left_cols,_=split_y_axes(spec)
+        slot_ref={};s1=1
+        for c in left_cols:
+            slot_ref[c]=f'1.{s1}'
+            s1+=2 if c in err_map else 1
+        s2=1
+        for c in right_cols:
+            slot_ref[c]=f'2.{s2}'
+            s2+=2 if c in err_map else 1
+        all_cols=[*left_cols,*right_cols]
+        order=[c for c in spec.get('legendOrder',[]) if c in all_cols]+[c for c in all_cols if c not in spec.get('legendOrder',[])]
+        entries=[]
+        for col in order:
+            st=next((s for s in spec.get('series',[]) if s['column']==col),{})
+            if st.get('visible') is False:
+                continue
+            lbl=st.get('label')
+            if lbl is None:
+                lbl=column_names[col] if column_names is not None else r'%('+slot_ref[col]+')'
+            entries.append(r'\l('+slot_ref[col]+') '+lbl)
+        if entries:
+            legend_text=rich_text('\n'.join(entries),spec.get('legendStyle',{}))
+            await call('origin_format_legend',graph_name=graph,text=legend_text,font_size=round(spec.get('legendStyle',{}).get('size',spec['fontSize'])),font_family=spec.get('fontFamily','Arial'),show_frame=spec.get('legendFrame',False))
+            await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; '+object_style('legend',spec.get('legendStyle',{}),spec)+f' legend.showframe={int(spec.get("legendFrame",False))}; legend.x={coordinate("x",spec["legendX"],spec)}; legend.y={coordinate("y",spec["legendY"],spec)};')
 
 
 async def add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=2):
@@ -578,7 +603,7 @@ async def add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=2):
     await call('origin_run_labtalk',script=' '.join(cmds))
 
 
-async def add_curve_fits(call,graph,source_path,output_dir,spec,left_cols,right_cols):
+async def add_curve_fits(call,graph,source_path,output_dir,spec,left_cols,right_cols,panel_mode=False):
     """Compute smooth curve fits in Python and overlay them onto Origin layers."""
     if spec['kind'] not in ('line','line_symbol','scatter'):
         return
@@ -633,7 +658,7 @@ async def add_curve_fits(call,graph,source_path,output_dir,spec,left_cols,right_
     imported=await call('origin_import_file',path=str(fit_csv),book_name=book_name,sheet_name='Fit',dctype='CSV',keep_dc=False)
     fb=imported['worksheet']['book_name'];fs=imported['worksheet']['sheet_name']
     for fi,(s,fit,res) in enumerate(computed):
-        target_layer=2 if (right_cols and s['column'] in right_cols) else 1
+        target_layer=(spec['yCols'].index(s['column'])+1) if panel_mode else (2 if (right_cols and s['column'] in right_cols) else 1)
         src_idx=spec['yCols'].index(s['column'])
         base_col=s.get('color',PALETTES[spec['palette']][src_idx%6])
         fc=color(fit.get('color') or base_col)
