@@ -449,14 +449,11 @@ export function resolveColumnsAgainstProfile(resolved,profile){
   :(eligibleCharts(profile)[0]?.id||'line_symbol');
 
  let xCol=Number.isInteger(resolved.xCol)&&cols[resolved.xCol]?resolved.xCol:undefined;
- if(['box','histogram'].includes(kind)){
+ if(['box','histogram','violin','heatmap'].includes(kind)){
   xCol=undefined;
- }else if(xCol!==undefined&&['line','line_symbol','scatter'].includes(kind)&&cols[xCol]?.type!=='number'){
-  // 已确认类别型 X 列时，不静默丢弃并改用数值列作 X，而是切回兼容类别 X 的柱状图
-  kind=eligibleCharts(profile).some(c=>c.id==='column')?'column':'bar';
  }else if(xCol===undefined){
   const fallbackSel=defaultSelection(profile);
-  xCol=['line','line_symbol','scatter'].includes(kind)?numeric[0].index:(fallbackSel.xCol??numeric[0].index);
+  xCol=fallbackSel.xCol??numeric[0].index;
  }
 
  const errSupported=['line','line_symbol','scatter','column'].includes(kind);

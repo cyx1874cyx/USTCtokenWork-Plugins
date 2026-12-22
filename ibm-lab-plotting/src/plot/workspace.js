@@ -148,7 +148,6 @@ export function validatePlotSelection(spec,profile){
  if(['stacked_lines','stacked_column','heatmap'].includes(spec.kind)&&spec.yCols.length<2)throw Error('该图型请至少选择两个数值列');
  if(!['box','histogram','violin','heatmap'].includes(spec.kind)){
   if(spec.xCol===undefined||!cols[spec.xCol]||spec.yCols.includes(spec.xCol))throw Error('请选择独立的 X 列');
-  if(['line','line_symbol','scatter','stacked_lines','area'].includes(spec.kind)&&!numeric(cols[spec.xCol]))throw Error('该图型的 X 必须是数值列');
  }
  // No averaging, sorting, fitting or uncertainty semantics are inferred here.
  const xIndices=['histogram','bar'].includes(spec.kind)?spec.yCols:['box','violin','heatmap'].includes(spec.kind)?[]:[spec.xCol];
@@ -195,7 +194,7 @@ export function initialPlot(profile){
 }
 export function eligibleCharts(profile){
  const nums=profile.columns.filter(c=>c.type==='number'&&c.count>0),other=profile.columns.filter(c=>c.count>0);
- return chartCatalog.filter(row=>['box','histogram','violin'].includes(row.id)?nums.length>0:['heatmap'].includes(row.id)?nums.length>=2:['stacked_lines'].includes(row.id)?nums.length>=3:['stacked_column'].includes(row.id)?nums.length>=2&&other.length>=3:['column','bar'].includes(row.id)?nums.length>0&&other.length>=2:nums.length>=2);
+ return chartCatalog.filter(row=>['box','histogram','violin'].includes(row.id)?nums.length>0:['heatmap'].includes(row.id)?nums.length>=2:['stacked_lines','stacked_column'].includes(row.id)?nums.length>=2&&other.length>=3:nums.length>0&&other.length>=2);
 }
 
 /** Every applicable chart remains usable independently of model output. */
@@ -203,7 +202,7 @@ export function manualChartChoices(profile,recommendations=[]){
  const numeric=profile.columns.filter(c=>c.type==='number'&&c.count>0),category=profile.columns.find(c=>['category','date'].includes(c.type)&&c.count>0),byKind=new Map(recommendations.map(c=>[c.kind,c]));
  const choices=eligibleCharts(profile).map(chart=>{
   const proposed=byKind.get(chart.id);if(proposed){try{validatePlotSelection({kind:proposed.kind,xCol:proposed.xCol,yCols:proposed.yCols},profile);return proposed;}catch{/* Replace stale model mappings. */}}
-  const distribution=['box','histogram','violin','heatmap'].includes(chart.id),x=distribution?undefined:['column','bar','stacked_column'].includes(chart.id)&&category?category:numeric[0];
+  const distribution=['box','histogram','violin','heatmap'].includes(chart.id),x=distribution?undefined:(category||numeric[0]);
   const yCols=(chart.id==='histogram'?numeric.slice(0,1):numeric.filter(c=>c.index!==x?.index).slice(0,16)).map(c=>c.index);
   return {kind:chart.id,xCol:x?.index,yCols,reason:chart.description+'；可手动调整数据列'};
  });

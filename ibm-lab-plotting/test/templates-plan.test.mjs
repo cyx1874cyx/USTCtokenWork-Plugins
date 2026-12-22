@@ -123,7 +123,7 @@ test("第一步选择校验与图型过滤", () => {
 
 	const categorySelection = { xCol: 3, yCols: [1, 2] };
 	const categoryChoices = selectionChartChoices(profile, [], categorySelection);
-	assert.equal(categoryChoices.some((choice) => ["line", "line_symbol", "scatter"].includes(choice.kind)), false);
+	assert.equal(categoryChoices.some((choice) => ["line", "line_symbol", "scatter"].includes(choice.kind)), true);
 
 	const noX = selectionChartChoices(profile, [], { yCols: [1, 2] });
 	assert.ok(noX.length > 0);

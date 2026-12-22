@@ -171,7 +171,7 @@ test('类别 X 列不被静默替换，固定尺寸模板关闭参考图覆盖�
  assert.equal(doubleOpt.effect.useReferenceStyle,false);
 
  const mapped=resolveColumnsAgainstProfile({kind:'line_symbol',xCol:0,yCols:[1,2],errorBar:'none'},catProfile);
- assert.equal(mapped.kind,'column');
+ assert.equal(mapped.kind,'line_symbol');
  assert.equal(mapped.xCol,0);
  assert.deepEqual(mapped.yCols,[1,2]);
 
