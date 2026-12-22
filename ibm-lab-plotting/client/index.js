@@ -20530,7 +20530,6 @@ function validatePlotSelection(spec, profile) {
   if (["stacked_lines", "stacked_column", "heatmap"].includes(spec.kind) && spec.yCols.length < 2) throw Error("该图型请至少选择两个数值列");
   if (!["box", "histogram", "violin", "heatmap"].includes(spec.kind)) {
     if (spec.xCol === void 0 || !cols[spec.xCol] || spec.yCols.includes(spec.xCol)) throw Error("请选择独立的 X 列");
-    if (["line", "line_symbol", "scatter", "stacked_lines", "area"].includes(spec.kind) && !numeric(cols[spec.xCol])) throw Error("该图型的 X 必须是数值列");
   }
   const xIndices = ["histogram", "bar"].includes(spec.kind) ? spec.yCols : ["box", "violin", "heatmap"].includes(spec.kind) ? [] : [spec.xCol];
   const dualY = spec.layout.mode !== "panels" && ["line", "line_symbol", "scatter", "column"].includes(spec.kind);

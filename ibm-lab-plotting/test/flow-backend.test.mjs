@@ -108,7 +108,7 @@ test("plotCompose 拒绝过期 revision 与超出已选列的图型", async () =
 		}
 	});
 	await assert.rejects(() => host.plotCompose({ projectId: "proj-1", id: "plot-flow-3", revision: 0, plan: { kind: "line", xCol: 0, yCols: [1] } }), /条目已更新/);
-	await assert.rejects(() => host.plotCompose({ projectId: "proj-1", id: "plot-flow-3", revision: 1, plan: { kind: "line", xCol: 3, yCols: [1] } }), /数值列/);
+	await assert.rejects(() => host.plotCompose({ projectId: "proj-1", id: "plot-flow-3", revision: 1, plan: { kind: "line", xCol: 1, yCols: [1] } }), /X 列/);
 	assert.equal(host.renderCalls.length, 0);
 });
 
