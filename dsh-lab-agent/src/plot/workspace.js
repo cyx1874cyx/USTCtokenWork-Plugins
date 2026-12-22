@@ -23,10 +23,11 @@ export const plotSpecSchema=z.object({
  fontSize:z.number().int().min(8).max(72).default(32),titleSize:z.number().int().min(8).max(80).default(36),
  lineWidth:z.number().min(.5).max(8).default(3),symbolSize:z.number().min(1).max(30).default(5),
  showLegend:z.boolean().default(true),legendX:z.number().min(0).max(1).default(.68),legendY:z.number().min(0).max(1).default(.12),
+ openFrame:z.boolean().default(false),yErrCols:z.record(z.string().regex(/^\d+$/),index).default({}),
  palette:z.enum(['classic','blue','warm']).default('classic'),lineStyle:z.enum(['solid','distinct']).default('distinct'),
  xAxis:limits.default({scale:'linear'}),yAxis:limits.default({scale:'linear'}),
 }).strict();
-const selectionSchema=z.object({sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).optional(),xCol:index.optional(),yCols:z.array(index).min(1).max(16),intent:z.string().max(2000).optional()}).strict();
+const selectionSchema=z.object({sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(200).optional(),xCol:index.optional(),yCols:z.array(index).min(1).max(16),intent:z.string().max(2000).optional()}).strict();
 const planSchema=z.object({kind:z.enum(chartIds),xCol:index.optional(),yCols:z.array(index).min(1).max(16),reason:z.string().max(600).optional(),templateId:z.string().min(1).max(80).optional(),style:z.record(z.string(),z.unknown()).optional()}).passthrough();
 const exportSettingsSchema=z.object({dpi:z.union([z.literal(150),z.literal(300),z.literal(600)]),formats:z.array(z.enum(['png','svg','pdf','tiff','opju'])).min(1).max(5)}).strict();
 const file=z.object({path:z.string(),fileName:z.string(),sha256:z.string(),byteLength:z.number()});
@@ -36,8 +37,9 @@ const artifacts=z.object({preview:file,pdf:file,origin:file,localPreview:file.op
 export const plotWorkflowSchema=z.object({
  version:z.literal(1),status:z.enum(['analyzing','inspected','recommending','recommended','generating','editing','saving','completed','failed']),
  stage:z.string(),error:z.string().optional(),operation:z.string().optional(),revision:z.number().int().default(0),
- raw:file,originData:file.optional(),sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).default(0),
- profile:z.object({sheets:z.array(z.string()),sheet:z.string(),headerRow:z.number().int().min(-1).max(100).optional(),rows:z.number(),columns:z.array(z.object({index,name:z.string(),type:z.enum(['number','category','date','empty']),count:z.number(),missing:z.number(),unique:z.number(),min:z.number().nullable(),max:z.number().nullable(),monotonic:z.boolean()})),sample:z.array(z.array(z.union([z.string(),z.number(),z.null()]))),warnings:z.array(z.string()),normalizedPath:z.string(),normalizedSha256:z.string().optional()} ).optional(),
+ raw:file,originData:file.optional(),sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(200).default(0),
+ profile:z.object({sheets:z.array(z.string()),sheet:z.string(),headerRow:z.number().int().min(-1).max(200).optional(),rows:z.number(),columns:z.array(z.object({index,name:z.string(),type:z.enum(['number','category','date','empty']),count:z.number(),missing:z.number(),unique:z.number(),min:z.number().nullable(),max:z.number().nullable(),monotonic:z.boolean()})),sample:z.array(z.array(z.union([z.string(),z.number(),z.null()]))),warnings:z.array(z.string()),normalizedPath:z.string(),normalizedSha256:z.string().optional()} ).optional(),
+ guided:z.record(z.string(),z.unknown()).optional(),
  recommendations:z.array(planSchema).default([]),selection:selectionSchema.optional(),plan:planSchema.optional(),exportSettings:exportSettingsSchema.optional(),
  autoStyle:z.object({status:z.enum(['running','applied','failed','skipped']),reason:z.string().max(600).optional(),adjustments:z.record(z.string(),z.unknown()).optional(),at:z.string()}).passthrough().optional(),
  spec:plotSpecSchema.optional(),renderedSpec:plotSpecSchema.optional(),savedSpec:plotSpecSchema.optional(),

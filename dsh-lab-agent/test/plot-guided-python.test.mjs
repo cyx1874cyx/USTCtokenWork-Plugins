@@ -211,3 +211,35 @@ print("ok")
 `;
  assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
 });
+
+test('母包 plotRecordSchema 兼容子插件写入的 openFrame、yErrCols、guided 与深表头行号',async()=>{
+ const {plotRecordSchema}=await import('../src/plot/models.js');
+ const f={path:'C:/proj/a.png',fileName:'a.png',sha256:'a'.repeat(64),byteLength:10};
+ const spec={kind:'line_symbol',xCol:0,yCols:[1],openFrame:true,yErrCols:{'1':2}};
+ const parsed=plotRecordSchema.parse({
+  id:'plot-1',
+  projectId:'proj-1',
+  date:'2026-12-22',
+  topic:'误差棒测试',
+  createdAt:'2026-12-22T00:00:00.000Z',
+  updatedAt:'2026-12-22T00:00:00.000Z',
+  workflow:{
+   version:1,
+   status:'completed',
+   stage:'已自动保存',
+   revision:2,
+   raw:f,
+   headerRow:150,
+   selection:{xCol:0,yCols:[1],headerRow:150},
+   guided:{phase:'ready',needsAttention:false,questions:[]},
+   spec,
+   renderedSpec:spec,
+   savedSpec:spec,
+   history:[{savedAt:'2026-12-22T00:00:00.000Z',spec,artifacts:{preview:f,pdf:f,origin:f}}]
+  }
+ });
+ assert.equal(parsed.workflow.spec.openFrame,true);
+ assert.deepEqual(parsed.workflow.spec.yErrCols,{'1':2});
+ assert.equal(parsed.workflow.guided.phase,'ready');
+ assert.equal(parsed.workflow.history[0].spec.openFrame,true);
+});
