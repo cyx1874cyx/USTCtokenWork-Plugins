@@ -14,7 +14,7 @@ import sys
 import uuid
 import zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from plot_editor import apply_editor,add_panels,native_scene,position_editor,editor_readback,native_spec,physical_graph_info
+from plot_editor import apply_editor,add_panels,add_double_y_layer,add_inset_layer,add_curve_fits,split_y_axes,native_scene,position_editor,editor_readback,native_spec,physical_graph_info
 from plot_collision import check_legend,text_boxes,page_text_bounds
 
 # Embedded Windows Python otherwise writes JSON in the local ANSI code page.
@@ -392,12 +392,12 @@ async def render_origin(args):
     native_input=output/'origin-input.csv'
     column_names=make_native_input(source,native_input)
     kind = spec['kind']
-    requested=spec['yCols'] if kind in ('box','histogram') else [spec['xCol']]+spec['yCols']
-    packed=kind in ('bar','box') and requested!=list(range(requested[0],requested[0]+len(requested)))
+    requested=spec['yCols'] if kind in ('box','histogram','violin','heatmap') else [spec['xCol']]+spec['yCols']
+    packed=kind in ('bar','box','violin','stacked_column','heatmap') and requested!=list(range(requested[0],requested[0]+len(requested)))
     native_columns={column:index for index,column in enumerate(requested)} if packed else None
     if packed:make_native_input(source,native_input,columns=requested)
     native_names=[column_names[column] for column in requested] if packed else column_names
-    if kind not in ('line', 'line_symbol', 'scatter', 'column', 'bar', 'box', 'histogram'):
+    if kind not in ('line', 'line_symbol', 'scatter', 'column', 'bar', 'box', 'histogram', 'stacked_lines', 'stacked_column', 'area', 'violin', 'heatmap'):
         raise ValueError('不支持的图样式')
     before = await call('origin_list_project_folder')
     original_folder = before['folder']['path']
@@ -410,12 +410,14 @@ async def render_origin(args):
         fields = {'path': str(native_input), 'graph_name': name, 'title': spec['title']}
         panel_mode=spec.get('layout',{}).get('mode')=='panels'
         fixed_layout=args.get('layoutMode') in ('fixed','fixed-test','fixed-probe-test') and not panel_mode and args.get('tier')!='preview'
-        initial_columns=spec['yCols'][:1] if panel_mode else spec['yCols']
+        left_cols,right_cols=split_y_axes(spec)
+        inset_enabled=bool((spec.get('inset') or {}).get('enabled')) and not panel_mode
+        initial_columns=spec['yCols'][:1] if panel_mode else left_cols
         raw_err_cols={int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
         if raw_err_cols and kind not in ('line','line_symbol','scatter','column'):
             raise ValueError(f'图型 {kind} 暂不支持误差棒，请改用折线图、散点图或柱状图，或取消误差棒')
         err_map={k:v for k,v in raw_err_cols.items() if k in initial_columns}
-        if args.get('dataOrigin') or packed or err_map:
+        if args.get('dataOrigin') or packed or err_map or right_cols or inset_enabled or kind in ('stacked_lines','stacked_column','area','violin','heatmap'):
             # Load the pre-imported workbook into our owned folder, not into a
             # replacement Origin project. Resolve names after load because
             # Origin may rename pages that collide with the user's project.
@@ -440,12 +442,56 @@ async def render_origin(args):
             if not packed and (len(initial_columns)>1 or panel_mode or err_map):
                 await call('origin_set_column_labels',book_name=book['name'],sheet_name=loaded_sheet['name'],
                            labels=binding_labels(range(len(column_names))),label_type='L')
-            templates={'line':('line','l'),'scatter':('scatter','s'),'line_symbol':('line','y'),'column':('column','c'),'bar':('bar','215'),'box':('box','206'),'histogram':('hist','219')}
+            templates={'line':('line','l'),'scatter':('scatter','s'),'line_symbol':('line','y'),'column':('column','c'),'bar':('bar','215'),'box':('box','206'),'violin':('box','206'),'histogram':('hist','219'),'stacked_column':('stackcolumn','213'),'area':('area','204'),'stacked_lines':('line','200'),'heatmap':('heatmap','105')}
             template,plot_type=templates[kind]
-            selected=initial_columns if kind in ('box','histogram') else [spec['xCol']]+initial_columns
+            selected=initial_columns if kind in ('box','histogram','violin','heatmap') else [spec['xCol']]+initial_columns
             if packed:selected=[native_columns[column] for column in selected]
             data_range=f'[{book["name"]}]{loaded_sheet["name"]}!('+','.join(str(c+1) for c in selected)+')'
-            if plot_type.isdigit():
+            if kind=='heatmap':
+                await call('origin_run_labtalk',script=f'win -a {book["name"]}; worksheet -s {selected[0]+1} 0 {selected[-1]+1} 0; w2m -r 2 method:=direct; worksheet -p 105 heatmap; win -r %H {name};')
+                created={'graph':{'graph_name':name}}
+            elif kind=='stacked_lines':
+                # Build Y-offset shifted table so curves never overlap and remain editable in Origin.
+                with open(source,'r',encoding='utf-8-sig',newline='') as sf:
+                    s_rows=list(csv.reader(sf))
+                s_head,s_body=(s_rows[0],s_rows[1:]) if s_rows else ([],[])
+                spans=[]
+                for c_idx in initial_columns:
+                    vals=[]
+                    for r in s_body:
+                        if c_idx<len(r) and r[c_idx].strip()!='':
+                            try:vals.append(float(r[c_idx]))
+                            except ValueError:pass
+                    if vals:spans.append(max(vals)-min(vals))
+                offset=float(spec.get('stackOffset') or 0)
+                if offset<=0:
+                    offset=max(1e-6,max(spans,default=1.0)*1.15)
+                stacked_csv=output/'stacked-input.csv'
+                with open(stacked_csv,'w',encoding='utf-8',newline='') as out_f:
+                    sw=csv.writer(out_f)
+                    sw.writerow([s_head[spec['xCol']]]+[s_head[c] for c in initial_columns])
+                    for r in s_body:
+                        out_row=[r[spec['xCol']] if spec['xCol']<len(r) else '']
+                        for si,c_idx in enumerate(initial_columns):
+                            raw_v=r[c_idx] if c_idx<len(r) else ''
+                            try:out_row.append(str(float(raw_v)+si*offset))
+                            except ValueError:out_row.append(raw_v)
+                        sw.writerow(out_row)
+                stk_imp=await call('origin_import_file',path=str(stacked_csv),book_name='iBMStk'+uuid.uuid4().hex[:8],sheet_name='Data',dctype='CSV',keep_dc=False)
+                sb=stk_imp['worksheet']['book_name'];ss=stk_imp['worksheet']['sheet_name']
+                await call('origin_set_column_labels',book_name=sb,sheet_name=ss,labels=[column_names[spec['xCol']]]+[column_names[c] for c in initial_columns],label_type='L')
+                await call('origin_run_labtalk',script=f'win -t plot line; win -r %H {name};')
+                for si in range(len(initial_columns)):
+                    await call('origin_run_labtalk',script=f'plotxy iy:=[{sb}]{ss}!(1,{si+2}) plot:=200 ogl:=[{name}]1!;')
+                await call('origin_run_labtalk',script=f'win -a {name}; layer -s 1; layer -a;')
+                created={'graph':{'graph_name':name}}
+            elif kind=='area':
+                await call('origin_run_labtalk',script=f'win -t plot area; win -r %H {name};')
+                for column in initial_columns:
+                    await call('origin_run_labtalk',script=f'plotxy iy:=[{book["name"]}]{loaded_sheet["name"]}!({spec["xCol"]+1},{column+1}) plot:=204 ogl:=[{name}]1!;')
+                await call('origin_run_labtalk',script=f'win -a {name}; layer -s 1; layer -a;')
+                created={'graph':{'graph_name':name}}
+            elif plot_type.isdigit():
                 if selected!=list(range(selected[0],selected[0]+len(selected))):
                     raise RuntimeError('此图型需要选择相邻的数据列')
                 bin_width=next((s['binWidth'] for s in spec.get('series',[]) if s['column']==initial_columns[0] and s.get('binWidth') is not None),None) if kind=='histogram' else None
@@ -493,7 +539,7 @@ async def render_origin(args):
         # Confirm the imported roles and missing values before styling/export.
         # In particular, do not silently lose literal category codes such as NA
         # to the native importer's missing-value defaults.
-        chosen = spec['yCols'] if kind in ('box', 'histogram') else [spec['xCol']] + spec['yCols']
+        chosen = spec['yCols'] if kind in ('box', 'histogram', 'violin', 'heatmap') else [spec['xCol']] + spec['yCols']
         for err_col in err_map.values():
             if err_col not in chosen:
                 chosen.append(err_col)
@@ -511,8 +557,8 @@ async def render_origin(args):
                        **({'end': settings['max']} if 'max' in settings else {}))
         info = await call('origin_get_graph_info', graph_name=graph)
         count = info['layers'][0]['plots_count']
-        expected_count = len(initial_columns) + len(err_map)
-        if count!=expected_count:
+        expected_count = 1 if kind=='heatmap' else len(initial_columns) + len(err_map)
+        if kind!='heatmap' and count!=expected_count:
             raise RuntimeError(f'Origin 曲线数量不匹配：期望 {expected_count}，实际 {count}')
         if spec['showLegend']:
             await call('origin_format_legend', graph_name=graph, font_size=spec['fontSize'], font_family='Arial', show_frame=False)
@@ -538,6 +584,13 @@ async def render_origin(args):
         panel_geometry=await add_panels(call,graph,sheet,spec,column_names=column_names) if panel_mode else []
         if not panel_mode:
             await apply_editor(call,graph,spec,initial_columns,settle=not fixed_layout,column_names=column_names)
+            if right_cols:
+                await add_double_y_layer(call,graph,sheet,spec,right_cols,column_names=column_names)
+            await add_curve_fits(call,graph,source,output,spec,left_cols,right_cols,panel_mode=False)
+            if inset_enabled:
+                await add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=3 if right_cols else 2)
+        else:
+            await add_curve_fits(call,graph,source,output,spec,left_cols,right_cols,panel_mode=True)
         await call('origin_set_column_labels',**sheet,labels=native_names,label_type='L')
         # Settle the same layer scale before either export. A quick graph can later be saved in place.
         if not panel_mode and not fixed_layout:

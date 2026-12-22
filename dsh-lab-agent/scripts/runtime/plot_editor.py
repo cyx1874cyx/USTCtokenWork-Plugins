@@ -68,7 +68,10 @@ def series_commands(spec, columns):
     grouped templates must use independent edit mode before per-plot styling.
     Keep initial rendering and the retained-graph path on this single adapter.
     """
-    commands=[];kind=spec['kind'];filled=kind in ('column','bar','box','histogram')
+    commands=[];kind=spec['kind']
+    if kind=='heatmap':
+        return ''
+    filled=kind in ('column','bar','box','histogram','stacked_column','area','violin')
     err_map={} if kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
     slot=1
     for index,column in enumerate(columns):
@@ -97,17 +100,29 @@ def series_commands(spec, columns):
                              f'set {name} -kh {style.get("symbolEdgeWidth",15)};',
                              f'set {name} -paas 1;',
                              f'set {name} -z {style.get("symbolSize",spec["symbolSize"])};'])
-        if kind in ('line','line_symbol','scatter'):
+        if kind in ('line','line_symbol','scatter','stacked_lines','area'):
             commands.append(f'set {name} -q 0;')
-        if kind in ('column','bar'):
+        if kind in ('column','bar','stacked_column'):
             commands.append(f'set {name} -vg {style.get("barGap",20)};')
-        if kind=='box':
+        if kind in ('box','violin'):
             commands.append(f'layer.plot{slot}.boxchart.width={style.get("boxWidth",20)};')
+            if kind=='violin':
+                commands.append(f'layer.plot{slot}.boxchart.type={6 if style.get("showPoints") else 5};')
+            else:
+                commands.append(f'layer.plot{slot}.boxchart.type={2 if style.get("showPoints") else 0};')
+        if kind=='column' and style.get('showPoints'):
+            commands.extend([f'set {name} -k {style.get("symbolKind",2)};',f'set {name} -z {style.get("symbolSize",6)};'])
         if column in err_map:
             err_name=f'ibmErr{index}'
             err_color=color(style.get('errColor',base))
             err_width=style.get('errLineWidth',max(1,width*.75))
-            err_cmds=[f'range {err_name}=!{slot+1};',f'set {err_name} -c {err_color};',f'set {err_name} -w {round(err_width*500)};',f'set {err_name} -erw {err_width};',f'set {err_name} -s {int(style.get("visible",True))};']
+            err_dir={'both':0,'plus':1,'minus':2}.get(style.get('errDirection','both'),0)
+            is_band=style.get('errStyle')=='band' and kind!='column'
+            err_cmds=[f'range {err_name}=!{slot+1};',f'set {err_name} -c {err_color};',f'set {err_name} -w {round(err_width*500)};',f'set {err_name} -erw {err_width};',f'set {err_name} -erdy {err_dir};',f'set {err_name} -erft {1 if is_band else 0};',f'set {err_name} -s {int(style.get("visible",True))};']
+            if is_band:
+                err_cmds.append(f'layer.plot{slot+1}.transparency={round((1-style.get("errBandOpacity",.25))*100)};')
+            else:
+                err_cmds.append(f'layer.plot{slot+1}.transparency=0;')
             if style.get('errCapWidth') is not None:
                 err_cmds.append(f'set {err_name} -erwc {style["errCapWidth"]};')
             commands.extend(err_cmds)
@@ -119,9 +134,22 @@ def series_commands(spec, columns):
     return ' '.join(commands)
 
 
+def split_y_axes(spec):
+    if spec.get('layout',{}).get('mode')=='panels' or spec['kind'] not in ('line','line_symbol','scatter','column'):
+        return list(spec['yCols']), []
+    style_by_col={s['column']:s for s in spec.get('series',[])}
+    left=[c for c in spec['yCols'] if style_by_col.get(c,{}).get('yAxis')!='right']
+    right=[c for c in spec['yCols'] if style_by_col.get(c,{}).get('yAxis')=='right']
+    if not left and right:
+        left,right=right,[]
+    return left,right
+
+
 def coordinate(axis, fraction, spec):
     f = float(fraction)
     if axis == 'y':
+        f = 1-f
+    if spec.get(axis+'Axis',{}).get('reverse'):
         f = 1-f
     if spec[axis+'Axis']['scale'] == 'log10':
         return f'(10^(log(layer.{axis}.from)+({f})*(log(layer.{axis}.to)-log(layer.{axis}.from))))'
@@ -206,13 +234,15 @@ async def editor_readback(call,graph,spec):
         checks=[]
         for prop,target in positions.items():
             axis=prop[-1];value=values.get(prop.lower());lo=values.get('layer.'+axis+'.from');hi=values.get('layer.'+axis+'.to')
-            if value is None or lo is None or hi is None or hi==lo:
-                error=1e6
-            elif spec[axis+'Axis']['scale']=='log10':
-                error=abs((math.log10(value)-math.log10(lo))/(math.log10(hi)-math.log10(lo))-(1-target if axis=='y' else target)) if value>0 else 1e6
-            else:error=abs((value-lo)/(hi-lo)-(1-target if axis=='y' else target))
-            actual=((math.log10(value)-math.log10(lo))/(math.log10(hi)-math.log10(lo))) if spec[axis+'Axis']['scale']=='log10' and value and value>0 else (value-lo)/(hi-lo) if value is not None and hi!=lo else 1e6
-            signed=(1-actual if axis=='y' else actual)-target
+            if value is None or lo is None or hi is None or hi==lo or (spec[axis+'Axis']['scale']=='log10' and (value<=0 or lo<=0 or hi<=0)):
+                error=1e6;signed=1e6
+            else:
+                actual=((math.log10(value)-math.log10(lo))/(math.log10(hi)-math.log10(lo))) if spec[axis+'Axis']['scale']=='log10' else (value-lo)/(hi-lo)
+                if spec.get(axis+'Axis',{}).get('reverse'):
+                    actual=1-actual
+                screen=(1-actual) if axis=='y' else actual
+                signed=screen-target
+                error=abs(signed)
             checks.append({'property':prop,'target':target,'errorFraction':error,'signedError':signed,'passed':error<=.012})
         passed=passed and all(check['passed'] for check in checks)
         rows.append({'layer':index,'properties':values,'positions':checks})
@@ -243,8 +273,18 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
         commands.extend([f'layer.{axis}.color={color(settings.get("color", "#000000"))};',
                          f'layer.{axis}.thickness={settings.get("lineWidth",3)};',
                          f'layer.show{axis}={int(settings.get("visible", True))};',
+                         f'layer.{axis}.reverse={int(bool(settings.get("reverse")))};',
                          f'layer.{axis}.grid.show={dict(none=0,major=1,both=3)[settings.get("grid","none")]};',
                          f'layer.{axis}.ticks={dict(none=0,out=10,**{"in":5},both=15)[settings.get("ticks","in")]};'])
+        breaks=settings.get('breaks') or []
+        if breaks:
+            commands.append(f'layer.{axis}.breaks.enable=1; layer.{axis}.breaks.count={len(breaks)};')
+            for bi,brk in enumerate(breaks,1):
+                commands.append(f'layer.{axis}.break{bi}.from={brk["from"]}; layer.{axis}.break{bi}.to={brk["to"]};')
+                if brk.get('position') is not None:
+                    commands.append(f'layer.{axis}.break{bi}.position={brk["position"]};')
+        else:
+            commands.append(f'layer.{axis}.breaks.enable=0;')
         if 'minorTicks' in settings:
             commands.append(f'layer.{axis}.minorTicks={settings["minorTicks"]};')
         for field, prop in [('tickSize','pt'),('tickRotation','rotate'),('decimals','decPlaces')]:
@@ -307,6 +347,25 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
             await call('origin_add_graph_label',graph_name=graph,layer_index=layer,name=name,text=rich_text(note['text'],style),font_size=style.get('size',spec['fontSize']))
             commands.append(f'layer -s {layer+1}; '+object_style(name,style,spec))
             positions.extend(f'{name}.{axis_name}={coordinate(axis_name,style[axis_name],spec)};' for axis_name in ('x','y'))
+        elif note['kind']=='bracket':
+            drop=note.get('drop',0.03)
+            bx1,bx2=note['x'],note.get('x2',min(0.95,note['x']+.2))
+            by_top=note['y']
+            by_bot=min(1.0,by_top+drop)
+            x1,x2=coordinate('x',bx1,spec),coordinate('x',bx2,spec)
+            yt,yb=coordinate('y',by_top,spec),coordinate('y',by_bot,spec)
+            lw=note.get('lineWidth',1.5)
+            bc=color(style.get('color','#000000'))
+            commands.append(f'draw -n {name}L -l {{{x1},{yb},{x1},{yt}}}; {name}L.color={bc}; {name}L.linewidth={lw};')
+            commands.append(f'draw -n {name}T -l {{{x1},{yt},{x2},{yt}}}; {name}T.color={bc}; {name}T.linewidth={lw};')
+            commands.append(f'draw -n {name}R -l {{{x2},{yb},{x2},{yt}}}; {name}R.color={bc}; {name}R.linewidth={lw};')
+            if note.get('text','').strip():
+                mid_x=(bx1+bx2)/2
+                lbl_y=max(0.01,by_top-0.025)
+                lbl_style={**style,'x':mid_x,'y':lbl_y}
+                await call('origin_add_graph_label',graph_name=graph,layer_index=layer,name=name,text=rich_text(note['text'],lbl_style),font_size=lbl_style.get('size',spec['fontSize']))
+                commands.append(f'layer -s {layer+1}; '+object_style(name,lbl_style,spec))
+                positions.extend(f'{name}.{axis_name}={coordinate(axis_name,lbl_style[axis_name],spec)};' for axis_name in ('x','y'))
         else:
             # draw -l creates an ordinary two-point line; arrow heads and
             # rectangle shape are documented graphic-object properties.
@@ -337,6 +396,30 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
                             commands.append(f'draw -n {head_name} -lm {{({coordinate("x",hx,spec)}),({coordinate("y",hy,spec)}),({x2}),({y2})}}; {head_name}.color={color(style.get("color","#000000"))}; {head_name}.lineWidth={note["lineWidth"]}; {head_name}.show={int(style.get("visible",True))};')
             commands.append(f'{name}.color={color(style.get("color","#000000"))}; {name}.lineWidth={note["lineWidth"]}; {name}.show={int(style.get("visible",True))};')
             commands.append(f'draw -n {name} -u;')
+    if layer==0:
+        for bi,band in enumerate(spec.get('referenceBands') or []):
+            bname=f'ibmRefBand{bi}'
+            if band['axis']=='x':
+                commands.append(f'draw -n {bname} -b; {bname}.x1=({band["from"]}); {bname}.x3=({band["to"]}); {bname}.y1=layer.y.from; {bname}.y3=layer.y.to;')
+            else:
+                commands.append(f'draw -n {bname} -b; {bname}.x1=layer.x.from; {bname}.x3=layer.x.to; {bname}.y1=({band["from"]}); {bname}.y3=({band["to"]});')
+            bc=color(band.get('color') or '#3B82F6')
+            commands.append(f'{bname}.fillcolor={bc}; {bname}.border=0; {bname}.transparency={round((1-band.get("opacity",.18))*100)}; {bname}.behind=1;')
+        for ri,rline in enumerate(spec.get('referenceLines') or []):
+            rname=f'ibmRefLine{ri}'
+            val=rline['value']
+            if rline['axis']=='x':
+                commands.append(f'draw -n {rname} -l {{{val},layer.y.from,{val},layer.y.to}};')
+            else:
+                commands.append(f'draw -n {rname} -l {{layer.x.from,{val},layer.x.to,{val}}};')
+            rc=color(rline.get('color') or '#666666')
+            commands.append(f'{rname}.color={rc}; {rname}.linewidth={rline.get("lineWidth",1.5)}; {rname}.linetype={rline.get("lineStyle",1)};')
+            if (rline.get('label') or '').strip():
+                lbl_name=f'ibmRefLineLbl{ri}'
+                await call('origin_add_graph_label',graph_name=graph,layer_index=layer,name=lbl_name,text=rline['label'].strip(),font_size=max(8,round(spec['fontSize']*0.85)))
+                lbl_x=f'({val})' if rline['axis']=='x' else coordinate('x',.92,spec)
+                lbl_y=coordinate('y',.06,spec) if rline['axis']=='x' else f'({val})'
+                commands.append(f'layer -s {layer+1}; {lbl_name}.attach=2; {lbl_name}.color={rc}; {lbl_name}.x={lbl_x}; {lbl_name}.y={lbl_y};')
     if panel_number is not None and spec.get('layout',{}).get('labels',True):
         await call('origin_add_graph_label',graph_name=graph,layer_index=layer,name='ibmPanel',text='('+chr(97+panel_number)+')',font_size=spec['fontSize'])
         commands.append(f'layer -s {layer+1}; '+object_style('ibmPanel',{'x':.04,'y':.04},spec))
@@ -419,6 +502,177 @@ def align_axis_titles(frame, ink):
         frame.setdefault('ink',{})['axis-title:'+axis]={'x':(x-frame['left'])/frame['width'],'y':(y-frame['top'])/frame['height']}
 
 
+async def add_double_y_layer(call,graph,sheet,spec,right_cols,column_names=None):
+    """Create Layer 2 with linked X axis and Right Y axis for Double-Y plots."""
+    if not right_cols:
+        return
+    plotxy_ids={'line':200,'scatter':201,'line_symbol':202,'column':203}
+    px_id=plotxy_ids.get(spec['kind'],200)
+    err_map={int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+    await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; layer.showY2=0; layer.y2.showAxes=0; layer -n Y;')
+    for col in right_cols:
+        err_col=err_map.get(col)
+        if err_col is not None:
+            await call('origin_run_labtalk',script=f'win -a {sheet["book_name"]}; wks.col{err_col+1}.type=3; plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1},{err_col+1}) plot:={px_id} ogl:=[{graph}]2!;')
+        else:
+            await call('origin_run_labtalk',script=f'plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1}) plot:={px_id} ogl:=[{graph}]2!;')
+    y2=spec.get('yAxis2') or {'scale':'linear'}
+    cmds=[f'win -a {graph}; layer -s 2;',series_commands(spec,right_cols),
+          f'layer.y.label.font=font({spec["fontFamily"]}); layer.y.label.pt={spec["fontSize"]};',
+          f'layer.y2.color={color(y2.get("color","#000000"))}; layer.y2.thickness={y2.get("lineWidth",3)};',
+          f'layer.y.reverse={int(bool(y2.get("reverse")))};',
+          f'layer.y2.ticks={dict(none=0,out=10,**{"in":5},both=15)[y2.get("ticks","in")]};',
+          'legend.show=0;']
+    for field,prop in [('min','from'),('max','to'),('step','inc')]:
+        if field in y2 and y2[field] is not None:
+            cmds.append(f'layer.y.{prop}={y2[field]};')
+    if 'tickSize' in y2:cmds.append(f'layer.y.label.pt={y2["tickSize"]};')
+    if 'tickColor' in y2:cmds.append(f'layer.y.label.color={color(y2["tickColor"])};')
+    if 'decimals' in y2:cmds.append(f'layer.y.label.decPlaces={y2["decimals"]};')
+    breaks=y2.get('breaks') or []
+    if breaks:
+        cmds.append(f'layer.y.breaks.enable=1; layer.y.breaks.count={len(breaks)};')
+        for bi,brk in enumerate(breaks,1):
+            cmds.append(f'layer.y.break{bi}.from={brk["from"]}; layer.y.break{bi}.to={brk["to"]};')
+            if brk.get('position') is not None:
+                cmds.append(f'layer.y.break{bi}.position={brk["position"]};')
+    else:
+        cmds.append('layer.y.breaks.enable=0;')
+    await call('origin_set_axis',graph_name=graph,layer_index=1,axis='y',scale=y2.get('scale','linear'),
+               title=rich_text(spec.get('y2Label',''),spec.get('y2TitleStyle',{})),
+               start=y2.get('min'),end=y2.get('max'),step=y2.get('step'))
+    if not ('min' in y2 or 'max' in y2):
+        cmds.append('layer -a;')
+    await call('origin_run_labtalk',script=' '.join(cmds))
+    if spec.get('showLegend',True):
+        left_cols,_=split_y_axes(spec)
+        slot_ref={};s1=1
+        for c in left_cols:
+            slot_ref[c]=f'1.{s1}'
+            s1+=2 if c in err_map else 1
+        s2=1
+        for c in right_cols:
+            slot_ref[c]=f'2.{s2}'
+            s2+=2 if c in err_map else 1
+        all_cols=[*left_cols,*right_cols]
+        order=[c for c in spec.get('legendOrder',[]) if c in all_cols]+[c for c in all_cols if c not in spec.get('legendOrder',[])]
+        entries=[]
+        for col in order:
+            st=next((s for s in spec.get('series',[]) if s['column']==col),{})
+            if st.get('visible') is False:
+                continue
+            lbl=st.get('label')
+            if lbl is None:
+                lbl=column_names[col] if column_names is not None else r'%('+slot_ref[col]+')'
+            entries.append(r'\l('+slot_ref[col]+') '+lbl)
+        if entries:
+            legend_text=rich_text('\n'.join(entries),spec.get('legendStyle',{}))
+            await call('origin_format_legend',graph_name=graph,text=legend_text,font_size=round(spec.get('legendStyle',{}).get('size',spec['fontSize'])),font_family=spec.get('fontFamily','Arial'),show_frame=spec.get('legendFrame',False))
+            await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; '+object_style('legend',spec.get('legendStyle',{}),spec)+f' legend.showframe={int(spec.get("legendFrame",False))}; legend.x={coordinate("x",spec["legendX"],spec)}; legend.y={coordinate("y",spec["legendY"],spec)};')
+
+
+async def add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=2):
+    """Create a floating Inset Zoom layer and optional highlight box on Layer 1."""
+    inset=spec.get('inset') or {}
+    if not inset.get('enabled') or not left_cols:
+        return
+    plotxy_ids={'line':200,'scatter':201,'line_symbol':202,'column':203}
+    px_id=plotxy_ids.get(spec['kind'],200)
+    err_map={int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+    await call('origin_run_labtalk',script=f'win -a {graph}; layer -n; layer -s {layer_index}; layer.unit=1; layer.left={inset.get("left",55)}; layer.top={inset.get("top",12)}; layer.width={inset.get("width",36)}; layer.height={inset.get("height",34)}; layer.color={color(spec.get("background","#FFFFFF"))};')
+    for col in left_cols:
+        err_col=err_map.get(col)
+        if err_col is not None:
+            await call('origin_run_labtalk',script=f'win -a {sheet["book_name"]}; wks.col{err_col+1}.type=3; plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1},{err_col+1}) plot:={px_id} ogl:=[{graph}]{layer_index}!;')
+        else:
+            await call('origin_run_labtalk',script=f'plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1}) plot:={px_id} ogl:=[{graph}]{layer_index}!;')
+    tick_pt=max(8,round(spec.get('fontSize',14)*0.7))
+    cmds=[f'win -a {graph}; layer -s {layer_index};',series_commands(spec,left_cols),
+          f'layer.x.label.font=font({spec["fontFamily"]}); layer.y.label.font=font({spec["fontFamily"]}); layer.x.label.pt={tick_pt}; layer.y.label.pt={tick_pt};',
+          'layer.x.thickness=1.5; layer.y.thickness=1.5; layer.x2.thickness=1.5; layer.y2.thickness=1.5; layer.x.ticks=5; layer.y.ticks=5; legend.show=0;']
+    if inset.get('xMin') is not None:cmds.append(f'layer.x.from={inset["xMin"]};')
+    if inset.get('xMax') is not None:cmds.append(f'layer.x.to={inset["xMax"]};')
+    if inset.get('yMin') is not None:cmds.append(f'layer.y.from={inset["yMin"]};')
+    if inset.get('yMax') is not None:cmds.append(f'layer.y.to={inset["yMax"]};')
+    if inset.get('xMin') is None and inset.get('xMax') is None and inset.get('yMin') is None and inset.get('yMax') is None:
+        cmds.append('layer -a;')
+    if inset.get('showBox',True) and all(inset.get(k) is not None for k in ('xMin','xMax','yMin','yMax')):
+        x1,x2,y1,y2=inset['xMin'],inset['xMax'],inset['yMin'],inset['yMax']
+        if x1<x2 and y1<y2:
+            cmds.append(f'layer -s 1; label -r ibmInsetBox; draw -n ibmInsetBox -r {x1} {y1} {x2} {y2}; ibmInsetBox.bordercolor=color(80,80,80); ibmInsetBox.linewidth=1.5; ibmInsetBox.linetype=1; ibmInsetBox.fill=0;')
+    await call('origin_run_labtalk',script=' '.join(cmds))
+
+
+async def add_curve_fits(call,graph,source_path,output_dir,spec,left_cols,right_cols,panel_mode=False):
+    """Compute smooth curve fits in Python and overlay them onto Origin layers."""
+    if spec['kind'] not in ('line','line_symbol','scatter'):
+        return
+    fits=[]
+    for idx,s in enumerate(spec.get('series') or []):
+        fit=s.get('fit')
+        if fit and fit.get('kind') and fit['kind']!='none' and s['column'] in spec['yCols']:
+            fits.append((idx,s,fit))
+    if not fits:
+        return
+    import csv as _csv, uuid as _uuid
+    from plot_fit import compute_curve_fit
+    x_idx=spec['xCol']
+    rows=[]
+    with open(source_path,'r',encoding='utf-8-sig',newline='') as f:
+        reader=_csv.reader(f)
+        next(reader,None)
+        for row in reader:
+            rows.append(row)
+    def col_floats(ci):
+        out=[]
+        for r in rows:
+            if ci<len(r) and r[ci].strip()!='':
+                try:out.append(float(r[ci]))
+                except ValueError:out.append(None)
+            else:
+                out.append(None)
+        return out
+    x_vals=col_floats(x_idx)
+    computed=[]
+    for _,s,fit in fits:
+        res=compute_curve_fit(x_vals,col_floats(s['column']),kind=fit['kind'])
+        if res:
+            computed.append((s,fit,res))
+    if not computed:
+        return
+    fit_csv=output_dir/'fit-curves.csv'
+    max_len=max(len(r['x']) for _,_,r in computed)
+    headers=[]
+    for fi,(s,_,_) in enumerate(computed):
+        headers.extend([f'FitX_{fi}',f'FitY_{fi}'])
+    with open(fit_csv,'w',encoding='utf-8',newline='') as f:
+        w=_csv.writer(f)
+        w.writerow(headers)
+        for row_i in range(max_len):
+            line=[]
+            for _,_,r in computed:
+                line.append(r['x'][row_i] if row_i<len(r['x']) else '')
+                line.append(r['y'][row_i] if row_i<len(r['y']) else '')
+            w.writerow(line)
+    book_name='iBMFit'+_uuid.uuid4().hex[:8]
+    imported=await call('origin_import_file',path=str(fit_csv),book_name=book_name,sheet_name='Fit',dctype='CSV',keep_dc=False)
+    fb=imported['worksheet']['book_name'];fs=imported['worksheet']['sheet_name']
+    for fi,(s,fit,res) in enumerate(computed):
+        target_layer=(spec['yCols'].index(s['column'])+1) if panel_mode else (2 if (right_cols and s['column'] in right_cols) else 1)
+        src_idx=spec['yCols'].index(s['column'])
+        base_col=s.get('color',PALETTES[spec['palette']][src_idx%6])
+        fc=color(fit.get('color') or base_col)
+        fw=fit.get('lineWidth',2)
+        fls=fit.get('lineStyle',1)
+        xc=fi*2+1;yc=fi*2+2
+        await call('origin_run_labtalk',script=f'plotxy iy:=[{fb}]{fs}!({xc},{yc}) plot:=200 ogl:=[{graph}]{target_layer}!; win -a {graph}; layer -s {target_layer}; range ibmFit{fi}=!$(layer.count); set ibmFit{fi} -c {fc}; set ibmFit{fi} -w {round(fw*500)}; set ibmFit{fi} -wp {fw}; set ibmFit{fi} -d {fls};')
+        if fit.get('showEquation',True):
+            lbl_name=f'ibmFitLabel{fi}'
+            await call('origin_add_graph_label',graph_name=graph,layer_index=target_layer-1,name=lbl_name,text=res['equation'],font_size=max(8,round(spec['fontSize']*0.85)))
+            y_frac=min(0.88,0.12+fi*0.14)
+            await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {target_layer}; {lbl_name}.attach=2; {lbl_name}.color={fc}; {lbl_name}.x={coordinate("x",.08,spec)}; {lbl_name}.y={coordinate("y",y_frac,spec)};')
+
+
 async def native_scene(call,graph,spec,panel_geometry=None,raster=None):
     # Measure layers after export. Object coordinates use axis units, while the
     # layer itself is measured as percentages of the current Origin page.
@@ -463,6 +717,8 @@ async def native_scene(call,graph,spec,panel_geometry=None,raster=None):
                     else:
                         center=(pos-lo)/(hi-lo)
                         extent=abs(size/(hi-lo))
+                    if native.get(axis+'Axis',{}).get('reverse'):
+                        center=1-center
                     if not (-3<center<4 and 0<extent<6):break
                     coords.append((center,extent))
                 except (KeyError,ValueError,ZeroDivisionError):break

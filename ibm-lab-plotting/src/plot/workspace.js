@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {axisEditorFields,colorSchema,editorFields,fonts,textStyleSchema} from './editor.js';
+import {axisEditorFields,axisLimitsSchema,colorSchema,curveFitSchema,editorFields,fonts,insetSchema,referenceBandSchema,referenceLineSchema,textStyleSchema} from './editor.js';
 
 export const chartCatalog = [
  {id:'line',name:'折线图',description:'有序连续变量的变化趋势'},
@@ -9,6 +9,11 @@ export const chartCatalog = [
  {id:'bar',name:'水平条形图',description:'类别名称较长时的逐项比较'},
  {id:'box',name:'箱线图',description:'比较各数值列的分布，不推断显著性'},
  {id:'histogram',name:'直方图',description:'查看一个数值变量的频数分布'},
+ {id:'stacked_lines',name:'堆叠谱图',description:'多条谱线纵向错开对比（如 XRD/FTIR/Raman/UV-Vis）'},
+ {id:'stacked_column',name:'堆积柱状图',description:'各分组多成分总量及占比堆积对比'},
+ {id:'area',name:'面积图',description:'曲线下方填充色块，突出变化幅度与积分面积'},
+ {id:'violin',name:'小提琴图',description:'结合核密度与箱线分布比较各组数值'},
+ {id:'heatmap',name:'热图',description:'二维数值矩阵颜色映射，直观展示强弱分布'},
 ];
 export const chartIds=chartCatalog.map(row=>row.id);
 const index=z.number().int().min(0).max(255);
@@ -23,19 +28,19 @@ export const plotSpecSchema=z.object({
  fontSize:z.number().int().min(8).max(72).default(32),titleSize:z.number().int().min(8).max(80).default(36),
  lineWidth:z.number().min(.5).max(8).default(3),symbolSize:z.number().min(1).max(30).default(5),
  showLegend:z.boolean().default(true),legendX:z.number().min(0).max(1).default(.68),legendY:z.number().min(0).max(1).default(.12),
- openFrame:z.boolean().default(false),yErrCols:z.record(z.string().regex(/^\d+$/),index).default({}),
+ openFrame:z.boolean().default(false),yErrCols:z.record(z.string().regex(/^\d+$/),index).default({}),stackOffset:z.number().min(0).optional(),
  palette:z.enum(['classic','blue','warm']).default('classic'),lineStyle:z.enum(['solid','distinct']).default('distinct'),
  xAxis:limits.default({scale:'linear'}),yAxis:limits.default({scale:'linear'}),
 }).strict();
 const {step:_axisStep,...axisVisualFields}=axisEditorFields;
 const axisVisualSchema=z.object(axisVisualFields).strict();
 const seriesVisualPatch=z.object({
- column:index,color:colorSchema.optional(),fillColor:colorSchema.optional(),borderColor:colorSchema.optional(),
+ column:index,yAxis:z.enum(['left','right']).optional(),color:colorSchema.optional(),fillColor:colorSchema.optional(),borderColor:colorSchema.optional(),
  lineWidth:z.number().min(.5).max(8).optional(),lineStyle:z.number().int().min(0).max(4).optional(),
  symbolKind:z.number().int().min(1).max(10).optional(),symbolSize:z.number().min(1).max(30).optional(),
  symbolFill:z.enum(['solid','open']).optional(),symbolEdgeWidth:z.number().min(0).max(100).optional(),
  barGap:z.number().min(0).max(100).optional(),boxWidth:z.number().min(1).max(100).optional(),
- binWidth:z.number().positive().finite().optional(),errColor:colorSchema.optional(),errLineWidth:z.number().min(.5).max(8).optional(),errCapWidth:z.number().min(0).max(50).optional(),opacity:z.number().min(0).max(1).optional(),visible:z.boolean().optional()
+ binWidth:z.number().positive().finite().optional(),errColor:colorSchema.optional(),errLineWidth:z.number().min(.5).max(8).optional(),errCapWidth:z.number().min(0).max(50).optional(),errDirection:z.enum(['both','plus','minus']).optional(),errStyle:z.enum(['bar','band']).optional(),errBandOpacity:z.number().min(.05).max(1).optional(),showPoints:z.boolean().optional(),fit:curveFitSchema.optional(),opacity:z.number().min(0).max(1).optional(),visible:z.boolean().optional()
 }).strict();
 /** AI 只能提交视觉字段；数据映射、文字内容、坐标范围与科学含义不在白名单内。 */
 export const plotStylePatchSchema=z.object({
@@ -43,8 +48,8 @@ export const plotStylePatchSchema=z.object({
  palette:z.enum(['classic','blue','warm']).optional(),lineStyle:z.enum(['solid','distinct']).optional(),lineWidth:z.number().min(.5).max(8).optional(),symbolSize:z.number().min(1).max(30).optional(),
  pageFit:z.enum(['border','tight']).optional(),widthCm:z.number().min(4).max(30).optional(),heightCm:z.number().min(4).max(30).optional(),background:colorSchema.optional(),
  showLegend:z.boolean().optional(),legendX:z.number().min(0).max(1).optional(),legendY:z.number().min(0).max(1).optional(),legendFrame:z.boolean().optional(),legendOrder:z.array(index).max(16).optional(),
- openFrame:z.boolean().optional(),yErrCols:z.record(z.string().regex(/^\d+$/),index).optional(),
- titleStyle:textStyleSchema.optional(),xTitleStyle:textStyleSchema.optional(),yTitleStyle:textStyleSchema.optional(),legendStyle:textStyleSchema.optional(),
+ openFrame:z.boolean().optional(),yErrCols:z.record(z.string().regex(/^\d+$/),index).optional(),stackOffset:z.number().min(0).optional(),
+ titleStyle:textStyleSchema.optional(),xTitleStyle:textStyleSchema.optional(),yTitleStyle:textStyleSchema.optional(),y2Label:label.optional(),y2TitleStyle:textStyleSchema.optional(),yAxis2:axisLimitsSchema.optional(),inset:insetSchema.optional(),referenceLines:z.array(referenceLineSchema).max(20).optional(),referenceBands:z.array(referenceBandSchema).max(10).optional(),legendStyle:textStyleSchema.optional(),
  series:z.array(seriesVisualPatch).max(16).optional(),xAxis:axisVisualSchema.optional(),yAxis:axisVisualSchema.optional()
 }).strict();
 export const plotSelectionSchema=z.object({
@@ -140,15 +145,21 @@ export function validatePlotSelection(spec,profile){
   if(!spec.yCols.includes(yIdx)||errIdx===yIdx||errIdx===spec.xCol||!numeric(cols[errIdx]))throw Error('误差列必须是独立于 X/Y 的数值列');
  }
  if(spec.kind==='histogram'&&spec.yCols.length!==1)throw Error('直方图请选择一个数值列');
- if(!['box','histogram'].includes(spec.kind)){
+ if(['stacked_lines','stacked_column','heatmap'].includes(spec.kind)&&spec.yCols.length<2)throw Error('该图型请至少选择两个数值列');
+ if(!['box','histogram','violin','heatmap'].includes(spec.kind)){
   if(spec.xCol===undefined||!cols[spec.xCol]||spec.yCols.includes(spec.xCol))throw Error('请选择独立的 X 列');
-  if(['line','line_symbol','scatter'].includes(spec.kind)&&!numeric(cols[spec.xCol]))throw Error('点线图和散点图的 X 必须是数值列');
+  if(['line','line_symbol','scatter','stacked_lines','area'].includes(spec.kind)&&!numeric(cols[spec.xCol]))throw Error('该图型的 X 必须是数值列');
  }
  // No averaging, sorting, fitting or uncertainty semantics are inferred here.
- const xIndices=['histogram','bar'].includes(spec.kind)?spec.yCols:[spec.xCol];
- const yIndices=spec.kind==='bar'?[spec.xCol]:spec.kind==='histogram'?[]:spec.yCols;
- for(const [axis,indices] of [[spec.xAxis,xIndices],[spec.yAxis,yIndices]]){
-  if(axis.scale==='log10'&&(axis===spec.xAxis&&spec.kind==='box'||axis===spec.yAxis&&spec.kind==='bar'||indices.some(i=>!numeric(cols[i]))))throw Error('类别坐标轴不能使用对数尺度');
+ const xIndices=['histogram','bar'].includes(spec.kind)?spec.yCols:['box','violin','heatmap'].includes(spec.kind)?[]:[spec.xCol];
+ const dualY=spec.layout.mode!=='panels'&&['line','line_symbol','scatter','column'].includes(spec.kind);
+ const styleByCol=new Map((spec.series||[]).map(s=>[s.column,s]));
+ let leftY=dualY?spec.yCols.filter(c=>styleByCol.get(c)?.yAxis!=='right'):spec.yCols;
+ let rightY=dualY?spec.yCols.filter(c=>styleByCol.get(c)?.yAxis==='right'):[];
+ if(!leftY.length&&rightY.length){leftY=rightY;rightY=[];}
+ const yIndices=spec.kind==='bar'?[spec.xCol]:spec.kind==='histogram'?[]:leftY;
+ for(const [axis,indices] of [[spec.xAxis,xIndices],[spec.yAxis,yIndices],...(rightY.length&&spec.yAxis2?[[spec.yAxis2,rightY]]:[])]){
+  if(axis.scale==='log10'&&(axis===spec.xAxis&&['box','violin','heatmap'].includes(spec.kind)||axis===spec.yAxis&&spec.kind==='bar'||indices.some(i=>!numeric(cols[i]))))throw Error('类别坐标轴不能使用对数尺度');
   if(axis.scale==='log10'&&indices.some(i=>cols[i]?.min!==null&&cols[i]?.min<=0))throw Error('所选数据含零或负数，不能使用对数坐标');
  }
  return spec;
@@ -159,7 +170,7 @@ export function validatePlotSelection(spec,profile){
 export function materializeNumericAxes(input,profile){
  const spec=plotSpecSchema.parse(input),column=i=>profile.columns[i],bounds=indices=>{const rows=indices.map(column).filter(c=>c?.type==='number'&&c.min!==null&&c.max!==null);return rows.length?[Math.min(...rows.map(c=>c.min)),Math.max(...rows.map(c=>c.max))]:null;};
  for(const axis of ['x','y']){
-  if(spec.kind==='histogram'||axis==='x'&&spec.kind==='box'||axis==='y'&&spec.kind==='bar')continue;
+  if(spec.kind==='histogram'||spec.kind==='heatmap'||axis==='x'&&['box','violin'].includes(spec.kind)||axis==='y'&&['bar','stacked_lines','stacked_column'].includes(spec.kind))continue;
   const indices=axis==='x'?(spec.kind==='bar'?spec.yCols:[spec.xCol]):spec.yCols,domain=bounds(indices);if(!domain)continue;
   let [lo,hi]=domain;if(['column','bar'].includes(spec.kind)&&spec[axis+'Axis'].scale==='linear'&&(axis==='y'&&spec.kind==='column'||axis==='x'&&spec.kind==='bar')){lo=Math.min(0,lo);hi=Math.max(0,hi);}
   if(lo===hi){const delta=Math.abs(lo)*.05||.5;lo-=delta;hi+=delta;}
@@ -184,7 +195,7 @@ export function initialPlot(profile){
 }
 export function eligibleCharts(profile){
  const nums=profile.columns.filter(c=>c.type==='number'&&c.count>0),other=profile.columns.filter(c=>c.count>0);
- return chartCatalog.filter(row=>['box','histogram'].includes(row.id)?nums.length>0:['column','bar'].includes(row.id)?nums.length>0&&other.length>=2:nums.length>=2);
+ return chartCatalog.filter(row=>['box','histogram','violin'].includes(row.id)?nums.length>0:['heatmap'].includes(row.id)?nums.length>=2:['stacked_lines'].includes(row.id)?nums.length>=3:['stacked_column'].includes(row.id)?nums.length>=2&&other.length>=3:['column','bar'].includes(row.id)?nums.length>0&&other.length>=2:nums.length>=2);
 }
 
 /** Every applicable chart remains usable independently of model output. */
@@ -192,7 +203,7 @@ export function manualChartChoices(profile,recommendations=[]){
  const numeric=profile.columns.filter(c=>c.type==='number'&&c.count>0),category=profile.columns.find(c=>['category','date'].includes(c.type)&&c.count>0),byKind=new Map(recommendations.map(c=>[c.kind,c]));
  const choices=eligibleCharts(profile).map(chart=>{
   const proposed=byKind.get(chart.id);if(proposed){try{validatePlotSelection({kind:proposed.kind,xCol:proposed.xCol,yCols:proposed.yCols},profile);return proposed;}catch{/* Replace stale model mappings. */}}
-  const distribution=['box','histogram'].includes(chart.id),x=distribution?undefined:['column','bar'].includes(chart.id)&&category?category:numeric[0];
+  const distribution=['box','histogram','violin','heatmap'].includes(chart.id),x=distribution?undefined:['column','bar','stacked_column'].includes(chart.id)&&category?category:numeric[0];
   const yCols=(chart.id==='histogram'?numeric.slice(0,1):numeric.filter(c=>c.index!==x?.index).slice(0,16)).map(c=>c.index);
   return {kind:chart.id,xCol:x?.index,yCols,reason:chart.description+'；可手动调整数据列'};
  });
@@ -203,7 +214,7 @@ export function manualChartChoices(profile,recommendations=[]){
 export function selectionChartChoices(profile,recommendations,selection){
  const parsed=validateSelection(selection,profile),allowed=new Set(parsed.yCols);
  return manualChartChoices(profile,recommendations).map(choice=>{
-  const needsX=!['box','histogram'].includes(choice.kind),xCol=needsX?parsed.xCol:undefined;
+  const needsX=!['box','histogram','violin','heatmap'].includes(choice.kind),xCol=needsX?parsed.xCol:undefined;
   if(needsX&&xCol===undefined)return null;
   const picked=recommendations.some(item=>item.kind===choice.kind)?choice.yCols.filter(i=>allowed.has(i)&&i!==xCol):[];
   const fallback=parsed.yCols.filter(i=>i!==xCol).slice(0,choice.kind==='histogram'?1:16);

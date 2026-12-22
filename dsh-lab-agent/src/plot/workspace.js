@@ -9,6 +9,11 @@ export const chartCatalog = [
  {id:'bar',name:'水平条形图',description:'类别名称较长时的逐项比较'},
  {id:'box',name:'箱线图',description:'比较各数值列的分布，不推断显著性'},
  {id:'histogram',name:'直方图',description:'查看一个数值变量的频数分布'},
+ {id:'stacked_lines',name:'堆叠谱图',description:'多条谱线纵向错开对比（如 XRD/FTIR/Raman/UV-Vis）'},
+ {id:'stacked_column',name:'堆积柱状图',description:'各分组多成分总量及占比堆积对比'},
+ {id:'area',name:'面积图',description:'曲线下方填充色块，突出变化幅度与积分面积'},
+ {id:'violin',name:'小提琴图',description:'结合核密度与箱线分布比较各组数值'},
+ {id:'heatmap',name:'热图',description:'二维数值矩阵颜色映射，直观展示强弱分布'},
 ];
 export const chartIds=chartCatalog.map(row=>row.id);
 const index=z.number().int().min(0).max(255);
@@ -23,7 +28,7 @@ export const plotSpecSchema=z.object({
  fontSize:z.number().int().min(8).max(72).default(32),titleSize:z.number().int().min(8).max(80).default(36),
  lineWidth:z.number().min(.5).max(8).default(3),symbolSize:z.number().min(1).max(30).default(5),
  showLegend:z.boolean().default(true),legendX:z.number().min(0).max(1).default(.68),legendY:z.number().min(0).max(1).default(.12),
- openFrame:z.boolean().default(false),yErrCols:z.record(z.string().regex(/^\d+$/),index).default({}),
+ openFrame:z.boolean().default(false),yErrCols:z.record(z.string().regex(/^\d+$/),index).default({}),stackOffset:z.number().min(0).optional(),
  palette:z.enum(['classic','blue','warm']).default('classic'),lineStyle:z.enum(['solid','distinct']).default('distinct'),
  xAxis:limits.default({scale:'linear'}),yAxis:limits.default({scale:'linear'}),
 }).strict();
@@ -58,15 +63,21 @@ export function validatePlotSelection(spec,profile){
  if(spec.layout.panels.some(panel=>panel.index>=spec.yCols.length||panel.left+panel.width>100||panel.top+panel.height>100))throw Error('面板范围超出页面');
  if(new Set(spec.yCols).size!==spec.yCols.length||!spec.yCols.every(i=>numeric(cols[i])))throw Error('请选择不重复的数值列作为 Y');
  if(spec.kind==='histogram'&&spec.yCols.length!==1)throw Error('直方图请选择一个数值列');
- if(!['box','histogram'].includes(spec.kind)){
+ if(['stacked_lines','stacked_column','heatmap'].includes(spec.kind)&&spec.yCols.length<2)throw Error('该图型请至少选择两个数值列');
+ if(!['box','histogram','violin','heatmap'].includes(spec.kind)){
   if(spec.xCol===undefined||!cols[spec.xCol]||spec.yCols.includes(spec.xCol))throw Error('请选择独立的 X 列');
-  if(['line','line_symbol','scatter'].includes(spec.kind)&&!numeric(cols[spec.xCol]))throw Error('点线图和散点图的 X 必须是数值列');
+  if(['line','line_symbol','scatter','stacked_lines','area'].includes(spec.kind)&&!numeric(cols[spec.xCol]))throw Error('该图型的 X 必须是数值列');
  }
  // No averaging, sorting, fitting or uncertainty semantics are inferred here.
- const xIndices=['histogram','bar'].includes(spec.kind)?spec.yCols:[spec.xCol];
- const yIndices=spec.kind==='bar'?[spec.xCol]:spec.kind==='histogram'?[]:spec.yCols;
- for(const [axis,indices] of [[spec.xAxis,xIndices],[spec.yAxis,yIndices]]){
-  if(axis.scale==='log10'&&(axis===spec.xAxis&&spec.kind==='box'||axis===spec.yAxis&&spec.kind==='bar'||indices.some(i=>!numeric(cols[i]))))throw Error('类别坐标轴不能使用对数尺度');
+ const xIndices=['histogram','bar'].includes(spec.kind)?spec.yCols:['box','violin','heatmap'].includes(spec.kind)?[]:[spec.xCol];
+ const dualY=spec.layout.mode!=='panels'&&['line','line_symbol','scatter','column'].includes(spec.kind);
+ const styleByCol=new Map((spec.series||[]).map(s=>[s.column,s]));
+ let leftY=dualY?spec.yCols.filter(c=>styleByCol.get(c)?.yAxis!=='right'):spec.yCols;
+ let rightY=dualY?spec.yCols.filter(c=>styleByCol.get(c)?.yAxis==='right'):[];
+ if(!leftY.length&&rightY.length){leftY=rightY;rightY=[];}
+ const yIndices=spec.kind==='bar'?[spec.xCol]:spec.kind==='histogram'?[]:leftY;
+ for(const [axis,indices] of [[spec.xAxis,xIndices],[spec.yAxis,yIndices],...(rightY.length&&spec.yAxis2?[[spec.yAxis2,rightY]]:[])]){
+  if(axis.scale==='log10'&&(axis===spec.xAxis&&['box','violin','heatmap'].includes(spec.kind)||axis===spec.yAxis&&spec.kind==='bar'||indices.some(i=>!numeric(cols[i]))))throw Error('类别坐标轴不能使用对数尺度');
   if(axis.scale==='log10'&&indices.some(i=>cols[i]?.min!==null&&cols[i]?.min<=0))throw Error('所选数据含零或负数，不能使用对数坐标');
  }
  return spec;

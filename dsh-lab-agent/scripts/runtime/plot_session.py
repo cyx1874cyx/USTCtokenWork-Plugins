@@ -17,7 +17,9 @@ async def call(tool_name,/,**fields):
  if not b.get('ok'):raise RuntimeError(b.get('message') or str(b))
  return b.get('data',{})
 def structural(s):
- result={k:s.get(k) for k in ('kind','xCol','yCols','yErrCols','layout','widthCm','heightCm')}
+ result={k:s.get(k) for k in ('kind','xCol','yCols','yErrCols','layout','widthCm','heightCm','inset','yAxis2','y2Label','stackOffset')}
+ result['rightCols']=[s0['column'] for s0 in s.get('series',[]) if s0.get('yAxis')=='right']
+ result['fits']=[(s0['column'],s0.get('fit')) for s0 in s.get('series',[]) if (s0.get('fit') or {}).get('kind') not in (None,'none')]
  # Binning changes derived data, so rebuild the histogram with its requested
  # bin width rather than merely restyling stale cached counts.
  if s.get('kind')=='histogram':result['binWidths']=[(s0['column'],s0.get('binWidth')) for s0 in s.get('series',[]) if s0.get('binWidth') is not None]
@@ -26,6 +28,8 @@ def cleared_err_cap(old_spec,new_spec):
  old_caps={s.get('column'):s.get('errCapWidth') for s in old_spec.get('series',[])}
  new_caps={s.get('column'):s.get('errCapWidth') for s in new_spec.get('series',[])}
  return any(old_caps.get(col) is not None and new_caps.get(col) is None for col in new_spec.get('yCols',[]))
+def has_secondary_layers(s):
+ return bool((s.get('inset') or {}).get('enabled') or any(s0.get('yAxis')=='right' or (s0.get('fit') or {}).get('kind') not in (None,'none') for s0 in s.get('series',[])))
 class MissingPreview(Exception):
  pass
 
@@ -37,7 +41,7 @@ async def process(args):
 
 async def render_session(args):
  source=Path(args['path']).resolve();key=str(source)+':'+hashlib.sha256(source.read_bytes()).hexdigest();old=sessions.get(key);spec=args['spec'];out=Path(args['output']);out.mkdir(parents=True,exist_ok=True)
- if not old or structural(old['spec'])!=structural(spec) or cleared_err_cap(old['spec'],spec):
+ if not old or structural(old['spec'])!=structural(spec) or cleared_err_cap(old['spec'],spec) or (has_secondary_layers(spec) and old['spec']!=spec):
   tier='preview' if args.get('tier')=='preview' else 'full'
   initial=await render_origin({**args,'tier':tier,'_retain':True});session=initial.pop('_session');sessions[key]=session
   if old:await call('origin_delete_project_folder',path=old['folder'],recursive=True,confirm=True)
@@ -65,7 +69,7 @@ async def render_session(args):
   window=next((x.split('=',1)[1] for x in active.get('message_log',{}).get('lines',[]) if x.startswith('IBM_ACTIVE=')),'')
  try:
   # Remove app-owned labels before replay so deleted notes never survive.
-  names=['ibmTitle']+[f'ibmNote{i}{suffix}' for i in range(len(old['spec'].get('annotations',[]))) for suffix in ('','A','B')]
+  names=['ibmTitle','ibmInsetBox']+[f'ibmNote{i}{suffix}' for i in range(len(old['spec'].get('annotations',[]))) for suffix in ('','A','B','L','T','R')]+[f'ibmRefBand{i}' for i in range(len(old['spec'].get('referenceBands',[])))]+[f'ibmRefLine{i}' for i in range(len(old['spec'].get('referenceLines',[])))]+[f'ibmRefLineLbl{i}' for i in range(len(old['spec'].get('referenceLines',[])))]
   if not fast:
    for layer in range(len(spec['yCols']) if multi else 1):
     await call('origin_run_labtalk',script=f'win -a {graph}; layer -s {layer+1}; '+''.join(f'label -r {n};' for n in names))

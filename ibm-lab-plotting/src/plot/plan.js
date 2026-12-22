@@ -14,8 +14,8 @@ export function defaultSelection(profile){
  return {xCol:undefined,yCols:[]};
 }
 
-const SCALAR_KEYS=['fontFamily','fontSize','titleSize','palette','lineStyle','lineWidth','symbolSize','pageFit','widthCm','heightCm','background','showLegend','legendX','legendY','legendFrame','legendOrder','openFrame','yErrCols'];
-const OBJECT_KEYS=['titleStyle','xTitleStyle','yTitleStyle','legendStyle','xAxis','yAxis'];
+const SCALAR_KEYS=['fontFamily','fontSize','titleSize','palette','lineStyle','lineWidth','symbolSize','pageFit','widthCm','heightCm','background','showLegend','legendX','legendY','legendFrame','legendOrder','openFrame','yErrCols','stackOffset','y2Label','referenceLines','referenceBands'];
+const OBJECT_KEYS=['titleStyle','xTitleStyle','yTitleStyle','y2TitleStyle','legendStyle','xAxis','yAxis','yAxis2','inset'];
 
 /** 按列合并系列样式，避免 AI 的局部补丁覆盖其他系列。 */
 export function mergeStylePatch(spec,patch){
@@ -39,10 +39,10 @@ export function normalizePlan(input,profile,selection){
  if(kept.length!==plan.yCols.length)warnings.push('AI 选择的 Y 列超出已选范围，已按已选列调整');
  plan.yCols=kept.length?kept:selection.yCols.slice(0,plan.kind==='histogram'?1:16);
  if(plan.kind==='histogram')plan.yCols=plan.yCols.slice(0,1);
- if(['box','histogram'].includes(plan.kind))plan.xCol=undefined;
+ if(['box','histogram','violin','heatmap'].includes(plan.kind))plan.xCol=undefined;
  else if(plan.xCol===undefined)plan.xCol=selection.xCol;
  if(plan.xCol!==undefined&&plan.yCols.includes(plan.xCol))throw Error('X 列不能同时作为 Y 列');
- if(['line','line_symbol','scatter','column','bar'].includes(plan.kind)&&plan.xCol===undefined)throw Error('请先在第一步选择 X 数据列');
+ if(['line','line_symbol','scatter','column','bar','stacked_lines','stacked_column','area'].includes(plan.kind)&&plan.xCol===undefined)throw Error('请先在第一步选择 X 数据列');
  validatePlotSelection({kind:plan.kind,xCol:plan.xCol,yCols:plan.yCols},profile);
  let template=plotTemplateById(plan.templateId);
  if(!template){

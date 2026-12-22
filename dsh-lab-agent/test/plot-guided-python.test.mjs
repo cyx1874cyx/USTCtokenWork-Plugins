@@ -140,6 +140,8 @@ print(json.dumps({"cmds": cmds}, ensure_ascii=False))
  assert.ok(res.cmds.includes('set ibmErr0 -w 625;'));
  assert.ok(res.cmds.includes('set ibmErr0 -erw 1.25;'));
  assert.ok(res.cmds.includes('set ibmErr0 -erwc 6;'));
+ assert.ok(res.cmds.includes('set ibmErr0 -erdy 0;'));
+ assert.ok(res.cmds.includes('set ibmErr0 -erft 0;'));
  assert.ok(res.cmds.includes('range ibmSeries1=!3;'));
  assert.ok(res.cmds.includes('range ibmErr1=!4;'));
  assert.ok(res.cmds.includes('set ibmErr1 -c color(214,39,40);'));
@@ -204,8 +206,8 @@ spec = {
   ]
 }
 calls = []
-async def fake_call(name, **kwargs):
-    calls.append({"name": name, "kwargs": kwargs})
+async def fake_call(tool_name, /, **kwargs):
+    calls.append({"name": tool_name, "kwargs": kwargs})
     return {}
 asyncio.run(plot_editor.add_panels(fake_call, "G1", {"book_name": "Book1", "sheet_name": "Sheet1"}, spec))
 panel_cmds = plot_editor.series_commands(spec, [3])
@@ -266,4 +268,232 @@ test('母包 plotRecordSchema 兼容子插件写入的 openFrame、yErrCols、gu
  assert.deepEqual(parsed.workflow.spec.yErrCols,{'1':2});
  assert.equal(parsed.workflow.guided.phase,'ready');
  assert.equal(parsed.workflow.history[0].spec.openFrame,true);
+});
+
+test('plot_editor 支持反向坐标轴、断轴、双 Y 轴与画中画局部放大',{skip:!py},()=>{
+ const script=`
+import asyncio, json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor
+spec = {
+  "kind": "line",
+  "palette": "classic",
+  "lineWidth": 2,
+  "lineStyle": "solid",
+  "symbolSize": 6,
+  "widthCm": 12,
+  "heightCm": 8,
+  "fontFamily": "Arial",
+  "fontSize": 12,
+  "titleSize": 14,
+  "xLabel": "Wavenumber",
+  "yLabel": "Absorbance",
+  "y2Label": "Phase (deg)",
+  "titleText": "",
+  "showLegend": False,
+  "legendX": 0.7,
+  "legendY": 0.15,
+  "legendFrame": False,
+  "xAxis": {"scale": "linear", "reverse": True, "breaks": [{"from": 1800, "to": 2600, "position": 45}]},
+  "yAxis": {"scale": "linear"},
+  "yAxis2": {"scale": "linear", "min": -90, "max": 0, "reverse": False},
+  "inset": {"enabled": True, "xMin": 400, "xMax": 1000, "yMin": 0, "yMax": 0.5, "left": 55, "top": 12, "width": 36, "height": 34, "showBox": True},
+  "xTitleStyle": {},
+  "yTitleStyle": {},
+  "y2TitleStyle": {},
+  "titleStyle": {},
+  "legendStyle": {},
+  "annotations": [],
+  "xCol": 0,
+  "yCols": [1, 2],
+  "yErrCols": {},
+  "layout": {"mode": "single", "columns": 2, "gap": 8, "labels": False, "panels": []},
+  "series": [
+    {"column": 1, "yAxis": "left", "color": "#000000"},
+    {"column": 2, "yAxis": "right", "color": "#0000FF"}
+  ]
+}
+left_cols, right_cols = plot_editor.split_y_axes(spec)
+assert left_cols == [1] and right_cols == [2]
+calls = []
+async def fake_call(tool_name, /, **kwargs):
+    calls.append({"name": tool_name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.apply_editor(fake_call, "G1", spec, left_cols, settle=False))
+asyncio.run(plot_editor.add_double_y_layer(fake_call, "G1", {"book_name": "B1", "sheet_name": "S1"}, {**spec, "showLegend": True}, right_cols, column_names=["Wavenumber", "Abs", "Phase"]))
+asyncio.run(plot_editor.add_inset_layer(fake_call, "G1", {"book_name": "B1", "sheet_name": "S1"}, spec, left_cols, layer_index=3))
+scripts = " ".join(c["kwargs"].get("script", "") for c in calls if c["name"] == "origin_run_labtalk")
+legend_calls = [c["kwargs"].get("text", "") for c in calls if c["name"] == "origin_format_legend"]
+assert any("\\l(1.1) Abs" in t and "\\l(2.1) Phase" in t for t in legend_calls)
+assert "layer.x.reverse=1;" in scripts
+assert "layer.x.breaks.enable=1; layer.x.breaks.count=1;" in scripts
+assert "layer.x.break1.from=1800; layer.x.break1.to=2600;" in scripts
+assert "layer -n Y;" in scripts
+assert "ogl:=[G1]2!;" in scripts
+assert "layer -n; layer -s 3;" in scripts
+assert "ogl:=[G1]3!;" in scripts
+assert "draw -n ibmInsetBox -r 400 0 1000 0.5;" in scripts
+# Verify reversed-axis readback matches flipped screen coordinate
+async def fake_readback(tool_name, /, **kwargs):
+    return {"message_log": {"lines": ["layer.x.from=0", "layer.x.to=100", "layer.y.from=0", "layer.y.to=100", "legend.x=32", "legend.y=85"]}}
+rb = asyncio.run(plot_editor.editor_readback(fake_readback, "G1", {**spec, "showLegend": True, "legendX": 0.68, "legendY": 0.15}))
+assert rb["passed"] is True, f"expected reversed readback to pass, got {rb}"
+import plot_session
+assert plot_session.has_secondary_layers(spec) is True
+assert plot_session.has_secondary_layers({**spec, "inset": {"enabled": False}, "series": [{"column": 1}]}) is False
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});
+
+test('plot_editor 支持单向误差棒、误差阴影带、叠加散点与显著性支架',{skip:!py},()=>{
+ const script=`
+import asyncio, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor
+spec = {
+  "kind": "line",
+  "palette": "classic",
+  "lineWidth": 2,
+  "lineStyle": "solid",
+  "symbolSize": 6,
+  "widthCm": 12,
+  "heightCm": 8,
+  "fontFamily": "Arial",
+  "fontSize": 12,
+  "titleSize": 14,
+  "xLabel": "Time",
+  "yLabel": "Signal",
+  "titleText": "",
+  "showLegend": False,
+  "legendX": 0.7,
+  "legendY": 0.15,
+  "legendFrame": False,
+  "xAxis": {"scale": "linear"},
+  "yAxis": {"scale": "linear"},
+  "xTitleStyle": {},
+  "yTitleStyle": {},
+  "titleStyle": {},
+  "legendStyle": {},
+  "annotations": [{"id": "sig1", "kind": "bracket", "text": "***", "x": 0.2, "y": 0.18, "x2": 0.6, "drop": 0.04, "lineWidth": 1.5, "style": {}}],
+  "xCol": 0,
+  "yCols": [1],
+  "yErrCols": {"1": 2},
+  "layout": {"mode": "single", "columns": 2, "gap": 8, "labels": False, "panels": []},
+  "series": [{"column": 1, "errDirection": "plus", "errStyle": "band", "errBandOpacity": 0.3}]
+}
+cmds = plot_editor.series_commands(spec, [1])
+assert "set ibmErr0 -erdy 1;" in cmds
+assert "set ibmErr0 -erft 1;" in cmds
+assert "layer.plot2.transparency=70;" in cmds
+box_cmds = plot_editor.series_commands({**spec, "kind": "box", "yErrCols": {}, "series": [{"column": 1, "showPoints": True}]}, [1])
+assert "layer.plot1.boxchart.type=2;" in box_cmds
+calls = []
+async def fake_call(tool_name, /, **kwargs):
+    calls.append({"name": tool_name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.apply_editor(fake_call, "G1", spec, [1], settle=False))
+scripts = " ".join(c["kwargs"].get("script", "") for c in calls if c["name"] == "origin_run_labtalk")
+assert "draw -n ibmNote0L -l" in scripts
+assert "draw -n ibmNote0T -l" in scripts
+assert "draw -n ibmNote0R -l" in scripts
+assert any(c["name"] == "origin_add_graph_label" and c["kwargs"].get("text") == "***" for c in calls)
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});
+
+test('plot_fit 曲线拟合与 plot_editor 参考线/高亮区间支持',{skip:!pyWithPandas},()=>{
+ const script=`
+import asyncio, math, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_fit, plot_editor
+lin = plot_fit.compute_curve_fit([0, 1, 2, 3, 4], [1, 3, 5, 7, 9], kind="linear")
+assert lin is not None and abs(lin["r2"] - 1.0) < 1e-9 and "R^2 = 1.0000" in lin["equation"]
+p2 = plot_fit.compute_curve_fit([0, 1, 2, 3, 4], [0, 1, 4, 9, 16], kind="poly2")
+assert p2 is not None and p2["r2"] > 0.999
+ef = plot_fit.compute_curve_fit([100, 101, 102, 103], [1, 2, 4, 8], kind="exp")
+assert ef is not None and ef["r2"] > 0.999
+g_x = [i * 0.5 for i in range(-6, 7)]
+g_y = [2.0 * math.exp(-0.5 * (t / 1.0) ** 2) + 0.1 for t in g_x]
+g = plot_fit.compute_curve_fit(g_x, g_y, kind="gaussian")
+assert g is not None and g["r2"] > 0.95
+s_x = [-4, -2, -1, 0, 1, 2, 4]
+s_y = [1.0 / (1.0 + math.exp(-t)) for t in s_x]
+sg = plot_fit.compute_curve_fit(s_x, s_y, kind="sigmoid")
+assert sg is not None and sg["r2"] > 0.95
+spec = {
+  "kind": "scatter",
+  "palette": "classic",
+  "lineWidth": 2,
+  "lineStyle": "solid",
+  "symbolSize": 6,
+  "widthCm": 12,
+  "heightCm": 8,
+  "fontFamily": "Arial",
+  "fontSize": 12,
+  "titleSize": 14,
+  "xLabel": "X",
+  "yLabel": "Y",
+  "titleText": "",
+  "showLegend": False,
+  "legendX": 0.7,
+  "legendY": 0.15,
+  "legendFrame": False,
+  "xAxis": {"scale": "linear"},
+  "yAxis": {"scale": "linear"},
+  "xTitleStyle": {},
+  "yTitleStyle": {},
+  "titleStyle": {},
+  "legendStyle": {},
+  "annotations": [],
+  "referenceLines": [{"id": "ref1", "axis": "y", "value": 5, "label": "Threshold", "color": "#FF0000", "lineWidth": 1.5, "lineStyle": 1}],
+  "referenceBands": [{"id": "band1", "axis": "x", "from": 1, "to": 3, "color": "#3B82F6", "opacity": 0.2}],
+  "xCol": 0,
+  "yCols": [1],
+  "yErrCols": {},
+  "layout": {"mode": "single", "columns": 2, "gap": 8, "labels": False, "panels": []},
+  "series": [{"column": 1}]
+}
+calls = []
+async def fake_call(tool_name, /, **kwargs):
+    calls.append({"name": tool_name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.apply_editor(fake_call, "G1", spec, [1], settle=False))
+scripts = " ".join(c["kwargs"].get("script", "") for c in calls if c["name"] == "origin_run_labtalk")
+assert "draw -n ibmRefBand0 -b;" in scripts
+assert "ibmRefBand0.behind=1;" in scripts
+assert "draw -n ibmRefLine0 -l {layer.x.from,5,layer.x.to,5};" in scripts
+assert any(c["name"] == "origin_add_graph_label" and c["kwargs"].get("text") == "Threshold" for c in calls)
+print("ok")
+`;
+ assert.equal(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});
+
+test('plot_editor 与 plot_job 支持 stacked_lines、stacked_column、area、violin、heatmap 新图型',{skip:!py},async()=>{
+ const {plotSpecSchema}=await import('../src/plot/workspace.js');
+ for(const spec of [
+  {kind:'stacked_lines',xCol:0,yCols:[1,2],stackOffset:5},
+  {kind:'stacked_column',xCol:0,yCols:[1,2]},
+  {kind:'area',xCol:0,yCols:[1]},
+  {kind:'violin',yCols:[1,2]},
+  {kind:'heatmap',yCols:[1,2,3]}
+ ]){
+  assert.equal(plotSpecSchema.parse(spec).kind,spec.kind);
+ }
+ const script=`
+import inspect, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor, plot_job
+v_cmds = plot_editor.series_commands({"kind": "violin", "palette": "classic", "lineWidth": 2, "lineStyle": "solid", "symbolSize": 6, "yCols": [1], "series": [{"column": 1, "showPoints": True}]}, [1])
+assert "layer.plot1.boxchart.type=6;" in v_cmds
+h_cmds = plot_editor.series_commands({"kind": "heatmap", "palette": "classic", "lineWidth": 2, "lineStyle": "solid", "symbolSize": 6, "yCols": [1, 2], "series": []}, [1, 2])
+assert h_cmds == ""
+a_cmds = plot_editor.series_commands({"kind": "area", "palette": "classic", "lineWidth": 2, "lineStyle": "solid", "symbolSize": 6, "yCols": [1], "series": [{"column": 1, "fillColor": "#3B82F6"}]}, [1])
+assert "-pfb color(59,130,246);" in a_cmds
+src = inspect.getsource(plot_job.render_origin)
+assert "stacked_lines" in src and "stacked_column" in src and "w2m -r 2 method:=direct" in src and "plot:=204" in src
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
 });
