@@ -182,6 +182,9 @@ test("绘图向导采用三步 M3 引导流程，成图与退出微调自动保�
 	assert.match(text, /下载 PNG/);
 	assert.match(text, /下载 PDF/);
 	assert.doesNotMatch(text, /保存 Origin 工程/);
+	const controls = source("client/src/plot-editor-controls.js");
+	assert.match(controls, /误差棒列（±Y Error）/);
+	assert.match(controls, /yErrCols/);
 });
 
 test("微调画布只在标题栏保留缩放，并支持滚轮调整", () => {

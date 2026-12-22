@@ -81,7 +81,7 @@ export function extractRawTextSnapshot(buffer,fileName=''){
 }
 
 function detectErrorPairs(columns=[]){
- const errRe=/(?:^|[\s_\-(])(sd|std|sem|se|err|error)(?:$|[\s_\-).\d])/i;
+ const errRe=/(?:^|[\s_\-(（])(sd|std|stddev|stdev|sem|se|err|error|yerr|errorbar)(?:$|[\s_\-)）.\d])|(?:标准差|标准误|误差棒|误差值|误差|±\s*(?:sd|std|sem|se)?)/i;
  const numeric=columns.filter(c=>c.type==='number'&&c.count>0);
  const errCols=numeric.filter(c=>errRe.test(c.name));
  const mainCols=numeric.filter(c=>!errRe.test(c.name));
@@ -91,13 +91,13 @@ function detectErrorPairs(columns=[]){
 function normalizeColStem(name=''){
  return String(name||'')
   .toLowerCase()
-  .replace(/[\s_\-(]*(?:sd|std|sem|se|err|error)[\s_\-)\d]*$/i,'')
-  .replace(/[\s_\-()]+$/,'')
+  .replace(/[\s_\-(（±]*(?:sd|std|stddev|stdev|sem|se|err|error|yerr|errorbar|标准差|标准误|误差棒|误差值|误差)[\s_\-)）.\d]*$/i,'')
+  .replace(/[\s_\-()（）±]+$/,'')
   .trim();
 }
 
 function isGenericErrorName(name=''){
- return /^[\s_\-(]*(?:sd|std|sem|se|err|error)[\s_\-).\d]*$/i.test(String(name||'').trim());
+ return /^[\s_\-(（±]*(?:sd|std|stddev|stdev|sem|se|err|error|yerr|errorbar|标准差|标准误|误差棒|误差值|误差)[\s_\-)）.\d]*$/i.test(String(name||'').trim());
 }
 
 /** 按列名精确/包含优先匹配误差列，仅对紧邻的通用误差列按相邻位置配对，绝不跨列错配。 */
@@ -455,7 +455,22 @@ export function resolveColumnsAgainstProfile(resolved,profile){
   xCol=['line','line_symbol','scatter'].includes(kind)?numeric[0].index:(fallbackSel.xCol??numeric[0].index);
  }
 
- let yCols=(resolved.yCols||[]).filter(i=>Number.isInteger(i)&&i!==xCol&&cols[i]?.type==='number'&&cols[i].count>0);
+ const errIndexSet=new Set(errCols.map(c=>c.index));
+ const repGroups=resolved.extraction?.replicateGroups||[];
+ let yCols=[];
+ if(repGroups.length){
+  const groupNames=new Set(repGroups.map(g=>String(g.name||'').trim()).filter(Boolean));
+  const derivedMains=mainCols.filter(c=>c.index!==xCol&&groupNames.has(c.name)).map(c=>c.index);
+  if(derivedMains.length)yCols=derivedMains;
+ }
+ if(!yCols.length){
+  const explicitY=(resolved.yCols||[]).filter(i=>Number.isInteger(i)&&i!==xCol&&cols[i]?.type==='number'&&cols[i].count>0);
+  // 若开启误差棒且用户/AI 未显式指定 yErrCols，过滤误混入 yCols 的误差列以便自动配对
+  const filteredY=resolved.errorBar!=='none'&&!(resolved.yErrCols&&Object.keys(resolved.yErrCols).length)&&errIndexSet.size
+   ?explicitY.filter(i=>!errIndexSet.has(i))
+   :explicitY;
+  yCols=filteredY;
+ }
  if(!yCols.length){
   const mainIndices=mainCols.filter(c=>c.index!==xCol).map(c=>c.index);
   yCols=mainIndices.length?mainIndices:numeric.filter(c=>c.index!==xCol).map(c=>c.index);

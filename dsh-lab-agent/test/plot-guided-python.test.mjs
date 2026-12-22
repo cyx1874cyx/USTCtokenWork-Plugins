@@ -188,22 +188,25 @@ panel_cmds = plot_editor.series_commands(spec, [3])
 print(json.dumps({"calls": calls, "panel_cmds": panel_cmds}, ensure_ascii=False))
 `;
  const res=JSON.parse(execFileSync(py,['-c',script],{encoding:'utf8'}));
- const addPlot=res.calls.find(c=>c.name==='origin_add_plot_to_graph');
- assert.ok(addPlot);
- assert.equal(addPlot.kwargs.layer_index,1);
- assert.equal(addPlot.kwargs.y_col,3);
- assert.equal(addPlot.kwargs.y_error_col,4);
+ const plotxyCall=res.calls.find(c=>c.name==='origin_run_labtalk'&&String(c.kwargs.script||'').includes('plotxy'));
+ assert.ok(plotxyCall,'expected LabTalk plotxy call for panel with error bar');
+ assert.ok(plotxyCall.kwargs.script.includes('wks.col5.type=3;'));
+ assert.ok(plotxyCall.kwargs.script.includes('(1,4,5)'));
+ assert.ok(plotxyCall.kwargs.script.includes('ogl:=[G1]2!'));
  assert.ok(res.panel_cmds.includes('range ibmSeries0=!1;'));
  assert.ok(res.panel_cmds.includes('range ibmErr0=!2;'));
+ assert.ok(res.panel_cmds.includes('set ibmErr0 -s 1;'));
 });
 
-test('plot_job.py 对不支持误差棒的图型显式报错而非静默丢弃',{skip:!py},()=>{
+test('plot_job.py 使用原生 LabTalk plotxy 绘制误差棒并对不支持图型显式报错',{skip:!py},()=>{
  const script=`
 import inspect, sys
 sys.path.insert(0, ${JSON.stringify(runtimeDir)})
 import plot_job
 src = inspect.getsource(plot_job.render_origin)
 assert "暂不支持误差棒" in src
+assert "plotxy iy:=" in src
+assert ".type=3;" in src
 print("ok")
 `;
  assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
