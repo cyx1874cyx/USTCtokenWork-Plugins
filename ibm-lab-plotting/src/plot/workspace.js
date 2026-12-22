@@ -35,7 +35,7 @@ const seriesVisualPatch=z.object({
  symbolKind:z.number().int().min(1).max(10).optional(),symbolSize:z.number().min(1).max(30).optional(),
  symbolFill:z.enum(['solid','open']).optional(),symbolEdgeWidth:z.number().min(0).max(100).optional(),
  barGap:z.number().min(0).max(100).optional(),boxWidth:z.number().min(1).max(100).optional(),
- binWidth:z.number().positive().finite().optional(),opacity:z.number().min(0).max(1).optional(),visible:z.boolean().optional()
+ binWidth:z.number().positive().finite().optional(),errColor:colorSchema.optional(),errLineWidth:z.number().min(.5).max(8).optional(),errCapWidth:z.number().min(0).max(50).optional(),opacity:z.number().min(0).max(1).optional(),visible:z.boolean().optional()
 }).strict();
 /** AI 只能提交视觉字段；数据映射、文字内容、坐标范围与科学含义不在白名单内。 */
 export const plotStylePatchSchema=z.object({
