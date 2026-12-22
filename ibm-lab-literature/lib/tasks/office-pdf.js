@@ -1,15 +1,18 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {OfficePreviewRenderer} from 'dsh-lab-agent/office-preview';
+import {labAgentRoot,resolveDshHome} from 'dsh-lab-agent/paths';
 import {inspectOfficePackage} from 'dsh-lab-agent/office-package';
 import {atomicWrite} from './shared.js';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const validPdf=bytes=>bytes.length>=8&&bytes.subarray(0,5).toString('ascii')==='%PDF-';
 
-// officeToPdf is an optional host capability: hosts without the provider still
-// archive DOCX/PPTX, so resolution must never turn absence into a fatal error.
-// A service provided outside this plugin's realm is only visible from the root
-// context, hence the fallback lookup.
+// officeToPdf is an optional host capability: when the host lacks it, preview
+// generation falls back to the bundled/local LibreOffice renderer instead of
+// failing archive flows. A service provided outside this plugin's realm is only
+// visible from the root context, hence the fallback lookup.
 export function resolveOfficePdf(service){
  let local,root;
  try{local=service.ctx?.get?.('officeToPdf');}catch{}
@@ -18,10 +21,25 @@ export function resolveOfficePdf(service){
  return {converter,available:typeof converter?.convert==='function',source:local?'service.ctx':root?'root':undefined};
 }
 
-function unavailable(source){
- const error=Error(`PDF 预览服务（officeToPdf）在当前宿主不可用${source?`（已从 ${source} 查找）`:''}：Word/PPT 已保存，预览可稍后重试，无需重新生成；可运行 lab_runtime_env 查看「PDF 预览」状态。`);
+function unavailable(source,detail){
+ const parts=[];
+ if(source)parts.push(`已从 ${source} 查找`);
+ if(detail)parts.push(detail);
+ const reason=parts.length?`（${parts.join('；')}）`:'';
+ const error=Error(`PDF 预览服务（officeToPdf）在当前宿主不可用${reason}：Word/PPT 已保存，预览可稍后重试，无需重新生成；可运行 lab_runtime_env 查看「PDF 预览」状态。`);
  error.code='office-pdf-unavailable';
  return error;
+}
+
+function localOfficeRenderer(service){
+ if(service?.officePdfRenderer)return service.officePdfRenderer;
+ const renderer=new OfficePreviewRenderer({
+  cacheDir:service?.config?.previewDir??join(labAgentRoot(resolveDshHome()),'previews'),
+  sofficePath:service?.config?.sofficePath,
+  timeoutMs:service?.config?.timeoutMs
+ });
+ if(service)service.officePdfRenderer=renderer;
+ return renderer;
 }
 
 // The archived PDF is tied to the exact Office bytes. Reopening it never invokes
@@ -44,15 +62,23 @@ async function generate(service,tableName,id){
  }
  await inspectOfficePackage(source,kind);
  const {converter,available,source:lookup}=resolveOfficePdf(service);
- if(!available){
-  service.ctx?.logger?.warn?.(`officeToPdf.convert unavailable for ${tableName}:${id} (lookup=${lookup??'none'})`);
-  throw unavailable(lookup);
+ let buffer;
+ if(available){
+  const result=await converter.convert({extension:kind,priority:'foreground',source:{
+   key:JSON.stringify(['ibm-archive',row.projectId,sourcePath]),version:sourceSha256,bytes:source.length,
+   read:async(_signal,maxBytes)=>{if(source.length>maxBytes)throw Error('Word/PPT 文件超过转换容量');return {bytes:source,version:sourceSha256};}
+  }},AbortSignal.timeout(120000));
+  buffer=Buffer.from(result.pdf);
+ }else{
+  try{
+   const rendered=await localOfficeRenderer(service).render({buffer:source,kind,sha256:sourceSha256});
+   buffer=Buffer.from(rendered.buffer);
+  }catch(error){
+   service.ctx?.logger?.warn?.(`officeToPdf.convert unavailable for ${tableName}:${id} (lookup=${lookup??'none'}); local renderer failed: ${error.message}`);
+   throw unavailable(lookup,error.message);
+  }
  }
- const result=await converter.convert({extension:kind,priority:'foreground',source:{
-  key:JSON.stringify(['ibm-archive',row.projectId,sourcePath]),version:sourceSha256,bytes:source.length,
-  read:async(_signal,maxBytes)=>{if(source.length>maxBytes)throw Error('Word/PPT 文件超过转换容量');return {bytes:source,version:sourceSha256};}
- }},AbortSignal.timeout(120000));
- const buffer=Buffer.from(result.pdf);if(!validPdf(buffer))throw Error('PDF 生成结果无效');
+ if(!validPdf(buffer))throw Error('PDF 生成结果无效');
  // Never attach an outdated conversion after replacement/deletion of its source.
  const current=table.get(id);
  if(!current||current[kind==='docx'?'docxPath':'pptxPath']!==sourcePath||hash(await readFile(sourcePath))!==sourceSha256)throw Error('Word/PPT 已更新，请重试生成 PDF');
