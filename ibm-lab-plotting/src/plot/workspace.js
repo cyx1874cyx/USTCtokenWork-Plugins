@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {axisEditorFields,colorSchema,editorFields,fonts,textStyleSchema} from './editor.js';
+import {axisEditorFields,axisLimitsSchema,colorSchema,editorFields,fonts,insetSchema,textStyleSchema} from './editor.js';
 
 export const chartCatalog = [
  {id:'line',name:'折线图',description:'有序连续变量的变化趋势'},
@@ -30,7 +30,7 @@ export const plotSpecSchema=z.object({
 const {step:_axisStep,...axisVisualFields}=axisEditorFields;
 const axisVisualSchema=z.object(axisVisualFields).strict();
 const seriesVisualPatch=z.object({
- column:index,color:colorSchema.optional(),fillColor:colorSchema.optional(),borderColor:colorSchema.optional(),
+ column:index,yAxis:z.enum(['left','right']).optional(),color:colorSchema.optional(),fillColor:colorSchema.optional(),borderColor:colorSchema.optional(),
  lineWidth:z.number().min(.5).max(8).optional(),lineStyle:z.number().int().min(0).max(4).optional(),
  symbolKind:z.number().int().min(1).max(10).optional(),symbolSize:z.number().min(1).max(30).optional(),
  symbolFill:z.enum(['solid','open']).optional(),symbolEdgeWidth:z.number().min(0).max(100).optional(),
@@ -44,7 +44,7 @@ export const plotStylePatchSchema=z.object({
  pageFit:z.enum(['border','tight']).optional(),widthCm:z.number().min(4).max(30).optional(),heightCm:z.number().min(4).max(30).optional(),background:colorSchema.optional(),
  showLegend:z.boolean().optional(),legendX:z.number().min(0).max(1).optional(),legendY:z.number().min(0).max(1).optional(),legendFrame:z.boolean().optional(),legendOrder:z.array(index).max(16).optional(),
  openFrame:z.boolean().optional(),yErrCols:z.record(z.string().regex(/^\d+$/),index).optional(),
- titleStyle:textStyleSchema.optional(),xTitleStyle:textStyleSchema.optional(),yTitleStyle:textStyleSchema.optional(),legendStyle:textStyleSchema.optional(),
+ titleStyle:textStyleSchema.optional(),xTitleStyle:textStyleSchema.optional(),yTitleStyle:textStyleSchema.optional(),y2Label:label.optional(),y2TitleStyle:textStyleSchema.optional(),yAxis2:axisLimitsSchema.optional(),inset:insetSchema.optional(),legendStyle:textStyleSchema.optional(),
  series:z.array(seriesVisualPatch).max(16).optional(),xAxis:axisVisualSchema.optional(),yAxis:axisVisualSchema.optional()
 }).strict();
 export const plotSelectionSchema=z.object({

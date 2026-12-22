@@ -267,3 +267,69 @@ test('母包 plotRecordSchema 兼容子插件写入的 openFrame、yErrCols、gu
  assert.equal(parsed.workflow.guided.phase,'ready');
  assert.equal(parsed.workflow.history[0].spec.openFrame,true);
 });
+
+test('plot_editor 支持反向坐标轴、断轴、双 Y 轴与画中画局部放大',{skip:!py},()=>{
+ const script=`
+import asyncio, json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor
+spec = {
+  "kind": "line",
+  "palette": "classic",
+  "lineWidth": 2,
+  "lineStyle": "solid",
+  "symbolSize": 6,
+  "widthCm": 12,
+  "heightCm": 8,
+  "fontFamily": "Arial",
+  "fontSize": 12,
+  "titleSize": 14,
+  "xLabel": "Wavenumber",
+  "yLabel": "Absorbance",
+  "y2Label": "Phase (deg)",
+  "titleText": "",
+  "showLegend": False,
+  "legendX": 0.7,
+  "legendY": 0.15,
+  "legendFrame": False,
+  "xAxis": {"scale": "linear", "reverse": True, "breaks": [{"from": 1800, "to": 2600, "position": 45}]},
+  "yAxis": {"scale": "linear"},
+  "yAxis2": {"scale": "linear", "min": -90, "max": 0, "reverse": False},
+  "inset": {"enabled": True, "xMin": 400, "xMax": 1000, "yMin": 0, "yMax": 0.5, "left": 55, "top": 12, "width": 36, "height": 34, "showBox": True},
+  "xTitleStyle": {},
+  "yTitleStyle": {},
+  "y2TitleStyle": {},
+  "titleStyle": {},
+  "legendStyle": {},
+  "annotations": [],
+  "xCol": 0,
+  "yCols": [1, 2],
+  "yErrCols": {},
+  "layout": {"mode": "single", "columns": 2, "gap": 8, "labels": False, "panels": []},
+  "series": [
+    {"column": 1, "yAxis": "left", "color": "#000000"},
+    {"column": 2, "yAxis": "right", "color": "#0000FF"}
+  ]
+}
+left_cols, right_cols = plot_editor.split_y_axes(spec)
+assert left_cols == [1] and right_cols == [2]
+calls = []
+async def fake_call(name, **kwargs):
+    calls.append({"name": name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.apply_editor(fake_call, "G1", spec, left_cols, settle=False))
+asyncio.run(plot_editor.add_double_y_layer(fake_call, "G1", {"book_name": "B1", "sheet_name": "S1"}, spec, right_cols))
+asyncio.run(plot_editor.add_inset_layer(fake_call, "G1", {"book_name": "B1", "sheet_name": "S1"}, spec, left_cols, layer_index=3))
+scripts = " ".join(c["kwargs"].get("script", "") for c in calls if c["name"] == "origin_run_labtalk")
+assert "layer.x.reverse=1;" in scripts
+assert "layer.x.breaks.enable=1; layer.x.breaks.count=1;" in scripts
+assert "layer.x.break1.from=1800; layer.x.break1.to=2600;" in scripts
+assert "layer -n Y;" in scripts
+assert "ogl:=[G1]2!;" in scripts
+assert "layer -n; layer -s 3;" in scripts
+assert "ogl:=[G1]3!;" in scripts
+assert "draw -n ibmInsetBox -r 400 0 1000 0.5;" in scripts
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});

@@ -119,9 +119,22 @@ def series_commands(spec, columns):
     return ' '.join(commands)
 
 
+def split_y_axes(spec):
+    if spec.get('layout',{}).get('mode')=='panels' or spec['kind'] not in ('line','line_symbol','scatter','column'):
+        return list(spec['yCols']), []
+    style_by_col={s['column']:s for s in spec.get('series',[])}
+    left=[c for c in spec['yCols'] if style_by_col.get(c,{}).get('yAxis')!='right']
+    right=[c for c in spec['yCols'] if style_by_col.get(c,{}).get('yAxis')=='right']
+    if not left and right:
+        left,right=right,[]
+    return left,right
+
+
 def coordinate(axis, fraction, spec):
     f = float(fraction)
     if axis == 'y':
+        f = 1-f
+    if spec.get(axis+'Axis',{}).get('reverse'):
         f = 1-f
     if spec[axis+'Axis']['scale'] == 'log10':
         return f'(10^(log(layer.{axis}.from)+({f})*(log(layer.{axis}.to)-log(layer.{axis}.from))))'
@@ -243,8 +256,18 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
         commands.extend([f'layer.{axis}.color={color(settings.get("color", "#000000"))};',
                          f'layer.{axis}.thickness={settings.get("lineWidth",3)};',
                          f'layer.show{axis}={int(settings.get("visible", True))};',
+                         f'layer.{axis}.reverse={int(bool(settings.get("reverse")))};',
                          f'layer.{axis}.grid.show={dict(none=0,major=1,both=3)[settings.get("grid","none")]};',
                          f'layer.{axis}.ticks={dict(none=0,out=10,**{"in":5},both=15)[settings.get("ticks","in")]};'])
+        breaks=settings.get('breaks') or []
+        if breaks:
+            commands.append(f'layer.{axis}.breaks.enable=1; layer.{axis}.breaks.count={len(breaks)};')
+            for bi,brk in enumerate(breaks,1):
+                commands.append(f'layer.{axis}.break{bi}.from={brk["from"]}; layer.{axis}.break{bi}.to={brk["to"]};')
+                if brk.get('position') is not None:
+                    commands.append(f'layer.{axis}.break{bi}.position={brk["position"]};')
+        else:
+            commands.append(f'layer.{axis}.breaks.enable=0;')
         if 'minorTicks' in settings:
             commands.append(f'layer.{axis}.minorTicks={settings["minorTicks"]};')
         for field, prop in [('tickSize','pt'),('tickRotation','rotate'),('decimals','decPlaces')]:
@@ -417,6 +440,82 @@ def align_axis_titles(frame, ink):
         # drawn. Drags must move the anchor, otherwise Origin's automatic
         # axis-label offset is added a second time on the first move.
         frame.setdefault('ink',{})['axis-title:'+axis]={'x':(x-frame['left'])/frame['width'],'y':(y-frame['top'])/frame['height']}
+
+
+async def add_double_y_layer(call,graph,sheet,spec,right_cols,column_names=None):
+    """Create Layer 2 with linked X axis and Right Y axis for Double-Y plots."""
+    if not right_cols:
+        return
+    plotxy_ids={'line':200,'scatter':201,'line_symbol':202,'column':203}
+    px_id=plotxy_ids.get(spec['kind'],200)
+    err_map={int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+    await call('origin_run_labtalk',script=f'win -a {graph}; layer -s 1; layer.showY2=0; layer.y2.showAxes=0; layer -n Y;')
+    for col in right_cols:
+        err_col=err_map.get(col)
+        if err_col is not None:
+            await call('origin_run_labtalk',script=f'win -a {sheet["book_name"]}; wks.col{err_col+1}.type=3; plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1},{err_col+1}) plot:={px_id} ogl:=[{graph}]2!;')
+        else:
+            await call('origin_run_labtalk',script=f'plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1}) plot:={px_id} ogl:=[{graph}]2!;')
+    y2=spec.get('yAxis2') or {'scale':'linear'}
+    cmds=[f'win -a {graph}; layer -s 2;',series_commands(spec,right_cols),
+          f'layer.y.label.font=font({spec["fontFamily"]}); layer.y.label.pt={spec["fontSize"]};',
+          f'layer.y2.color={color(y2.get("color","#000000"))}; layer.y2.thickness={y2.get("lineWidth",3)};',
+          f'layer.y.reverse={int(bool(y2.get("reverse")))};',
+          f'layer.y2.ticks={dict(none=0,out=10,**{"in":5},both=15)[y2.get("ticks","in")]};',
+          'legend.show=0;']
+    for field,prop in [('min','from'),('max','to'),('step','inc')]:
+        if field in y2 and y2[field] is not None:
+            cmds.append(f'layer.y.{prop}={y2[field]};')
+    if 'tickSize' in y2:cmds.append(f'layer.y.label.pt={y2["tickSize"]};')
+    if 'tickColor' in y2:cmds.append(f'layer.y.label.color={color(y2["tickColor"])};')
+    if 'decimals' in y2:cmds.append(f'layer.y.label.decPlaces={y2["decimals"]};')
+    breaks=y2.get('breaks') or []
+    if breaks:
+        cmds.append(f'layer.y.breaks.enable=1; layer.y.breaks.count={len(breaks)};')
+        for bi,brk in enumerate(breaks,1):
+            cmds.append(f'layer.y.break{bi}.from={brk["from"]}; layer.y.break{bi}.to={brk["to"]};')
+            if brk.get('position') is not None:
+                cmds.append(f'layer.y.break{bi}.position={brk["position"]};')
+    else:
+        cmds.append('layer.y.breaks.enable=0;')
+    await call('origin_set_axis',graph_name=graph,layer_index=1,axis='y',scale=y2.get('scale','linear'),
+               title=rich_text(spec.get('y2Label',''),spec.get('y2TitleStyle',{})),
+               start=y2.get('min'),end=y2.get('max'),step=y2.get('step'))
+    if not ('min' in y2 or 'max' in y2):
+        cmds.append('layer -a;')
+    await call('origin_run_labtalk',script=' '.join(cmds))
+
+
+async def add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=2):
+    """Create a floating Inset Zoom layer and optional highlight box on Layer 1."""
+    inset=spec.get('inset') or {}
+    if not inset.get('enabled') or not left_cols:
+        return
+    plotxy_ids={'line':200,'scatter':201,'line_symbol':202,'column':203}
+    px_id=plotxy_ids.get(spec['kind'],200)
+    err_map={int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
+    await call('origin_run_labtalk',script=f'win -a {graph}; layer -n; layer -s {layer_index}; layer.unit=1; layer.left={inset.get("left",55)}; layer.top={inset.get("top",12)}; layer.width={inset.get("width",36)}; layer.height={inset.get("height",34)}; layer.color={color(spec.get("background","#FFFFFF"))};')
+    for col in left_cols:
+        err_col=err_map.get(col)
+        if err_col is not None:
+            await call('origin_run_labtalk',script=f'win -a {sheet["book_name"]}; wks.col{err_col+1}.type=3; plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1},{err_col+1}) plot:={px_id} ogl:=[{graph}]{layer_index}!;')
+        else:
+            await call('origin_run_labtalk',script=f'plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1}) plot:={px_id} ogl:=[{graph}]{layer_index}!;')
+    tick_pt=max(8,round(spec.get('fontSize',14)*0.7))
+    cmds=[f'win -a {graph}; layer -s {layer_index};',series_commands(spec,left_cols),
+          f'layer.x.label.font=font({spec["fontFamily"]}); layer.y.label.font=font({spec["fontFamily"]}); layer.x.label.pt={tick_pt}; layer.y.label.pt={tick_pt};',
+          'layer.x.thickness=1.5; layer.y.thickness=1.5; layer.x2.thickness=1.5; layer.y2.thickness=1.5; layer.x.ticks=5; layer.y.ticks=5; legend.show=0;']
+    if inset.get('xMin') is not None:cmds.append(f'layer.x.from={inset["xMin"]};')
+    if inset.get('xMax') is not None:cmds.append(f'layer.x.to={inset["xMax"]};')
+    if inset.get('yMin') is not None:cmds.append(f'layer.y.from={inset["yMin"]};')
+    if inset.get('yMax') is not None:cmds.append(f'layer.y.to={inset["yMax"]};')
+    if inset.get('xMin') is None and inset.get('xMax') is None and inset.get('yMin') is None and inset.get('yMax') is None:
+        cmds.append('layer -a;')
+    if inset.get('showBox',True) and all(inset.get(k) is not None for k in ('xMin','xMax','yMin','yMax')):
+        x1,x2,y1,y2=inset['xMin'],inset['xMax'],inset['yMin'],inset['yMax']
+        if x1<x2 and y1<y2:
+            cmds.append(f'layer -s 1; label -r ibmInsetBox; draw -n ibmInsetBox -r {x1} {y1} {x2} {y2}; ibmInsetBox.bordercolor=color(80,80,80); ibmInsetBox.linewidth=1.5; ibmInsetBox.linetype=1; ibmInsetBox.fill=0;')
+    await call('origin_run_labtalk',script=' '.join(cmds))
 
 
 async def native_scene(call,graph,spec,panel_geometry=None,raster=None):

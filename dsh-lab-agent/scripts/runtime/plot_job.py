@@ -14,7 +14,7 @@ import sys
 import uuid
 import zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from plot_editor import apply_editor,add_panels,native_scene,position_editor,editor_readback,native_spec,physical_graph_info
+from plot_editor import apply_editor,add_panels,add_double_y_layer,add_inset_layer,split_y_axes,native_scene,position_editor,editor_readback,native_spec,physical_graph_info
 from plot_collision import check_legend,text_boxes,page_text_bounds
 
 # Embedded Windows Python otherwise writes JSON in the local ANSI code page.
@@ -410,12 +410,14 @@ async def render_origin(args):
         fields = {'path': str(native_input), 'graph_name': name, 'title': spec['title']}
         panel_mode=spec.get('layout',{}).get('mode')=='panels'
         fixed_layout=args.get('layoutMode') in ('fixed','fixed-test','fixed-probe-test') and not panel_mode and args.get('tier')!='preview'
-        initial_columns=spec['yCols'][:1] if panel_mode else spec['yCols']
+        left_cols,right_cols=split_y_axes(spec)
+        inset_enabled=bool((spec.get('inset') or {}).get('enabled')) and not panel_mode
+        initial_columns=spec['yCols'][:1] if panel_mode else left_cols
         raw_err_cols={int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
         if raw_err_cols and kind not in ('line','line_symbol','scatter','column'):
             raise ValueError(f'图型 {kind} 暂不支持误差棒，请改用折线图、散点图或柱状图，或取消误差棒')
         err_map={k:v for k,v in raw_err_cols.items() if k in initial_columns}
-        if args.get('dataOrigin') or packed or err_map:
+        if args.get('dataOrigin') or packed or err_map or right_cols or inset_enabled:
             # Load the pre-imported workbook into our owned folder, not into a
             # replacement Origin project. Resolve names after load because
             # Origin may rename pages that collide with the user's project.
@@ -538,6 +540,10 @@ async def render_origin(args):
         panel_geometry=await add_panels(call,graph,sheet,spec,column_names=column_names) if panel_mode else []
         if not panel_mode:
             await apply_editor(call,graph,spec,initial_columns,settle=not fixed_layout,column_names=column_names)
+            if right_cols:
+                await add_double_y_layer(call,graph,sheet,spec,right_cols,column_names=column_names)
+            if inset_enabled:
+                await add_inset_layer(call,graph,sheet,spec,left_cols,layer_index=3 if right_cols else 2)
         await call('origin_set_column_labels',**sheet,labels=native_names,label_type='L')
         # Settle the same layer scale before either export. A quick graph can later be saved in place.
         if not panel_mode and not fixed_layout:

@@ -78,8 +78,14 @@ export function EditorProperties({selected,spec,change,profile,disabled,scene,on
   const part=selected.startsWith('axis-title:')?'title':selected.startsWith('ticks:')?'digits':'axis';
   return h('div',null,h('div',{className:'ib-plot-axis-tabs',role:'tablist','aria-label':axis.toUpperCase()+' 坐标轴设置'},...[["axis","轴线与刻度"],["title","轴标题"],["digits","数字刻度"]].map(([id,label])=>h('button',{key:id,type:'button',role:'tab','aria-selected':part===id,onClick:()=>onSelect(id==='axis'?axis:id==='title'?'axis-title:'+axis:'ticks:'+axis)},label))),part==='title'?h('section',{'data-axis-section':'title'},h(TextProperties,{text:spec[axis+'Label'],onText:value=>change({[axis+'Label']:value}),style:{size:spec.titleSize,...spec[styleKey]},onChange:value=>textStyle(styleKey,value),spec,disabled})):part==='axis'?h('section',{'data-axis-section':'axis'},h('h5',null,'坐标与刻度'),select('坐标尺度',settings.scale,[['linear','线性'],['log10','对数（10）']],scale=>patch({scale}),disabled),
    num('最小值（留空自动）',settings.min,min=>patch({min}),disabled,undefined,undefined,'any'),num('最大值（留空自动）',settings.max,max=>patch({max}),disabled,undefined,undefined,'any'),num('主刻度间隔（留空自动）',settings.step,step=>patch({step}),disabled,0,undefined,'any'),num('次刻度数',settings.minorTicks??3,minorTicks=>patch({minorTicks}),disabled,0,20),
-   select('刻度方向',settings.ticks||'in',[['none','隐藏'],['in','向内'],['out','向外'],['both','双向']],ticks=>patch({ticks}),disabled),select('网格',settings.grid||'none',[['none','隐藏'],['major','主网格'],['both','主 / 次网格']],grid=>patch({grid}),disabled),check('显示坐标轴',settings.visible!==false,visible=>patch({visible}),disabled),
-   input('轴线颜色',settings.color||'#000000',color=>patch({color}),disabled,{type:'color'}),num('轴线宽度（pt）',settings.lineWidth??3,lineWidth=>patch({lineWidth}),disabled,.5,8,.5)):h('section',{'data-axis-section':'digits'},h('h5',null,'刻度文字'),positionFields,select('刻度字体',settings.tickFont||spec.fontFamily,fonts.map(font=>[font,font]),tickFont=>patch({tickFont}),disabled),num('刻度字号',settings.tickSize??spec.fontSize,tickSize=>patch({tickSize}),disabled,6,100),input('刻度颜色',settings.tickColor||'#000000',tickColor=>patch({tickColor}),disabled,{type:'color'}),num('刻度文字旋转（°）',settings.tickRotation||0,tickRotation=>patch({tickRotation}),disabled,-180,180),select('数字格式',settings.format||'decimal',[['decimal','小数'],['scientific','科学计数'],['engineering','工程计数']],format=>patch({format}),disabled),num('小数位（-1 自动）',settings.decimals??-1,decimals=>patch({decimals}),disabled,-1,12)));
+   select('刻度方向',settings.ticks||'in',[['none','隐藏'],['in','向内'],['out','向外'],['both','双向']],ticks=>patch({ticks}),disabled),select('网格',settings.grid||'none',[['none','隐藏'],['major','主网格'],['both','主 / 次网格']],grid=>patch({grid}),disabled),check('显示坐标轴',settings.visible!==false,visible=>patch({visible}),disabled),check('反向坐标轴（由大到小）',!!settings.reverse,reverse=>patch({reverse}),disabled),
+   input('轴线颜色',settings.color||'#000000',color=>patch({color}),disabled,{type:'color'}),num('轴线宽度（pt）',settings.lineWidth??3,lineWidth=>patch({lineWidth}),disabled,.5,8,.5),
+   h('h5',null,'断轴设置（Axis Break）'),
+   (()=>{const brk=(settings.breaks||[])[0];return h('div',null,
+    num('断轴起点',brk?.from,from=>{if(from===undefined)return patch({breaks:[]});const to=brk?.to!==undefined&&brk.to>from?brk.to:from+1;patch({breaks:[{from,to,...(brk?.position!==undefined?{position:brk.position}:{})}]});},disabled,undefined,undefined,'any'),
+    num('断轴终点',brk?.to,to=>{if(to===undefined)return patch({breaks:[]});const from=brk?.from!==undefined&&brk.from<to?brk.from:to-1;patch({breaks:[{from,to,...(brk?.position!==undefined?{position:brk.position}:{})}]});},disabled,undefined,undefined,'any'),
+    brk?num('断轴位置（% 轴长）',brk.position??50,position=>patch({breaks:[{...brk,position}]}),disabled,5,95,1):null,
+    brk?action('清除断轴',()=>patch({breaks:[]}),disabled):null);})()):h('section',{'data-axis-section':'digits'},h('h5',null,'刻度文字'),positionFields,select('刻度字体',settings.tickFont||spec.fontFamily,fonts.map(font=>[font,font]),tickFont=>patch({tickFont}),disabled),num('刻度字号',settings.tickSize??spec.fontSize,tickSize=>patch({tickSize}),disabled,6,100),input('刻度颜色',settings.tickColor||'#000000',tickColor=>patch({tickColor}),disabled,{type:'color'}),num('刻度文字旋转（°）',settings.tickRotation||0,tickRotation=>patch({tickRotation}),disabled,-180,180),select('数字格式',settings.format||'decimal',[['decimal','小数'],['scientific','科学计数'],['engineering','工程计数']],format=>patch({format}),disabled),num('小数位（-1 自动）',settings.decimals??-1,decimals=>patch({decimals}),disabled,-1,12)));
  }
  if(selected==='series'||selected.startsWith('series:')){const filled=['column','bar','box','histogram'].includes(spec.kind),symbols=['scatter','line_symbol'].includes(spec.kind),errSupported=['line','line_symbol','scatter','column'].includes(spec.kind),currentErr=spec.yErrCols?.[String(seriesColumn)],errCandidates=(profile?.columns||[]).filter(c=>c.type==='number'&&c.count>0&&c.index!==spec.xCol&&!spec.yCols.includes(c.index));
   const setErrCol=val=>{
@@ -104,6 +110,14 @@ export function EditorProperties({selected,spec,change,profile,disabled,scene,on
   };
   return h('div',null,
   select('数据系列',String(seriesColumn),spec.yCols.map(col=>[String(col),profile?.columns[col]?.name||'系列 '+(col+1)]),col=>onSelect('series:'+col),disabled),
+  spec.layout?.mode!=='panels'&&errSupported&&spec.yCols.length>1?select('绑定 Y 轴',current.yAxis||'left',[['left','左 Y 轴（主轴）'],['right','右 Y 轴（双 Y 轴）']],yAxis=>seriesPatch({yAxis}),disabled):null,
+  spec.layout?.mode!=='panels'&&errSupported&&spec.series?.some(s=>s.yAxis==='right')?h('fieldset',{className:'ib-plot-panel-editor'},h('legend',null,'右 Y 轴设置'),
+   input('右 Y 轴标题',spec.y2Label||'',y2Label=>change({y2Label}),disabled),
+   select('右轴尺度',spec.yAxis2?.scale||'linear',[['linear','线性'],['log10','对数（10）']],scale=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),scale}}),disabled),
+   num('右轴最小值（留空自动）',spec.yAxis2?.min,min=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),min}}),disabled,undefined,undefined,'any'),
+   num('右轴最大值（留空自动）',spec.yAxis2?.max,max=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),max}}),disabled,undefined,undefined,'any'),
+   check('右轴反向',!!spec.yAxis2?.reverse,reverse=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),reverse}}),disabled),
+   input('右轴颜色',spec.yAxis2?.color||'#000000',color=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),color}}),disabled,{type:'color'})):null,
   errSupported&&(errCandidates.length||currentErr!==undefined)?select('误差棒列（±Y Error）',currentErr!==undefined?String(currentErr):'',[['','无误差棒'],...errCandidates.map(c=>[String(c.index),c.name])],setErrCol,disabled):null,
   errSupported&&currentErr!==undefined?h('div',null,
    input('误差棒颜色',current.errColor||seriesColor(spec,seriesColumn),errColor=>seriesPatch({errColor}),disabled,{type:'color'}),
@@ -137,5 +151,18 @@ export function EditorProperties({selected,spec,change,profile,disabled,scene,on
    h('p',{className:'ib-muted'},'更新预览后可在画布拖动、缩放各面板。位置吸附到 1% 网格。'),action('恢复网格对齐',()=>patch({panels:[]}),disabled),
    ...frames.map(panel=>h('fieldset',{className:'ib-plot-panel-editor',key:panel.index},h('legend',null,'面板 '+String.fromCharCode(97+panel.index)),...['left','top','width','height'].map(key=>num({left:'左侧（%）',top:'顶部（%）',width:'宽度（%）',height:'高度（%）'}[key],panel[key],value=>patch({panels:frames.map(row=>row.index===panel.index?{...row,[key]:value}:row)}),disabled,key==='width'||key==='height'?5:0,100)))));
  }
- return h('div',null,select('画布边距',spec.pageFit||'border',[['border','保留边距'],['tight','Tight（紧凑）']],pageFit=>change({pageFit}),disabled),check('无顶/右框线（L 型开放式坐标框）',!!spec.openFrame,openFrame=>change({openFrame}),disabled),num('图层宽度（cm）',spec.widthCm,widthCm=>change({widthCm}),disabled,4,30,.1),num('图层高度（cm）',spec.heightCm,heightCm=>change({heightCm}),disabled,4,30,.1),select('默认字体',spec.fontFamily,fonts.map(font=>[font,font]),fontFamily=>change({fontFamily}),disabled),num('刻度 / 图例字号',spec.fontSize,fontSize=>change({fontSize}),disabled,6,72),num('轴标题字号',spec.titleSize,titleSize=>change({titleSize}),disabled,8,80),input('背景颜色',spec.background,background=>change({background}),disabled,{type:'color'}),h('p',{className:'ib-muted'},'原始数据保持不变。修改在退出微调时自动保存并写入 Origin 工程。'));
+ return h('div',null,select('画布边距',spec.pageFit||'border',[['border','保留边距'],['tight','Tight（紧凑）']],pageFit=>change({pageFit}),disabled),check('无顶/右框线（L 型开放式坐标框）',!!spec.openFrame,openFrame=>change({openFrame}),disabled),num('图层宽度（cm）',spec.widthCm,widthCm=>change({widthCm}),disabled,4,30,.1),num('图层高度（cm）',spec.heightCm,heightCm=>change({heightCm}),disabled,4,30,.1),select('默认字体',spec.fontFamily,fonts.map(font=>[font,font]),fontFamily=>change({fontFamily}),disabled),num('刻度 / 图例字号',spec.fontSize,fontSize=>change({fontSize}),disabled,6,72),num('轴标题字号',spec.titleSize,titleSize=>change({titleSize}),disabled,8,80),input('背景颜色',spec.background,background=>change({background}),disabled,{type:'color'}),
+  spec.layout?.mode!=='panels'&&['line','line_symbol','scatter','column'].includes(spec.kind)?(()=>{const ins=spec.inset||{enabled:false,left:55,top:12,width:36,height:34,showBox:true};const patchIns=v=>change({inset:{...ins,...v}});return h('fieldset',{className:'ib-plot-panel-editor'},h('legend',null,'画中画局部放大（Inset Zoom）'),
+   check('启用局部放大图',!!ins.enabled,enabled=>patchIns({enabled}),disabled),
+   ins.enabled?h('div',null,
+    num('放大 X 起点',ins.xMin,xMin=>patchIns({xMin}),disabled,undefined,undefined,'any'),
+    num('放大 X 终点',ins.xMax,xMax=>patchIns({xMax}),disabled,undefined,undefined,'any'),
+    num('放大 Y 起点',ins.yMin,yMin=>patchIns({yMin}),disabled,undefined,undefined,'any'),
+    num('放大 Y 终点',ins.yMax,yMax=>patchIns({yMax}),disabled,undefined,undefined,'any'),
+    num('小图左侧（%）',ins.left??55,left=>patchIns({left}),disabled,5,90,1),
+    num('小图顶部（%）',ins.top??12,top=>patchIns({top}),disabled,5,90,1),
+    num('小图宽度（%）',ins.width??36,width=>patchIns({width}),disabled,10,70,1),
+    num('小图高度（%）',ins.height??34,height=>patchIns({height}),disabled,10,70,1),
+    check('主图显示虚线放大框',ins.showBox!==false,showBox=>patchIns({showBox}),disabled)):null);})():null,
+  h('p',{className:'ib-muted'},'原始数据保持不变。修改在退出微调时自动保存并写入 Origin 工程。'));
 }

@@ -17,7 +17,8 @@ async def call(tool_name,/,**fields):
  if not b.get('ok'):raise RuntimeError(b.get('message') or str(b))
  return b.get('data',{})
 def structural(s):
- result={k:s.get(k) for k in ('kind','xCol','yCols','yErrCols','layout','widthCm','heightCm')}
+ result={k:s.get(k) for k in ('kind','xCol','yCols','yErrCols','layout','widthCm','heightCm','inset','yAxis2','y2Label')}
+ result['rightCols']=[s0['column'] for s0 in s.get('series',[]) if s0.get('yAxis')=='right']
  # Binning changes derived data, so rebuild the histogram with its requested
  # bin width rather than merely restyling stale cached counts.
  if s.get('kind')=='histogram':result['binWidths']=[(s0['column'],s0.get('binWidth')) for s0 in s.get('series',[]) if s0.get('binWidth') is not None]

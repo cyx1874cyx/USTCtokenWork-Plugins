@@ -20276,7 +20276,10 @@ function seriesColor(spec, column) {
   return seriesStyle(spec, column).color || colors[Math.max(0, spec.yCols.indexOf(column)) % colors.length];
 }
 var textStyleSchema = external_exports.object({ font: external_exports.enum(fonts).optional(), size: external_exports.number().min(6).max(100).optional(), color: colorSchema.optional(), bold: external_exports.boolean().optional(), italic: external_exports.boolean().optional(), rotation: external_exports.number().min(-360).max(360).optional(), visible: external_exports.boolean().optional(), x: fraction.optional(), y: fraction.optional() }).strict();
-var axisEditorFields = { step: external_exports.number().positive().optional(), minorTicks: external_exports.number().int().min(0).max(20).optional(), grid: external_exports.enum(["none", "major", "both"]).optional(), ticks: external_exports.enum(["none", "in", "out", "both"]).optional(), color: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), visible: external_exports.boolean().optional(), tickSize: external_exports.number().min(6).max(100).optional(), tickFont: external_exports.enum(fonts).optional(), tickColor: colorSchema.optional(), tickOffsetX: external_exports.number().min(-500).max(500).optional(), tickOffsetY: external_exports.number().min(-500).max(500).optional(), tickRotation: external_exports.number().min(-180).max(180).optional(), decimals: external_exports.number().int().min(-1).max(12).optional(), format: external_exports.enum(["decimal", "scientific", "engineering"]).optional() };
+var axisBreakSchema = external_exports.object({ from: external_exports.number().finite(), to: external_exports.number().finite(), position: external_exports.number().min(5).max(95).optional() }).strict().refine((b) => b.from < b.to, "断轴起点必须小于终点");
+var axisEditorFields = { step: external_exports.number().positive().optional(), minorTicks: external_exports.number().int().min(0).max(20).optional(), grid: external_exports.enum(["none", "major", "both"]).optional(), ticks: external_exports.enum(["none", "in", "out", "both"]).optional(), color: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), visible: external_exports.boolean().optional(), reverse: external_exports.boolean().optional(), breaks: external_exports.array(axisBreakSchema).max(3).optional(), tickSize: external_exports.number().min(6).max(100).optional(), tickFont: external_exports.enum(fonts).optional(), tickColor: colorSchema.optional(), tickOffsetX: external_exports.number().min(-500).max(500).optional(), tickOffsetY: external_exports.number().min(-500).max(500).optional(), tickRotation: external_exports.number().min(-180).max(180).optional(), decimals: external_exports.number().int().min(-1).max(12).optional(), format: external_exports.enum(["decimal", "scientific", "engineering"]).optional() };
+var axisLimitsSchema = external_exports.object({ ...axisEditorFields, scale: external_exports.enum(["linear", "log10"]).default("linear"), min: external_exports.number().finite().optional(), max: external_exports.number().finite().optional() }).refine((row) => row.min === void 0 || row.max === void 0 || row.min < row.max, "坐标上限必须大于下限").refine((row) => row.scale !== "log10" || (row.min === void 0 || row.min > 0) && (row.max === void 0 || row.max > 0), "对数坐标范围必须为正数");
+var insetSchema = external_exports.object({ enabled: external_exports.boolean().default(false), xMin: external_exports.number().finite().optional(), xMax: external_exports.number().finite().optional(), yMin: external_exports.number().finite().optional(), yMax: external_exports.number().finite().optional(), left: external_exports.number().min(5).max(90).default(55), top: external_exports.number().min(5).max(90).default(12), width: external_exports.number().min(10).max(70).default(36), height: external_exports.number().min(10).max(70).default(34), showBox: external_exports.boolean().default(true) }).strict();
 var editorFields = {
   fontFamily: external_exports.enum(fonts).default("Arial"),
   background: colorSchema.default("#FFFFFF"),
@@ -20284,8 +20287,12 @@ var editorFields = {
   titleStyle: textStyleSchema.default({}),
   xTitleStyle: textStyleSchema.default({}),
   yTitleStyle: textStyleSchema.default({}),
+  y2Label: external_exports.string().max(160).default(""),
+  y2TitleStyle: textStyleSchema.default({}),
+  yAxis2: axisLimitsSchema.optional(),
+  inset: insetSchema.optional(),
   legendStyle: textStyleSchema.default({}),
-  series: external_exports.array(external_exports.object({ column: external_exports.number().int().min(0).max(255), label: external_exports.string().max(160).optional(), color: colorSchema.optional(), fillColor: colorSchema.optional(), borderColor: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional(), symbolKind: external_exports.number().int().min(1).max(10).optional(), symbolSize: external_exports.number().min(1).max(30).optional(), symbolFill: external_exports.enum(["solid", "open"]).optional(), symbolEdgeWidth: external_exports.number().min(0).max(100).optional(), barGap: external_exports.number().min(0).max(100).optional(), boxWidth: external_exports.number().min(1).max(100).optional(), binWidth: external_exports.number().positive().finite().optional(), errColor: colorSchema.optional(), errLineWidth: external_exports.number().min(0.5).max(8).optional(), errCapWidth: external_exports.number().min(0).max(50).optional(), opacity: external_exports.number().min(0).max(1).optional(), visible: external_exports.boolean().optional() }).strict()).max(16).default([]),
+  series: external_exports.array(external_exports.object({ column: external_exports.number().int().min(0).max(255), label: external_exports.string().max(160).optional(), yAxis: external_exports.enum(["left", "right"]).optional(), color: colorSchema.optional(), fillColor: colorSchema.optional(), borderColor: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional(), symbolKind: external_exports.number().int().min(1).max(10).optional(), symbolSize: external_exports.number().min(1).max(30).optional(), symbolFill: external_exports.enum(["solid", "open"]).optional(), symbolEdgeWidth: external_exports.number().min(0).max(100).optional(), barGap: external_exports.number().min(0).max(100).optional(), boxWidth: external_exports.number().min(1).max(100).optional(), binWidth: external_exports.number().positive().finite().optional(), errColor: colorSchema.optional(), errLineWidth: external_exports.number().min(0.5).max(8).optional(), errCapWidth: external_exports.number().min(0).max(50).optional(), opacity: external_exports.number().min(0).max(1).optional(), visible: external_exports.boolean().optional() }).strict()).max(16).default([]),
   legendOrder: external_exports.array(external_exports.number().int().min(0).max(255)).max(16).default([]),
   legendFrame: external_exports.boolean().default(false),
   annotations: external_exports.array(external_exports.object({ id: external_exports.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/), kind: external_exports.enum(["text", "arrow", "line", "rectangle"]), text: external_exports.string().max(500).default(""), x: fraction, y: fraction, x2: fraction.optional(), y2: fraction.optional(), style: textStyleSchema.default({}), lineWidth: external_exports.number().min(0.5).max(8).default(2), fill: colorSchema.optional(), opacity: external_exports.number().min(0).max(1).default(1) }).strict()).max(50).default([]),
@@ -20341,6 +20348,7 @@ var { step: _axisStep, ...axisVisualFields } = axisEditorFields;
 var axisVisualSchema = external_exports.object(axisVisualFields).strict();
 var seriesVisualPatch = external_exports.object({
   column: index,
+  yAxis: external_exports.enum(["left", "right"]).optional(),
   color: colorSchema.optional(),
   fillColor: colorSchema.optional(),
   borderColor: colorSchema.optional(),
@@ -20381,6 +20389,10 @@ var plotStylePatchSchema = external_exports.object({
   titleStyle: textStyleSchema.optional(),
   xTitleStyle: textStyleSchema.optional(),
   yTitleStyle: textStyleSchema.optional(),
+  y2Label: label.optional(),
+  y2TitleStyle: textStyleSchema.optional(),
+  yAxis2: axisLimitsSchema.optional(),
+  inset: insetSchema.optional(),
   legendStyle: textStyleSchema.optional(),
   series: external_exports.array(seriesVisualPatch).max(16).optional(),
   xAxis: axisVisualSchema.optional(),
@@ -20936,8 +20948,29 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       select("刻度方向", settings.ticks || "in", [["none", "隐藏"], ["in", "向内"], ["out", "向外"], ["both", "双向"]], (ticks2) => patch({ ticks: ticks2 }), disabled),
       select("网格", settings.grid || "none", [["none", "隐藏"], ["major", "主网格"], ["both", "主 / 次网格"]], (grid) => patch({ grid }), disabled),
       check2("显示坐标轴", settings.visible !== false, (visible) => patch({ visible }), disabled),
+      check2("反向坐标轴（由大到小）", !!settings.reverse, (reverse) => patch({ reverse }), disabled),
       input2("轴线颜色", settings.color || "#000000", (color2) => patch({ color: color2 }), disabled, { type: "color" }),
-      num("轴线宽度（pt）", settings.lineWidth ?? 3, (lineWidth) => patch({ lineWidth }), disabled, 0.5, 8, 0.5)
+      num("轴线宽度（pt）", settings.lineWidth ?? 3, (lineWidth) => patch({ lineWidth }), disabled, 0.5, 8, 0.5),
+      h("h5", null, "断轴设置（Axis Break）"),
+      (() => {
+        const brk = (settings.breaks || [])[0];
+        return h(
+          "div",
+          null,
+          num("断轴起点", brk?.from, (from) => {
+            if (from === void 0) return patch({ breaks: [] });
+            const to = brk?.to !== void 0 && brk.to > from ? brk.to : from + 1;
+            patch({ breaks: [{ from, to, ...brk?.position !== void 0 ? { position: brk.position } : {} }] });
+          }, disabled, void 0, void 0, "any"),
+          num("断轴终点", brk?.to, (to) => {
+            if (to === void 0) return patch({ breaks: [] });
+            const from = brk?.from !== void 0 && brk.from < to ? brk.from : to - 1;
+            patch({ breaks: [{ from, to, ...brk?.position !== void 0 ? { position: brk.position } : {} }] });
+          }, disabled, void 0, void 0, "any"),
+          brk ? num("断轴位置（% 轴长）", brk.position ?? 50, (position) => patch({ breaks: [{ ...brk, position }] }), disabled, 5, 95, 1) : null,
+          brk ? action("清除断轴", () => patch({ breaks: [] }), disabled) : null
+        );
+      })()
     ) : h("section", { "data-axis-section": "digits" }, h("h5", null, "刻度文字"), positionFields, select("刻度字体", settings.tickFont || spec.fontFamily, fonts.map((font) => [font, font]), (tickFont) => patch({ tickFont }), disabled), num("刻度字号", settings.tickSize ?? spec.fontSize, (tickSize) => patch({ tickSize }), disabled, 6, 100), input2("刻度颜色", settings.tickColor || "#000000", (tickColor) => patch({ tickColor }), disabled, { type: "color" }), num("刻度文字旋转（°）", settings.tickRotation || 0, (tickRotation) => patch({ tickRotation }), disabled, -180, 180), select("数字格式", settings.format || "decimal", [["decimal", "小数"], ["scientific", "科学计数"], ["engineering", "工程计数"]], (format) => patch({ format }), disabled), num("小数位（-1 自动）", settings.decimals ?? -1, (decimals) => patch({ decimals }), disabled, -1, 12)));
   }
   if (selected === "series" || selected.startsWith("series:")) {
@@ -20974,6 +21007,18 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       "div",
       null,
       select("数据系列", String(seriesColumn), spec.yCols.map((col) => [String(col), profile?.columns[col]?.name || "系列 " + (col + 1)]), (col) => onSelect("series:" + col), disabled),
+      spec.layout?.mode !== "panels" && errSupported && spec.yCols.length > 1 ? select("绑定 Y 轴", current.yAxis || "left", [["left", "左 Y 轴（主轴）"], ["right", "右 Y 轴（双 Y 轴）"]], (yAxis) => seriesPatch({ yAxis }), disabled) : null,
+      spec.layout?.mode !== "panels" && errSupported && spec.series?.some((s) => s.yAxis === "right") ? h(
+        "fieldset",
+        { className: "ib-plot-panel-editor" },
+        h("legend", null, "右 Y 轴设置"),
+        input2("右 Y 轴标题", spec.y2Label || "", (y2Label) => change({ y2Label }), disabled),
+        select("右轴尺度", spec.yAxis2?.scale || "linear", [["linear", "线性"], ["log10", "对数（10）"]], (scale) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, scale } }), disabled),
+        num("右轴最小值（留空自动）", spec.yAxis2?.min, (min) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, min } }), disabled, void 0, void 0, "any"),
+        num("右轴最大值（留空自动）", spec.yAxis2?.max, (max) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, max } }), disabled, void 0, void 0, "any"),
+        check2("右轴反向", !!spec.yAxis2?.reverse, (reverse) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, reverse } }), disabled),
+        input2("右轴颜色", spec.yAxis2?.color || "#000000", (color2) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, color: color2 } }), disabled, { type: "color" })
+      ) : null,
       errSupported && (errCandidates.length || currentErr !== void 0) ? select("误差棒列（±Y Error）", currentErr !== void 0 ? String(currentErr) : "", [["", "无误差棒"], ...errCandidates.map((c) => [String(c.index), c.name])], setErrCol, disabled) : null,
       errSupported && currentErr !== void 0 ? h(
         "div",
@@ -21059,7 +21104,42 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       ...frames.map((panel) => h("fieldset", { className: "ib-plot-panel-editor", key: panel.index }, h("legend", null, "面板 " + String.fromCharCode(97 + panel.index)), ...["left", "top", "width", "height"].map((key2) => num({ left: "左侧（%）", top: "顶部（%）", width: "宽度（%）", height: "高度（%）" }[key2], panel[key2], (value) => patch({ panels: frames.map((row) => row.index === panel.index ? { ...row, [key2]: value } : row) }), disabled, key2 === "width" || key2 === "height" ? 5 : 0, 100))))
     );
   }
-  return h("div", null, select("画布边距", spec.pageFit || "border", [["border", "保留边距"], ["tight", "Tight（紧凑）"]], (pageFit) => change({ pageFit }), disabled), check2("无顶/右框线（L 型开放式坐标框）", !!spec.openFrame, (openFrame) => change({ openFrame }), disabled), num("图层宽度（cm）", spec.widthCm, (widthCm) => change({ widthCm }), disabled, 4, 30, 0.1), num("图层高度（cm）", spec.heightCm, (heightCm) => change({ heightCm }), disabled, 4, 30, 0.1), select("默认字体", spec.fontFamily, fonts.map((font) => [font, font]), (fontFamily) => change({ fontFamily }), disabled), num("刻度 / 图例字号", spec.fontSize, (fontSize) => change({ fontSize }), disabled, 6, 72), num("轴标题字号", spec.titleSize, (titleSize) => change({ titleSize }), disabled, 8, 80), input2("背景颜色", spec.background, (background) => change({ background }), disabled, { type: "color" }), h("p", { className: "ib-muted" }, "原始数据保持不变。修改在退出微调时自动保存并写入 Origin 工程。"));
+  return h(
+    "div",
+    null,
+    select("画布边距", spec.pageFit || "border", [["border", "保留边距"], ["tight", "Tight（紧凑）"]], (pageFit) => change({ pageFit }), disabled),
+    check2("无顶/右框线（L 型开放式坐标框）", !!spec.openFrame, (openFrame) => change({ openFrame }), disabled),
+    num("图层宽度（cm）", spec.widthCm, (widthCm) => change({ widthCm }), disabled, 4, 30, 0.1),
+    num("图层高度（cm）", spec.heightCm, (heightCm) => change({ heightCm }), disabled, 4, 30, 0.1),
+    select("默认字体", spec.fontFamily, fonts.map((font) => [font, font]), (fontFamily) => change({ fontFamily }), disabled),
+    num("刻度 / 图例字号", spec.fontSize, (fontSize) => change({ fontSize }), disabled, 6, 72),
+    num("轴标题字号", spec.titleSize, (titleSize) => change({ titleSize }), disabled, 8, 80),
+    input2("背景颜色", spec.background, (background) => change({ background }), disabled, { type: "color" }),
+    spec.layout?.mode !== "panels" && ["line", "line_symbol", "scatter", "column"].includes(spec.kind) ? (() => {
+      const ins = spec.inset || { enabled: false, left: 55, top: 12, width: 36, height: 34, showBox: true };
+      const patchIns = (v) => change({ inset: { ...ins, ...v } });
+      return h(
+        "fieldset",
+        { className: "ib-plot-panel-editor" },
+        h("legend", null, "画中画局部放大（Inset Zoom）"),
+        check2("启用局部放大图", !!ins.enabled, (enabled) => patchIns({ enabled }), disabled),
+        ins.enabled ? h(
+          "div",
+          null,
+          num("放大 X 起点", ins.xMin, (xMin) => patchIns({ xMin }), disabled, void 0, void 0, "any"),
+          num("放大 X 终点", ins.xMax, (xMax) => patchIns({ xMax }), disabled, void 0, void 0, "any"),
+          num("放大 Y 起点", ins.yMin, (yMin) => patchIns({ yMin }), disabled, void 0, void 0, "any"),
+          num("放大 Y 终点", ins.yMax, (yMax) => patchIns({ yMax }), disabled, void 0, void 0, "any"),
+          num("小图左侧（%）", ins.left ?? 55, (left) => patchIns({ left }), disabled, 5, 90, 1),
+          num("小图顶部（%）", ins.top ?? 12, (top) => patchIns({ top }), disabled, 5, 90, 1),
+          num("小图宽度（%）", ins.width ?? 36, (width) => patchIns({ width }), disabled, 10, 70, 1),
+          num("小图高度（%）", ins.height ?? 34, (height) => patchIns({ height }), disabled, 10, 70, 1),
+          check2("主图显示虚线放大框", ins.showBox !== false, (showBox) => patchIns({ showBox }), disabled)
+        ) : null
+      );
+    })() : null,
+    h("p", { className: "ib-muted" }, "原始数据保持不变。修改在退出微调时自动保存并写入 Origin 工程。")
+  );
 }
 
 // client/src/plot-live-preview.js
