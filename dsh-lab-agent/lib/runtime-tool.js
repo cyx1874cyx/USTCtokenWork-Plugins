@@ -33,13 +33,15 @@ function inspectorPath() {
 	return fileURLToPath(new URL("../scripts/pptx/inspect_deck.py", import.meta.url));
 }
 
-/** officeToPdf 是可选宿主能力；缺失只影响 PDF 预览，不影响 Word/PPT 保存。 */
-function officePdfService(converter) {
-	const available = typeof converter?.convert === "function";
+/** officeToPdf 是可选宿主能力；缺失时仍可使用本地 LibreOffice 渲染器生成 PDF 预览。 */
+export function officePdfService(converter, renderer) {
+	const hostAvailable = typeof converter?.convert === "function";
+	const localAvailable = Boolean(renderer?.command);
+	const name = hostAvailable ? "officeToPdf" : localAvailable ? (renderer.kind === "kit" ? "libreoffice-kit" : "soffice") : "";
 	return {
-		available,
-		name: converter ? "officeToPdf" : "",
-		hint: available ? "" : "当前宿主未加载 officeToPdf；精读/PPT 登记仍会保存 Word/PPTX，预览可稍后重试。"
+		available: hostAvailable || localAvailable,
+		name,
+		hint: hostAvailable || localAvailable ? "" : "当前宿主未加载 officeToPdf，且未找到可用的 LibreOffice 预览渲染器；精读/PPT 登记仍会保存 Word/PPTX，预览可稍后重试。"
 	};
 }
 
@@ -66,7 +68,7 @@ export async function runtimeEnvironment({ env = process.env, platform = process
 	return {
 		ok: !setupError && runtime.python.available,
 		isolated: runtime.isolated,
-		pdfService: officePdfService(officeToPdf),
+		pdfService: officePdfService(officeToPdf, soffice),
 		python: {
 			available: runtime.python.available,
 			command: runtime.python.command,
@@ -182,7 +184,7 @@ export function apply(ctx) {
 					`Python  : ${value.python.command || "（不可用）"}  [${value.python.source} ${value.python.version}]`,
 					`Node.js : ${value.node.command || "（不可用）"}  [${value.node.source} ${value.node.version}]`,
 					`Office 预览: ${value.soffice.command || "（不可用）"}  [${value.soffice.source} ${value.soffice.version}]`,
-					`PDF 预览: ${value.pdfService?.available ? `可用（${value.pdfService.name}.convert）` : "不可用（officeToPdf 未加载；Word/PPT 仍会保存，预览可稍后重试）"}`,
+					`PDF 预览: ${value.pdfService?.available ? (value.pdfService.name === "officeToPdf" ? "可用（officeToPdf.convert）" : `可用（${value.pdfService.name}）`) : `不可用（${value.pdfService?.hint || "未找到可用的 Office 预览渲染器；Word/PPT 仍会保存，预览可稍后重试"}）`}`,
 					`临时目录: ${value.tempDir}`,
 					`渲染助手: ${value.renderHelper}`,
 					"视觉核对: lab_render_deck（宿主执行官方助手；不需放宽 Agent 权限）",
