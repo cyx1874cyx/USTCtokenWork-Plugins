@@ -84,6 +84,31 @@ print(json.dumps({"raw": out_raw, "ext": out_ext}, ensure_ascii=False))
  }
 });
 
+test('plot_job.inspect_table 规范化多行表头中的换行符而不清空数据表',{skip:!pyWithPandas},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'dsh-plot-nlhdr-'));
+ try{
+  const csvPath=join(dir,'multiline_header.csv');
+  await writeFile(csvPath,'电极,"盐水–纯水–盐水\n21:09:22","均质纯水琼脂\n21:12:14"\n1,2.079495,224.006045\n2,2.309231,483.668456\n','utf8');
+  const script=`
+import json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_job
+out = plot_job.inspect_table({
+  "path": ${JSON.stringify(csvPath)},
+  "output": ${JSON.stringify(dir)},
+  "headerRow": 0
+})
+print(json.dumps(out, ensure_ascii=False))
+`;
+  const res=JSON.parse(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}));
+  assert.equal(res.rows,2);
+  assert.deepEqual(res.columns.map(c=>c.name),['电极','盐水–纯水–盐水 21:09:22','均质纯水琼脂 21:12:14']);
+  assert.ok(res.columns.every(c=>c.type==='number'));
+ }finally{
+  await rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('plot_job.inspect_table 对单次有效观测的复孔保留缺失 SD 而非伪造 0',{skip:!pyWithPandas},async()=>{
  const dir=await mkdtemp(join(tmpdir(),'dsh-plot-sd-'));
  try{
