@@ -146,6 +146,24 @@ print(json.dumps({"cmds": cmds}, ensure_ascii=False))
  assert.ok(!res.cmds.includes('set ibmErr1 -erwc'));
 });
 
+test('plot_session 在清空 errCapWidth 时触发重建以恢复自动端帽宽度',{skip:!py},()=>{
+ const script=`
+import sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_session
+old_s = {"yCols": [1], "series": [{"column": 1, "errCapWidth": 6}]}
+new_cleared = {"yCols": [1], "series": [{"column": 1}]}
+new_changed = {"yCols": [1], "series": [{"column": 1, "errCapWidth": 10}]}
+new_zero = {"yCols": [1], "series": [{"column": 1, "errCapWidth": 0}]}
+assert plot_session.cleared_err_cap(old_s, new_cleared) is True
+assert plot_session.cleared_err_cap(old_s, new_changed) is False
+assert plot_session.cleared_err_cap(old_s, new_zero) is False
+assert plot_session.cleared_err_cap(new_cleared, new_changed) is False
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});
+
 test('plot_editor panels 模式保留各面板误差棒绑定与样式',{skip:!py},()=>{
  const script=`
 import asyncio, json, sys
