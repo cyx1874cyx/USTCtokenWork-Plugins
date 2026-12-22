@@ -1,3 +1,5 @@
+import { reviseManuscript } from "./targeted-revision.js";
+import { fitManuscript } from "./manuscript-budget.js";
 ﻿import { setTimeout as sleep } from "node:timers/promises";
 import { serializeFigureSlotBlock } from "./figures.js";
 import { coveragePlan, evaluateCoverage } from "./editorial-coverage.js";
@@ -7,6 +9,8 @@ import { join } from "node:path";
 import { BlockAssembler, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { atomicWrite } from "../tasks/shared.js";
 import { INPUT_BYTES } from "./task-budget.js";
+import { recoverSection } from "./recovery.js";
+import { challengeThesis, polishSections } from "./editorial-passes.js";
 import { planNarrative, editNarrative, prose } from "./narrative.js";
 
 const digest = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
@@ -100,7 +104,10 @@ export async function checkpoint(path, identity, execute, validate) {
 			result = await execute(hint);
 			validate(result);
 		} catch (error) {
-			if (i===2 || error.permanent) throw error;
+			if (i===2 || error.permanent) {
+				if (error instanceof SyntaxError) error.invalidEditorOutput=true;
+				throw error;
+			}
 			if (error.providerFailure) {
 				await sleep(Math.max(error.retryAfter, i===0 ? 6000 : 30000));
 				continue;
@@ -129,8 +136,8 @@ export function bindEvidence(row, text, cards) {
 	row.blocks = [{blockId:row.sectionId, text, citationRefs:refs, evidenceKeys:[...new Set(keys(text))]}];
 }
 
-export async function compose(service, review, raw, inputs, progress, path, run = generate) {
-	if (inputs.some(s => !s.revisionId || !s.content.trim())) fail("分节稿不完整，已保留现有内容");
+export async function compose(service, review, raw, inputs, progress, path, run = generate, source = null) {
+	if (!source && inputs.some(s => !s.revisionId || !s.content.trim())) fail("分节稿不完整，已保留现有内容");
 	const cards = evidenceMatrix(raw, review.id);
 	if (!cards.length) fail("没有可核对的全文证据");
 	const req = { ...review.requirements };
@@ -148,12 +155,17 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 		const prompt = task+"\n"+JSON.stringify(data);
 		if (Buffer.byteLength(prompt+system)>INPUT_BYTES-12000) fail(label+"超出单次上下文预算");
 		try { return await checkpoint(path, [review.id,review.restartVersion,review.requirementsVersion,review.outlineVersion,system,prompt],
-			hint => { if (outage) throw outage; return run(service, review, system, task+(hint?"\n上次输出无效，请修正："+hint:"")+"\n"+JSON.stringify(data)); }, check); }
+			hint => { if (outage) throw outage; return run(service, review, system, task+(hint?"\n上次输出无效，请修正："+hint:"")+"\n"+JSON.stringify(data)); }, value=>{
+				try { check(value); }
+				catch (error) { error.invalidEditorOutput=true; throw error; }
+			}); }
 		catch(error) {
 			if(error.providerFailure) { error.permanent=true; outage=error; }
 			throw error;
 		}
 	};
+	job.fits=(task,data)=>Buffer.byteLength(task+"\n"+JSON.stringify(data)+system)<=INPUT_BYTES-12000;
+	if (source) return reviseManuscript({source,review,raw,inputs,cards,job,verifyText,bindEvidence});
 	const dimensions = req.comparisonDimensions ?? [];
 	const keyed = inputs.map((r,i)=>({...r,key:"S"+(i+1)}));
 	const chapters = groups.map(([root,rows])=>({root,rows,members:rows.map(s=>keyed.find(r=>r.sectionId===s.id))}));
@@ -222,39 +234,60 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 		const writingKeys=new Set(writingSections.flatMap(s=>s.allowedEvidence));
 		const allowed=new Map(sections.map(s=>[s.key,new Set(s.allowedEvidence)]));
 		const template=Object.fromEntries(part.map(s=>[s.key,"完整的学术段落"]));
-		const validate = v=>{
-			if(!v || Object.keys(v).length!==part.length || part.some(s=>!Object.hasOwn(v,s.key))) fail("只返回指定键 "+Object.keys(template).join(","));
-			for(const s of writingSections) {
-				try { verifyText(v[s.key],new Set(s.allowedEvidence)); }
-				catch(error) { fail(s.key+" "+error.message+"，仅使用本节 allowedEvidence"); }
-			}
-			if(writingKeys.size && !keys(Object.values(v).join("")).length) fail("缺少 [E编号] 引用");
+		// Keep the original prompt/cache identity. Validate independently after loading
+		// the candidate, so one invalid key cannot discard the rest of the batch.
+		const validate=v=>{
+			if(!v || typeof v!=="object" || Array.isArray(v) || !part.some(s=>Object.hasOwn(v,s.key))) throw new SyntaxError("需要按小节键返回正文");
 		};
 		const draft=await job("分章重写 · "+chapter,
 			"根据全文问题和本章推理重写。每节围绕标题推进一个判断，先讲清为什么、如何理解以及何时不成立。将研究作为论据，解释相反结果的条件差异，区分作者推论与已有发现。依据不足就收窄判断，不强行完成计划。不按论文逐条报数，不为过渡重复前文，不套用固定句式。保留原稿有价值的机理和细节，不限定字数。每个键写完整小节，可分段，不写标题、表格或图位。"+
 			"证据依次为编号、论文、原文、条件、同篇归组ID。各节仅可引用本节 allowedEvidence 内且与问题直接相关的证据。"+rule+
 			"只返回如下键值对象，各值必须是字符串 "+JSON.stringify(template),
 			{topic:review.title,question:plan.question,thesis:plan.thesis,sequence:plan.chapters,chapter:i+1,voice:req.voice,languagePlan:req.languagePlan,journal:req.targetJournal,
-				sections:writingSections,evidence:evidence.filter(([k])=>writingKeys.has(k))},validate);
-		for(const s of part) s.content=draft[s.key];
-		return {part,chapter,sections,evidence,allowed};
+				sections:writingSections,evidence:evidence.filter(([k])=>writingKeys.has(k))},validate).catch(error=>{
+					if(error instanceof SyntaxError) return {};
+					throw error;
+				});
+		const changes=[],issues=[];
+		for(const [j,row] of part.entries()) {
+			const scope=allowed.get(row.key);
+			row.content=await recoverSection({job,section:writingSections[j],row,candidate:draft[row.key],offered:writingKeys,
+				allowed:scope,cards,pool:coverage.pool,verifyText,keys,rule,changes,issues});
+			sections[j].allowedEvidence=[...scope];
+		}
+		return {part,chapter,sections,evidence,allowed,changes,issues};
+
 	}));
 	const writeFailure=drafts.find(r=>r.status==="rejected");
 	if(writeFailure) throw writeFailure.reason;
-	reports.push(await editNarrative(job, plan, keyed, cards, verifyText, keys));
+	const recovery=drafts.map(r=>r.value);
+	const recoveryIssues=recovery.flatMap(r=>r.issues);
+	const counter=await challengeThesis(job,plan,keyed,keys);
+	const revisedPlan={...plan,thesis:counter.thesis,counterexamples:counter.counterexamples};
+	const logic=await editNarrative(job, revisedPlan, keyed, cards, verifyText, keys, chapters);
+	reports.push(logic);
+	reports.push({chapter:"中心判断反证审查",changes:[{before:plan.thesis,after:counter.thesis,reason:counter.reason,applied:true}],
+		checks:[{focus:"待核实的矛盾",issues:counter.issues}],corrections:[]});
+	reports.push({chapter:"跨节引用与单节返修",changes:recovery.flatMap(r=>r.changes),
+		checks:[{focus:"待人工复核",issues:recoveryIssues}],corrections:[]});
+	const polished=await Promise.all(recovery.map(({part,chapter})=>polishSections(job,chapter,part,verifyText,keys)));
+	reports.push({chapter:"学术语言精修",changes:polished.flatMap(r=>r.changes),
+		checks:[{focus:"表达与数据保护",issues:polished.flatMap(r=>r.issues)}],corrections:[]});
 	const results=await Promise.allSettled(drafts.map(async ({value:{part,chapter,sections,evidence,allowed}})=>{
-		let text=Object.fromEntries(part.map(s=>[s.key,s.content]));
+		const active=part.filter(s=>!s.frozen);
+		const activeKeys=new Set(active.map(s=>s.key));
+		let text=Object.fromEntries(active.map(s=>[s.key,s.content]));
 		const changes=[];
 		const reasons=new Map();
 		const rejected=new Set();
 		let issues=[];
 		const reviewHistory=[];
-		for(let round=0;round<=2;round++) {
+		for(let round=0;active.length && round<=2;round++) {
 			const audit=await job("独立证据审校 · "+chapter,
 				"对照每节标题和原始引文核查错引、数字、过度推断、反例与适用范围。保持文章论证顺序。只在纠错或补足关键依据时修改，严禁为提高引用数量插入偏题研究。只用该节 allowedEvidence 中的编号。"+
 				(round<2 ? "针对 unresolved 和本轮发现给出 fixes。若原稿材料不足，仅可从同节其他直接相关的已关联来源补证。删除引文时在 omissions 说明具体理由。" : "仅复核当前版本，列出仍未解决问题。")+
 				'返回 {"issues":["仍待处理的问题"],"fixes":{"小节键":"修订后整段"},"omissions":[{"key":1,"reason":"删除依据"}]}。'+rule,
-				{round,sections:sections.map(({key,title,originalEvidence,allowedEvidence})=>({key,title,originalEvidence,allowedEvidence,text:text[key]})),
+				{round,sections:sections.filter(s=>activeKeys.has(s.key)).map(({key,title,originalEvidence,allowedEvidence})=>({key,title,originalEvidence,allowedEvidence,text:text[key]})),
 					evidence,unresolved:issues},
 				v=>{if(!Array.isArray(v.issues)) fail("缺少审校意见");});
 			reviewHistory.push({round,issues:audit.issues});
@@ -292,9 +325,9 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 			if(!issues.length) break;
 		}
 		for (const id of rejected) issues.push(id+" 修改未通过引文保护，需人工核对");
-		for (const s of part) if(!keys(text[s.key]).length && s.citationRefs.length) issues.push(s.key+" 有来源的小节统稿后缺少引文，请复核");
+		for (const s of active) if(!keys(text[s.key]).length && s.citationRefs.length) issues.push(s.key+" 有来源的小节统稿后缺少引文，请复核");
 		for(const [id,reason] of reasons) coverage.notes.set(id,reason);
-		for(const s of part) s.content=text[s.key].trim();
+		for(const s of active) s.content=text[s.key].trim();
 		return {chapter,changes,reviewHistory,checks:[{focus:"事实与引文",issues}],corrections:[]};
 	}));
 	const failed = results.find(r=>r.status==="rejected");
@@ -302,7 +335,7 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 	reports.push(...results.map(r=>r.value));
 	if(tableIndex>=0) {
 		const cited=new Set(keyed.flatMap(r=>keys(r.content)));
-		const tableData = {dimensions,sections:keyed.map(r=>[r.title,r.content])};
+
 		const validateTable=v=>{
 			if(!Array.isArray(v.routes)||!v.routes.length||!Array.isArray(v.rows)||v.rows.length!==dimensions.length) fail("维度行数应为 "+dimensions.length);
 			if(v.rows.some(r=>!Array.isArray(r)||r.length!==v.routes.length))fail("每行列数应等于路线数");
@@ -310,8 +343,10 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 			if(!keys(v.rows.flat().join("")).length) fail("表格缺少证据");
 		};
 		const tableRule='列出人群、样本、参照标准及真实评价终点。预后、手术成功和成分判别不可混比，非本维度的结果写不适用，禁止推算。保留相关 [E数字]，不新增证据。';
-		let comparison=await job("生成横向比较表",
-			'根据正文制作横向比较表。第一列比较维度，其他列各一条技术路线，勿把参照标准作为路线。按给定维度顺序逐行填写短语，无数据写未报告。'+tableRule+'只返回 {"routes":["路线名"],"rows":[["每行只含对应各路线的短语，不含维度名"]]}。',tableData,validateTable);
+		const tableTask='根据正文制作横向比较表。第一列比较维度，其他列各一条技术路线，勿把参照标准作为路线。按给定维度顺序逐行填写短语，无数据写未报告。'+tableRule+'只返回 {"routes":["路线名"],"rows":[["每行只含对应各路线的短语，不含维度名"]]}。';
+		const tablePayload=rows=>({dimensions,sections:rows.map(r=>[r.title,r.text])});
+		const tableRows=await fitManuscript(job,tableTask,keyed.map(r=>({key:r.key,title:r.title,text:r.content})),tablePayload);
+		let comparison=await job("生成横向比较表",tableTask,tablePayload(tableRows),validateTable);
 		const changes=[];
 		let issues=[];
 		for(let round=0;round<=2;round++) {
@@ -342,9 +377,11 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 		const slots = (row.figureSlots ?? []).map(slot=>serializeFigureSlotBlock(slot));
 		bindEvidence(row,[keyed[i].content,...slots].join("\n\n"),cards);
 	});
-	const body=keyed.map((r,i)=>outline[i]+"\n"+r.content);
-	const front=await job("全文统稿 · 跨章一致性与验收","独立验收修订后的全文。核对每节是否回答标题、同一研究是否重复报数、跨章是否矛盾，检查证据审校后是否破坏主线。逐项在 issues 写出仍有问题的小节和原因。引言提出核心问题，摘要说明综合判断和依据，结论回答引言并交代边界，避免复述目录或各章数据。不增添新事实，不写引用和具体数据。返回 "+'{"abstract":"摘要","intro":"引言","conclusion":"结论","issues":["尚需人工处理的具体问题，无则空数组"]}。',
-		{topic:review.title,requirements:req,question:plan.question,thesis:plan.thesis,outline,body},v=>{
+	const finalTask="对照 directives 逐条核验各章修改，未落实的要求列入 issues。"+"独立验收修订后的全文。核对每节是否回答标题、同一研究是否重复报数、跨章是否矛盾，检查证据审校后是否破坏主线。逐项在 issues 写出仍有问题的小节和原因。按反证修订后的判断检查全文，若仍有冲突逐条列出。使用克制的期刊学术语言，删去写作说明、口语比喻和机械过渡。引言提出核心问题，摘要说明综合判断和依据，结论回答引言并交代边界，避免复述目录或各章数据。不增添新事实，不写引用和具体数据。返回 "+'{"abstract":"摘要","intro":"引言","conclusion":"结论","issues":["尚需人工处理的具体问题，无则空数组"]}。';
+	const finalPayload=rows=>({topic:review.title,requirements:req,question:plan.question,thesis:counter.thesis,
+		counterexamples:counter.counterexamples,directives:logic.directives ?? [],outline,body:rows.map(r=>r.key+" "+r.title+"\n"+r.text)});
+	const finalRows=await fitManuscript(job,finalTask,keyed.map(r=>({key:r.key,title:r.title,text:r.content})),finalPayload);
+	const front=await job("全文终审 · 跨章一致性与验收",finalTask,finalPayload(finalRows),v=>{
 			for(const k of ["intro","abstract","conclusion"]) verifyText(v[k],new Set());
 			if(!Array.isArray(v.issues)) fail("全文核查缺少 issues");
 		});
@@ -387,5 +424,5 @@ export async function compose(service, review, raw, inputs, progress, path, run 
 	reports.push({chapter:"全文证据与引用取舍",checks:[{focus:"全文去重核对",issues:utilization.issues}],corrections:[]});
 	const issues=[...front.issues];
 	reports.push({chapter:"全文验收",checks:[{focus:"跨章一致性与需求",issues}],corrections:[]});
-	return {frontMatter,reports,quality:{length,total,utilization,narrative:plan,issues:reports.flatMap(r=>r.checks[0].issues)}};
+	return {frontMatter,reports,quality:{length,total,utilization,narrative:{...revisedPlan,initialThesis:plan.thesis},issues:reports.flatMap(r=>r.checks[0].issues)}};
 }

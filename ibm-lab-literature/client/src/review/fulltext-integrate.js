@@ -177,20 +177,23 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 		}
 	};
 
-	const runIntegrate = async () => {
+	const runIntegrate = async (targeted = false) => {
 		if (integrating || exporting) return null;
-		setIntegrating(true);
+		setIntegrating(targeted ? "targeted" : "editorial");
 		setError("");
 		try {
-			const outcome = await api.integrate(review.id);
+			const outcome = targeted
+				? await api.integrate(review.id, Math.max(latestOutcome?.revision ?? 0, review.revision), summary.revisionId)
+				: await api.integrate(review.id);
 			setLatestOutcome(outcome);
-			notify(`全文统稿完成：已整合 ${outcome.sectionCount} 章、${outcome.bibliographyCount} 条去重参考文献`);
+			notify(`${targeted ? "定向返修" : "全文统稿"}完成：已整合 ${outcome.sectionCount} 章、${outcome.bibliographyCount} 条去重参考文献`);
 			await onRefresh?.();
 			return outcome;
 		} catch (integrateError) {
 			const message = reviewErrorMessage(integrateError);
 			setError(message);
 			notify(message);
+			if (targeted) await onRefresh?.();
 			return null;
 		} finally {
 			setIntegrating(false);
@@ -252,6 +255,12 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 	};
 
 	const integrity = summary.citationIntegrity;
+	const current = latestOutcome?.revisionRow?.id === summary.revisionId && latestOutcome?.revisionRow
+		|| revisions?.find(row => row.id === summary.revisionId);
+	const acceptance = current?.audit?.find(item=>item.chapter==="全文验收");
+	const outstanding = acceptance?.checks?.flatMap(c=>c.issues).length ?? 0;
+	const missing = Math.max(current?.unwrittenSectionIds?.length ?? 0,
+		current?.blocks?.filter(b=>/本节待人工核对引文|原文见分章原稿/.test(b.text)).length ?? 0);
 
 	return h(ReviewModal, { close: onClose, "aria-modal": true, "aria-label": "全文统稿与导出", onClick: event => { if (event.target === event.currentTarget) onClose(); } },
 		h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
@@ -261,18 +270,25 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 			h("div", { className: "ib-rw-int-card" },
 				h("div", { className: "ib-rw-int-head" },
 					h("div", { className: "ib-rw-int-title" },
-						h("b", null, summary.hasIntegrated ? (summary.stale ? "章节已更新，建议重新统稿" : "全文统稿已就绪") : "尚未执行全文统稿"),
+						h("b", null, summary.hasIntegrated ? (missing ? "统稿正文待补" : summary.stale ? "章节已更新，建议重新统稿" : "全文统稿已就绪") : "尚未执行全文统稿"),
 						h("span", { className: "ib-rw-chip", "data-tone": !summary.hasIntegrated ? "muted" : summary.stale ? "warn" : "ok" },
 							!summary.hasIntegrated ? "待统稿" : summary.stale ? "需重新统稿" : "已同步"),
 						integrity ? h("span", { className: "ib-rw-chip", "data-tone": integrity.passed ? "ok" : "danger" },
 							integrity.passed ? `引用校验通过 [1]..[${integrity.bibliographyCount}]` : "存在引用完整性告警") : null),
+					acceptance && current.quality?.narrative && h("button", {
+						type: "button", className: "ib-rw-btn", "data-primary": true, disabled: !!integrating || exporting,
+						title: "从当前统稿和终审意见继续，保留原稿、分节稿与已有缓存",
+						onClick: () => void runIntegrate(true)
+					}, integrating === "targeted" ? "返修中…" : "定向返修"),
 					h("button", {
 						type: "button", className: "ib-rw-btn", disabled: integrating || exporting || summary.submittedChapterCount === 0,
 						onClick: () => void runIntegrate()
-					}, integrating ? "统稿中…" : (summary.hasIntegrated ? "重新统稿" : "立即统稿"))),
+					}, integrating === "editorial" ? "统稿中…" : (summary.hasIntegrated ? "重新统稿" : "立即统稿"))),
 				h("div", { className: "ib-rw-int-meta" },
 					h("span", null, `已提交章节 ${summary.submittedChapterCount}/${summary.totalChapterCount}`),
 					summary.hasIntegrated ? h("span", null, `去重参考文献 ${summary.bibliographyCount} 条`) : null,
+					missing > 0 && h("span", { className:"ib-rw-chip", "data-tone":"warn" }, "正文待补 "+missing+" 节"),
+					acceptance && h("span", null, "终审意见 "+outstanding+" 条"),
 					summary.createdAt ? h("span", null, `最近统稿 ${when(summary.createdAt)}`) : null),
 				summary.frontMatter.length > 0 ? h("div", { className: "ib-rw-int-fm" },
 					summary.frontMatter.map(part => h("span", { key: part.key, className: "ib-rw-chip", "data-tone": part.status === "generated" ? "ok" : "warn" }, `${part.label}：${part.statusLabel}`))) : null),
