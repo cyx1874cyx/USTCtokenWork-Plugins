@@ -457,14 +457,16 @@ export function resolveColumnsAgainstProfile(resolved,profile){
 
  const errIndexSet=new Set(errCols.map(c=>c.index));
  const repGroups=resolved.extraction?.replicateGroups||[];
+ const explicitY=(resolved.yCols||[]).filter(i=>Number.isInteger(i)&&i!==xCol&&cols[i]?.type==='number'&&cols[i].count>0);
+ const hasOutOfRange=(resolved.yCols||[]).some(i=>!Number.isInteger(i)||i<0||i>=cols.length);
+ const hitsErrCol=explicitY.some(i=>errIndexSet.has(i));
  let yCols=[];
- if(repGroups.length){
+ if(repGroups.length&&(!explicitY.length||hasOutOfRange||hitsErrCol)){
   const groupNames=new Set(repGroups.map(g=>String(g.name||'').trim()).filter(Boolean));
   const derivedMains=mainCols.filter(c=>c.index!==xCol&&groupNames.has(c.name)).map(c=>c.index);
   if(derivedMains.length)yCols=derivedMains;
  }
  if(!yCols.length){
-  const explicitY=(resolved.yCols||[]).filter(i=>Number.isInteger(i)&&i!==xCol&&cols[i]?.type==='number'&&cols[i].count>0);
   // 若开启误差棒且用户/AI 未显式指定 yErrCols，过滤误混入 yCols 的误差列以便自动配对
   const filteredY=resolved.errorBar!=='none'&&!(resolved.yErrCols&&Object.keys(resolved.yErrCols).length)&&errIndexSet.size
    ?explicitY.filter(i=>!errIndexSet.has(i))

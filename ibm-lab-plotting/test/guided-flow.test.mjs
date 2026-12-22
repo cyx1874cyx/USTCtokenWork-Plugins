@@ -138,6 +138,14 @@ test('buildFallbackGuidedAnalysis 按列名匹配误差列，不因列顺序错�
  },repMergedProfile);
  assert.deepEqual(repMapped.yCols,[1,3]);
  assert.deepEqual(repMapped.yErrCols,{'1':2,'3':4});
+
+ // 若用户/AI 已给出合法的合并后列子集（如仅选 Control），应原样保留，不强行补入其他组
+ const repSubset=resolveColumnsAgainstProfile({
+  kind:'line_symbol',xCol:0,yCols:[1],errorBar:'sd_cap',
+  extraction:{replicateGroups:[{name:'Control',cols:[1,2,3],includeSd:true},{name:'Treated',cols:[4,5,6],includeSd:true}]}
+ },repMergedProfile);
+ assert.deepEqual(repSubset.yCols,[1]);
+ assert.deepEqual(repSubset.yErrCols,{'1':2});
 });
 
 test('类别 X 列不被静默替换，固定尺寸模板关闭参考图覆盖，返修新增误差棒重算轴范围',()=>{
