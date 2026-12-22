@@ -125,14 +125,18 @@ def inspect_table(args):
         read_limit = 100001 + max(0, skip_after)
         if extension in ('.xlsx', '.xls'):
             try:
-                return pd.read_excel(book, sheet_name=sheet, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
+                df = pd.read_excel(book, sheet_name=sheet, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
             except ValueError as error:
                 if 'header' not in str(error).lower():
                     raise
                 return pd.DataFrame()
-        sep_arg = r'\s+' if delimiter == 'whitespace' else delimiter
-        engine_arg = 'python' if delimiter == 'whitespace' else 'c'
-        return pd.read_csv(io.StringIO(text), sep=sep_arg, engine=engine_arg, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
+        else:
+            sep_arg = r'\s+' if delimiter == 'whitespace' else delimiter
+            engine_arg = 'python' if delimiter == 'whitespace' else 'c'
+            df = pd.read_csv(io.StringIO(text), sep=sep_arg, engine=engine_arg, header=header_row, nrows=read_limit, keep_default_na=False, na_values=[''])
+        if len(df) >= read_limit:
+            raise ValueError('数据超过 10 万行、256 列或 200 万单元格，请拆分后导入')
+        return df
 
     def apply_declarative_transforms(frame):
         if not extraction or frame is None or frame.empty:
@@ -140,6 +144,34 @@ def inspect_table(args):
         skip_after = int(extraction.get('skipRowsAfterHeader', 0) or 0)
         if 0 < skip_after < len(frame):
             frame = frame.iloc[skip_after:].reset_index(drop=True)
+        drop_footer = int(extraction.get('dropFooterRows', 0) or 0)
+        if 0 < drop_footer < len(frame):
+            frame = frame.iloc[:-drop_footer].reset_index(drop=True)
+        if extraction.get('dropEmptyRows', True) and not frame.empty:
+            non_blank = ~frame.apply(lambda row: all(pd.isna(v) or (isinstance(v, str) and v.strip() == '') for v in row), axis=1)
+            if not non_blank.all():
+                frame = frame.loc[non_blank].reset_index(drop=True)
+        keep_cols = [int(c) for c in (extraction.get('keepRowsWhereNotEmpty') or []) if 0 <= int(c) < frame.shape[1]]
+        if keep_cols and not frame.empty:
+            keep_mask = frame.apply(lambda row: all(not (pd.isna(row.iloc[c]) or (isinstance(row.iloc[c], str) and row.iloc[c].strip() == '')) for c in keep_cols), axis=1)
+            frame = frame.loc[keep_mask].reset_index(drop=True)
+        for coerce_col in (extraction.get('coerceNumericCols') or []):
+            idx = int(coerce_col)
+            if 0 <= idx < frame.shape[1]:
+                def _clean_num(val):
+                    if pd.isna(val):
+                        return None
+                    if isinstance(val, (int, float)):
+                        return val
+                    s = str(val).strip()
+                    if not s or re.fullmatch(r'(?i)na|n/a|nd|n\.d\.|nan|null|none|-+|--+|—+|/', s):
+                        return None
+                    s = re.sub(r'\s*±.*$', '', s).strip()
+                    if s.endswith('%'):
+                        s = s[:-1].strip()
+                    return s
+                cleaned = frame.iloc[:, idx].map(_clean_num)
+                frame.isetitem(idx, pd.to_numeric(cleaned, errors='coerce'))
         for neg_col in (extraction.get('negateCols') or []):
             idx = int(neg_col)
             if 0 <= idx < frame.shape[1]:
@@ -182,6 +214,10 @@ def inspect_table(args):
                 frame = pd.DataFrame()
             else:
                 raise ValueError('列名过长或含控制字符，请调整表头行')
+        if not frame.empty and (not extraction or extraction.get('dropEmptyRows', True)):
+            non_blank = ~frame.apply(lambda row: all(pd.isna(v) or (isinstance(v, str) and v.strip() == '') for v in row), axis=1)
+            if not non_blank.all():
+                frame = frame.loc[non_blank].reset_index(drop=True)
         columns, warnings = [], []
         numeric_count = 0
         if frame.empty:

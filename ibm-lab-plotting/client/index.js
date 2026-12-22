@@ -20821,6 +20821,10 @@ var extractionSchema = external_exports.object({
   sheet: external_exports.string().max(120).optional(),
   headerRow: external_exports.number().int().min(-1).max(200).default(0),
   skipRowsAfterHeader: external_exports.number().int().min(0).max(20).default(0),
+  dropEmptyRows: external_exports.boolean().default(true),
+  dropFooterRows: external_exports.number().int().min(0).max(50).default(0),
+  keepRowsWhereNotEmpty: external_exports.array(external_exports.number().int().min(0).max(255)).max(16).default([]),
+  coerceNumericCols: external_exports.array(external_exports.number().int().min(0).max(255)).max(64).default([]),
   delimiter: external_exports.enum(["auto", ",", "	", ";", "|", "whitespace"]).default("auto"),
   negateCols: external_exports.array(external_exports.number().int().min(0).max(255)).max(32).default([]),
   replicateGroups: external_exports.array(external_exports.object({
