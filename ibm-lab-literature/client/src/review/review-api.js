@@ -462,7 +462,9 @@ export function createReviewApi(call, projectId) {
 		reviseSectionStyle(reviewId, payload) { return invoke("review_revise_section_style", { reviewId, ...payload }); },
 
 		/* ── M09 整合与导出（integrate.js / export.js） ── */
-		integrate(reviewId, expectedRevision) { return invoke("review_integrate", { reviewId, expectedRevision }); },
+		integrate(reviewId, expectedRevision, sourceRevisionId) {
+			return invoke("review_integrate", { reviewId, expectedRevision, ...(sourceRevisionId ? { mode:"targeted", sourceRevisionId } : {}) });
+		},
 		exportReview(reviewId, { revisionId, formats, journalTemplate, expectedRevision } = {}) {
 			return invoke("review_export", { reviewId, revisionId, formats, journalTemplate, expectedRevision });
 		},
