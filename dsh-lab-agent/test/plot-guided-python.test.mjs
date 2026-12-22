@@ -331,6 +331,14 @@ assert "ogl:=[G1]2!;" in scripts
 assert "layer -n; layer -s 3;" in scripts
 assert "ogl:=[G1]3!;" in scripts
 assert "draw -n ibmInsetBox -r 400 0 1000 0.5;" in scripts
+# Verify reversed-axis readback matches flipped screen coordinate
+async def fake_readback(tool_name, /, **kwargs):
+    return {"message_log": {"lines": ["layer.x.from=0", "layer.x.to=100", "layer.y.from=0", "layer.y.to=100", "legend.x=32", "legend.y=85"]}}
+rb = asyncio.run(plot_editor.editor_readback(fake_readback, "G1", {**spec, "showLegend": True, "legendX": 0.68, "legendY": 0.15}))
+assert rb["passed"] is True, f"expected reversed readback to pass, got {rb}"
+import plot_session
+assert plot_session.has_secondary_layers(spec) is True
+assert plot_session.has_secondary_layers({**spec, "inset": {"enabled": False}, "series": [{"column": 1}]}) is False
 print("ok")
 `;
  assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');

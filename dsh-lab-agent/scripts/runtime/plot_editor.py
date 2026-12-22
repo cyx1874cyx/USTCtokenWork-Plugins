@@ -234,13 +234,15 @@ async def editor_readback(call,graph,spec):
         checks=[]
         for prop,target in positions.items():
             axis=prop[-1];value=values.get(prop.lower());lo=values.get('layer.'+axis+'.from');hi=values.get('layer.'+axis+'.to')
-            if value is None or lo is None or hi is None or hi==lo:
-                error=1e6
-            elif spec[axis+'Axis']['scale']=='log10':
-                error=abs((math.log10(value)-math.log10(lo))/(math.log10(hi)-math.log10(lo))-(1-target if axis=='y' else target)) if value>0 else 1e6
-            else:error=abs((value-lo)/(hi-lo)-(1-target if axis=='y' else target))
-            actual=((math.log10(value)-math.log10(lo))/(math.log10(hi)-math.log10(lo))) if spec[axis+'Axis']['scale']=='log10' and value and value>0 else (value-lo)/(hi-lo) if value is not None and hi!=lo else 1e6
-            signed=(1-actual if axis=='y' else actual)-target
+            if value is None or lo is None or hi is None or hi==lo or (spec[axis+'Axis']['scale']=='log10' and (value<=0 or lo<=0 or hi<=0)):
+                error=1e6;signed=1e6
+            else:
+                actual=((math.log10(value)-math.log10(lo))/(math.log10(hi)-math.log10(lo))) if spec[axis+'Axis']['scale']=='log10' else (value-lo)/(hi-lo)
+                if spec.get(axis+'Axis',{}).get('reverse'):
+                    actual=1-actual
+                screen=(1-actual) if axis=='y' else actual
+                signed=screen-target
+                error=abs(signed)
             checks.append({'property':prop,'target':target,'errorFraction':error,'signedError':signed,'passed':error<=.012})
         passed=passed and all(check['passed'] for check in checks)
         rows.append({'layer':index,'properties':values,'positions':checks})
@@ -690,6 +692,8 @@ async def native_scene(call,graph,spec,panel_geometry=None,raster=None):
                     else:
                         center=(pos-lo)/(hi-lo)
                         extent=abs(size/(hi-lo))
+                    if native.get(axis+'Axis',{}).get('reverse'):
+                        center=1-center
                     if not (-3<center<4 and 0<extent<6):break
                     coords.append((center,extent))
                 except (KeyError,ValueError,ZeroDivisionError):break

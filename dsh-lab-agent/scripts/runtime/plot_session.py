@@ -28,6 +28,8 @@ def cleared_err_cap(old_spec,new_spec):
  old_caps={s.get('column'):s.get('errCapWidth') for s in old_spec.get('series',[])}
  new_caps={s.get('column'):s.get('errCapWidth') for s in new_spec.get('series',[])}
  return any(old_caps.get(col) is not None and new_caps.get(col) is None for col in new_spec.get('yCols',[]))
+def has_secondary_layers(s):
+ return bool((s.get('inset') or {}).get('enabled') or any(s0.get('yAxis')=='right' or (s0.get('fit') or {}).get('kind') not in (None,'none') for s0 in s.get('series',[])))
 class MissingPreview(Exception):
  pass
 
@@ -39,7 +41,7 @@ async def process(args):
 
 async def render_session(args):
  source=Path(args['path']).resolve();key=str(source)+':'+hashlib.sha256(source.read_bytes()).hexdigest();old=sessions.get(key);spec=args['spec'];out=Path(args['output']);out.mkdir(parents=True,exist_ok=True)
- if not old or structural(old['spec'])!=structural(spec) or cleared_err_cap(old['spec'],spec):
+ if not old or structural(old['spec'])!=structural(spec) or cleared_err_cap(old['spec'],spec) or (has_secondary_layers(spec) and old['spec']!=spec):
   tier='preview' if args.get('tier')=='preview' else 'full'
   initial=await render_origin({**args,'tier':tier,'_retain':True});session=initial.pop('_session');sessions[key]=session
   if old:await call('origin_delete_project_folder',path=old['folder'],recursive=True,confirm=True)
