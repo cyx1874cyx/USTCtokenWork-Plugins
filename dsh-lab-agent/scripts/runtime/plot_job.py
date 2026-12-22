@@ -101,7 +101,7 @@ def inspect_table(args):
             for sname in sheets[:8]:
                 try:
                     rf = pd.read_excel(book, sheet_name=sname, header=None, nrows=35, keep_default_na=False, na_values=[''])
-                    rows_txt = [[ '' if pd.isna(v) else str(v)[:100] for v in r[:28]] for r in rf.itertuples(index=False, name=None)]
+                    rows_txt = [[ '' if pd.isna(v) else re.sub(r'[\r\n\t]+', ' ', str(v)).strip()[:100] for v in r[:28]] for r in rf.itertuples(index=False, name=None)]
                     raw_sheets[sname] = rows_txt
                     if sname == sheet:
                         raw_lines = ['\t'.join(c for c in r if c)[:220] for r in rows_txt if any(r)][:20]
@@ -176,7 +176,7 @@ def inspect_table(args):
     def analyze_frame(frame, header_row):
         if len(frame) > 100000 or frame.shape[1] > 256 or frame.size > 2000000:
             raise ValueError('数据超过 10 万行、256 列或 200 万单元格，请拆分后导入')
-        frame.columns = [str(name) if header_row is not None else f'Column {i+1}' for i, name in enumerate(frame.columns)]
+        frame.columns = [re.sub(r'[\r\n\t]+', ' ', str(name)).strip() if header_row is not None else f'Column {i+1}' for i, name in enumerate(frame.columns)]
         if any(len(name) > 160 or re.search(r'[\x00-\x1f]', name) for name in frame.columns):
             if extension in ('.xlsx', '.xls'):
                 frame = pd.DataFrame()
