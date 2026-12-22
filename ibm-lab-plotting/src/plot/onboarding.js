@@ -20,9 +20,9 @@ export const PLOT_GUIDE_STAGES = Object.freeze({
 		id: "wizard",
 		badge: "新手指引 · 绘图向导",
 		steps: Object.freeze([
-			step("wizard-steps", '[data-plot-guide="wizard-steps"]', "两步生成一张图", "向导按「数据预处理 → 图型与模板」组织流程；生成完成后自动回到条目，AI 会读图完善标题、坐标轴与图例，无需人工微调即可保存。", "bottom"),
-			step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "确认工作表与表头后，在这里选择需要绘制的 X 和 Y 数据列。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
-			step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可用图稿", "手选图型与模板，或粘贴单幅论文截图跳过图型和尺寸选择。AI 会使用第一步的数据生成 Origin 初稿，并自动读图完善标题、刻度、图例与布局；完成后回到条目，可直接保存。需要时再从条目的「微调」进入画布调整。AI 不会做平滑、拟合或统计检验。", "top"),
+			step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步智能引导绘图", "向导按「数据与参考 → AI 补充提问 → 成图与微调」推进；引导中途可随时退出，有待确认提问时条目左上角会显示感叹号提醒。", "bottom"),
+			step("wizard-data", '[data-plot-guide="wizard-data"]', "导入原始数据、描述与参考图", "左上方直接拖入各类仪器原始文件（表头与数据列由 AI 判断），左下方简要描述你想画的图，右侧可选上传或粘贴论文参考截图。", "bottom", '[data-plot-guide="wizard-choose"]'),
+			step("wizard-begin", '[data-plot-guide="wizard-begin"]', "成图自动保存与框选返修", "回答补充提问后 AI 生成图稿并自动保存 Origin 工程；第三步可在图上拖拽框选做批注让 AI 返修，也可切换手动微调（退出微调自动保存）。", "top"),
 		]),
 	}),
 	output: Object.freeze({

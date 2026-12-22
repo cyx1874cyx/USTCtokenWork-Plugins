@@ -23,6 +23,7 @@ export const plotSpecSchema=z.object({
  fontSize:z.number().int().min(8).max(72).default(32),titleSize:z.number().int().min(8).max(80).default(36),
  lineWidth:z.number().min(.5).max(8).default(3),symbolSize:z.number().min(1).max(30).default(5),
  showLegend:z.boolean().default(true),legendX:z.number().min(0).max(1).default(.68),legendY:z.number().min(0).max(1).default(.12),
+ openFrame:z.boolean().default(false),yErrCols:z.record(z.string().regex(/^\d+$/),index).default({}),
  palette:z.enum(['classic','blue','warm']).default('classic'),lineStyle:z.enum(['solid','distinct']).default('distinct'),
  xAxis:limits.default({scale:'linear'}),yAxis:limits.default({scale:'linear'}),
 }).strict();
@@ -42,11 +43,12 @@ export const plotStylePatchSchema=z.object({
  palette:z.enum(['classic','blue','warm']).optional(),lineStyle:z.enum(['solid','distinct']).optional(),lineWidth:z.number().min(.5).max(8).optional(),symbolSize:z.number().min(1).max(30).optional(),
  pageFit:z.enum(['border','tight']).optional(),widthCm:z.number().min(4).max(30).optional(),heightCm:z.number().min(4).max(30).optional(),background:colorSchema.optional(),
  showLegend:z.boolean().optional(),legendX:z.number().min(0).max(1).optional(),legendY:z.number().min(0).max(1).optional(),legendFrame:z.boolean().optional(),legendOrder:z.array(index).max(16).optional(),
+ openFrame:z.boolean().optional(),yErrCols:z.record(z.string().regex(/^\d+$/),index).optional(),
  titleStyle:textStyleSchema.optional(),xTitleStyle:textStyleSchema.optional(),yTitleStyle:textStyleSchema.optional(),legendStyle:textStyleSchema.optional(),
  series:z.array(seriesVisualPatch).max(16).optional(),xAxis:axisVisualSchema.optional(),yAxis:axisVisualSchema.optional()
 }).strict();
 export const plotSelectionSchema=z.object({
- sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).optional(),
+ sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(200).optional(),
  xCol:index.optional(),yCols:z.array(index).min(1).max(16),intent:z.string().max(2000).optional()
 }).strict();
 export const plotPlanSchema=z.object({
@@ -57,11 +59,54 @@ const file=z.object({path:z.string(),fileName:z.string(),sha256:z.string(),byteL
 const pixels=z.object({width:z.number().int().positive(),height:z.number().int().positive(),pixels:z.string().regex(/^[a-f0-9]{64}$/)});
 const imageMeta=z.object({specHash:z.string().regex(/^[a-f0-9]{64}$/),renderSpecHash:z.string().regex(/^[a-f0-9]{64}$/).optional(),renderId:z.string().min(1),tier:z.enum(['progress','quick','final']),width:z.number().int().positive(),height:z.number().int().positive(),pixels:z.string().regex(/^[a-f0-9]{64}$/)});
 const artifacts=z.object({preview:file,pdf:file,origin:file,localPreview:file.optional(),svg:file.optional(),scene:z.record(z.string(),z.unknown()).optional(),canvas:z.object({left:z.number(),top:z.number(),width:z.number(),height:z.number()}).optional(),readback:z.record(z.string(),z.unknown()).optional(),previewMeta:imageMeta.optional(),pixelVerification:z.object({probe:pixels,final:pixels,equal:z.boolean()}).optional()});
+export const guidedOptionSchema=z.object({
+ value:z.string().min(1).max(80),
+ label:z.string().min(1).max(200),
+ desc:z.string().max(320).default(''),
+ effect:z.record(z.string(),z.unknown()).optional()
+});
+export const guidedQuestionSchema=z.object({
+ id:z.string().min(1).max(80),
+ category:z.string().min(1).max(60).default('补充确认'),
+ title:z.string().min(1).max(260),
+ subtitle:z.string().max(360).default(''),
+ options:z.array(guidedOptionSchema).min(1).max(6),
+ answer:z.string().min(1).max(80),
+ answered:z.boolean().default(false),
+ note:z.string().max(600).default('')
+});
+export const guidedBoxSchema=z.object({
+ id:z.string().min(1).max(60),
+ x:z.number().min(0).max(100),
+ y:z.number().min(0).max(100),
+ w:z.number().min(0.5).max(100),
+ h:z.number().min(0.5).max(100),
+ text:z.string().min(1).max(600)
+});
+export const plotGuidedSchema=z.object({
+ phase:z.enum(['input','asking','questions','building','ready']).default('input'),
+ description:z.string().max(4000).default(''),
+ rawPreview:z.object({
+  sheets:z.array(z.string()).default([]),
+  rawLines:z.array(z.string()).max(60).default([]),
+  rawSheets:z.record(z.string(),z.array(z.array(z.string()))).optional()
+ }).optional(),
+ referenceFile:file.optional(),
+ referenceRatio:z.number().positive().finite().optional(),
+ referenceSummary:z.record(z.string(),z.unknown()).optional(),
+ extraction:z.record(z.string(),z.unknown()).optional(),
+ questions:z.array(guidedQuestionSchema).max(8).default([]),
+ activeQuestionIdx:z.number().int().min(0).max(20).default(0),
+ reworkBoxes:z.array(guidedBoxSchema).max(20).default([]),
+ needsAttention:z.boolean().default(false),
+ attentionReason:z.string().max(300).optional()
+});
 export const plotWorkflowSchema=z.object({
  version:z.literal(1),status:z.enum(['analyzing','inspected','recommending','recommended','generating','editing','saving','completed','failed']),
  stage:z.string(),error:z.string().optional(),operation:z.string().optional(),revision:z.number().int().default(0),
- raw:file,originData:file.optional(),sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(100).default(0),
- profile:z.object({sheets:z.array(z.string()),sheet:z.string(),headerRow:z.number().int().min(-1).max(100).optional(),rows:z.number(),columns:z.array(z.object({index,name:z.string(),type:z.enum(['number','category','date','empty']),count:z.number(),missing:z.number(),unique:z.number(),min:z.number().nullable(),max:z.number().nullable(),monotonic:z.boolean()})),sample:z.array(z.array(z.union([z.string(),z.number(),z.null()]))),warnings:z.array(z.string()),normalizedPath:z.string(),normalizedSha256:z.string().optional()} ).optional(),
+ raw:file,originData:file.optional(),sheet:z.string().optional(),headerRow:z.number().int().min(-1).max(200).default(0),
+ profile:z.object({sheets:z.array(z.string()),sheet:z.string(),headerRow:z.number().int().min(-1).max(200).optional(),rows:z.number(),columns:z.array(z.object({index,name:z.string(),type:z.enum(['number','category','date','empty']),count:z.number(),missing:z.number(),unique:z.number(),min:z.number().nullable(),max:z.number().nullable(),monotonic:z.boolean()})),sample:z.array(z.array(z.union([z.string(),z.number(),z.null()]))),warnings:z.array(z.string()),normalizedPath:z.string(),normalizedSha256:z.string().optional()} ).optional(),
+ guided:plotGuidedSchema.optional(),
  recommendations:z.array(plotPlanSchema).default([]),
  selection:plotSelectionSchema.optional(),plan:plotPlanSchema.optional(),
  exportSettings:z.object({dpi:z.union([z.literal(150),z.literal(300),z.literal(600)]),formats:z.array(z.enum(['png','svg','pdf','tiff','opju'])).min(1).max(5)}).optional(),
@@ -88,6 +133,12 @@ export function validatePlotSelection(spec,profile){
  if(spec.layout.mode==='panels'&&(spec.yCols.length<2||!['line','line_symbol','scatter','column'].includes(spec.kind)))throw Error('多面板请至少选择两个 Y 列的折线、散点或柱状图');
  if(spec.layout.panels.some(panel=>panel.index>=spec.yCols.length||panel.left+panel.width>100||panel.top+panel.height>100))throw Error('面板范围超出页面');
  if(new Set(spec.yCols).size!==spec.yCols.length||!spec.yCols.every(i=>numeric(cols[i])))throw Error('请选择不重复的数值列作为 Y');
+ const errEntries=Object.entries(spec.yErrCols||{});
+ if(errEntries.length&&!['line','line_symbol','scatter','column'].includes(spec.kind))throw Error('当前图型不支持误差棒，请改用折线图、散点图或柱状图，或取消误差棒');
+ for(const [yKey,errIdx] of errEntries){
+  const yIdx=Number(yKey);
+  if(!spec.yCols.includes(yIdx)||errIdx===yIdx||errIdx===spec.xCol||!numeric(cols[errIdx]))throw Error('误差列必须是独立于 X/Y 的数值列');
+ }
  if(spec.kind==='histogram'&&spec.yCols.length!==1)throw Error('直方图请选择一个数值列');
  if(!['box','histogram'].includes(spec.kind)){
   if(spec.xCol===undefined||!cols[spec.xCol]||spec.yCols.includes(spec.xCol))throw Error('请选择独立的 X 列');

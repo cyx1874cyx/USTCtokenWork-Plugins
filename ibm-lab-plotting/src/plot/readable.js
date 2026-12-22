@@ -33,9 +33,19 @@ export function readableDraft(input,profile,reference={}){
   axis.tickSize=Math.min(axis.tickSize??tick,tick);
   axis.lineWidth=Math.min(axis.lineWidth??2,Math.max(1,tick/8));
   if(spec.kind==='histogram'||(x&&spec.kind==='box')||(!x&&spec.kind==='bar'))continue;
-  const cols=(x&&spec.kind!=='bar'?[spec.xCol]:spec.yCols).map(i=>profile.columns[i]);
+  const colIndices=x&&spec.kind!=='bar'?[spec.xCol]:spec.yCols;
+  const cols=colIndices.map(i=>profile.columns[i]);
   if(!cols.length||cols.some(c=>c?.type!=='number'||!Number.isFinite(c.min)||!Number.isFinite(c.max)))continue;
-  const lo=Math.min(...cols.map(c=>c.min)),hi=Math.max(...cols.map(c=>c.max));
+  let lo=Math.min(...cols.map(c=>c.min)),hi=Math.max(...cols.map(c=>c.max));
+  if(!x&&spec.yErrCols&&typeof spec.yErrCols==='object'){
+   for(const yIdx of colIndices){
+    const errIdx=spec.yErrCols[String(yIdx)];
+    const yCol=profile.columns[yIdx],errCol=Number.isInteger(errIdx)?profile.columns[errIdx]:null;
+    if(!yCol||!errCol||errCol.type!=='number')continue;
+    const maxErr=Math.max(Number.isFinite(errCol.max)?Math.abs(errCol.max):0,Number.isFinite(errCol.min)?Math.abs(errCol.min):0);
+    if(maxErr>0){lo=Math.min(lo,yCol.min-maxErr);hi=Math.max(hi,yCol.max+maxErr);}
+   }
+  }
   const frequency=x&&['line','line_symbol','scatter'].includes(spec.kind)&&/freq|频率|hz\b/i.test(cols[0].name);
   const scale=reference[x?'xScale':'yScale'];
   const log=axis.scale==='log10'||(scale==='log10'&&hi/lo>=10)||(!scale&&frequency&&hi/lo>=1000);

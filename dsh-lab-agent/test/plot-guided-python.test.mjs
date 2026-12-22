@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+
+const runtimeDir=fileURLToPath(new URL('../scripts/runtime',import.meta.url));
+function findPython(snippet='import sys; print(sys.version_info[0])'){
+ const candidates=[
+  process.env.IBM_PLOT_PYTHON,
+  process.env.APPDATA?join(process.env.APPDATA,'tokenworks-desktop-harness','lab-agent','.venv','Scripts','python.exe'):'',
+  'python3',
+  'python'
+ ].filter(Boolean);
+ for(const bin of candidates){
+  if(bin.includes('\\')||bin.includes('/')){if(!existsSync(bin))continue;}
+  try{
+   execFileSync(bin,['-c',snippet],{stdio:'pipe'});
+   return bin;
+  }catch{}
+ }
+ return null;
+}
+
+const py=findPython();
+const pyWithPandas=findPython('import pandas; print(1)');
+
+test('plot_job.inspect_table 支持 rawPreview、空白分隔文本与声明式 extraction（去噪/取反/复孔 Mean+SD）',{skip:!pyWithPandas},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'dsh-plot-py-'));
+ try{
+  const rawTxt=join(dir,'chi_scan.txt');
+  await writeFile(rawTxt,[
+   'Instrument: CHI660E Electrochemical Workstation',
+   'Scan Rate: 50 mV/s',
+   '',
+   'Time  Rep1  Rep2  Rep3  ImZ',
+   '(s)   (mA)  (mA)  (mA)  (Ohm)',
+   '0     10    12    14    -5.0',
+   '1     20    22    24    -8.5',
+   '2     30    33    36    -12.0'
+  ].join('\n'),'utf8');
+
+  const script=`
+import json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_job
+out_raw = plot_job.inspect_table({
+  "path": ${JSON.stringify(rawTxt)},
+  "output": ${JSON.stringify(dir)},
+  "headerRow": 0,
+  "rawPreview": True,
+  "allowRawFallback": True
+})
+out_ext = plot_job.inspect_table({
+  "path": ${JSON.stringify(rawTxt)},
+  "output": ${JSON.stringify(dir)},
+  "extraction": {
+    "headerRow": 2,
+    "skipRowsAfterHeader": 1,
+    "delimiter": "whitespace",
+    "negateCols": [4],
+    "replicateGroups": [{"name": "Current", "cols": [1, 2, 3]}]
+  }
+})
+print(json.dumps({"raw": out_raw, "ext": out_ext}, ensure_ascii=False))
+`;
+  const res=JSON.parse(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}));
+  assert.ok(Array.isArray(res.raw.rawLines));
+  assert.ok(res.raw.rawLines.length>=5);
+  assert.equal(res.ext.rows,3);
+  const names=res.ext.columns.map(c=>c.name);
+  assert.ok(names.includes('Current'));
+  assert.ok(names.includes('Current (SD)'));
+  assert.ok(names.includes('ImZ'));
+  const imzIdx=res.ext.columns.findIndex(c=>c.name==='ImZ');
+  assert.equal(Number(res.ext.sample[0][imzIdx]),5);
+  const curIdx=res.ext.columns.findIndex(c=>c.name==='Current');
+  assert.equal(Number(res.ext.sample[0][curIdx]),12);
+ }finally{
+  await rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('plot_job.inspect_table 对单次有效观测的复孔保留缺失 SD 而非伪造 0',{skip:!pyWithPandas},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'dsh-plot-sd-'));
+ try{
+  const csvPath=join(dir,'incomplete.csv');
+  await writeFile(csvPath,'X,R1,R2,R3\n0,10,,\n1,20,22,24\n','utf8');
+  const script=`
+import json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_job
+out = plot_job.inspect_table({
+  "path": ${JSON.stringify(csvPath)},
+  "output": ${JSON.stringify(dir)},
+  "extraction": {"headerRow": 0, "replicateGroups": [{"name": "Val", "cols": [1, 2, 3]}]}
+})
+print(json.dumps(out, ensure_ascii=False))
+`;
+  const res=JSON.parse(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}));
+  const sdIdx=res.columns.findIndex(c=>c.name==='Val (SD)');
+  assert.equal(res.sample[0][sdIdx],null);
+  assert.equal(Number(res.sample[1][sdIdx]),2);
+ }finally{
+  await rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('plot_editor 支持 openFrame 开放式坐标框与 yErrCols 槽位偏移',{skip:!py},()=>{
+ const script=`
+import json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor
+spec = {
+  "kind": "line_symbol",
+  "palette": "classic",
+  "lineWidth": 1.5,
+  "lineStyle": "solid",
+  "symbolSize": 8,
+  "xCol": 0,
+  "yCols": [1, 3],
+  "yErrCols": {"1": 2, "3": 4},
+  "openFrame": True,
+  "series": [
+    {"column": 1, "color": "#1F77B4", "lineWidth": 2},
+    {"column": 3, "color": "#D62728", "lineWidth": 2}
+  ]
+}
+cmds = plot_editor.series_commands(spec, [1, 3])
+print(json.dumps({"cmds": cmds}, ensure_ascii=False))
+`;
+ const res=JSON.parse(execFileSync(py,['-c',script],{encoding:'utf8'}));
+ assert.equal(typeof res.cmds,'string');
+ assert.ok(res.cmds.includes('range ibmSeries0=!1;'));
+ assert.ok(res.cmds.includes('range ibmErr0=!2;'));
+ assert.ok(res.cmds.includes('range ibmSeries1=!3;'));
+ assert.ok(res.cmds.includes('range ibmErr1=!4;'));
+});
+
+test('plot_editor panels 模式保留各面板误差棒绑定与样式',{skip:!py},()=>{
+ const script=`
+import asyncio, json, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor
+spec = {
+  "kind": "line_symbol",
+  "palette": "classic",
+  "lineWidth": 1.5,
+  "lineStyle": "solid",
+  "symbolSize": 8,
+  "widthCm": 12,
+  "heightCm": 8,
+  "fontFamily": "Arial",
+  "fontSize": 12,
+  "titleSize": 14,
+  "xLabel": "Time",
+  "yLabel": "Signal",
+  "titleText": "",
+  "showLegend": False,
+  "legendX": 0.7,
+  "legendY": 0.15,
+  "legendFrame": False,
+  "xAxis": {"scale": "linear"},
+  "yAxis": {"scale": "linear"},
+  "xTitleStyle": {},
+  "yTitleStyle": {},
+  "titleStyle": {},
+  "legendStyle": {},
+  "annotations": [],
+  "xCol": 0,
+  "yCols": [1, 3],
+  "yErrCols": {"1": 2, "3": 4},
+  "layout": {"mode": "panels", "columns": 2, "gap": 8, "labels": False, "panels": []},
+  "series": [
+    {"column": 1, "color": "#1F77B4", "lineWidth": 2},
+    {"column": 3, "color": "#D62728", "lineWidth": 2}
+  ]
+}
+calls = []
+async def fake_call(name, **kwargs):
+    calls.append({"name": name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.add_panels(fake_call, "G1", {"book_name": "Book1", "sheet_name": "Sheet1"}, spec))
+panel_cmds = plot_editor.series_commands(spec, [3])
+print(json.dumps({"calls": calls, "panel_cmds": panel_cmds}, ensure_ascii=False))
+`;
+ const res=JSON.parse(execFileSync(py,['-c',script],{encoding:'utf8'}));
+ const addPlot=res.calls.find(c=>c.name==='origin_add_plot_to_graph');
+ assert.ok(addPlot);
+ assert.equal(addPlot.kwargs.layer_index,1);
+ assert.equal(addPlot.kwargs.y_col,3);
+ assert.equal(addPlot.kwargs.y_error_col,4);
+ assert.ok(res.panel_cmds.includes('range ibmSeries0=!1;'));
+ assert.ok(res.panel_cmds.includes('range ibmErr0=!2;'));
+});
+
+test('plot_job.py 对不支持误差棒的图型显式报错而非静默丢弃',{skip:!py},()=>{
+ const script=`
+import inspect, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_job
+src = inspect.getsource(plot_job.render_origin)
+assert "暂不支持误差棒" in src
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});

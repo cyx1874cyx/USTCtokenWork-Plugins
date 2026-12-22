@@ -154,27 +154,34 @@ test("样式文件由子插件独立维护", () => {
 	assert.equal(existsSync(path("../dsh-lab-agent/client/src/plotting.css.js")), false);
 });
 
-test("模板选中态只作用于当前模板并显示已选徽标", async () => {
+test("M3 提问选项选中态与向导样式保持一致", async () => {
 	const { plottingCss } = await import("../client/src/plotting.css.js");
-	assert.ok(plottingCss.includes(".ib-plot-template[data-selected=true]"));
-	assert.doesNotMatch(plottingCss, /\.ib-plot-template\[data-selected\](?!=)/);
+	assert.ok(plottingCss.includes(".ib-m3-option[data-chosen=true]"));
+	assert.ok(plottingCss.includes(".ib-m3-dialog"));
+	assert.ok(plottingCss.includes(".ib-m3-alert-badge"));
+	assert.ok(plottingCss.includes(".ib-m3-segmented"));
 	const text = source("client/src/components-plotting.js");
-	assert.match(text, /templateId===template\.id\?h\('em',null,'已选'\)/);
+	assert.match(text, /'data-chosen':chosen/);
+	assert.match(text, /'aria-pressed':chosen/);
 	assert.doesNotMatch(text, /AI 重新推荐|已选 · AI 推荐|AI 已给出图型排序/);
-	assert.match(text, /'aria-pressed':templateId===template\.id/);
 });
 
-test("绘图向导只保留数据与图型两步，人工微调作为条目独立入口", () => {
+test("绘图向导采用三步 M3 引导流程，成图与退出微调自动保存并支持待处理提醒", () => {
 	const text = source("client/src/components-plotting.js");
-	assert.match(text, /\[\'数据预处理\',\'图型与模板\'\]/);
-	assert.doesNotMatch(text, /微调与保存/);
-	assert.doesNotMatch(text, /step===3/);
+	assert.match(text, /数据与参考/);
+	assert.match(text, /AI 补充提问/);
+	assert.match(text, /成图与微调/);
 	assert.match(text, /function PlotManualEditor/);
-	assert.match(text, /detailAction\('adjust',ready\?'手动微调':'继续设置'/);
-	assert.match(text, /保存 Origin 工程/);
-	assert.match(text, /composing\.current/);
-	assert.match(text, /setPreviewId\(pending\.id\)/);
-	assert.match(text, /unsavedPlot\(row\.workflow\)\?button\('保存 Origin 工程'/);
+	assert.match(text, /className:'ib-m3-alert-badge'/);
+	assert.match(text, /plotNeedsAttention/);
+	assert.match(text, /className:'ib-m3-segmented'/);
+	assert.match(text, /embeddedAutoSave:true/);
+	assert.match(text, /autoSave:true/);
+	assert.match(text, /detailAction\('adjust',ready\?'框选与微调':'继续引导'/);
+	assert.match(text, /onPreview:setPreviewId/);
+	assert.match(text, /下载 PNG/);
+	assert.match(text, /下载 PDF/);
+	assert.doesNotMatch(text, /保存 Origin 工程/);
 });
 
 test("微调画布只在标题栏保留缩放，并支持滚轮调整", () => {
@@ -299,7 +306,7 @@ test("参考图拖放只进入向导，不触发外层文件导入或拖放遮�
  }
  const wizard=source("client/src/components-plotting.js").split("function PlotWizard(")[1].split("function PlotManualEditor(")[0];
  assert.ok(wizard.includes("className:'ib-plot-backdrop',...wizardDragHandlers"));
- assert.ok(wizard.includes("onDrop:e=>{containWizardDrag(e);if(!disabled&&!submitted"));
+ assert.ok(wizard.includes("onDrop:e=>{containWizardDrag(e);if(!disabled&&e.dataTransfer.files?.[0])uploadReference(e.dataTransfer.files[0]);}"));
 });
 
 test("缩略图缩放按步长限制范围，预览优先使用独立草稿", async () => {

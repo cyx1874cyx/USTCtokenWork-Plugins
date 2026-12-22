@@ -471,9 +471,22 @@ function readableDraft(input3, profile, reference = {}) {
     axis.tickSize = Math.min(axis.tickSize ?? tick, tick);
     axis.lineWidth = Math.min(axis.lineWidth ?? 2, Math.max(1, tick / 8));
     if (spec.kind === "histogram" || x && spec.kind === "box" || !x && spec.kind === "bar") continue;
-    const cols = (x && spec.kind !== "bar" ? [spec.xCol] : spec.yCols).map((i) => profile.columns[i]);
+    const colIndices = x && spec.kind !== "bar" ? [spec.xCol] : spec.yCols;
+    const cols = colIndices.map((i) => profile.columns[i]);
     if (!cols.length || cols.some((c) => c?.type !== "number" || !Number.isFinite(c.min) || !Number.isFinite(c.max))) continue;
-    const lo = Math.min(...cols.map((c) => c.min)), hi = Math.max(...cols.map((c) => c.max));
+    let lo = Math.min(...cols.map((c) => c.min)), hi = Math.max(...cols.map((c) => c.max));
+    if (!x && spec.yErrCols && typeof spec.yErrCols === "object") {
+      for (const yIdx of colIndices) {
+        const errIdx = spec.yErrCols[String(yIdx)];
+        const yCol = profile.columns[yIdx], errCol = Number.isInteger(errIdx) ? profile.columns[errIdx] : null;
+        if (!yCol || !errCol || errCol.type !== "number") continue;
+        const maxErr = Math.max(Number.isFinite(errCol.max) ? Math.abs(errCol.max) : 0, Number.isFinite(errCol.min) ? Math.abs(errCol.min) : 0);
+        if (maxErr > 0) {
+          lo = Math.min(lo, yCol.min - maxErr);
+          hi = Math.max(hi, yCol.max + maxErr);
+        }
+      }
+    }
     const frequency = x && ["line", "line_symbol", "scatter"].includes(spec.kind) && /freq|频率|hz\b/i.test(cols[0].name);
     const scale = reference[x ? "xScale" : "yScale"];
     const log = axis.scale === "log10" || scale === "log10" && hi / lo >= 10 || !scale && frequency && hi / lo >= 1e3;
@@ -20317,6 +20330,8 @@ var plotSpecSchema = external_exports.object({
   showLegend: external_exports.boolean().default(true),
   legendX: external_exports.number().min(0).max(1).default(0.68),
   legendY: external_exports.number().min(0).max(1).default(0.12),
+  openFrame: external_exports.boolean().default(false),
+  yErrCols: external_exports.record(external_exports.string().regex(/^\d+$/), index).default({}),
   palette: external_exports.enum(["classic", "blue", "warm"]).default("classic"),
   lineStyle: external_exports.enum(["solid", "distinct"]).default("distinct"),
   xAxis: limits.default({ scale: "linear" }),
@@ -20358,6 +20373,8 @@ var plotStylePatchSchema = external_exports.object({
   legendY: external_exports.number().min(0).max(1).optional(),
   legendFrame: external_exports.boolean().optional(),
   legendOrder: external_exports.array(index).max(16).optional(),
+  openFrame: external_exports.boolean().optional(),
+  yErrCols: external_exports.record(external_exports.string().regex(/^\d+$/), index).optional(),
   titleStyle: textStyleSchema.optional(),
   xTitleStyle: textStyleSchema.optional(),
   yTitleStyle: textStyleSchema.optional(),
@@ -20368,7 +20385,7 @@ var plotStylePatchSchema = external_exports.object({
 }).strict();
 var plotSelectionSchema = external_exports.object({
   sheet: external_exports.string().optional(),
-  headerRow: external_exports.number().int().min(-1).max(100).optional(),
+  headerRow: external_exports.number().int().min(-1).max(200).optional(),
   xCol: index.optional(),
   yCols: external_exports.array(index).min(1).max(16),
   intent: external_exports.string().max(2e3).optional()
@@ -20385,6 +20402,48 @@ var file2 = external_exports.object({ path: external_exports.string(), fileName:
 var pixels = external_exports.object({ width: external_exports.number().int().positive(), height: external_exports.number().int().positive(), pixels: external_exports.string().regex(/^[a-f0-9]{64}$/) });
 var imageMeta = external_exports.object({ specHash: external_exports.string().regex(/^[a-f0-9]{64}$/), renderSpecHash: external_exports.string().regex(/^[a-f0-9]{64}$/).optional(), renderId: external_exports.string().min(1), tier: external_exports.enum(["progress", "quick", "final"]), width: external_exports.number().int().positive(), height: external_exports.number().int().positive(), pixels: external_exports.string().regex(/^[a-f0-9]{64}$/) });
 var artifacts = external_exports.object({ preview: file2, pdf: file2, origin: file2, localPreview: file2.optional(), svg: file2.optional(), scene: external_exports.record(external_exports.string(), external_exports.unknown()).optional(), canvas: external_exports.object({ left: external_exports.number(), top: external_exports.number(), width: external_exports.number(), height: external_exports.number() }).optional(), readback: external_exports.record(external_exports.string(), external_exports.unknown()).optional(), previewMeta: imageMeta.optional(), pixelVerification: external_exports.object({ probe: pixels, final: pixels, equal: external_exports.boolean() }).optional() });
+var guidedOptionSchema = external_exports.object({
+  value: external_exports.string().min(1).max(80),
+  label: external_exports.string().min(1).max(200),
+  desc: external_exports.string().max(320).default(""),
+  effect: external_exports.record(external_exports.string(), external_exports.unknown()).optional()
+});
+var guidedQuestionSchema = external_exports.object({
+  id: external_exports.string().min(1).max(80),
+  category: external_exports.string().min(1).max(60).default("补充确认"),
+  title: external_exports.string().min(1).max(260),
+  subtitle: external_exports.string().max(360).default(""),
+  options: external_exports.array(guidedOptionSchema).min(1).max(6),
+  answer: external_exports.string().min(1).max(80),
+  answered: external_exports.boolean().default(false),
+  note: external_exports.string().max(600).default("")
+});
+var guidedBoxSchema = external_exports.object({
+  id: external_exports.string().min(1).max(60),
+  x: external_exports.number().min(0).max(100),
+  y: external_exports.number().min(0).max(100),
+  w: external_exports.number().min(0.5).max(100),
+  h: external_exports.number().min(0.5).max(100),
+  text: external_exports.string().min(1).max(600)
+});
+var plotGuidedSchema = external_exports.object({
+  phase: external_exports.enum(["input", "asking", "questions", "building", "ready"]).default("input"),
+  description: external_exports.string().max(4e3).default(""),
+  rawPreview: external_exports.object({
+    sheets: external_exports.array(external_exports.string()).default([]),
+    rawLines: external_exports.array(external_exports.string()).max(60).default([]),
+    rawSheets: external_exports.record(external_exports.string(), external_exports.array(external_exports.array(external_exports.string()))).optional()
+  }).optional(),
+  referenceFile: file2.optional(),
+  referenceRatio: external_exports.number().positive().finite().optional(),
+  referenceSummary: external_exports.record(external_exports.string(), external_exports.unknown()).optional(),
+  extraction: external_exports.record(external_exports.string(), external_exports.unknown()).optional(),
+  questions: external_exports.array(guidedQuestionSchema).max(8).default([]),
+  activeQuestionIdx: external_exports.number().int().min(0).max(20).default(0),
+  reworkBoxes: external_exports.array(guidedBoxSchema).max(20).default([]),
+  needsAttention: external_exports.boolean().default(false),
+  attentionReason: external_exports.string().max(300).optional()
+});
 var plotWorkflowSchema = external_exports.object({
   version: external_exports.literal(1),
   status: external_exports.enum(["analyzing", "inspected", "recommending", "recommended", "generating", "editing", "saving", "completed", "failed"]),
@@ -20395,8 +20454,9 @@ var plotWorkflowSchema = external_exports.object({
   raw: file2,
   originData: file2.optional(),
   sheet: external_exports.string().optional(),
-  headerRow: external_exports.number().int().min(-1).max(100).default(0),
-  profile: external_exports.object({ sheets: external_exports.array(external_exports.string()), sheet: external_exports.string(), headerRow: external_exports.number().int().min(-1).max(100).optional(), rows: external_exports.number(), columns: external_exports.array(external_exports.object({ index, name: external_exports.string(), type: external_exports.enum(["number", "category", "date", "empty"]), count: external_exports.number(), missing: external_exports.number(), unique: external_exports.number(), min: external_exports.number().nullable(), max: external_exports.number().nullable(), monotonic: external_exports.boolean() })), sample: external_exports.array(external_exports.array(external_exports.union([external_exports.string(), external_exports.number(), external_exports.null()]))), warnings: external_exports.array(external_exports.string()), normalizedPath: external_exports.string(), normalizedSha256: external_exports.string().optional() }).optional(),
+  headerRow: external_exports.number().int().min(-1).max(200).default(0),
+  profile: external_exports.object({ sheets: external_exports.array(external_exports.string()), sheet: external_exports.string(), headerRow: external_exports.number().int().min(-1).max(200).optional(), rows: external_exports.number(), columns: external_exports.array(external_exports.object({ index, name: external_exports.string(), type: external_exports.enum(["number", "category", "date", "empty"]), count: external_exports.number(), missing: external_exports.number(), unique: external_exports.number(), min: external_exports.number().nullable(), max: external_exports.number().nullable(), monotonic: external_exports.boolean() })), sample: external_exports.array(external_exports.array(external_exports.union([external_exports.string(), external_exports.number(), external_exports.null()]))), warnings: external_exports.array(external_exports.string()), normalizedPath: external_exports.string(), normalizedSha256: external_exports.string().optional() }).optional(),
+  guided: plotGuidedSchema.optional(),
   recommendations: external_exports.array(plotPlanSchema).default([]),
   selection: plotSelectionSchema.optional(),
   plan: plotPlanSchema.optional(),
@@ -20417,12 +20477,6 @@ var plotWorkflowSchema = external_exports.object({
   savedAt: external_exports.string().optional(),
   history: external_exports.array(external_exports.object({ savedAt: external_exports.string(), spec: plotSpecSchema, artifacts })).max(30).default([])
 });
-function validateSelection(input3, profile) {
-  const selection = plotSelectionSchema.parse(input3), cols = profile.columns, numeric = (i) => cols[i]?.type === "number" && cols[i].count > 0;
-  if (new Set(selection.yCols).size !== selection.yCols.length || !selection.yCols.every(numeric)) throw Error("请选择不重复的数值列作为 Y");
-  if (selection.xCol !== void 0 && (!cols[selection.xCol] || selection.yCols.includes(selection.xCol))) throw Error("X 列必须与 Y 列不同");
-  return selection;
-}
 function validatePlotSelection(spec, profile) {
   spec = plotSpecSchema.parse(spec);
   const cols = profile.columns, numeric = (col) => col?.type === "number" && col.count > 0;
@@ -20432,6 +20486,12 @@ function validatePlotSelection(spec, profile) {
   if (spec.layout.mode === "panels" && (spec.yCols.length < 2 || !["line", "line_symbol", "scatter", "column"].includes(spec.kind))) throw Error("多面板请至少选择两个 Y 列的折线、散点或柱状图");
   if (spec.layout.panels.some((panel) => panel.index >= spec.yCols.length || panel.left + panel.width > 100 || panel.top + panel.height > 100)) throw Error("面板范围超出页面");
   if (new Set(spec.yCols).size !== spec.yCols.length || !spec.yCols.every((i) => numeric(cols[i]))) throw Error("请选择不重复的数值列作为 Y");
+  const errEntries = Object.entries(spec.yErrCols || {});
+  if (errEntries.length && !["line", "line_symbol", "scatter", "column"].includes(spec.kind)) throw Error("当前图型不支持误差棒，请改用折线图、散点图或柱状图，或取消误差棒");
+  for (const [yKey, errIdx] of errEntries) {
+    const yIdx = Number(yKey);
+    if (!spec.yCols.includes(yIdx) || errIdx === yIdx || errIdx === spec.xCol || !numeric(cols[errIdx])) throw Error("误差列必须是独立于 X/Y 的数值列");
+  }
   if (spec.kind === "histogram" && spec.yCols.length !== 1) throw Error("直方图请选择一个数值列");
   if (!["box", "histogram"].includes(spec.kind)) {
     if (spec.xCol === void 0 || !cols[spec.xCol] || spec.yCols.includes(spec.xCol)) throw Error("请选择独立的 X 列");
@@ -20470,45 +20530,6 @@ function materializeNumericAxes(input3, profile) {
     spec[axis + "Axis"] = { ...current, min, max, ...current.step === void 0 && current.scale === "linear" && min < max ? { step: (max - min) / 5 } : {} };
   }
   return plotSpecSchema.parse(spec);
-}
-function eligibleCharts(profile) {
-  const nums = profile.columns.filter((c) => c.type === "number" && c.count > 0), other = profile.columns.filter((c) => c.count > 0);
-  return chartCatalog.filter((row) => ["box", "histogram"].includes(row.id) ? nums.length > 0 : ["column", "bar"].includes(row.id) ? nums.length > 0 && other.length >= 2 : nums.length >= 2);
-}
-function manualChartChoices(profile, recommendations = []) {
-  const numeric = profile.columns.filter((c) => c.type === "number" && c.count > 0), category = profile.columns.find((c) => ["category", "date"].includes(c.type) && c.count > 0), byKind = new Map(recommendations.map((c) => [c.kind, c]));
-  const choices = eligibleCharts(profile).map((chart) => {
-    const proposed = byKind.get(chart.id);
-    if (proposed) {
-      try {
-        validatePlotSelection({ kind: proposed.kind, xCol: proposed.xCol, yCols: proposed.yCols }, profile);
-        return proposed;
-      } catch {
-      }
-    }
-    const distribution = ["box", "histogram"].includes(chart.id), x = distribution ? void 0 : ["column", "bar"].includes(chart.id) && category ? category : numeric[0];
-    const yCols = (chart.id === "histogram" ? numeric.slice(0, 1) : numeric.filter((c) => c.index !== x?.index).slice(0, 16)).map((c) => c.index);
-    return { kind: chart.id, xCol: x?.index, yCols, reason: chart.description + "；可手动调整数据列" };
-  });
-  const ranks = new Map(recommendations.map((c, i) => [c.kind, i]));
-  return choices.sort((a, b) => (ranks.get(a.kind) ?? 100) - (ranks.get(b.kind) ?? 100));
-}
-function selectionChartChoices(profile, recommendations, selection) {
-  const parsed = validateSelection(selection, profile), allowed = new Set(parsed.yCols);
-  return manualChartChoices(profile, recommendations).map((choice) => {
-    const needsX = !["box", "histogram"].includes(choice.kind), xCol = needsX ? parsed.xCol : void 0;
-    if (needsX && xCol === void 0) return null;
-    const picked = recommendations.some((item) => item.kind === choice.kind) ? choice.yCols.filter((i) => allowed.has(i) && i !== xCol) : [];
-    const fallback = parsed.yCols.filter((i) => i !== xCol).slice(0, choice.kind === "histogram" ? 1 : 16);
-    const yCols = choice.kind === "histogram" ? picked.length ? picked.slice(0, 1) : fallback : picked.length ? picked : fallback;
-    const next = { ...choice, xCol, yCols };
-    try {
-      validatePlotSelection({ kind: next.kind, xCol: next.xCol, yCols: next.yCols }, profile);
-      return next;
-    } catch {
-      return null;
-    }
-  }).filter(Boolean);
 }
 
 // src/plot/presets.js
@@ -20725,15 +20746,46 @@ var journalTemplate = (preset) => plotTemplateSchema.parse({
 var PLOT_TEMPLATES = Object.freeze([GROUP_TEMPLATE, ...JOURNAL_PRESETS.map(journalTemplate)].map((row) => Object.freeze(row)));
 var DEFAULT_TEMPLATE_ID = GROUP_TEMPLATE.id;
 
-// src/plot/plan.js
-function defaultSelection(profile) {
-  const numeric = profile.columns.filter((c) => c.type === "number" && c.count > 0);
-  const category = profile.columns.find((c) => ["category", "date"].includes(c.type) && c.count > 0);
-  if (category) return { xCol: category.index, yCols: numeric.slice(0, 16).map((c) => c.index) };
-  if (numeric.length === 1) return { yCols: [numeric[0].index] };
-  if (numeric.length > 1) return { xCol: numeric[0].index, yCols: numeric.slice(1, 17).map((c) => c.index) };
-  return { xCol: void 0, yCols: [] };
+// src/plot/guided.js
+var BUSY_STATUSES = /* @__PURE__ */ new Set(["analyzing", "recommending", "generating", "saving"]);
+function isPlotWorkflowBusy(workflow) {
+  return BUSY_STATUSES.has(workflow?.status) || workflow?.autoStyle?.status === "running";
 }
+function plotNeedsAttention(row) {
+  if (!row || row.image || row.layout) return { attention: false, reason: "" };
+  const w = row.workflow;
+  if (!w || isPlotWorkflowBusy(w)) return { attention: false, reason: "" };
+  if (w.status === "failed") {
+    return { attention: true, reason: String(w.error || w.stage || "操作未完成，请打开检查").slice(0, 200) };
+  }
+  if (w.guided) {
+    if (w.guided.needsAttention) {
+      const unanswered = (w.guided.questions || []).filter((q) => !q.answered).length;
+      const fallback = w.guided.phase === "questions" ? unanswered > 0 ? `有 ${unanswered} 个 AI 补充问题待确认` : "补充提问已就绪，待开始绘图" : "引导尚未完成，点击继续";
+      return { attention: true, reason: String(w.guided.attentionReason || fallback).slice(0, 200) };
+    }
+    if (!w.saved && !w.draft && (w.guided.phase === "input" || w.guided.phase === "questions")) {
+      return { attention: true, reason: w.guided.phase === "questions" ? "有待回答的 AI 提问" : "待完成初始引导" };
+    }
+    return { attention: false, reason: "" };
+  }
+  if (!w.saved && !w.draft && (w.status === "inspected" || w.status === "recommended")) {
+    return { attention: true, reason: String(w.stage || "待继续完成绘图引导").slice(0, 200) };
+  }
+  return { attention: false, reason: "" };
+}
+var extractionSchema = external_exports.object({
+  sheet: external_exports.string().max(120).optional(),
+  headerRow: external_exports.number().int().min(-1).max(200).default(0),
+  skipRowsAfterHeader: external_exports.number().int().min(0).max(20).default(0),
+  delimiter: external_exports.enum(["auto", ",", "	", ";", "|", "whitespace"]).default("auto"),
+  negateCols: external_exports.array(external_exports.number().int().min(0).max(255)).max(32).default([]),
+  replicateGroups: external_exports.array(external_exports.object({
+    name: external_exports.string().min(1).max(120).refine((v) => !/[\u0000-\u001f]/.test(v), "组名不能含控制字符"),
+    cols: external_exports.array(external_exports.number().int().min(0).max(255)).min(2).max(32),
+    includeSd: external_exports.boolean().default(true)
+  })).max(24).default([])
+});
 
 // client/src/plot-editor-controls.js
 var import_react9 = require("react");
@@ -20968,7 +21020,7 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       ...frames.map((panel) => h("fieldset", { className: "ib-plot-panel-editor", key: panel.index }, h("legend", null, "面板 " + String.fromCharCode(97 + panel.index)), ...["left", "top", "width", "height"].map((key2) => num({ left: "左侧（%）", top: "顶部（%）", width: "宽度（%）", height: "高度（%）" }[key2], panel[key2], (value) => patch({ panels: frames.map((row) => row.index === panel.index ? { ...row, [key2]: value } : row) }), disabled, key2 === "width" || key2 === "height" ? 5 : 0, 100))))
     );
   }
-  return h("div", null, select("画布边距", spec.pageFit || "border", [["border", "保留边距"], ["tight", "Tight（紧凑）"]], (pageFit) => change({ pageFit }), disabled), num("图层宽度（cm）", spec.widthCm, (widthCm) => change({ widthCm }), disabled, 4, 30, 0.1), num("图层高度（cm）", spec.heightCm, (heightCm) => change({ heightCm }), disabled, 4, 30, 0.1), select("默认字体", spec.fontFamily, fonts.map((font) => [font, font]), (fontFamily) => change({ fontFamily }), disabled), num("刻度 / 图例字号", spec.fontSize, (fontSize) => change({ fontSize }), disabled, 6, 72), num("轴标题字号", spec.titleSize, (titleSize) => change({ titleSize }), disabled, 8, 80), input2("背景颜色", spec.background, (background) => change({ background }), disabled, { type: "color" }), h("p", { className: "ib-muted" }, "原始数据保持不变。修改会保存为可重放的对象配置，并写入 Origin 工程。"));
+  return h("div", null, select("画布边距", spec.pageFit || "border", [["border", "保留边距"], ["tight", "Tight（紧凑）"]], (pageFit) => change({ pageFit }), disabled), check2("无顶/右框线（L 型开放式坐标框）", !!spec.openFrame, (openFrame) => change({ openFrame }), disabled), num("图层宽度（cm）", spec.widthCm, (widthCm) => change({ widthCm }), disabled, 4, 30, 0.1), num("图层高度（cm）", spec.heightCm, (heightCm) => change({ heightCm }), disabled, 4, 30, 0.1), select("默认字体", spec.fontFamily, fonts.map((font) => [font, font]), (fontFamily) => change({ fontFamily }), disabled), num("刻度 / 图例字号", spec.fontSize, (fontSize) => change({ fontSize }), disabled, 6, 72), num("轴标题字号", spec.titleSize, (titleSize) => change({ titleSize }), disabled, 8, 80), input2("背景颜色", spec.background, (background) => change({ background }), disabled, { type: "color" }), h("p", { className: "ib-muted" }, "原始数据保持不变。修改在退出微调时自动保存并写入 Origin 工程。"));
 }
 
 // client/src/plot-live-preview.js
@@ -23235,9 +23287,9 @@ var PLOT_GUIDE_STAGES = Object.freeze({
     id: "wizard",
     badge: "新手指引 · 绘图向导",
     steps: Object.freeze([
-      step("wizard-steps", '[data-plot-guide="wizard-steps"]', "两步生成一张图", "向导按「数据预处理 → 图型与模板」组织流程；生成完成后自动回到条目，AI 会读图完善标题、坐标轴与图例，无需人工微调即可保存。", "bottom"),
-      step("wizard-data", '[data-plot-guide="wizard-data"]', "先确认数据与表头", "确认工作表与表头后，在这里选择需要绘制的 X 和 Y 数据列。表头为 0 表示没有表头；缺失值和输入行顺序会保留。", "bottom", '[data-plot-guide="wizard-choose"]'),
-      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "生成可用图稿", "手选图型与模板，或粘贴单幅论文截图跳过图型和尺寸选择。AI 会使用第一步的数据生成 Origin 初稿，并自动读图完善标题、刻度、图例与布局；完成后回到条目，可直接保存。需要时再从条目的「微调」进入画布调整。AI 不会做平滑、拟合或统计检验。", "top")
+      step("wizard-steps", '[data-plot-guide="wizard-steps"]', "三步智能引导绘图", "向导按「数据与参考 → AI 补充提问 → 成图与微调」推进；引导中途可随时退出，有待确认提问时条目左上角会显示感叹号提醒。", "bottom"),
+      step("wizard-data", '[data-plot-guide="wizard-data"]', "导入原始数据、描述与参考图", "左上方直接拖入各类仪器原始文件（表头与数据列由 AI 判断），左下方简要描述你想画的图，右侧可选上传或粘贴论文参考截图。", "bottom", '[data-plot-guide="wizard-choose"]'),
+      step("wizard-begin", '[data-plot-guide="wizard-begin"]', "成图自动保存与框选返修", "回答补充提问后 AI 生成图稿并自动保存 Origin 工程；第三步可在图上拖拽框选做批注让 AI 返修，也可切换手动微调（退出微调自动保存）。", "top")
     ])
   }),
   output: Object.freeze({
@@ -23545,10 +23597,9 @@ var busyStatus = /* @__PURE__ */ new Set(["analyzing", "recommending", "generati
 var workflowBusy = (w) => busyStatus.has(w?.status) || w?.autoStyle?.status === "running";
 var ZOOM_LEVELS = [0, 25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300];
 var ZOOM_STEPS = ZOOM_LEVELS.slice(1);
-var artifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(slot === "quick-preview" ? row.workflow?.quickPreview?.sha256 || "" : slot === "working-preview" ? row.workflow?.workingPreview?.sha256 || "" : slot.startsWith("draft-") ? row.workflow?.draft?.preview.sha256 || "" : row.workflow?.saved?.preview.sha256 || "")}${slot === "quick-preview" ? "&r=" + encodeURIComponent(row.workflow?.quickPreview?.renderId || "") : ""}`;
+var artifact = (projectId, row, slot) => `/api/lab-artifacts?kind=plotting&projectId=${encodeURIComponent(projectId)}&recordId=${encodeURIComponent(row.id)}&slot=${slot}&v=${encodeURIComponent(slot === "image-source" || slot === "guided-reference" ? row.workflow?.guided?.referenceFile?.sha256 || "" : slot === "quick-preview" ? row.workflow?.quickPreview?.sha256 || "" : slot === "working-preview" ? row.workflow?.workingPreview?.sha256 || "" : slot.startsWith("draft-") ? row.workflow?.draft?.preview.sha256 || "" : row.workflow?.saved?.preview.sha256 || "")}${slot === "quick-preview" ? "&r=" + encodeURIComponent(row.workflow?.quickPreview?.renderId || "") : ""}`;
 var chartName = (kind) => chartCatalog.find((row) => row.id === kind)?.name || "科研绘图";
 var dateText = (value) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "尚未保存";
-var typeName = { number: "数值", category: "类别", date: "日期", empty: "空列" };
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var button4 = (label2, click, disabled = false, primary = false, extra = {}) => h("button", { type: "button", className: "ib-btn", onClick: click, disabled, "data-primary": primary || void 0, ...extra }, label2);
 function ChartGlyph({ kind }) {
@@ -23701,8 +23752,8 @@ function OriginConnection({ projectId, call, guideTarget = null }) {
   );
 }
 function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = null, progressAdapter = null, active = true }) {
-  const [rows, setRows] = (0, import_react18.useState)([]), [legacy, setLegacy] = (0, import_react18.useState)([]), [loading, setLoading] = (0, import_react18.useState)(true), [error62, setError] = (0, import_react18.useState)(""), [notice, setNotice] = (0, import_react18.useState)("");
-  const [layoutPicker, setLayoutPicker] = (0, import_react18.useState)(false), [layoutOnly, setLayoutOnly] = (0, import_react18.useState)(false), [openId, setOpenId] = (0, import_react18.useState)(null), [editId, setEditId] = (0, import_react18.useState)(null), [previewId, setPreviewId] = (0, import_react18.useState)(null), [newPlot, setNewPlot] = (0, import_react18.useState)(false), [uploading, setUploading] = (0, import_react18.useState)(false), [drag, setDrag] = (0, import_react18.useState)(false);
+  const [rows, setRows] = (0, import_react18.useState)([]), [legacy, setLegacy] = (0, import_react18.useState)([]), [loading, setLoading] = (0, import_react18.useState)(true), [error62, setError] = (0, import_react18.useState)(""), [notice, setNotice] = (0, import_react18.useState)(""), [snackbar, setSnackbar] = (0, import_react18.useState)("");
+  const [layoutPicker, setLayoutPicker] = (0, import_react18.useState)(false), [openId, setOpenId] = (0, import_react18.useState)(null), [openMode, setOpenMode] = (0, import_react18.useState)("annotate"), [editId, setEditId] = (0, import_react18.useState)(null), [previewId, setPreviewId] = (0, import_react18.useState)(null), [newPlot, setNewPlot] = (0, import_react18.useState)(false), [uploading, setUploading] = (0, import_react18.useState)(false), [drag, setDrag] = (0, import_react18.useState)(false);
   const [picked, setPicked] = (0, import_react18.useState)([]);
   const [entryMenu, setEntryMenu] = (0, import_react18.useState)(null), deleteLock = (0, import_react18.useRef)(false);
   const [activeGuide, setActiveGuide] = (0, import_react18.useState)(null), guideSeen = (0, import_react18.useRef)(/* @__PURE__ */ new Set()), activeGuideRef = (0, import_react18.useRef)(null);
@@ -23730,7 +23781,15 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     const timer = setTimeout(() => setNotice(""), 3e3);
     return () => clearTimeout(timer);
   }, [notice]);
-  const fileInput = (0, import_react18.useRef)(null), uploadLock = (0, import_react18.useRef)(false), depth = (0, import_react18.useRef)(0), finalizing = (0, import_react18.useRef)(null), composing = (0, import_react18.useRef)(null), projectRef = (0, import_react18.useRef)(projectId);
+  (0, import_react18.useEffect)(() => {
+    if (!snackbar) return;
+    const timer = setTimeout(() => setSnackbar(""), 2400);
+    return () => clearTimeout(timer);
+  }, [snackbar]);
+  const showSnack = (0, import_react18.useCallback)((msg) => {
+    if (msg) setSnackbar(msg);
+  }, []);
+  const fileInput = (0, import_react18.useRef)(null), uploadLock = (0, import_react18.useRef)(false), depth = (0, import_react18.useRef)(0), projectRef = (0, import_react18.useRef)(projectId);
   projectRef.current = projectId;
   const refresh = (0, import_react18.useCallback)(async () => {
     const [plots, tasks] = await Promise.all([call("plot_records_list", { request: { projectId } }), call("characterization_list", { request: { projectId } }).catch(() => ({ tasks: [] }))]);
@@ -23765,53 +23824,18 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     setLegacy([]);
     setLoading(true);
     setLayoutPicker(false);
-    setLayoutOnly(false);
     setOpenId(null);
+    setOpenMode("annotate");
     setEditId(null);
     setPreviewId(null);
     setNewPlot(false);
     setEntryMenu(null);
     setError("");
     setNotice("");
-    finalizing.current = null;
-    composing.current = null;
+    setSnackbar("");
     setActiveGuide(null);
     guideSeen.current = /* @__PURE__ */ new Set();
   }, [projectId]);
-  (0, import_react18.useEffect)(() => {
-    const pending = finalizing.current;
-    if (!pending) return;
-    const row = rows.find((row2) => row2.id === pending.id);
-    if (row?.workflow?.operation === pending.operation && row.workflow.status === "completed") {
-      finalizing.current = null;
-      setOpenId(null);
-      setEditId(null);
-      setPreviewId(null);
-      setLayoutOnly(false);
-      setNotice("绘图已保存，原始数据、图片预览与 Origin 工程已归入条目。");
-    } else if (row?.workflow?.operation === pending.operation && row.workflow.status === "editing" && row.workflow.error) {
-      finalizing.current = null;
-      setNotice("检测到文字重叠或裁切，正式工程未替换；请调整画布并重新生成。");
-    } else if (row?.workflow?.operation === pending.operation && row.workflow.status === "failed") {
-      finalizing.current = null;
-      setError("保存失败：" + (row.workflow.error || "Origin 未能完成保存，请重试。"));
-    }
-  }, [rows]);
-  (0, import_react18.useEffect)(() => {
-    const pending = composing.current;
-    if (!pending) return;
-    const row = rows.find((row2) => row2.id === pending.id), w = row?.workflow;
-    if (!w) return;
-    if (w.status === "failed") {
-      composing.current = null;
-      return;
-    }
-    if (!w.draft || w.autoStyle?.status === "running" || workflowBusy(w)) return;
-    composing.current = null;
-    setOpenId(null);
-    setPreviewId(pending.id);
-    setNotice(w.autoStyle?.status === "applied" ? "AI 已生成可直接使用的图稿，可在条目中保存或微调。" : w.autoStyle?.status === "failed" ? "图稿已生成；AI 完善未完成，可微调后保存。" : "图稿已生成，可在条目中保存或微调。");
-  }, [rows]);
   const run = async (work) => {
     setError("");
     try {
@@ -23837,8 +23861,8 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       setRows((old) => old.filter((item) => item.id !== id));
       setLegacy((old) => old.filter((item) => item.id !== id));
       if (openId === id) setOpenId(null);
+      if (editId === id) setEditId(null);
       if (previewId === id) setPreviewId(null);
-      if (finalizing.current?.id === id) finalizing.current = null;
       setNotice("绘图条目已删除；原始数据、已归档工程和关联对话已保留。");
       await refresh();
     } catch (reason) {
@@ -23855,7 +23879,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     }
     for (const file5 of files) {
       if (!/\.(csv|tsv|txt|xlsx|xls|png|jpe?g|webp|tiff?|bmp|gif)$/i.test(file5.name)) {
-        setError("请选择 CSV、Excel 或 PNG、JPEG、WebP、TIFF、BMP、GIF 图片");
+        setError("请选择 CSV、TXT、TSV、Excel 或 PNG、JPEG、WebP、TIFF、BMP、GIF 图片");
         return;
       }
       if (!file5.size || file5.size > 25 * 1024 * 1024) {
@@ -23873,7 +23897,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       for (const file5 of files) {
         if (projectRef.current !== target) break;
         try {
-          const result = await call("plot_workspace_upload", { request: { projectId, name: file5.name, base64: await fileToBase64(file5), inspectOnly: true } });
+          const result = await call("plot_workspace_upload", { request: { projectId, name: file5.name, base64: await fileToBase64(file5), guided: true } });
           if (projectRef.current !== target) return;
           latest = result.record;
           setRows((old) => [result.record, ...old.filter((row) => row.id !== result.record.id)]);
@@ -23884,8 +23908,10 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       if (projectRef.current !== target) return;
       if (latest) {
         setNewPlot(false);
-        if (files.length === 1) setOpenId(latest.id);
-        else setNotice("已导入文件，每个文件已生成独立条目。");
+        if (files.length === 1) {
+          setOpenMode("annotate");
+          setOpenId(latest.id);
+        } else setNotice("已导入文件，每个文件已生成独立条目。");
         await refresh();
       }
       if (failures.length) setError(failures.join("；"));
@@ -23896,30 +23922,22 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
       setUploading(false);
     }
   };
-  const queue = async (id, spec, save = false, localPreviewBase64, confirmRefinement = false) => {
-    const row = rows.find((row2) => row2.id === id), result = await call("plot_workspace_render", { request: { projectId, id, spec, revision: row.workflow.revision, save, ...localPreviewBase64 ? { localPreviewBase64 } : {}, ...confirmRefinement ? { confirmRefinement: true } : {} } });
-    setRows((old) => old.map((item) => item.id === id ? result.record : item));
-    if (save) finalizing.current = { id, operation: result.record.workflow.operation };
-    return result;
-  };
-  const compose = async (id, plan, reference) => {
-    const row = rows.find((row2) => row2.id === id), result = await call("plot_workspace_compose", { request: { projectId, id, plan, referenceBase64: reference?.base64, referenceRatio: reference?.ratio, revision: row.workflow.revision } });
-    composing.current = { id };
-    setRows((old) => old.map((item) => item.id === id ? result.record : item));
-    return result;
-  };
-  const saveDraft = async (row) => {
-    const spec = row.workflow?.renderedSpec ?? row.workflow?.spec;
-    if (!spec) throw Error("图稿尚未生成");
-    await queue(row.id, spec, true);
-  };
-  const modify = (row) => {
-    if (row.workflow?.draft || row.workflow?.saved) {
-      setLayoutOnly(false);
-      setEditId(row.id);
-      return;
+  const autoSaveSpec = (0, import_react18.useCallback)(async (id, spec, revision) => {
+    const targetRow = rows.find((r) => r.id === id);
+    const rev = revision ?? targetRow?.workflow?.revision;
+    if (rev === void 0) return;
+    try {
+      const result = await call("plot_workspace_render", { request: { projectId, id, spec, revision: rev, save: true, autoSave: true } });
+      if (projectRef.current === projectId && result?.record) {
+        setRows((old) => old.map((item) => item.id === id ? result.record : item));
+        showSnack("微调修改已自动保存至 Origin 工程");
+      }
+    } catch (reason) {
+      if (projectRef.current === projectId) setError("自动保存失败：" + reason.message);
     }
-    setLayoutOnly(false);
+  }, [call, projectId, rows, showSnack]);
+  const modify = (row, mode = "annotate") => {
+    setOpenMode(mode);
     setOpenId(row.id);
   };
   const openFile = async (row, application) => {
@@ -23931,11 +23949,11 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     uploadLock.current = true;
     setUploading(true);
     try {
-      const { record: record2 } = await call("plot_workspace_upload", { request: { projectId, sourceId: row.id, inspectOnly: true } });
+      const { record: record2 } = await call("plot_workspace_upload", { request: { projectId, sourceId: row.id, guided: true } });
       if (projectRef.current !== projectId) return;
       setRows((old) => [record2, ...old.filter((item) => item.id !== record2.id)]);
-      setLayoutOnly(false);
       setNewPlot(false);
+      setOpenMode("annotate");
       setOpenId(record2.id);
     } finally {
       uploadLock.current = false;
@@ -23945,7 +23963,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   const list = [...rows, ...legacy].sort((a, b) => (b.layout?.savedAt || b.image?.savedAt || b.workflow?.savedAt || b.createdAt || "").localeCompare(a.layout?.savedAt || a.image?.savedAt || a.workflow?.savedAt || a.createdAt || ""));
   const progressFor = (row) => typeof progressAdapter === "function" ? progressAdapter({ row, projectId, call }) : row.workflow?.plotProgress ?? row.plotProgress ?? null;
   const current = rows.find((row) => row.id === openId), manualRow = rows.find((row) => row.id === editId), hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
-  const guideContext = current ? current.layout ? "layout" : current.image ? "image" : "wizard" : !loading && !newPlot && !layoutPicker && !previewId ? "panel" : null;
+  const guideContext = current || newPlot ? current?.layout ? "layout" : current?.image ? "image" : "wizard" : !loading && !layoutPicker && !previewId ? "panel" : null;
   (0, import_react18.useEffect)(() => {
     if (!active || !guideContext || activeGuide) return;
     if (guideSeen.current.has(guideContext)) return;
@@ -23975,6 +23993,7 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
   const canLayout = !uploading && layoutIds.length >= 2;
   const actions = h("span", { className: "ib-plot-main-actions" }, h(OriginConnection, { projectId, call, guideTarget: "panel-origin" }), button4("指引", () => openGuide(guideContext || "panel")), button4("多面板排版", () => setLayoutPicker(true), !canLayout, canLayout, { title: "按住 Ctrl 选择 2–60 张已生成的图", "data-plot-guide": "panel-layout" }), button4(uploading ? "正在导入…" : "＋ 新建绘图", () => {
     setError("");
+    setOpenId(null);
     setNewPlot(true);
   }, uploading, true, { "data-plot-guide": "panel-new" }));
   return h(
@@ -24018,35 +24037,37 @@ function PlottingPanel({ projectId, call, onRefineConversation, headerTarget = n
     headerTarget ? (0, import_react_dom4.createPortal)(actions, headerTarget) : h("div", { className: "ib-plot-toolbar" }, h("div", null, h("h2", null, "科研绘图"), h("p", null, "导入数据生成 Origin 图，或拖入图片进行裁剪、旋转与归档。")), actions),
     error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
     notice ? h("p", { className: "ib-plot-notice", role: "status" }, notice) : null,
+    snackbar ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-m3-snackbar", role: "status" }, snackbar), document.body) : null,
     h("input", { ref: fileInput, type: "file", hidden: true, multiple: true, accept: ".csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif", onChange: (e) => {
       const files = Array.from(e.target.files || []);
       e.target.value = "";
       if (files.length) void upload(files);
     } }),
-    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "拖入 CSV / Excel 或图片，也可点击选择文件")) : h(PlotGallery, { key: projectId, projectId, list, picked, setPicked, run, modify, progressFor, onMenu: setEntryMenu, onPreview: setPreviewId, onRedraw: redraw, openFile }),
+    loading ? h("p", { className: "ib-muted" }, "正在读取绘图条目…") : !list.length ? h("button", { className: "ib-plot-empty", "data-plot-guide": "panel-empty", onClick: () => setNewPlot(true) }, h(ChartGlyph, { kind: "line_symbol" }), h("b", null, "创建第一张科研图"), h("span", null, "导入实验数据、填写绘图描述或上传参考图片")) : h(PlotGallery, { key: projectId, projectId, list, picked, setPicked, run, modify, progressFor, onMenu: setEntryMenu, onPreview: setPreviewId, onRedraw: redraw, openFile }),
     entryMenu ? h(ReadingContextMenu, { menu: entryMenu, label: "绘图条目操作", onClose: () => setEntryMenu(null), onDelete: (ids) => void remove(ids) }) : null,
     drag ? h("div", { className: "ib-plot-drop-hint" }, "松开以导入文件并创建条目") : null,
-    newPlot ? (0, import_react_dom4.createPortal)(h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-import", role: "dialog", "aria-modal": true, "aria-label": "新建绘图" }, h("header", null, h("h3", null, "新建绘图"), button4("关闭", () => setNewPlot(false), uploading)), h("ol", { className: "ib-plot-import-steps" }, h("li", null, "1  导入数据或图片"), h("li", null, "2  数据选图 / 图片编辑"), h("li", null, "3  调整图片 · 保存与导出")), h("button", { className: "ib-plot-upload-zone", disabled: uploading, onClick: () => fileInput.current?.click() }, h(ChartGlyph, { kind: "line_symbol" }), h("strong", null, uploading ? "正在导入文件…" : "拖入数据文件，或点击选择"), h("span", null, "CSV、Excel、PNG、JPEG、WebP、TIFF、BMP、GIF · 单文件不超过 25 MB")), error62 ? h("p", { role: "alert", className: "ib-error" }, error62) : null, h("p", { className: "ib-muted" }, "数据文件可选择工作表及表头行；图片直接进入裁剪、旋转编辑。每个文件生成一个条目，原文件保留。"))), document.body) : null,
     previewId && rows.some((row) => row.id === previewId) ? (0, import_react_dom4.createPortal)(h(PlotImagePreview, { row: rows.find((row) => row.id === previewId), projectId, onClose: () => setPreviewId(null), onEdit: () => {
+      const id = previewId;
       setPreviewId(null);
-      setLayoutOnly(false);
-      setEditId(previewId);
-    }, onSave: () => void run(() => saveDraft(rows.find((row) => row.id === previewId))) }), document.body) : null,
+      setOpenMode("annotate");
+      setOpenId(id);
+    } }), document.body) : null,
     layoutPicker ? (0, import_react_dom4.createPortal)(h(LayoutPicker, { rows, projectId, initialIds: layoutIds, onClose: () => setLayoutPicker(false), onChoose: createLayout }), document.body) : null,
+    newPlot && !current ? (0, import_react_dom4.createPortal)(h(PlotWizard, { key: projectId + ":new", row: null, projectId, call, initialStep3Mode: "annotate", onRecordCreated: (record2) => {
+      setRows((old) => [record2, ...old.filter((r) => r.id !== record2.id)]);
+      setNewPlot(false);
+      setOpenMode("annotate");
+      setOpenId(record2.id);
+    }, onRecordUpdated: (record2) => setRows((old) => old.map((r) => r.id === record2.id ? record2 : r)), onAutoSaveSpec: autoSaveSpec, onSnack: showSnack, onClose: () => setNewPlot(false), onRefresh: refresh }), document.body) : null,
     current ? (0, import_react_dom4.createPortal)(current.layout ? h(LayoutEditor, { key: projectId + current.id, row: current, rows, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => setRows((old) => old.map((item) => item.id === record2.id ? record2 : item)) }) : current.image ? h(ImageEntryEditor, { key: projectId + current.id, row: current, projectId, call, onRequestGuide: requestGuide, onOpenGuide: openGuide, onClose: () => setOpenId(null), onSaved: (record2) => {
       setRows((old) => old.map((item) => item.id === record2.id ? record2 : item));
       setOpenId(null);
       setNotice("图片已保存。");
-    } }) : h(PlotWizard, { key: projectId + current.id + layoutOnly, layoutOnly, row: current, projectId, call, onCompose: (plan, reference) => compose(current.id, plan, reference), onClose: () => {
-      setOpenId(null);
-      setLayoutOnly(false);
-    }, onRefresh: refresh }), document.body) : null,
-    manualRow ? (0, import_react_dom4.createPortal)(h(PlotManualEditor, { key: projectId + manualRow.id, row: manualRow, projectId, call, onClose: () => setEditId(null), onSave: (spec, localPreviewBase64, confirmRefinement) => queue(manualRow.id, spec, true, localPreviewBase64, confirmRefinement), onDiscard: async () => {
-      await call("plot_workspace_discard", { request: { projectId, id: manualRow.id, revision: manualRow.workflow.revision } });
-      await refresh();
-      setEditId(null);
-      if (!manualRow.workflow.saved) setOpenId(manualRow.id);
-    } }), document.body) : null,
+    } }) : h(PlotWizard, { key: projectId + current.id, row: current, projectId, call, initialStep3Mode: openMode, onRecordCreated: (record2) => {
+      setRows((old) => [record2, ...old.filter((r) => r.id !== record2.id)]);
+      setOpenId(record2.id);
+    }, onRecordUpdated: (record2) => setRows((old) => old.map((r) => r.id === record2.id ? record2 : r)), onAutoSaveSpec: autoSaveSpec, onSnack: showSnack, onClose: () => setOpenId(null), onRefresh: refresh }), document.body) : null,
+    manualRow ? (0, import_react_dom4.createPortal)(h(PlotManualEditor, { key: projectId + manualRow.id, row: manualRow, projectId, call, onAutoSaveSpec: autoSaveSpec, onClose: () => setEditId(null) }), document.body) : null,
     h(PlotGuide, { context: activeGuide, active: active && !!activeGuide, onFinish: finishGuide, onSkip: finishGuide })
   );
 }
@@ -24258,6 +24279,7 @@ function PlotGallery({ projectId, list, picked, setPicked, run, modify, progress
       !visible.length ? h("p", { className: "ib-muted" }, "此文件夹为空，可从“全部”拖入绘图。") : null,
       h("div", { className: "ib-plot-grid" }, ...visible.map((item) => {
         const title = item.topic || item.title || "未命名绘图", src = thumbnail(item, projectId), chosen = selection.includes(item.id);
+        const alert = plotNeedsAttention(item), itemBusy = workflowBusy(item.workflow);
         return h(
           "button",
           {
@@ -24265,7 +24287,8 @@ function PlotGallery({ projectId, list, picked, setPicked, run, modify, progress
             type: "button",
             ref: item.id === selected ? activeTile : null,
             className: "ib-plot-tile",
-            title,
+            "data-needs-attention": alert.attention || void 0,
+            title: alert.attention ? `${title}（${alert.reason}）` : title,
             "aria-pressed": chosen,
             draggable: true,
             onDragStart: (e) => {
@@ -24275,12 +24298,16 @@ function PlotGallery({ projectId, list, picked, setPicked, run, modify, progress
             },
             onDragEnd: endDrag,
             onClick: (e) => setPicked(selectPlot(selection, item.id, e.ctrlKey || e.metaKey)),
+            onDoubleClick: (e) => {
+              if (!e.ctrlKey && !e.metaKey && item.workflow) modify(item, "annotate");
+            },
             onContextMenu: (e) => {
               e.preventDefault();
               e.stopPropagation();
               onMenu({ x: e.clientX, y: e.clientY, reportIds: [item.id] });
             }
           },
+          alert.attention ? h("span", { className: "ib-m3-alert-badge", title: alert.reason, "aria-label": "需要处理：" + alert.reason }, "!") : itemBusy ? h("span", { className: "ib-m3-busy-badge", title: item.workflow?.stage || "正在处理…" }) : null,
           h("span", { className: "ib-plot-sheet" }, src ? h("img", { src, alt: "", loading: "lazy", draggable: false }) : h(ChartGlyph, { kind: item.workflow?.spec?.kind || "line_symbol" })),
           h("span", { className: "ib-plot-caption" }, title)
         );
@@ -24329,8 +24356,9 @@ function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedra
       pane.current.scrollIntoView({ block: "nearest" });
     }
   }, []);
-  const w = row.workflow, spec = w?.renderedSpec || w?.spec, src = thumbnail(row, projectId), title = row.topic || row.title || "未命名绘图";
+  const w = row.workflow, spec = w?.savedSpec || w?.renderedSpec || w?.spec, src = thumbnail(row, projectId), title = row.topic || row.title || "未命名绘图";
   const processing = workflowBusy(w) || starting, ready = !!(w?.draft || w?.saved), saved = !!w?.saved;
+  const alert = plotNeedsAttention(row);
   const legacyUrl = `/api/lab-artifacts?kind=characterization&projectId=${encodeURIComponent(projectId)}&taskId=${encodeURIComponent(row.id)}&slot=origin`;
   const external = (app) => void run(async () => {
     setStarting(true);
@@ -24341,7 +24369,7 @@ function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedra
     }
   });
   const origin = () => w ? external("Origin") : void run(() => openOfficeArtifact(legacyUrl, "origin"));
-  const open2 = () => row.image || row.layout ? modify(row) : ready ? onPreview(row.id) : w ? modify(row) : origin();
+  const open2 = () => row.image || row.layout ? modify(row) : ready ? onPreview(row.id) : w ? modify(row, "annotate") : origin();
   const download = (url2) => void run(() => downloadVerifiedBinary(url2, { silentCancel: true }));
   const redraw = () => void run(async () => {
     setStarting(true);
@@ -24374,12 +24402,7 @@ function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedra
     src ? h("button", { type: "button", className: "ib-plot-detail-picture", onClick: open2, disabled: processing, "aria-label": "预览 " + title }, h("img", { src, alt: title })) : null,
     h("h3", null, title),
     h("dl", null, ...fields.filter(([, v]) => v).map(([key2, value]) => h("div", { key: key2 }, h("dt", null, key2), h("dd", null, value)))),
-    w ? h(
-      "p",
-      { className: "ib-plot-detail-status", role: "status" },
-      w.status === "failed" ? w.error : w.autoStyle?.status === "failed" && !processing ? w.autoStyle.reason : w.stage,
-      unsavedPlot(w) && !processing ? " · 点击大图预览并保存草稿" : ""
-    ) : null,
+    w ? h("p", { className: "ib-plot-detail-status", role: "status" }, alert.attention ? "! " + alert.reason : w.autoStyle?.status === "failed" && !processing ? w.autoStyle.reason : w.stage) : null,
     progress && (processing || progress.status === "running" || progress.status === "failed" || typeof progress.read === "function") ? h(PlotStageProgress, { progress, compact: true }) : null,
     h("div", { className: "ib-lit-detail-actions ib-plot-detail-actions" }, ...row.layout ? [
       detailAction("download", "下载 PNG", () => download(layoutArtifact(projectId, row, "layout-png"))),
@@ -24392,12 +24415,12 @@ function PlotDetails({ row, projectId, run, modify, progress, onPreview, onRedra
     ] : [
       detailAction("data", "原始数据", () => external("Excel"), !w?.raw || starting, false, "用 Excel 打开原始数据副本"),
       detailAction("origin", "Origin 工程", origin, starting || (w ? !saved && !w.draft && !w.originData : !row.artifactPath && !row.artifacts?.origin), false, "用 Origin 打开工程副本"),
-      detailAction("adjust", ready ? "手动微调" : "继续设置", () => modify(row), !w || processing),
-      detailAction("redraw", "AI 重绘", redraw, !w?.raw || processing, true, "使用原始数据重新开始新建绘图流程，保留原条目")
+      detailAction("adjust", ready ? "框选与微调" : "继续引导", () => modify(row, ready ? "annotate" : "annotate"), !w || processing, ready ? false : alert.attention),
+      detailAction("redraw", "AI 重绘", redraw, !w?.raw || processing, true, "使用原始数据重新开始三步引导流程，保留原条目")
     ])
   );
 }
-function PlotImagePreview({ row, projectId, onClose, onEdit, onSave }) {
+function PlotImagePreview({ row, projectId, onClose, onEdit }) {
   const [error62, setError] = (0, import_react18.useState)("");
   (0, import_react18.useEffect)(() => {
     const key2 = (e) => {
@@ -24410,9 +24433,7 @@ function PlotImagePreview({ row, projectId, onClose, onEdit, onSave }) {
     setError("");
     void downloadVerifiedBinary(artifact(projectId, row, slot), { silentCancel: true }).catch((error63) => setError(error63.message));
   };
-  return h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-wizard ib-plot-image-preview", role: "dialog", "aria-modal": true, "aria-label": "绘图图片预览" }, h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, row.topic), h("small", null, unsavedPlot(row.workflow) ? "草稿预览，尚未确认保存" : "绘制时间 " + dateText(row.workflow.savedAt))), button4("关闭", onClose)), error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null, h("div", { className: "ib-plot-image-scroll" }, row.workflow.saved || row.workflow.draft ? h("img", { src: artifact(projectId, row, unsavedPlot(row.workflow) ? "draft-preview" : "preview"), alt: row.topic }) : h("div", { className: "ib-plot-local-full" }, h("p", null, "本地草图，非验收图"), h(LivePlotPreview, { url: artifact(projectId, row, "data"), spec: row.workflow.spec, profile: row.workflow.profile, selected: "", onSelect: () => {
-  }, change: () => {
-  }, disabled: true }))), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, row.workflow.saved || row.workflow.draft ? "Origin 原生图" : "本地草图，非验收图"), button4("下载 PNG", () => download(unsavedPlot(row.workflow) ? "draft-preview" : "preview"), !row.workflow.saved && !row.workflow.draft), button4("下载 PDF", () => download(unsavedPlot(row.workflow) ? "draft-pdf" : "pdf"), !row.workflow.saved && !row.workflow.draft), button4("编辑画布", onEdit), unsavedPlot(row.workflow) ? button4("保存 Origin 工程", onSave, false, true) : null)));
+  return h("div", { className: "ib-plot-backdrop" }, h("section", { className: "ib-plot-wizard ib-plot-image-preview", role: "dialog", "aria-modal": true, "aria-label": "绘图图片预览" }, h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, row.topic), h("small", null, "自动保存于 " + dateText(row.workflow.savedAt))), button4("关闭", onClose)), error62 ? h("p", { className: "ib-error", role: "alert" }, error62) : null, h("div", { className: "ib-plot-image-scroll" }, row.workflow.saved || row.workflow.draft ? h("img", { src: artifact(projectId, row, unsavedPlot(row.workflow) ? "draft-preview" : "preview"), alt: row.topic }) : null), h("footer", { className: "ib-plot-editor-foot" }, h("span", null, "Origin 原生图"), button4("下载 PNG", () => download(unsavedPlot(row.workflow) ? "draft-preview" : "preview"), !row.workflow.saved && !row.workflow.draft), button4("下载 PDF", () => download(unsavedPlot(row.workflow) ? "draft-pdf" : "pdf"), !row.workflow.saved && !row.workflow.draft), button4("框选与微调", onEdit, false, true))));
 }
 function containWizardDrag(event) {
   event.preventDefault();
@@ -24448,43 +24469,54 @@ async function preparePlotReference(file5) {
     bitmap.close();
   }
 }
-function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClose, onRefresh }) {
-  const w = row.workflow, profile = w.profile, busy = workflowBusy(w);
-  const initial = w.selection ?? (profile ? defaultSelection(profile) : { xCol: void 0, yCols: [] });
-  const [step2, setStep] = (0, import_react18.useState)(profile && w.status !== "inspected" ? 2 : 1), [selected, setSelected] = (0, import_react18.useState)(null), [templateId, setTemplateId] = (0, import_react18.useState)(w.plan?.templateId ?? DEFAULT_TEMPLATE_ID);
-  const [selection, setSelection] = (0, import_react18.useState)({ xCol: initial.xCol, yCols: [...initial.yCols] });
-  const [sheet, setSheet] = (0, import_react18.useState)(w.sheet || ""), [header, setHeader] = (0, import_react18.useState)(w.headerRow + 1), [intent, setIntent] = (0, import_react18.useState)(initial.intent ?? ""), [error62, setError] = (0, import_react18.useState)(""), [submitting, setSubmitting] = (0, import_react18.useState)(false), [submitted, setSubmitted] = (0, import_react18.useState)(false);
-  const [topic, setTopic] = (0, import_react18.useState)(row.topic);
+function inferInitialWizardStep(w) {
+  if (!w) return 1;
+  if (w.saved || w.draft || w.guided?.phase === "building" || w.guided?.phase === "ready") return 3;
+  if (w.guided?.phase === "asking" || w.guided?.phase === "questions" || w.status === "recommending" || w.status === "recommended") return 2;
+  return 1;
+}
+function PlotWizard({ row, projectId, call, initialStep3Mode = "annotate", onRecordCreated, onRecordUpdated, onAutoSaveSpec, onSnack, onClose, onRefresh }) {
+  const w = row?.workflow;
+  const busy = workflowBusy(w);
+  const [step2, setStep] = (0, import_react18.useState)(() => inferInitialWizardStep(w));
+  const [step3Mode, setStep3Mode] = (0, import_react18.useState)(initialStep3Mode === "manual" ? "manual" : "annotate");
+  const [topic, setTopic] = (0, import_react18.useState)(row?.topic || "");
+  const [description, setDescription] = (0, import_react18.useState)(w?.guided?.description || w?.selection?.intent || "");
+  const [localRef, setLocalRef] = (0, import_react18.useState)(null);
+  const [refCleared, setRefCleared] = (0, import_react18.useState)(false);
+  const [questions, setQuestions] = (0, import_react18.useState)(() => w?.guided?.questions || []);
+  const [activeQ, setActiveQ] = (0, import_react18.useState)(() => {
+    const qs = w?.guided?.questions || [];
+    const idx = qs.findIndex((q) => !q.answered);
+    return idx >= 0 ? idx : w?.guided?.activeQuestionIdx || 0;
+  });
+  const [boxes, setBoxes] = (0, import_react18.useState)([]);
+  const [draftBox, setDraftBox] = (0, import_react18.useState)(null);
+  const [draftBoxText, setDraftBoxText] = (0, import_react18.useState)("");
+  const [zoom, setZoom] = (0, import_react18.useState)(0);
+  const [manualDirty, setManualDirty] = (0, import_react18.useState)(false);
+  const [submitting, setSubmitting] = (0, import_react18.useState)(false);
+  const [error62, setError] = (0, import_react18.useState)("");
+  const dataFileInput = (0, import_react18.useRef)(null), refFileInput = (0, import_react18.useRef)(null), stageRef = (0, import_react18.useRef)(null), liveBoxRef = (0, import_react18.useRef)(null);
+  const lock = (0, import_react18.useRef)(false), slideTimer = (0, import_react18.useRef)(null), dirtySpecRef = (0, import_react18.useRef)(null), wasGeneratingRef = (0, import_react18.useRef)(false);
   (0, import_react18.useEffect)(() => {
-    if (profile && w.status === "inspected") setStep(1);
-  }, [profile?.normalizedPath]);
-  (0, import_react18.useEffect)(() => {
-    if (w.status === "failed") setSubmitted(false);
-  }, [w.status]);
-  (0, import_react18.useEffect)(() => {
-    if (profile) setSheet(profile.sheet);
-  }, [profile?.sheet]);
-  (0, import_react18.useEffect)(() => {
-    setHeader(w.headerRow + 1);
-  }, [w.headerRow]);
-  (0, import_react18.useEffect)(() => {
-    if (!profile) return;
-    const next = w.selection ?? defaultSelection(profile);
-    setSelection({ xCol: next.xCol, yCols: [...next.yCols] });
-  }, [profile?.normalizedPath]);
-  let choices = [];
-  try {
-    choices = profile && selection.yCols.length ? selectionChartChoices(profile, [], selection) : [];
-  } catch {
-    choices = [];
-  }
-  const choicesKey = JSON.stringify(choices.map((choice) => [choice.kind, choice.xCol, choice.yCols, choice.templateId]));
-  const dataSelectionDirty = Boolean(profile && (sheet !== profile.sheet || Number(header) - 1 !== w.headerRow));
-  (0, import_react18.useEffect)(() => {
-    setSelected(choices[0] ? { ...choices[0] } : null);
-  }, [choicesKey]);
-  const [reference, setReference] = (0, import_react18.useState)(null), referenceInput = (0, import_react18.useRef)(null);
-  const lock = (0, import_react18.useRef)(false);
+    if (!w) return;
+    if (w.guided?.questions?.length && !questions.length) {
+      setQuestions(w.guided.questions);
+      const firstUnans = w.guided.questions.findIndex((q) => !q.answered);
+      setActiveQ(firstUnans >= 0 ? firstUnans : w.guided.activeQuestionIdx || 0);
+    } else if (w.guided?.questions?.length && w.status === "recommended" && step2 === 2) {
+      setQuestions(w.guided.questions);
+    }
+    if (w.status === "generating" || w.status === "saving") {
+      wasGeneratingRef.current = true;
+    } else if (wasGeneratingRef.current && w.status === "completed" && w.saved) {
+      wasGeneratingRef.current = false;
+      setStep(3);
+      onSnack?.(w.stage?.includes("返修") ? "AI 已完成返修并自动保存" : "AI 图稿已生成并自动保存");
+    }
+  }, [w?.status, w?.revision, w?.guided?.phase]);
+  (0, import_react18.useEffect)(() => () => clearTimeout(slideTimer.current), []);
   const run = async (work) => {
     if (lock.current) return;
     lock.current = true;
@@ -24500,37 +24532,58 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
     }
   };
   const disabled = busy || submitting;
-  const inspect = () => void run(async () => {
-    await call("plot_workspace_recommend", { request: { projectId, id: row.id, sheet: sheet || void 0, headerRow: Number(header) - 1, intent, inspectOnly: true } });
-    await onRefresh();
-  });
-  const uploadReference = (file5) => void run(async () => setReference(await preparePlotReference(file5)));
-  (0, import_react18.useEffect)(() => {
-    if (step2 !== 2 || disabled || submitted) return;
-    const paste = (e) => {
-      const file5 = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
-      if (file5) {
-        e.preventDefault();
-        uploadReference(file5);
+  const flushManualAutoSave = (0, import_react18.useCallback)(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const dirty = dirtySpecRef.current;
+    if (!row?.id || !w || !dirty) return;
+    const baseSpec = w.savedSpec || w.renderedSpec || w.spec;
+    if (baseSpec && same2(dirty, baseSpec)) {
+      dirtySpecRef.current = null;
+      setManualDirty(false);
+      return;
+    }
+    const specToSave = dirty;
+    dirtySpecRef.current = null;
+    setManualDirty(false);
+    void onAutoSaveSpec?.(row.id, specToSave, w.revision);
+  }, [row?.id, w, onAutoSaveSpec]);
+  const handleExit = (0, import_react18.useCallback)(() => {
+    if (step2 === 3 && (step3Mode === "manual" || dirtySpecRef.current)) {
+      flushManualAutoSave();
+      onClose();
+      return;
+    }
+    if (row?.id && w && !busy) {
+      if (step2 === 1 && !w.saved && !w.draft) {
+        void call("plot_workspace_select", { request: {
+          guidedAction: "setup",
+          projectId,
+          id: row.id,
+          topic: topic.trim() || row.topic,
+          description,
+          ...localRef ? { referenceBase64: localRef.base64, referenceRatio: localRef.ratio } : {},
+          ...refCleared ? { clearReference: true } : {}
+        } }).then((res) => {
+          if (res?.record) onRecordUpdated?.(res.record);
+        }).catch(() => {
+        });
+      } else if (step2 === 2 && questions.length && !w.saved && !w.draft) {
+        void call("plot_workspace_select", { request: {
+          guidedAction: "answer",
+          projectId,
+          id: row.id,
+          questions,
+          activeQuestionIdx: activeQ
+        } }).then((res) => {
+          if (res?.record) onRecordUpdated?.(res.record);
+        }).catch(() => {
+        });
       }
-    };
-    document.addEventListener("paste", paste);
-    return () => document.removeEventListener("paste", paste);
-  }, [step2, disabled, submitted]);
-  const choose = () => void run(async () => {
-    if (dataSelectionDirty || !selection.yCols.length) return;
-    await call("plot_workspace_select", { request: { projectId, id: row.id, sheet: profile.sheet, headerRow: w.headerRow, xCol: selection.xCol, yCols: selection.yCols, intent } });
-    await onRefresh();
-    setStep(2);
-  });
-  const begin = () => void run(async () => {
-    await call("plot_records_update", { request: { id: row.id, patch: { topic: topic.trim() || row.topic } } });
-    await onCompose(reference ? void 0 : { kind: selected.kind, xCol: selected.xCol, yCols: selected.yCols, templateId }, reference);
-    setSubmitted(true);
-    await onRefresh();
-  });
-  const closeRef = (0, import_react18.useRef)(onClose);
-  closeRef.current = onClose;
+    }
+    onClose();
+  }, [step2, step3Mode, flushManualAutoSave, onClose, row, w, busy, call, projectId, topic, description, localRef, refCleared, questions, activeQ, onRecordUpdated]);
+  const closeRef = (0, import_react18.useRef)(handleExit);
+  closeRef.current = handleExit;
   (0, import_react18.useEffect)(() => {
     const escape = (e) => {
       if (e.key === "Escape") {
@@ -24541,123 +24594,736 @@ function PlotWizard({ row, layoutOnly = false, projectId, call, onCompose, onClo
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, []);
-  return h("div", { className: "ib-plot-backdrop", ...wizardDragHandlers }, h(
-    "section",
-    { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "科研绘图向导" },
-    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, layoutOnly ? "多面板排版 · " + row.topic : row.topic), h("small", null, w.raw.fileName)), button4(busy ? "稍后查看" : "关闭", onClose, submitting)),
-    !layoutOnly ? h("nav", { className: "ib-plot-steps", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" }, ...["数据预处理", "图型与模板"].map((label2, i) => h("button", { key: i, "data-active": step2 === i + 1, disabled: disabled || submitted || i === 1 && (!profile || !selection.yCols.length || dataSelectionDirty), onClick: () => {
-      if (i === 1 && step2 === 1) choose();
-      else setStep(i + 1);
-    } }, h("span", null, i + 1), label2))) : null,
-    error62 || w.error ? h("div", { className: "ib-error", role: "alert" }, error62 || w.error) : null,
-    busy ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), w.stage) : null,
-    submitting && reference && step2 === 2 ? h("div", { className: "ib-plot-job", role: "status" }, h("span", { className: "ib-plot-spinner" }), "正在读取参考图并生成图稿…") : null,
-    busy && w.plotProgress ? h("div", { style: { padding: "0 22px 10px" } }, h(PlotStageProgress, { progress: w.plotProgress })) : null,
-    submitted ? h("div", { className: "ib-plot-plan-note", role: "status" }, "AI 正在生成并完善图稿，完成后会自动返回条目；也可以关闭此窗口稍后查看。") : null,
-    step2 === 1 ? h(
+  const uploadReference = (file5) => void run(async () => {
+    const prepared = await preparePlotReference(file5);
+    setLocalRef(prepared);
+    setRefCleared(false);
+  });
+  (0, import_react18.useEffect)(() => {
+    if (step2 !== 1 || disabled) return;
+    const paste = (e) => {
+      const file5 = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
+      if (file5) {
+        e.preventDefault();
+        uploadReference(file5);
+      }
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [step2, disabled]);
+  const handleDataFile = (file5) => void run(async () => {
+    if (!file5) return;
+    if (!/\.(csv|tsv|txt|xlsx|xls|png|jpe?g|webp|tiff?|bmp|gif)$/i.test(file5.name)) throw Error("请选择 CSV、TXT、TSV、Excel 或图片文件");
+    if (!file5.size || file5.size > 25 * 1024 * 1024) throw Error("文件为空或超过 25 MB");
+    const base643 = await fileToBase64(file5);
+    const res = await call("plot_workspace_upload", { request: {
+      projectId,
+      name: file5.name,
+      base64: base643,
+      guided: true,
+      ...row?.id && !w?.saved && !w?.draft ? { replaceId: row.id } : {},
+      description
+    } });
+    let nextRecord = res.record;
+    if (!topic.trim()) setTopic(nextRecord.topic || "");
+    if (localRef && nextRecord?.workflow) {
+      const setupRes = await call("plot_workspace_select", { request: {
+        guidedAction: "setup",
+        projectId,
+        id: nextRecord.id,
+        topic: topic.trim() || nextRecord.topic,
+        description,
+        referenceBase64: localRef.base64,
+        referenceRatio: localRef.ratio
+      } });
+      if (setupRes?.record) nextRecord = setupRes.record;
+      setLocalRef(null);
+    }
+    onRecordCreated?.(nextRecord);
+    await onRefresh?.();
+  });
+  const goStep2Ask = () => void run(async () => {
+    if (!row?.id) throw Error("请先导入实验数据文件");
+    const res = await call("plot_workspace_recommend", { request: {
+      guidedAction: "ask",
+      projectId,
+      id: row.id,
+      topic: topic.trim() || row.topic,
+      description,
+      ...localRef ? { referenceBase64: localRef.base64, referenceRatio: localRef.ratio } : {},
+      ...refCleared ? { clearReference: true } : {}
+    } });
+    setLocalRef(null);
+    setRefCleared(false);
+    if (res?.record) onRecordUpdated?.(res.record);
+    setStep(2);
+    await onRefresh?.();
+  });
+  const chooseAnswer = (qIdx, optVal) => {
+    const nextQs = questions.map((q, i) => i === qIdx ? { ...q, answer: optVal, answered: true } : q);
+    setQuestions(nextQs);
+    const nextActive = qIdx < nextQs.length - 1 ? qIdx + 1 : qIdx;
+    if (row?.id) {
+      void call("plot_workspace_select", { request: {
+        guidedAction: "answer",
+        projectId,
+        id: row.id,
+        questions: nextQs,
+        activeQuestionIdx: nextActive
+      } }).then((res) => {
+        if (res?.record) onRecordUpdated?.(res.record);
+      }).catch(() => {
+      });
+    }
+    if (qIdx < nextQs.length - 1) {
+      clearTimeout(slideTimer.current);
+      slideTimer.current = setTimeout(() => setActiveQ(qIdx + 1), 200);
+    }
+  };
+  const updateQuestionNote = (qIdx, note) => {
+    setQuestions((old) => old.map((q, i) => i === qIdx ? { ...q, note } : q));
+  };
+  const startGuidedBuild = () => void run(async () => {
+    if (!row?.id || !questions.length) return;
+    const answeredAll = questions.map((q) => ({ ...q, answered: true }));
+    setQuestions(answeredAll);
+    wasGeneratingRef.current = true;
+    const res = await call("plot_workspace_compose", { request: {
+      guidedAction: "build",
+      projectId,
+      id: row.id,
+      topic: topic.trim() || row.topic,
+      questions: answeredAll
+    } });
+    if (res?.record) onRecordUpdated?.(res.record);
+    setStep(3);
+    setStep3Mode("annotate");
+    await onRefresh?.();
+  });
+  const switchStep3Mode = (nextMode) => {
+    if (nextMode === step3Mode) return;
+    if (step3Mode === "manual" && dirtySpecRef.current) {
+      flushManualAutoSave();
+    }
+    setDraftBox(null);
+    setDraftBoxText("");
+    setStep3Mode(nextMode);
+  };
+  const dragOriginRef = (0, import_react18.useRef)(null);
+  const toStagePct = (e) => {
+    const node2 = stageRef.current;
+    if (!node2) return { x: 0, y: 0 };
+    const rect = node2.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(100, (e.clientX - rect.left) / Math.max(1, rect.width) * 100)),
+      y: Math.max(0, Math.min(100, (e.clientY - rect.top) / Math.max(1, rect.height) * 100))
+    };
+  };
+  const onStageDown = (e) => {
+    if (disabled || e.button !== 0) return;
+    const p = toStagePct(e);
+    dragOriginRef.current = p;
+    stageRef.current?.setPointerCapture?.(e.pointerId);
+    const live = liveBoxRef.current;
+    if (live) {
+      live.style.display = "block";
+      live.style.left = p.x + "%";
+      live.style.top = p.y + "%";
+      live.style.width = "0%";
+      live.style.height = "0%";
+    }
+  };
+  const onStageMove = (e) => {
+    const start = dragOriginRef.current, live = liveBoxRef.current;
+    if (!start || !live) return;
+    const p = toStagePct(e);
+    live.style.left = Math.min(start.x, p.x) + "%";
+    live.style.top = Math.min(start.y, p.y) + "%";
+    live.style.width = Math.abs(p.x - start.x) + "%";
+    live.style.height = Math.abs(p.y - start.y) + "%";
+  };
+  const onStageUp = (e) => {
+    const start = dragOriginRef.current, live = liveBoxRef.current;
+    if (!start) return;
+    dragOriginRef.current = null;
+    if (live) live.style.display = "none";
+    const p = toStagePct(e);
+    const bw = Math.abs(p.x - start.x), bh = Math.abs(p.y - start.y);
+    if (bw < 3.5 || bh < 3.5) return;
+    setDraftBox({ id: "box-" + crypto.randomUUID().slice(0, 8), x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: bw, h: bh });
+    setDraftBoxText("");
+  };
+  const confirmDraftBox = () => {
+    const txt = draftBoxText.trim();
+    if (!draftBox || !txt) return;
+    setBoxes((old) => [...old, { ...draftBox, text: txt }]);
+    setDraftBox(null);
+    setDraftBoxText("");
+  };
+  const submitBoxRework = () => void run(async () => {
+    if (!row?.id || !w || !boxes.length) return;
+    wasGeneratingRef.current = true;
+    const res = await call("plot_workspace_compose", { request: {
+      guidedAction: "rework",
+      projectId,
+      id: row.id,
+      revision: w.revision,
+      boxes
+    } });
+    setBoxes([]);
+    setDraftBox(null);
+    setDraftBoxText("");
+    if (res?.record) onRecordUpdated?.(res.record);
+    await onRefresh?.();
+  });
+  const hasData = Boolean(w?.raw);
+  const hasStoredRef = Boolean(!refCleared && w?.guided?.referenceFile);
+  const hasAnyRef = Boolean(localRef || hasStoredRef);
+  const hasPlotReady = Boolean(w?.saved || w?.draft);
+  const rawLines = w?.guided?.rawPreview?.rawLines || [];
+  const sheetsCount = w?.guided?.rawPreview?.sheets?.length || 0;
+  const gotoStep = (target) => {
+    if (target === step2) return;
+    if (step2 === 3 && step3Mode === "manual" && dirtySpecRef.current) flushManualAutoSave();
+    setStep(target);
+  };
+  const renderStep1Body = () => h(
+    "div",
+    { className: "ib-m3-step1", "data-plot-guide": "wizard-data" },
+    h(
       "div",
-      { className: "ib-plot-data", "data-plot-guide": "wizard-data" },
-      h("h3", null, "1. 数据预处理"),
-      h("div", { className: "ib-plot-data-file" }, h("b", null, w.raw.fileName), h("span", null, (w.raw.byteLength / 1024).toFixed(1) + " KB"), button4("下载原始数据", () => void run(() => downloadVerifiedBinary(artifact(projectId, row, "raw"), { silentCancel: true })))),
+      { className: "ib-m3-step1-left" },
       h(
         "div",
-        { className: "ib-plot-form-grid" },
-        h("label", null, "绘图名称", h("input", { value: topic, onChange: (e) => setTopic(e.target.value), disabled })),
-        h("label", null, "工作表", h("select", { value: sheet, disabled: disabled || !!w.draft, onChange: (e) => setSheet(e.target.value) }, ...(profile?.sheets || [sheet || "读取中"]).map((name) => h("option", { key: name, value: name }, name)))),
-        h("label", null, "表头所在行（0 表示无表头）", h("input", { type: "number", min: 0, max: 101, value: header, disabled: disabled || !!w.draft, onChange: (e) => setHeader(e.target.value) }))
-      ),
-      h("label", { className: "ib-plot-intent" }, "绘图目的（可选）", h("textarea", { value: intent, onChange: (e) => setIntent(e.target.value), disabled: disabled || !!w.draft, placeholder: "例如：比较各样本的分布，或观察随时间的变化趋势" })),
-      profile ? h(DataProfile, { profile }) : null,
-      profile ? h(SelectionMapping, { profile, selection, disabled: disabled || !!w.draft, onChange: (patch) => setSelection((old) => ({ ...old, ...patch })) }) : null,
-      !busy && dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "工作表或「表头所在行」已修改，请先点击下方「预览所选数据」重新识别数据列。") : null,
-      !busy && profile && !profile.columns.some((col) => col.type === "number" && col.count > 0) && !dataSelectionDirty ? h("div", { className: "ib-plot-native-warning", role: "status" }, "当前表头设置下未识别到数值列。若前几行为仪器参数、标题或单位说明，请调整上方「表头所在行」（例如改为 2）后点击「预览所选数据」。") : null,
-      !busy && profile && selection.yCols.length === 0 ? h("div", { className: "ib-plot-native-warning", role: "status" }, "请至少选择一个数值列作为 Y。") : null,
-      h("footer", null, button4("预览所选数据", inspect, disabled || !!w.draft, dataSelectionDirty), button4("下一步：选择图型与模板", choose, disabled || !!w.draft || !selection.yCols.length || dataSelectionDirty, true))
-    ) : null,
-    step2 === 2 ? h(
-      "div",
-      { className: "ib-plot-choose", "data-plot-guide": "wizard-choose" },
-      h("h3", null, "2. 选择图型与模板，或使用参考图"),
-      h(
-        "div",
-        { className: "ib-plot-reference", "data-active": !!reference, onDrop: (e) => {
-          containWizardDrag(e);
-          if (!disabled && !submitted && e.dataTransfer.files[0]) uploadReference(e.dataTransfer.files[0]);
-        } },
-        h("input", { hidden: true, type: "file", accept: "image/png,image/jpeg,image/webp", ref: referenceInput, onChange: (e) => {
-          const file5 = e.target.files[0];
+        { className: "ib-m3-zone ib-m3-zone-grow" },
+        h(
+          "div",
+          { className: "ib-m3-zone-head" },
+          h(
+            "div",
+            null,
+            h("h3", null, "导入实验数据"),
+            h("p", null, "支持各类仪器原始导出文件，表头、单位行与数据列由 AI 自动判读")
+          )
+        ),
+        h("input", { ref: dataFileInput, type: "file", hidden: true, accept: ".csv,.tsv,.txt,.xlsx,.xls,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif", onChange: (e) => {
+          const f = e.target.files?.[0];
           e.target.value = "";
-          if (file5) uploadReference(file5);
+          if (f) handleDataFile(f);
         } }),
-        reference ? h("img", { src: "data:image/png;base64," + reference.base64, alt: "参考图预览" }) : null,
+        !hasData ? h(
+          "div",
+          {
+            className: "ib-m3-dropzone",
+            "data-disabled": disabled || void 0,
+            role: "button",
+            tabIndex: 0,
+            onClick: () => {
+              if (!disabled) dataFileInput.current?.click();
+            },
+            onKeyDown: (e) => {
+              if ((e.key === "Enter" || e.key === " ") && !disabled) {
+                e.preventDefault();
+                dataFileInput.current?.click();
+              }
+            },
+            onDrop: (e) => {
+              containWizardDrag(e);
+              if (!disabled && e.dataTransfer.files?.[0]) handleDataFile(e.dataTransfer.files[0]);
+            }
+          },
+          h(
+            "div",
+            { className: "ib-m3-drop-icon" },
+            h(
+              "svg",
+              { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" },
+              h("path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }),
+              h("polyline", { points: "17 8 12 3 7 8" }),
+              h("line", { x1: 12, y1: 3, x2: 12, y2: 15 })
+            )
+          ),
+          h("strong", null, submitting ? "正在读取文件…" : "拖入原始数据文件，或点击上传"),
+          h("span", null, "CSV · TXT · TSV · XLSX · XLS")
+        ) : h(
+          "div",
+          { className: "ib-m3-file-card", onDrop: (e) => {
+            containWizardDrag(e);
+            if (!disabled && !hasPlotReady && e.dataTransfer.files?.[0]) handleDataFile(e.dataTransfer.files[0]);
+          } },
+          h(
+            "div",
+            { className: "ib-m3-file-meta" },
+            h(
+              "div",
+              { className: "ib-m3-file-info" },
+              h(
+                "div",
+                { className: "ib-m3-file-badge" },
+                h(
+                  "svg",
+                  { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2 },
+                  h("path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }),
+                  h("polyline", { points: "14 2 14 8 20 8" })
+                )
+              ),
+              h(
+                "div",
+                { style: { minWidth: 0 } },
+                h("div", { className: "ib-m3-file-title", title: w.raw.fileName }, w.raw.fileName),
+                h("div", { className: "ib-m3-file-sub" }, `${(w.raw.byteLength / 1024).toFixed(1)} KB` + (sheetsCount > 1 ? ` · ${sheetsCount} 个工作表` : ""))
+              )
+            ),
+            !hasPlotReady ? h("button", { type: "button", className: "ib-m3-btn-tonal ib-m3-btn-sm", disabled, onClick: () => dataFileInput.current?.click() }, "更换文件") : null
+          ),
+          h(
+            "div",
+            { className: "ib-m3-raw-peek" },
+            rawLines.length ? rawLines.slice(0, 5).join("\n") : `${w.raw.fileName} 已导入，点击下一步由 AI 读取各表内容并生成补充问题。`
+          )
+        )
+      ),
+      h(
+        "div",
+        { className: "ib-m3-zone ib-m3-zone-desc" },
+        h("div", { className: "ib-m3-zone-head" }, h("h3", null, "你想画什么图 / 这是什么数据")),
+        h("textarea", { className: "ib-m3-textarea", value: description, disabled, onChange: (e) => setDescription(e.target.value), placeholder: "例如：三种不同 pH 下胶束在 24h 内的累积释放率对比，需要计算复孔误差棒…" })
+      )
+    ),
+    h(
+      "div",
+      { className: "ib-m3-zone", onDrop: (e) => {
+        containWizardDrag(e);
+        if (!disabled && e.dataTransfer.files?.[0]) uploadReference(e.dataTransfer.files[0]);
+      } },
+      h(
+        "div",
+        { className: "ib-m3-zone-head" },
         h(
           "div",
           null,
-          h("b", null, reference ? reference.name : "论文参考图（可选）"),
-          h("p", null, reference ? "已按参考图模式设置，无需另选图型或尺寸。生成时将截图发给当前视觉模型，按坐标框比例换算尺寸，默认宽 9 cm。" : "上传、拖入或按 Ctrl+V 粘贴单幅论文截图，可跳过图型和尺寸选择。支持 PNG、JPEG、WebP。"),
-          reference ? h("p", null, "仅参考样式，绘图数据来自第一步。建议裁掉图注和其他子图。") : null
+          h("h3", null, "参考图片 ", h("span", { style: { fontWeight: 400, fontSize: "12px", opacity: 0.75 } }, "（可选）")),
+          h("p", null, "对齐目标文献的配色、框线与版式比例")
         ),
-        button4(reference ? "更换截图" : "上传参考图", () => referenceInput.current?.click(), disabled || submitted),
-        reference ? button4("移除", () => {
-          setReference(null);
-          setError("");
-        }, disabled || submitted) : null
+        hasAnyRef ? h("button", { type: "button", className: "ib-m3-btn-text ib-m3-btn-sm", style: { color: "var(--m3-error)" }, disabled, onClick: () => {
+          setLocalRef(null);
+          setRefCleared(true);
+        } }, "移除") : null
       ),
-      reference ? null : choices.length ? h("div", { className: "ib-plot-recommendations" }, ...choices.map((choice) => h("button", { key: choice.kind, className: "ib-plot-choice", "data-selected": selected?.kind === choice.kind, disabled, onClick: () => setSelected({ ...choice }), "aria-pressed": selected?.kind === choice.kind }, h(ChartGlyph, { kind: choice.kind }), h("div", null, h("b", null, chartName(choice.kind)), h("p", null, chartCatalog.find((chart) => chart.id === choice.kind)?.description))))) : !busy ? h("div", { className: "ib-plot-empty" }, h("p", null, "当前已选列没有可用图型，请返回第一步调整 X/Y。")) : null,
+      h("input", { ref: refFileInput, type: "file", hidden: true, accept: "image/png,image/jpeg,image/webp", onChange: (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = "";
+        if (f) uploadReference(f);
+      } }),
+      !hasAnyRef ? h(
+        "div",
+        {
+          className: "ib-m3-dropzone",
+          "data-disabled": disabled || void 0,
+          role: "button",
+          tabIndex: 0,
+          onClick: () => {
+            if (!disabled) refFileInput.current?.click();
+          },
+          onKeyDown: (e) => {
+            if ((e.key === "Enter" || e.key === " ") && !disabled) {
+              e.preventDefault();
+              refFileInput.current?.click();
+            }
+          }
+        },
+        h(
+          "div",
+          { className: "ib-m3-drop-icon", "data-secondary": true },
+          h(
+            "svg",
+            { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" },
+            h("rect", { width: 18, height: 18, x: 3, y: 3, rx: 2, ry: 2 }),
+            h("circle", { cx: 9, cy: 9, r: 2 }),
+            h("path", { d: "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" })
+          )
+        ),
+        h("strong", null, "拖入、点击上传或 Ctrl+V 粘贴截图"),
+        h("span", null, "PNG · JPEG · WebP")
+      ) : h(
+        "div",
+        { className: "ib-m3-ref-preview", onClick: () => {
+          if (!disabled) refFileInput.current?.click();
+        }, title: "点击更换参考图片", style: { cursor: disabled ? "default" : "pointer" } },
+        h("img", { src: localRef ? "data:image/png;base64," + localRef.base64 : artifact(projectId, row, "image-source"), alt: "参考图片" })
+      )
+    )
+  );
+  const renderStep2Body = () => {
+    if (busy && !questions.length) {
+      return h(
+        "div",
+        { className: "ib-m3-center-wait", "data-plot-guide": "wizard-choose" },
+        h("div", { className: "ib-m3-spinner" }),
+        h("div", { style: { fontWeight: 600, fontSize: "15px" } }, w?.stage || "AI 正在分析数据结构并整理补充提问…"),
+        h("div", { style: { fontSize: "12.5px", opacity: 0.72 } }, "可在此等候，也可点击右上角关闭稍后回来处理（提问就绪后条目左上角将标记 ! 提醒）")
+      );
+    }
+    if (!questions.length) {
+      return h(
+        "div",
+        { className: "ib-m3-center-wait", "data-plot-guide": "wizard-choose" },
+        h("div", { style: { fontSize: "14px" } }, "尚未生成补充提问，请点击下方重新分析"),
+        h("button", { type: "button", className: "ib-m3-btn-filled", disabled: !hasData || disabled, onClick: goStep2Ask }, "生成补充提问")
+      );
+    }
+    const totalQ = questions.length;
+    const clampedIdx = Math.max(0, Math.min(totalQ - 1, activeQ));
+    return h(
+      "div",
+      { className: "ib-m3-step2", "data-plot-guide": "wizard-choose" },
       h(
         "div",
-        { className: "ib-plot-mapping" },
-        h("h4", null, "已确认的数据列"),
-        h("p", null, `X：${selection.xCol !== void 0 ? profile?.columns[selection.xCol]?.name ?? "—" : "未指定"}；Y：${selection.yCols.map((col) => profile?.columns[col]?.name).filter(Boolean).join("、")}`),
-        !reference && selected?.kind === "histogram" ? h("label", null, "直方图数据列", h("select", { value: selected.yCols[0], disabled, onChange: (e) => setSelected((old) => ({ ...old, yCols: [Number(e.target.value)] })) }, ...selection.yCols.map((col) => h("option", { key: col, value: col }, profile?.columns[col]?.name ?? String(col))))) : null,
-        h("p", { className: "ib-muted" }, "保留输入行顺序与缺失值。此操作不执行平滑、拟合或统计检验。")
-      ),
-      !reference && h("div", { className: "ib-plot-templates" }, h("h4", null, "绘图模板"), ...PLOT_TEMPLATES.map((template) => h("button", { key: template.id, type: "button", className: "ib-plot-template", "data-selected": templateId === template.id, "aria-pressed": templateId === template.id, disabled, onClick: () => setTemplateId(template.id) }, h("b", null, template.name), templateId === template.id ? h("em", null, "已选") : null, h("p", null, template.description), h("small", null, `${template.exportSettings.dpi} dpi · ${template.exportSettings.formats.join(" / ")}`)))),
-      h("footer", null, button4("返回第一步", () => setStep(1), disabled || submitted), button4(submitted ? "AI 正在生成…" : reference ? "按参考图生成" : "生成可用图稿", begin, disabled || !reference && !selected || submitted, true, { "data-plot-guide": "wizard-begin" }))
-    ) : null
-  ));
-}
-function PlotManualEditor({ row, projectId, call, onClose, onSave, onDiscard }) {
-  const w = row.workflow, processing = workflowBusy(w), [error62, setError] = (0, import_react18.useState)(""), [zoom, setZoom] = (0, import_react18.useState)(0);
-  const run = async (work) => {
-    setError("");
-    try {
-      await work();
-    } catch (reason) {
-      setError(reason.message);
+        { className: "ib-m3-slide-track", style: { transform: `translateX(-${clampedIdx * 100}%)` } },
+        ...questions.map((q, idx) => h(
+          "div",
+          { key: q.id || idx, className: "ib-m3-slide" },
+          h(
+            "div",
+            null,
+            h(
+              "div",
+              { className: "ib-m3-q-top" },
+              h("span", { className: "ib-m3-q-cat" }, `${idx + 1} / ${totalQ} · ${q.category || "补充确认"}`),
+              h(
+                "div",
+                { className: "ib-m3-q-nav" },
+                h("button", { type: "button", className: "ib-m3-btn-text ib-m3-btn-sm", disabled: idx === 0 || disabled, onClick: () => setActiveQ(Math.max(0, idx - 1)) }, "← 上一题"),
+                h("button", { type: "button", className: "ib-m3-btn-text ib-m3-btn-sm", disabled: idx === totalQ - 1 || disabled, onClick: () => setActiveQ(Math.min(totalQ - 1, idx + 1)) }, "下一题 →")
+              )
+            ),
+            h("h2", { className: "ib-m3-q-title" }, q.title),
+            q.subtitle ? h("p", { className: "ib-m3-q-sub" }, q.subtitle) : null
+          ),
+          h(
+            "div",
+            { className: "ib-m3-options" },
+            ...(q.options || []).map((opt) => {
+              const chosen = Boolean(q.answered && q.answer === opt.value);
+              return h(
+                "button",
+                { key: opt.value, type: "button", className: "ib-m3-option", "data-chosen": chosen || void 0, "aria-pressed": chosen, disabled, onClick: () => chooseAnswer(idx, opt.value) },
+                h("span", { className: "ib-m3-option-radio" }, chosen ? h("svg", { width: 12, height: 12, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 3, strokeLinecap: "round", strokeLinejoin: "round" }, h("polyline", { points: "20 6 9 17 4 12" })) : null),
+                h(
+                  "div",
+                  { className: "ib-m3-option-text" },
+                  h("div", { className: "ib-m3-option-label" }, opt.label),
+                  opt.desc ? h("div", { className: "ib-m3-option-desc" }, opt.desc) : null
+                )
+              );
+            })
+          ),
+          h(
+            "div",
+            null,
+            h("input", { type: "text", className: "ib-m3-note-input", value: q.note || "", disabled, onChange: (e) => updateQuestionNote(idx, e.target.value), onKeyDown: (e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const nextQs = questions.map((item, i) => i === idx ? { ...item, answered: true } : item);
+                setQuestions(nextQs);
+                if (idx < totalQ - 1) setActiveQ(idx + 1);
+              }
+            }, placeholder: "补充其他要求（可选，按 Enter 进入下一题）…" })
+          )
+        ))
+      )
+    );
+  };
+  const renderStep3Body = () => {
+    if (!row || !w) return null;
+    if (busy && !hasPlotReady) {
+      return h(
+        "div",
+        { className: "ib-m3-center-wait" },
+        h("div", { className: "ib-m3-spinner" }),
+        h("div", { style: { fontWeight: 600, fontSize: "15px" } }, w.stage || "正在调用 Origin 生成并自动归档图稿…"),
+        w.workingPreview ? h("img", { src: artifact(projectId, row, "working-preview"), alt: "进度预览", style: { maxHeight: "340px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,.08)" } }) : null
+      );
     }
+    if (step3Mode === "manual") {
+      return h(
+        "div",
+        { className: "ib-m3-manual-host" },
+        h(PlotCanvas, {
+          key: "guided-canvas-" + row.id,
+          row,
+          projectId,
+          call,
+          zoom,
+          onZoom: setZoom,
+          embeddedAutoSave: true,
+          onDirtySpecChange: (nextSpec) => {
+            dirtySpecRef.current = nextSpec;
+            setManualDirty(true);
+          },
+          onSave: async (spec) => {
+            await onAutoSaveSpec?.(row.id, spec, w.revision);
+          },
+          onDiscard: () => {
+          },
+          disabled: busy,
+          renderDisabled: busy
+        })
+      );
+    }
+    const previewSrc = w.workingPreview && busy ? artifact(projectId, row, "working-preview") : artifact(projectId, row, unsavedPlot(w) ? "draft-preview" : "preview");
+    return h(
+      "div",
+      { className: "ib-m3-annot-grid" },
+      h(
+        "div",
+        { className: "ib-m3-canvas-well" },
+        busy ? h(
+          "div",
+          { className: "ib-m3-center-wait" },
+          h("div", { className: "ib-m3-spinner" }),
+          h("div", { style: { fontWeight: 600, fontSize: "14px" } }, w.stage || "Origin 正在按批注重新渲染并自动保存…")
+        ) : h(
+          "div",
+          { ref: stageRef, className: "ib-m3-annot-stage", onPointerDown: onStageDown, onPointerMove: onStageMove, onPointerUp: onStageUp },
+          h("img", { src: previewSrc, alt: row.topic || "Origin 图稿", draggable: false }),
+          ...boxes.map((b, i) => h(
+            "div",
+            { key: b.id, className: "ib-m3-annot-box", style: { left: b.x + "%", top: b.y + "%", width: b.w + "%", height: b.h + "%" } },
+            h("span", { className: "ib-m3-annot-num" }, i + 1)
+          )),
+          draftBox ? h("div", { className: "ib-m3-draft-box", style: { left: draftBox.x + "%", top: draftBox.y + "%", width: draftBox.w + "%", height: draftBox.h + "%" } }) : null,
+          h("div", { ref: liveBoxRef, className: "ib-m3-draft-box", style: { display: "none" } })
+        )
+      ),
+      h(
+        "div",
+        { className: "ib-m3-annot-side" },
+        h(
+          "div",
+          { style: { display: "flex", flexDirection: "column", gap: "12px" } },
+          h(
+            "div",
+            { style: { display: "flex", alignItems: "center", justifyContent: "space-between" } },
+            h("h3", { style: { margin: 0, fontSize: "14px", fontWeight: 600 } }, "区域批注"),
+            boxes.length ? h("button", { type: "button", className: "ib-m3-btn-text ib-m3-btn-sm", style: { color: "var(--m3-error)" }, disabled, onClick: () => setBoxes([]) }, "清空") : null
+          ),
+          draftBox ? h(
+            "div",
+            { className: "ib-m3-draft-card" },
+            h("textarea", { className: "ib-m3-textarea", rows: 2, autoFocus: true, value: draftBoxText, onChange: (e) => setDraftBoxText(e.target.value), onKeyDown: (e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                confirmDraftBox();
+              }
+            }, placeholder: "描述该框选区域的修改要求，例如：图例移到右下角…" }),
+            h(
+              "div",
+              { style: { display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "8px" } },
+              h("button", { type: "button", className: "ib-m3-btn-text ib-m3-btn-sm", onClick: () => {
+                setDraftBox(null);
+                setDraftBoxText("");
+              } }, "取消"),
+              h("button", { type: "button", className: "ib-m3-btn-filled ib-m3-btn-sm", disabled: !draftBoxText.trim(), onClick: confirmDraftBox }, "添加批注")
+            )
+          ) : null,
+          !boxes.length && !draftBox ? h("p", { style: { margin: 0, fontSize: "12.5px", lineHeight: 1.6, color: "var(--m3-on-surface-variant)" } }, "在左侧图稿上按住鼠标左键拖拽框选需要修改的区域，添加一条或多条批注后交由 AI 返修重绘（重绘完成自动保存）。") : h(
+            "div",
+            { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+            ...boxes.map((b, idx) => h(
+              "div",
+              { key: b.id, className: "ib-m3-annot-item" },
+              h(
+                "div",
+                { style: { display: "flex", alignItems: "flex-start", gap: "8px", minWidth: 0 } },
+                h("span", { className: "ib-m3-annot-idx" }, idx + 1),
+                h("span", { style: { wordBreak: "break-word", lineHeight: 1.45 } }, b.text)
+              ),
+              h("button", { type: "button", className: "ib-m3-icon-btn", style: { width: "24px", height: "24px" }, "aria-label": "删除批注", onClick: () => setBoxes((old) => old.filter((_, i) => i !== idx)) }, "✕")
+            ))
+          )
+        ),
+        h("button", { type: "button", className: "ib-m3-btn-filled", style: { width: "100%" }, disabled: disabled || !boxes.length, onClick: submitBoxRework }, busy ? "正在返修…" : "提交 AI 返修")
+      )
+    );
+  };
+  const renderFooter = () => {
+    if (step2 === 1) {
+      return h(
+        "footer",
+        { className: "ib-m3-foot" },
+        h("span", { style: { fontSize: "12.5px", color: "var(--m3-on-surface-variant)" } }, hasData ? "原始文件已就绪，点击下一步由 AI 分析数据结构与待确认项" : "请先导入原始实验数据"),
+        h(
+          "button",
+          { type: "button", className: "ib-m3-btn-filled", "data-plot-guide": "wizard-begin", disabled: !hasData || disabled, onClick: goStep2Ask },
+          h("span", null, "下一步"),
+          h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" }, h("path", { d: "M5 12h14" }), h("path", { d: "m12 5 7 7-7 7" }))
+        )
+      );
+    }
+    if (step2 === 2) {
+      const totalQ = questions.length;
+      const clampedIdx = Math.max(0, Math.min(Math.max(0, totalQ - 1), activeQ));
+      return h(
+        "footer",
+        { className: "ib-m3-foot" },
+        h("button", { type: "button", className: "ib-m3-btn-text", disabled, onClick: () => gotoStep(1) }, "上一步"),
+        totalQ ? h(
+          "div",
+          { className: "ib-m3-dots", role: "tablist", "aria-label": "提问进度" },
+          ...questions.map((q, i) => h("button", { key: q.id || i, type: "button", className: "ib-m3-dot", "data-active": i === clampedIdx || void 0, "data-answered": q.answered || void 0, title: q.category || `问题 ${i + 1}`, "aria-label": `问题 ${i + 1}`, onClick: () => setActiveQ(i) }))
+        ) : h("div", null),
+        h(
+          "div",
+          { style: { display: "flex", alignItems: "center", gap: "10px" } },
+          h("button", { type: "button", className: "ib-m3-btn-tonal", disabled: disabled || !questions.length, onClick: startGuidedBuild }, "按推荐值直接生成"),
+          h("button", { type: "button", className: "ib-m3-btn-filled", "data-plot-guide": "wizard-begin", disabled: disabled || !questions.length, onClick: startGuidedBuild }, "开始绘图")
+        )
+      );
+    }
+    const isAnnot = step3Mode === "annotate";
+    const downloadSlot = (slot) => {
+      if (!row || !hasPlotReady) return;
+      setError("");
+      void downloadVerifiedBinary(artifact(projectId, row, slot), { silentCancel: true }).catch((e) => setError(e?.message || String(e)));
+    };
+    return h(
+      "footer",
+      { className: "ib-m3-foot" },
+      h(
+        "div",
+        { className: "ib-m3-segmented", role: "group", "aria-label": "调整模式" },
+        h(
+          "button",
+          { type: "button", className: "ib-m3-seg-btn", "data-active": isAnnot || void 0, onClick: () => switchStep3Mode("annotate") },
+          isAnnot ? h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round" }, h("polyline", { points: "20 6 9 17 4 12" })) : null,
+          h("span", null, "框选批注")
+        ),
+        h(
+          "button",
+          { type: "button", className: "ib-m3-seg-btn", "data-active": !isAnnot || void 0, onClick: () => switchStep3Mode("manual") },
+          !isAnnot ? h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.5, strokeLinecap: "round", strokeLinejoin: "round" }, h("polyline", { points: "20 6 9 17 4 12" })) : null,
+          h("span", null, "手动微调")
+        )
+      ),
+      h(
+        "div",
+        { style: { display: "flex", alignItems: "center", gap: "8px" } },
+        hasPlotReady ? h("button", { type: "button", className: "ib-m3-btn-text", disabled: submitting, onClick: () => downloadSlot(unsavedPlot(w) ? "draft-preview" : "preview") }, "下载 PNG") : null,
+        hasPlotReady ? h("button", { type: "button", className: "ib-m3-btn-text", disabled: submitting, onClick: () => downloadSlot(unsavedPlot(w) ? "draft-pdf" : "pdf") }, "下载 PDF") : null,
+        h("button", { type: "button", className: "ib-m3-btn-filled", "data-plot-guide": "wizard-begin", onClick: handleExit }, "完成")
+      )
+    );
+  };
+  const stepsMeta = [
+    { num: 1, label: "数据与参考", reachable: true },
+    { num: 2, label: "AI 补充提问", reachable: Boolean(hasData && (questions.length || w?.status === "recommending" || w?.status === "recommended" || hasPlotReady)) },
+    { num: 3, label: "成图与微调", reachable: Boolean(hasPlotReady || w?.status === "generating") }
+  ];
+  return h(
+    "div",
+    { className: "ib-plot-backdrop", ...wizardDragHandlers },
+    h(
+      "section",
+      { className: "ib-m3-dialog", role: "dialog", "aria-modal": true, "aria-label": "科研绘图向导" },
+      h(
+        "header",
+        { className: "ib-m3-head" },
+        h(
+          "div",
+          { className: "ib-m3-head-left" },
+          h("input", { type: "text", className: "ib-m3-topic-input", "aria-label": "绘图名称", value: topic, disabled, placeholder: "未命名绘图", onChange: (e) => setTopic(e.target.value), onBlur: () => {
+            if (row?.id && topic.trim() && topic.trim() !== row.topic) {
+              void call("plot_records_update", { request: { id: row.id, patch: { topic: topic.trim() } } }).then((res) => {
+                if (res?.record) onRecordUpdated?.(res.record);
+              }).catch(() => {
+              });
+            }
+          } })
+        ),
+        h(
+          "nav",
+          { className: "ib-m3-tabs", "data-plot-guide": "wizard-steps", "aria-label": "绘图步骤" },
+          ...stepsMeta.map((s) => h(
+            "button",
+            { key: s.num, type: "button", className: "ib-m3-tab", "data-active": step2 === s.num || void 0, disabled: !s.reachable || submitting, onClick: () => gotoStep(s.num) },
+            h("span", { className: "ib-m3-tab-num" }, s.num),
+            h("span", null, s.label)
+          ))
+        ),
+        h(
+          "div",
+          { className: "ib-m3-head-right" },
+          step2 === 3 && step3Mode === "manual" ? h(
+            "div",
+            { className: "ib-plot-head-actions" },
+            h(
+              "label",
+              { className: "ib-plot-zoom" },
+              "缩放",
+              h(
+                "select",
+                { "aria-label": "画布缩放", value: zoom, onChange: (event) => setZoom(Number(event.target.value)) },
+                ...ZOOM_LEVELS.map((value) => h("option", { key: value, value }, value ? value + "%" : "适合画布"))
+              )
+            )
+          ) : null,
+          step2 === 3 && hasPlotReady ? h("span", { className: "ib-m3-chip", "data-tone": manualDirty ? "pending" : void 0 }, manualDirty ? "实时预览中" : "✓ 已自动保存") : null,
+          h(
+            "button",
+            { type: "button", className: "ib-m3-icon-btn", "aria-label": "关闭", title: "关闭（未完成引导可在列表继续）", onClick: handleExit },
+            h("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" }, h("path", { d: "M18 6 6 18M6 6l12 12" }))
+          )
+        )
+      ),
+      error62 || w?.error ? h("div", { className: "ib-m3-error-bar", role: "alert" }, error62 || w.error) : null,
+      h(
+        "div",
+        { className: "ib-m3-body" },
+        step2 === 1 ? renderStep1Body() : step2 === 2 ? renderStep2Body() : renderStep3Body()
+      ),
+      renderFooter()
+    )
+  );
+}
+function PlotManualEditor({ row, projectId, call, onAutoSaveSpec, onClose }) {
+  const w = row.workflow, processing = workflowBusy(w), [zoom, setZoom] = (0, import_react18.useState)(0), dirtySpecRef = (0, import_react18.useRef)(null);
+  const closeAndAutoSave = () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const dirty = dirtySpecRef.current;
+    if (dirty && !same2(dirty, w.savedSpec || w.renderedSpec || w.spec)) {
+      void onAutoSaveSpec?.(row.id, dirty, w.revision);
+    }
+    onClose();
   };
   return h("div", { className: "ib-plot-backdrop" }, h(
     "section",
-    { className: "ib-plot-wizard", role: "dialog", "aria-modal": true, "aria-label": "微调图稿" },
-    h("header", { className: "ib-plot-wizard-head" }, h("div", null, h("b", null, "微调 · " + (row.topic || "图稿")), h("small", null, "可选步骤：AI 图稿已生成，可直接保存；仅需要时调整细节")), h("div", { className: "ib-plot-head-actions" }, h("label", { className: "ib-plot-zoom" }, "缩放", h("select", { "aria-label": "画布缩放", value: zoom, onChange: (event) => setZoom(Number(event.target.value)) }, ...ZOOM_LEVELS.map((value) => h("option", { key: value, value }, value ? value + "%" : "适合画布")))), button4("关闭", onClose))),
-    error62 ? h("div", { className: "ib-error", role: "alert" }, error62) : null,
-    h(PlotCanvas, { key: "canvas", row, projectId, call, zoom, onZoom: setZoom, onSave: (spec, localPreviewBase64, confirmRefinement) => run(() => onSave(spec, localPreviewBase64, confirmRefinement)), disabled: processing, renderDisabled: processing, onDiscard: () => run(() => onDiscard()) })
-  ));
-}
-function DataProfile({ profile, autoOpenWarnings = false }) {
-  return h("div", { className: "ib-plot-profile" }, h("p", null, `${profile.rows} 行 · ${profile.columns.length} 列`), h("div", { className: "ib-plot-table-scroll" }, h("table", null, h("thead", null, h("tr", null, ...profile.columns.map((col) => h("th", { key: col.index }, col.name, h("small", null, typeName[col.type]))))), h("tbody", null, ...profile.sample.map((row, i) => h("tr", { key: i }, ...row.map((value, j) => h("td", { key: j }, value === null ? "—" : String(value)))))))), profile.warnings.length ? h("details", { open: autoOpenWarnings || void 0 }, h("summary", null, `数据提示（${profile.warnings.length}）`), ...profile.warnings.map((text, i) => h("p", { key: i }, text))) : null);
-}
-function SelectionMapping({ profile, selection, onChange, disabled }) {
-  const numeric = profile.columns.filter((col) => col.type === "number" && col.count > 0), all = profile.columns.filter((col) => col.count > 0);
-  const toggle = (index2) => onChange({ yCols: selection.yCols.includes(index2) ? selection.yCols.filter((i) => i !== index2) : [...selection.yCols, index2] });
-  return h(
-    "div",
-    { className: "ib-plot-mapping ib-plot-selection" },
-    h("h4", null, "选择需要绘制的数据列"),
+    { className: "ib-m3-dialog", role: "dialog", "aria-modal": true, "aria-label": "微调图稿" },
+    h(
+      "header",
+      { className: "ib-m3-head" },
+      h("div", { className: "ib-m3-head-left" }, h("b", null, "微调 · " + (row.topic || "图稿"))),
+      h(
+        "div",
+        { className: "ib-plot-head-actions" },
+        h("label", { className: "ib-plot-zoom" }, "缩放", h("select", { "aria-label": "画布缩放", value: zoom, onChange: (event) => setZoom(Number(event.target.value)) }, ...ZOOM_LEVELS.map((value) => h("option", { key: value, value }, value ? value + "%" : "适合画布")))),
+        h("button", { type: "button", className: "ib-m3-icon-btn", "aria-label": "关闭", onClick: closeAndAutoSave }, "✕")
+      )
+    ),
     h(
       "div",
-      { className: "ib-plot-selection-grid" },
-      h("label", null, "X 数据列（可选）", h("select", { "aria-label": "X 数据列", value: selection.xCol ?? "", disabled, onChange: (e) => {
-        const value = e.target.value === "" ? void 0 : Number(e.target.value);
-        onChange({ xCol: value, yCols: value === void 0 ? selection.yCols : selection.yCols.filter((i) => i !== value) });
-      } }, h("option", { value: "" }, "不指定 X"), ...all.map((col) => h("option", { key: col.index, value: col.index }, col.name)))),
-      h("fieldset", { disabled }, h("legend", null, "Y 数据列（数值列，可多选）"), ...numeric.map((col) => h("label", { key: col.index, className: "ib-plot-check" }, h("input", { type: "checkbox", checked: selection.yCols.includes(col.index), onChange: () => toggle(col.index) }), col.name)))
-    ),
-    h("p", { className: "ib-muted" }, "X 不能同时作为 Y；直方图只使用一个 Y，箱线图不使用 X。")
-  );
+      { className: "ib-m3-body" },
+      h(
+        "div",
+        { className: "ib-m3-manual-host" },
+        h(PlotCanvas, { key: "canvas", row, projectId, call, zoom, onZoom: setZoom, embeddedAutoSave: true, onDirtySpecChange: (s) => {
+          dirtySpecRef.current = s;
+        }, onSave: (spec) => onAutoSaveSpec?.(row.id, spec, w.revision), disabled: processing, renderDisabled: processing, onDiscard: closeAndAutoSave })
+      )
+    )
+  ));
 }
-function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscard, disabled, renderDisabled, zoom = 0, onZoom }) {
+function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscard, disabled, renderDisabled, zoom = 0, onZoom, embeddedAutoSave = false, onDirtySpecChange = null }) {
   const w = row.workflow;
   const draftKey = "ibm-plot-local:" + projectId + ":" + row.id;
   const [spec, setSpec] = (0, import_react18.useState)(() => {
@@ -24670,7 +25336,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
   }), [selected, setSelected] = (0, import_react18.useState)(layoutOnly ? "layout" : "canvas"), [history, setHistory] = (0, import_react18.useState)([]), [future, setFuture] = (0, import_react18.useState)([]), [error62, setError] = (0, import_react18.useState)("");
   const viewport = (0, import_react18.useRef)(null), [imageRatio] = (0, import_react18.useState)(1), [fitWidth, setFitWidth] = (0, import_react18.useState)(450);
   const zoomAnchor = (0, import_react18.useRef)(null), viewSnapshot = (0, import_react18.useRef)(null);
-  const [autoBusy, setAutoBusy] = (0, import_react18.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react18.useState)(false), editLock = (0, import_react18.useRef)(false), expectedPreview = (0, import_react18.useRef)(null);
+  const [autoBusy] = (0, import_react18.useState)(false), [previewBusy, setPreviewBusy] = (0, import_react18.useState)(false), editLock = (0, import_react18.useRef)(false), expectedPreview = (0, import_react18.useRef)(null);
   const captureView = () => {
     const node2 = viewport.current;
     if (!node2) return;
@@ -24821,15 +25487,17 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
     } catch {
     }
   }, [spec, w.revision, w.spec, draftKey]);
-  const onlyLegendMoved = (a, b) => same2({ ...a, legendX: b.legendX, legendY: b.legendY }, b);
   const change = (patch) => {
     if (disabled || same2({ ...specRef.current, ...patch }, specRef.current)) return;
+    const nextMerged = { ...specRef.current, ...patch };
+    specRef.current = nextMerged;
+    onDirtySpecChange?.(nextMerged);
     lockPreview();
     previewRequest.current.legendMove = Object.keys(patch).every((k) => k === "legendX" || k === "legendY");
     setNativePixels(false);
-    setHistory((old) => [...old, specRef.current].slice(-50));
+    setHistory((old) => [...old, spec].slice(-50));
     setFuture([]);
-    setSpec((old) => ({ ...old, ...patch }));
+    setSpec(nextMerged);
   };
   const execute = async (save, confirmRefinement = false) => {
     try {
@@ -24856,9 +25524,7 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
     }, disabled)) : null,
     image?.pixelVerification?.equal === false ? h("p", { className: "ib-plot-native-warning", role: "status" }, "本次进度图与最终图的像素不同；请以最终导出图为准。") : null,
     image?.readback?.layoutFallback ? h("p", { className: "ib-plot-native-warning", role: "status" }, image.readback.layoutFallback) : null,
-    w.pendingRefinement ? h("p", { className: "ib-plot-native-warning", role: "status" }, "精修候选尚未保存。请核对文字是否重叠、裁切以及整体可读性；位置分数不能证明视觉效果改善。") : null,
     image?.readback?.collision?.legendOverlap && !currentQuick ? h("p", { className: "ib-plot-native-warning", role: "alert" }, "图例可能遮挡数据，请将图例拖到空白区域。") : null,
-    image?.readback?.collision?.status === "detected" && !currentQuick ? h("p", { className: "ib-plot-native-warning", role: "alert" }, "估算检测到坐标轴文字重叠或裁切，不能保存此图，请调整并重新生成。") : null,
     h(
       "div",
       { className: "ib-plot-editor-body" },
@@ -24882,10 +25548,11 @@ function PlotCanvas({ row, layoutOnly = false, projectId, call, onSave, onDiscar
         "aside",
         { className: "ib-plot-properties" },
         h("h4", null, objectName),
-        h(BufferedEditorProperties, { selected, spec, change, profile: w.profile, disabled, scene: quick?.scene || image?.scene, onSelect: setSelected })
+        h(BufferedEditorProperties, { selected, spec, change, profile: w.profile, disabled, scene: quick?.scene || image?.scene, onSelect: setSelected }),
+        !layoutOnly ? h("div", { style: { marginTop: "12px" } }, button4("整理坐标轴", () => change(readableDraft(spec, w.profile)), disabled || previewBusy, false, { title: "按全部数据整理范围、字号和线宽。" })) : null
       )
     ),
-    h("footer", { className: "ib-plot-editor-foot" }, !layoutOnly && !w.pendingRefinement ? button4("整理坐标轴", () => change(readableDraft(spec, w.profile)), disabled || previewBusy, false, { title: "按全部数据整理范围、字号和线宽。跨度达到千倍的频率轴可能改用对数刻度，可撤销。" }) : null, w.status === "failed" && w.error ? h("span", { className: "ib-error", role: "alert" }, "保存 / 绘图失败：" + w.error) : null, h("span", null, w.savedAt ? "上次保存 " + dateText(w.savedAt) : "初版尚未确认保存"), button4(w.saved ? "放弃本次修改" : "重新选择图样式", onDiscard, renderDisabled), w.pendingRefinement && fresh ? button4("确认精修候选并保存", () => execute(true, true), renderDisabled, true, { "data-plot-guide": "canvas-save" }) : button4("保存 Origin 工程", () => execute(true), renderDisabled, true, { "data-plot-guide": "canvas-save" }))
+    embeddedAutoSave ? null : h("footer", { className: "ib-plot-editor-foot" }, button4("关闭（自动保存）", () => void execute(true), renderDisabled, true))
   );
 }
 
@@ -24960,7 +25627,7 @@ var plottingCss = `
 .ib-plot-detail-tool:focus-visible,.ib-plot-detail-actions button:focus-visible{outline:2px solid var(--ib-accent,#3775eb);outline-offset:2px}
 .ib-plot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--plot-tile-size)),1fr));gap:16px}
 .ib-plot-tile,.ib-plot-detail-picture{appearance:none;box-sizing:border-box;min-width:0;margin:0;color:inherit;font:inherit;cursor:pointer;border:1px solid transparent;border-radius:12px;background:transparent}
-.ib-plot-tile{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);padding:8px 8px 10px;text-align:center}
+.ib-plot-tile{position:relative;display:grid;gap:9px;grid-template-columns:minmax(0,1fr);padding:8px 8px 10px;text-align:center}
 .ib-plot-sheet,.ib-plot-detail-picture{display:grid;place-items:center;overflow:hidden;background:white;border:1px solid var(--ib-line,#dfe3eb);border-radius:8px}
 .ib-plot-sheet{aspect-ratio:4/3;width:100%;box-sizing:border-box;box-shadow:0 2px 4px #10182808;color:#5182c5}
 .ib-plot-sheet img,.ib-plot-detail-picture img{display:block;box-sizing:border-box;width:100%;height:100%;min-height:0;min-width:0;object-fit:contain;padding:5%}
@@ -24984,6 +25651,180 @@ var plottingCss = `
  .ib-plot-browser .ib-plot-placeholder{display:none}
  .ib-plot-detail{position:static;max-height:none;border:0;padding:0}
 
+}
+
+.ib-m3-alert-badge{position:absolute;top:2px;left:2px;z-index:3;width:23px;height:23px;border-radius:9999px;background:#BA1A1A;color:#fff;font:800 13px/1 system-ui,-apple-system,Segoe UI,sans-serif;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(186,26,26,.38);pointer-events:none}
+.ib-m3-busy-badge{position:absolute;top:4px;left:4px;z-index:3;width:22px;height:22px;border-radius:9999px;background:var(--ib-panel,#fff);border:1px solid var(--ib-line,#dfe3eb);display:inline-flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.1);pointer-events:none}
+.ib-m3-busy-badge::after{content:'';width:12px;height:12px;border-radius:9999px;border:2px solid #0B6B50;border-top-color:transparent;animation:ib-spin .85s linear infinite}
+@keyframes ib-spin{to{transform:rotate(360deg)}}
+
+.ib-m3-dialog{
+ --m3-surface:#F7FAF8;
+ --m3-surface-lowest:#FFFFFF;
+ --m3-surface-low:#F0F5F2;
+ --m3-surface-container:#EAEFEC;
+ --m3-surface-high:#E3E9E5;
+ --m3-on-surface:#171D1A;
+ --m3-on-surface-variant:#404944;
+ --m3-outline:#707974;
+ --m3-outline-variant:#BFC9C3;
+ --m3-primary:#0B6B50;
+ --m3-on-primary:#FFFFFF;
+ --m3-primary-container:#C4EEDD;
+ --m3-on-primary-container:#002116;
+ --m3-secondary-container:#D3E6DD;
+ --m3-on-secondary-container:#0D1F18;
+ --m3-error:#BA1A1A;
+ --m3-error-container:#FFDAD6;
+ --m3-on-error-container:#410002;
+ --m3-ease:cubic-bezier(0.2,0,0,1);
+ width:min(1140px,96vw);
+ height:min(700px,91vh);
+ min-height:min(540px,91vh);
+ max-height:91vh;
+ display:flex;
+ flex-direction:column;
+ border-radius:28px;
+ background:var(--m3-surface);
+ color:var(--m3-on-surface);
+ box-shadow:0 8px 28px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.1);
+ overflow:hidden;
+ box-sizing:border-box;
+}
+:root[data-theme=dark] .ib-m3-dialog,.dark .ib-m3-dialog{
+ --m3-surface:#111513;
+ --m3-surface-lowest:#0C0F0E;
+ --m3-surface-low:#191D1B;
+ --m3-surface-container:#1D211F;
+ --m3-surface-high:#272B29;
+ --m3-on-surface:#E1E3DF;
+ --m3-on-surface-variant:#BFC9C3;
+ --m3-outline:#89938E;
+ --m3-outline-variant:#404944;
+ --m3-primary:#8BD6B8;
+ --m3-on-primary:#003828;
+ --m3-primary-container:#00513B;
+ --m3-on-primary-container:#A7F2D3;
+ --m3-secondary-container:#364B42;
+ --m3-on-secondary-container:#D3E6DD;
+ --m3-error:#FFB4AB;
+ --m3-error-container:#93000A;
+ --m3-on-error-container:#FFDAD6;
+}
+.ib-m3-head{height:64px;flex:none;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--m3-surface-lowest);border-bottom:1px solid color-mix(in srgb,var(--m3-outline-variant) 55%,transparent)}
+.ib-m3-head-left{display:flex;align-items:center;min-width:0;width:240px}
+.ib-m3-topic-input{width:100%;font:600 15px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--m3-on-surface);background:transparent;border:0;border-radius:8px;padding:6px 10px;outline:none;text-overflow:ellipsis}
+.ib-m3-topic-input:hover,.ib-m3-topic-input:focus{background:var(--m3-surface-low)}
+.ib-m3-topic-input:focus{box-shadow:inset 0 0 0 2px var(--m3-primary)}
+.ib-m3-tabs{height:100%;display:flex;align-items:center;gap:8px}
+.ib-m3-tab{position:relative;height:100%;padding:0 14px;border:0;background:transparent;color:var(--m3-on-surface-variant);font:500 14px/1 system-ui,-apple-system,Segoe UI,sans-serif;display:inline-flex;align-items:center;gap:8px;cursor:pointer;transition:color .16s ease}
+.ib-m3-tab:hover:not(:disabled){color:var(--m3-on-surface)}
+.ib-m3-tab:disabled{opacity:.38;cursor:not-allowed}
+.ib-m3-tab[data-active=true]{color:var(--m3-primary);font-weight:600}
+.ib-m3-tab[data-active=true]::after{content:'';position:absolute;left:12px;right:12px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--m3-primary)}
+.ib-m3-tab-num{width:24px;height:24px;border-radius:9999px;background:var(--m3-surface-container);color:var(--m3-on-surface-variant);font:600 12px/1 system-ui,-apple-system,sans-serif;display:inline-flex;align-items:center;justify-content:center}
+.ib-m3-tab[data-active=true] .ib-m3-tab-num{background:var(--m3-primary);color:var(--m3-on-primary)}
+.ib-m3-head-right{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;width:240px}
+.ib-m3-chip{font:500 12px/1 system-ui,-apple-system,sans-serif;padding:6px 12px;border-radius:9999px;background:var(--m3-primary-container);color:var(--m3-on-primary-container);white-space:nowrap}
+.ib-m3-chip[data-tone=pending]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.ib-m3-icon-btn{width:38px;height:38px;border-radius:9999px;border:0;background:transparent;color:var(--m3-on-surface-variant);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s ease;flex:none}
+.ib-m3-icon-btn:hover:not(:disabled){background:var(--m3-surface-container);color:var(--m3-on-surface)}
+.ib-m3-error-bar{margin:10px 22px 0;padding:10px 14px;border-radius:12px;background:var(--m3-error-container);color:var(--m3-on-error-container);font-size:13px;flex:none}
+.ib-m3-body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.ib-m3-foot{height:68px;flex:none;padding:0 24px;display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--m3-surface-lowest);border-top:1px solid color-mix(in srgb,var(--m3-outline-variant) 55%,transparent)}
+
+.ib-m3-btn-filled,.ib-m3-btn-tonal,.ib-m3-btn-text{height:40px;border-radius:9999px;border:0;font:500 14px/1 system-ui,-apple-system,Segoe UI,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:filter .15s ease,background .15s ease;white-space:nowrap}
+.ib-m3-btn-filled{padding:0 24px;background:var(--m3-primary);color:var(--m3-on-primary);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.ib-m3-btn-filled:hover:not(:disabled){filter:brightness(.95)}
+.ib-m3-btn-filled:disabled{background:var(--m3-surface-high);color:color-mix(in srgb,var(--m3-on-surface-variant) 48%,transparent);box-shadow:none;cursor:not-allowed}
+.ib-m3-btn-tonal{padding:0 18px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.ib-m3-btn-tonal:hover:not(:disabled){filter:brightness(.96)}
+.ib-m3-btn-tonal:disabled{opacity:.45;cursor:not-allowed}
+.ib-m3-btn-text{padding:0 16px;background:transparent;color:var(--m3-primary)}
+.ib-m3-btn-text:hover:not(:disabled){background:color-mix(in srgb,var(--m3-primary) 10%,transparent)}
+.ib-m3-btn-text:disabled{opacity:.38;cursor:not-allowed}
+.ib-m3-btn-sm{height:32px;padding:0 14px;font-size:12.5px}
+
+.ib-m3-step1{height:100%;padding:20px 24px;display:grid;grid-template-columns:7fr 5fr;gap:18px;min-height:0;box-sizing:border-box}
+.ib-m3-step1-left{display:flex;flex-direction:column;gap:16px;min-height:0;min-width:0}
+.ib-m3-zone{border-radius:22px;background:var(--m3-surface-low);padding:18px 20px;display:flex;flex-direction:column;gap:12px;min-height:0;min-width:0;box-sizing:border-box}
+.ib-m3-zone-grow{flex:1}
+.ib-m3-zone-desc{height:168px;flex:none}
+.ib-m3-zone-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.ib-m3-zone-head h3{font:600 14px/1.35 system-ui,-apple-system,sans-serif;margin:0;color:var(--m3-on-surface)}
+.ib-m3-zone-head p{font-size:12px;color:var(--m3-on-surface-variant);margin:3px 0 0;line-height:1.45}
+.ib-m3-dropzone{flex:1;border-radius:16px;background:var(--m3-surface-lowest);border:1.5px dashed var(--m3-outline-variant);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;padding:16px;cursor:pointer;transition:border-color .15s ease,background .15s ease;min-height:110px}
+.ib-m3-dropzone:hover:not([data-disabled=true]){border-color:var(--m3-primary);background:color-mix(in srgb,var(--m3-primary-container) 22%,var(--m3-surface-lowest))}
+.ib-m3-drop-icon{width:46px;height:46px;border-radius:16px;background:var(--m3-primary-container);color:var(--m3-on-primary-container);display:flex;align-items:center;justify-content:center}
+.ib-m3-drop-icon[data-secondary=true]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.ib-m3-dropzone strong{font-size:14px;font-weight:500;color:var(--m3-on-surface)}
+.ib-m3-dropzone span{font-size:12px;color:var(--m3-on-surface-variant)}
+.ib-m3-file-card{flex:1;border-radius:16px;background:var(--m3-surface-lowest);padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:0;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.ib-m3-file-meta{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ib-m3-file-info{display:flex;align-items:center;gap:12px;min-width:0}
+.ib-m3-file-badge{width:38px;height:38px;border-radius:12px;background:var(--m3-primary-container);color:var(--m3-on-primary-container);display:flex;align-items:center;justify-content:center;flex:none}
+.ib-m3-file-title{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-m3-file-sub{font-size:12px;color:var(--m3-on-surface-variant)}
+.ib-m3-raw-peek{flex:1;border-radius:12px;background:var(--m3-surface-low);padding:10px 12px;font:11.5px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--m3-on-surface-variant);overflow:auto;min-height:60px;white-space:pre}
+.ib-m3-textarea{flex:1;width:100%;border-radius:14px;border:1px solid var(--m3-outline-variant);background:var(--m3-surface-lowest);color:var(--m3-on-surface);padding:10px 14px;font:13.5px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;resize:none;outline:none;box-sizing:border-box}
+.ib-m3-textarea:focus{border-color:var(--m3-primary);box-shadow:0 0 0 1px var(--m3-primary)}
+.ib-m3-ref-preview{flex:1;border-radius:16px;background:var(--m3-surface-lowest);padding:14px;display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:0;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.ib-m3-ref-preview img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+
+.ib-m3-step2{width:100%;height:100%;overflow:hidden;display:flex;flex-direction:column}
+.ib-m3-slide-track{flex:1;display:flex;width:100%;height:100%;will-change:transform;transition:transform 380ms var(--m3-ease)}
+.ib-m3-slide{width:100%;height:100%;flex:0 0 100%;padding:22px 52px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;overflow-y:auto;box-sizing:border-box}
+.ib-m3-q-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ib-m3-q-cat{padding:4px 10px;border-radius:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font:600 12px/1.2 system-ui,-apple-system,sans-serif}
+.ib-m3-q-nav{display:flex;align-items:center;gap:6px}
+.ib-m3-q-title{font:600 20px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;margin:8px 0 4px;color:var(--m3-on-surface)}
+.ib-m3-q-sub{font-size:13.5px;color:var(--m3-on-surface-variant);margin:0;line-height:1.5}
+.ib-m3-options{display:flex;flex-direction:column;gap:10px;margin:auto 0;padding:6px 0}
+.ib-m3-option{width:100%;padding:14px 18px;border-radius:16px;border:0;background:var(--m3-surface-low);color:var(--m3-on-surface);text-align:left;display:flex;align-items:center;gap:14px;cursor:pointer;transition:background .16s ease,color .16s ease}
+.ib-m3-option:hover:not(:disabled){background:var(--m3-surface-container)}
+.ib-m3-option[data-chosen=true]{background:var(--m3-primary-container);color:var(--m3-on-primary-container)}
+.ib-m3-option-radio{width:20px;height:20px;border-radius:9999px;border:2px solid var(--m3-outline);display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box}
+.ib-m3-option[data-chosen=true] .ib-m3-option-radio{border-color:var(--m3-primary);background:var(--m3-primary);color:var(--m3-on-primary)}
+.ib-m3-option-text{flex:1;min-width:0}
+.ib-m3-option-label{font:600 14.5px/1.35 system-ui,-apple-system,sans-serif}
+.ib-m3-option-desc{font-size:12.5px;color:var(--m3-on-surface-variant);margin-top:3px;line-height:1.45}
+.ib-m3-option[data-chosen=true] .ib-m3-option-desc{color:color-mix(in srgb,var(--m3-on-primary-container) 80%,transparent)}
+.ib-m3-note-input{width:100%;height:42px;padding:0 16px;border-radius:12px;border:1.5px solid transparent;background:var(--m3-surface-low);color:var(--m3-on-surface);font:13.5px/1 system-ui,-apple-system,sans-serif;outline:none;box-sizing:border-box}
+.ib-m3-note-input:focus{background:var(--m3-surface-lowest);border-color:var(--m3-primary)}
+.ib-m3-dots{display:flex;align-items:center;gap:8px}
+.ib-m3-dot{height:10px;width:10px;padding:0;border:0;border-radius:9999px;background:var(--m3-outline-variant);cursor:pointer;transition:width .24s var(--m3-ease),background .2s ease}
+.ib-m3-dot[data-answered=true]{background:color-mix(in srgb,var(--m3-primary) 48%,transparent)}
+.ib-m3-dot[data-active=true]{width:28px;background:var(--m3-primary)}
+
+.ib-m3-center-wait{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.ib-m3-spinner{width:36px;height:36px;border-radius:9999px;border:3px solid var(--m3-primary);border-top-color:transparent;animation:ib-spin .85s linear infinite}
+
+.ib-m3-segmented{height:40px;border-radius:9999px;border:1px solid var(--m3-outline);display:inline-flex;overflow:hidden}
+.ib-m3-seg-btn{height:100%;padding:0 18px;border:0;background:transparent;color:var(--m3-on-surface);font:500 13.5px/1 system-ui,-apple-system,sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:background .15s ease}
+.ib-m3-seg-btn+.ib-m3-seg-btn{border-left:1px solid var(--m3-outline)}
+.ib-m3-seg-btn:hover:not([data-active=true]){background:var(--m3-surface-container)}
+.ib-m3-seg-btn[data-active=true]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:600}
+
+.ib-m3-annot-grid{height:100%;padding:18px 22px;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;min-height:0;box-sizing:border-box}
+.ib-m3-canvas-well{height:100%;border-radius:22px;background:var(--m3-surface-low);padding:20px;display:flex;align-items:center;justify-content:center;overflow:auto;min-height:0;box-sizing:border-box}
+.ib-m3-annot-stage{position:relative;display:inline-block;max-width:min(640px,100%);background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08),0 4px 14px rgba(0,0,0,.06);cursor:crosshair;user-select:none;touch-action:none;overflow:hidden}
+.ib-m3-annot-stage img{display:block;width:100%;height:auto;max-height:500px;object-fit:contain;pointer-events:none}
+.ib-m3-annot-box{position:absolute;border:2px solid var(--m3-error);background:rgba(186,26,26,.11);border-radius:6px;pointer-events:none;box-sizing:border-box}
+.ib-m3-annot-num{position:absolute;top:-19px;left:-1px;padding:2px 6px;border-radius:6px;background:var(--m3-error);color:#fff;font:700 11px/1 system-ui,sans-serif}
+.ib-m3-draft-box{position:absolute;border:2px dashed var(--m3-primary);background:rgba(11,107,80,.15);border-radius:6px;pointer-events:none;box-sizing:border-box}
+.ib-m3-annot-side{height:100%;border-radius:22px;background:var(--m3-surface-low);padding:18px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;overflow-y:auto;min-height:0;box-sizing:border-box}
+.ib-m3-draft-card,.ib-m3-annot-item{border-radius:16px;background:var(--m3-surface-lowest);padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.ib-m3-annot-item{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:12.5px}
+.ib-m3-annot-idx{width:20px;height:20px;border-radius:9999px;background:var(--m3-error-container);color:var(--m3-on-error-container);font:700 11px/1 system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.ib-m3-manual-host{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.ib-m3-manual-host .ib-plot-editor{flex:1;min-height:0;display:flex;flex-direction:column;border:0;margin:0}
+.ib-m3-manual-host .ib-plot-editor-body{flex:1;min-height:0}
+.ib-m3-snackbar{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:10040;padding:10px 18px;border-radius:12px;background:#2C322F;color:#EEF2EF;font:500 13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 4px 12px rgba(0,0,0,.22);pointer-events:none}
+
+@media(max-width:860px){
+ .ib-m3-step1,.ib-m3-annot-grid{grid-template-columns:1fr;overflow-y:auto}
+ .ib-m3-slide{padding:18px 20px}
+ .ib-m3-head-left,.ib-m3-head-right{width:auto}
 }
 `;
 

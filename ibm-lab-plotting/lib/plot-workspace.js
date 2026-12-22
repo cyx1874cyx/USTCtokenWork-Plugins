@@ -1,6 +1,7 @@
 import {readableDraft,repairDraft} from '../src/plot/readable.js';
 import {readPlotReference} from './plot-reference.js';
 import {figureBrief,designCandidate} from './figure-design.js';
+import {plotGuidedMethods} from './plot-guided.js';
 import {execFile,spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
@@ -81,6 +82,7 @@ function autoArrangeFollowupPrompt({spec,visual}){
 }
 
 export const plotWorkspaceMethods={
+ ...plotGuidedMethods,
  async plotConnection({projectId,force=false,diagnostic=false}){
   this.ctx.ibmCore.requireProject(projectId);
   if(!diagnostic&&this.plotConnectionPending)return this.plotConnectionPending;
@@ -240,7 +242,18 @@ export const plotWorkspaceMethods={
   const file=await this.plotArtifactFile(id,projectId,slot);
   return openPlotCopy(application,file);
  },
- async plotUpload({projectId,name,base64,inspectOnly=true,sourceId}){
+ async plotUpload({projectId,name,base64,inspectOnly=true,sourceId,guided=false,replaceId,description}){
+  if(guided){
+   const candidateExt=extname(String(name||'')).toLowerCase();
+   if(!sourceId&&!replaceId&&imageExtensions.includes(candidateExt)){
+    this.ctx.ibmCore.requireProject(projectId);
+    const cleanName=basename(String(name||'').replaceAll('\\','/')).replace(/[\u0000-\u001f<>:"/\\|?*]/g,'_').replace(/[. ]+$/,'').slice(-160);
+    const imgBuf=decodeUploadBase64(base64);
+    if(!imgBuf.length)throw Error('图片文件为空');
+    return this.plotImageUpload(projectId,cleanName,imgBuf);
+   }
+   return this.plotGuidedUpload({projectId,name,base64,replaceId,sourceId,description});
+  }
   let raw;
   if(sourceId!==undefined){
    await this.plotEntry(projectId,sourceId);
@@ -287,8 +300,11 @@ export const plotWorkspaceMethods={
   return {record};
   }finally{this.plotStarting.delete(id);}
  },
- /** 第一步：确认 X/Y 数据列。只接受当前 profile 的工作表与表头。 */
- async plotSelect({projectId,id,sheet,headerRow,xCol,yCols,intent=''}){
+ /** 第一步：确认 X/Y 数据列（或转发新版三步引导的 setup/answer 状态同步）。 */
+ async plotSelect(request){
+  if(request?.guidedAction==='setup')return this.plotGuidedSetup(request);
+  if(request?.guidedAction==='answer')return this.plotGuidedAnswer(request);
+  const {projectId,id,sheet,headerRow,xCol,yCols,intent=''}=request;
   const row=await this.plotEntry(projectId,id),w=row.workflow;
   if(w.saved||w.draft)throw Error('已绘制的条目请新建绘图重新选择数据');
   if(!w.profile)throw Error('请先预览数据');
@@ -297,8 +313,11 @@ export const plotWorkspaceMethods={
   const selection=validateSelection({sheet:w.profile.sheet,headerRow:w.headerRow,xCol,yCols,intent},w.profile);
   return {record:await this.plotStore(id,{selection,status:'inspected',stage:'数据列已确认，请选择图型与模板',error:undefined})};
  },
- /** 第二步：根据手选图型或参考截图合成 spec 并生成 Origin 初稿。 */
- async plotCompose({projectId,id,plan,revision,referenceBase64,referenceRatio,redraw=false}){
+ /** 第二步：根据手选图型、参考截图或新版引导问答（build / rework）生成或返修 Origin 图稿。 */
+ async plotCompose(request){
+  if(request?.guidedAction==='build')return this.plotGuidedBuild(request);
+  if(request?.guidedAction==='rework')return this.plotGuidedRework(request);
+  let {projectId,id,plan,revision,referenceBase64,referenceRatio,redraw=false}=request;
   const row=await this.plotEntry(projectId,id),w=row.workflow;
   if(arrangeRunning(w))throw Error('AI 正在自动排版，请稍候');
   if(revision!==w.revision)throw Error('条目已更新，请重新打开');
@@ -452,7 +471,9 @@ export const plotWorkspaceMethods={
    try{await handle?.dispose?.();}catch{/* Agent 已释放。 */}
   }
  },
- async plotRecommend({projectId,id,sheet,headerRow,xCol,yCols,intent='',initial=false,inspectOnly=false,manualOnly=false}){
+ async plotRecommend(request){
+  if(request?.guidedAction==='ask')return this.plotGuidedAsk(request);
+  const {projectId,id,sheet,headerRow,xCol,yCols,intent='',initial=false,inspectOnly=false,manualOnly=false}=request;
   const row=await this.plotEntry(projectId,id);
   if(row.workflow.saved||row.workflow.draft)throw Error('已绘制的条目请保留数据映射；使用新建绘图重新选择工作表');
   if(manualOnly){
@@ -567,7 +588,7 @@ export const plotWorkspaceMethods={
   if(wait){await state.job;if(state.token!==token)return {queued:false,stale:true};if(state.error)throw Error(state.error);return {queued:false,specHash,preview:state.current};}
   return {queued:true,specHash};
  },
- async plotRender({projectId,id,spec,revision,initialDraft=false,save=false,localPreviewBase64,confirmRefinement=false}){
+ async plotRender({projectId,id,spec,revision,initialDraft=false,save=false,autoSave=false,localPreviewBase64,confirmRefinement=false}){
   const row=await this.plotEntry(projectId,id),workflow=row.workflow;
   if(save&&arrangeRunning(workflow))throw Error('AI 正在自动排版，请稍候');
   if(revision!==workflow.revision)throw Error('条目已更新，请重新打开画布后操作');
@@ -582,7 +603,7 @@ export const plotWorkspaceMethods={
   if(save&&workflow.pendingRefinement&&!confirmRefinement&&JSON.stringify(spec)===JSON.stringify(workflow.renderedSpec))throw Error('精修候选须先并排核对并明确确认，或放弃候选');
   let localBytes;if(localPreviewBase64!==undefined){localBytes=decodeUploadBase64(localPreviewBase64);if(localBytes.length>8*1024*1024||localBytes.length<100||!localBytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')))throw Error('本地预览图片无效或超过 8 MB');}
   if(save&&workflow.draft&&JSON.stringify(spec)===JSON.stringify(workflow.renderedSpec)){
-   if(workflow.draft.readback?.collision?.status==='detected')throw Error('检测到坐标轴文字重叠或裁切，请调整画布后重新生成 Origin 图');
+   if(!autoSave&&workflow.draft.readback?.collision?.status==='detected')throw Error('检测到坐标轴文字重叠或裁切，请调整画布后重新生成 Origin 图');
    for(const slot of ['preview','pdf','origin'])await this.plotArtifactFile(id,projectId,slot==='origin'?'draft-origin':slot==='pdf'?'draft-pdf':'draft-preview');
    let draft=workflow.draft;if(localBytes){const directory=await this.plotSafePath(projectId,dirname(draft.origin.path)),path=join(directory,'local-'+randomUUID()+'.png');await writeFile(path,localBytes,{flag:'wx'});draft={...draft,localPreview:{path,fileName:'本地预览.png',sha256:digest(localBytes),byteLength:localBytes.length}};}
    const history=workflow.saved&&workflow.savedSpec?[...(workflow.history||[]),{savedAt:workflow.savedAt||row.updatedAt,spec:workflow.savedSpec,artifacts:workflow.saved}].slice(-30):(workflow.history||[]);
@@ -651,11 +672,12 @@ export const plotWorkspaceMethods={
     await writeFile(join(output,'绘图配置.json'),JSON.stringify({spec,sourceSha256:workflow.raw.sha256,sheet:workflow.sheet,headerRow:workflow.headerRow,createdAt:new Date().toISOString()},null,2),'utf8');
     progress?.done('compose',spec.layout.mode==='panels'?'多面板排版与产物校验完成':'最终产物校验完成');
     const fields={draft:result,renderedSpec:spec,workingPreview:undefined,pendingRefinement:undefined,status:'editing',stage:'Origin 最终图已生成，请核对',error:undefined};
-    if(save&&result.readback?.collision?.status==='detected'){
+    if(save&&!autoSave&&result.readback?.collision?.status==='detected'){
      fields.stage='检测到坐标轴文字重叠或裁切，修改后重新生成';fields.error='文字区域估算发现重叠或裁切；正式工程未替换。请在并排核对中调整并重新生成。';
     }else if(save){
      fields.history=workflow.saved&&workflow.savedSpec?[...(workflow.history||[]),{savedAt:workflow.savedAt||row.updatedAt,spec:workflow.savedSpec,artifacts:workflow.saved}].slice(-30):(workflow.history||[]);
-     fields.saved=result;fields.savedSpec=spec;fields.originSpec=undefined;fields.refinement=undefined;fields.savedAt=new Date().toISOString();fields.status='completed';fields.stage='已保存 Origin 工程';
+     fields.saved=result;fields.savedSpec=spec;fields.originSpec=undefined;fields.refinement=undefined;fields.savedAt=new Date().toISOString();fields.status='completed';fields.stage=autoSave?'已自动保存 Origin 工程':'已保存 Origin 工程';
+     if(workflow.guided)fields.guided={...workflow.guided,phase:'ready',needsAttention:false,attentionReason:undefined};
     }
     const record=await this.plotStore(id,fields);
     retirePreview();
@@ -762,11 +784,11 @@ export const plotWorkspaceMethods={
    if(w.profile.normalizedSha256&&digest(buffer)!==w.profile.normalizedSha256)throw Error('绘图数据副本已在外部修改');
    return {buffer,path,fileName:'data.csv',byteLength:buffer.length,sha256:digest(buffer),mime:'text/csv; charset=utf-8'};
   }
-  const file=slot==='quick-scene'?this.plotPreviews.get(id)?.current?.svg:slot==='quick-preview'?this.plotPreviews.get(id)?.current:slot==='working-preview'?w.workingPreview:slot==='local-preview'?w.saved?.localPreview:slot==='draft-local-preview'?w.draft?.localPreview:slot==='raw'?w.raw:slot==='data-origin'?w.originData:slot==='draft-origin'?w.draft?.origin:slot==='draft-pdf'?w.draft?.pdf:slot==='draft-preview'?w.draft?.preview:slot==='draft-scene'?w.draft?.svg:slot==='scene'?w.saved?.svg:['preview','pdf','origin'].includes(slot)?w.saved?.[slot]:undefined;
+  const file=(slot==='guided-reference'||slot==='image-source')?w.guided?.referenceFile:slot==='quick-scene'?this.plotPreviews.get(id)?.current?.svg:slot==='quick-preview'?this.plotPreviews.get(id)?.current:slot==='working-preview'?w.workingPreview:slot==='local-preview'?w.saved?.localPreview:slot==='draft-local-preview'?w.draft?.localPreview:slot==='raw'?w.raw:slot==='data-origin'?w.originData:slot==='draft-origin'?w.draft?.origin:slot==='draft-pdf'?w.draft?.pdf:slot==='draft-preview'?w.draft?.preview:slot==='draft-scene'?w.draft?.svg:slot==='scene'?w.saved?.svg:['preview','pdf','origin'].includes(slot)?w.saved?.[slot]:undefined;
   if(!file)throw Error('此文件尚未生成或尚未确认保存');
   if(['quick-preview','working-preview'].includes(slot)&&(!expectedSha||expectedSha!==file.sha256))throw Error('预览已更新，请重新加载');
   const buffer=await readFile(await this.plotSafePath(projectId,file.path));
   if(buffer.length!==file.byteLength||digest(buffer)!==file.sha256)throw Error('文件已在外部修改，请核对后重新保存绘图');
-  return {...file,buffer,mime:['preview','draft-preview','working-preview','quick-preview','local-preview','draft-local-preview'].includes(slot)?'image/png':['pdf','draft-pdf'].includes(slot)?'application/pdf':slot==='scene'||slot==='draft-scene'||slot==='quick-scene'?'image/svg+xml':'application/octet-stream'};
+  return {...file,buffer,mime:['preview','draft-preview','working-preview','quick-preview','local-preview','draft-local-preview','guided-reference','image-source'].includes(slot)?'image/png':['pdf','draft-pdf'].includes(slot)?'application/pdf':slot==='scene'||slot==='draft-scene'||slot==='quick-scene'?'image/svg+xml':'application/octet-stream'};
  },
 };
