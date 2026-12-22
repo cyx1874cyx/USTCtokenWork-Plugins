@@ -125,7 +125,7 @@ spec = {
   "yErrCols": {"1": 2, "3": 4},
   "openFrame": True,
   "series": [
-    {"column": 1, "color": "#1F77B4", "lineWidth": 2},
+    {"column": 1, "color": "#1F77B4", "lineWidth": 2, "errColor": "#000000", "errLineWidth": 1.25, "errCapWidth": 6},
     {"column": 3, "color": "#D62728", "lineWidth": 2}
   ]
 }
@@ -136,8 +136,14 @@ print(json.dumps({"cmds": cmds}, ensure_ascii=False))
  assert.equal(typeof res.cmds,'string');
  assert.ok(res.cmds.includes('range ibmSeries0=!1;'));
  assert.ok(res.cmds.includes('range ibmErr0=!2;'));
+ assert.ok(res.cmds.includes('set ibmErr0 -c color(0,0,0);'));
+ assert.ok(res.cmds.includes('set ibmErr0 -w 625;'));
+ assert.ok(res.cmds.includes('set ibmErr0 -erw 1.25;'));
+ assert.ok(res.cmds.includes('set ibmErr0 -erwc 6;'));
  assert.ok(res.cmds.includes('range ibmSeries1=!3;'));
  assert.ok(res.cmds.includes('range ibmErr1=!4;'));
+ assert.ok(res.cmds.includes('set ibmErr1 -c color(214,39,40);'));
+ assert.ok(!res.cmds.includes('set ibmErr1 -erwc'));
 });
 
 test('plot_editor panels 模式保留各面板误差棒绑定与样式',{skip:!py},()=>{
@@ -215,7 +221,7 @@ print("ok")
 test('母包 plotRecordSchema 兼容子插件写入的 openFrame、yErrCols、guided 与深表头行号',async()=>{
  const {plotRecordSchema}=await import('../src/plot/models.js');
  const f={path:'C:/proj/a.png',fileName:'a.png',sha256:'a'.repeat(64),byteLength:10};
- const spec={kind:'line_symbol',xCol:0,yCols:[1],openFrame:true,yErrCols:{'1':2}};
+ const spec={kind:'line_symbol',xCol:0,yCols:[1],openFrame:true,yErrCols:{'1':2},series:[{column:1,errColor:'#112233',errLineWidth:1.5,errCapWidth:8}]};
  const parsed=plotRecordSchema.parse({
   id:'plot-1',
   projectId:'proj-1',

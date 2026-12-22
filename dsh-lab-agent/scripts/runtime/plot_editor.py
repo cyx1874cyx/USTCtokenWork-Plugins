@@ -105,7 +105,12 @@ def series_commands(spec, columns):
             commands.append(f'layer.plot{slot}.boxchart.width={style.get("boxWidth",20)};')
         if column in err_map:
             err_name=f'ibmErr{index}'
-            commands.extend([f'range {err_name}=!{slot+1};',f'set {err_name} -c {color(base)};',f'set {err_name} -w {round(max(1,width*.75)*500)};',f'set {err_name} -s {int(style.get("visible",True))};'])
+            err_color=color(style.get('errColor',base))
+            err_width=style.get('errLineWidth',max(1,width*.75))
+            err_cmds=[f'range {err_name}=!{slot+1};',f'set {err_name} -c {err_color};',f'set {err_name} -w {round(err_width*500)};',f'set {err_name} -erw {err_width};',f'set {err_name} -s {int(style.get("visible",True))};']
+            if style.get('errCapWidth') is not None:
+                err_cmds.append(f'set {err_name} -erwc {style["errCapWidth"]};')
+            commands.extend(err_cmds)
             slot+=2
         else:
             slot+=1

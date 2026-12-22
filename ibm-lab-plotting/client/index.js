@@ -20285,7 +20285,7 @@ var editorFields = {
   xTitleStyle: textStyleSchema.default({}),
   yTitleStyle: textStyleSchema.default({}),
   legendStyle: textStyleSchema.default({}),
-  series: external_exports.array(external_exports.object({ column: external_exports.number().int().min(0).max(255), label: external_exports.string().max(160).optional(), color: colorSchema.optional(), fillColor: colorSchema.optional(), borderColor: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional(), symbolKind: external_exports.number().int().min(1).max(10).optional(), symbolSize: external_exports.number().min(1).max(30).optional(), symbolFill: external_exports.enum(["solid", "open"]).optional(), symbolEdgeWidth: external_exports.number().min(0).max(100).optional(), barGap: external_exports.number().min(0).max(100).optional(), boxWidth: external_exports.number().min(1).max(100).optional(), binWidth: external_exports.number().positive().finite().optional(), opacity: external_exports.number().min(0).max(1).optional(), visible: external_exports.boolean().optional() }).strict()).max(16).default([]),
+  series: external_exports.array(external_exports.object({ column: external_exports.number().int().min(0).max(255), label: external_exports.string().max(160).optional(), color: colorSchema.optional(), fillColor: colorSchema.optional(), borderColor: colorSchema.optional(), lineWidth: external_exports.number().min(0.5).max(8).optional(), lineStyle: external_exports.number().int().min(0).max(4).optional(), symbolKind: external_exports.number().int().min(1).max(10).optional(), symbolSize: external_exports.number().min(1).max(30).optional(), symbolFill: external_exports.enum(["solid", "open"]).optional(), symbolEdgeWidth: external_exports.number().min(0).max(100).optional(), barGap: external_exports.number().min(0).max(100).optional(), boxWidth: external_exports.number().min(1).max(100).optional(), binWidth: external_exports.number().positive().finite().optional(), errColor: colorSchema.optional(), errLineWidth: external_exports.number().min(0.5).max(8).optional(), errCapWidth: external_exports.number().min(0).max(50).optional(), opacity: external_exports.number().min(0).max(1).optional(), visible: external_exports.boolean().optional() }).strict()).max(16).default([]),
   legendOrder: external_exports.array(external_exports.number().int().min(0).max(255)).max(16).default([]),
   legendFrame: external_exports.boolean().default(false),
   annotations: external_exports.array(external_exports.object({ id: external_exports.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,35}$/), kind: external_exports.enum(["text", "arrow", "line", "rectangle"]), text: external_exports.string().max(500).default(""), x: fraction, y: fraction, x2: fraction.optional(), y2: fraction.optional(), style: textStyleSchema.default({}), lineWidth: external_exports.number().min(0.5).max(8).default(2), fill: colorSchema.optional(), opacity: external_exports.number().min(0).max(1).default(1) }).strict()).max(50).default([]),
@@ -20353,6 +20353,9 @@ var seriesVisualPatch = external_exports.object({
   barGap: external_exports.number().min(0).max(100).optional(),
   boxWidth: external_exports.number().min(1).max(100).optional(),
   binWidth: external_exports.number().positive().finite().optional(),
+  errColor: colorSchema.optional(),
+  errLineWidth: external_exports.number().min(0.5).max(8).optional(),
+  errCapWidth: external_exports.number().min(0).max(50).optional(),
   opacity: external_exports.number().min(0).max(1).optional(),
   visible: external_exports.boolean().optional()
 }).strict();
@@ -20972,6 +20975,13 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       null,
       select("数据系列", String(seriesColumn), spec.yCols.map((col) => [String(col), profile?.columns[col]?.name || "系列 " + (col + 1)]), (col) => onSelect("series:" + col), disabled),
       errSupported && (errCandidates.length || currentErr !== void 0) ? select("误差棒列（±Y Error）", currentErr !== void 0 ? String(currentErr) : "", [["", "无误差棒"], ...errCandidates.map((c) => [String(c.index), c.name])], setErrCol, disabled) : null,
+      errSupported && currentErr !== void 0 ? h(
+        "div",
+        null,
+        input2("误差棒颜色", current.errColor || seriesColor(spec, seriesColumn), (errColor) => seriesPatch({ errColor }), disabled, { type: "color" }),
+        num("误差棒线宽（pt）", current.errLineWidth ?? Number(Math.max(1, (current.lineWidth ?? spec.lineWidth) * 0.75).toFixed(2)), (errLineWidth) => seriesPatch({ errLineWidth }), disabled, 0.5, 8, 0.5),
+        num("误差棒端帽宽度（pt，留空自动）", current.errCapWidth, (errCapWidth) => seriesPatch({ errCapWidth }), disabled, 0, 50, 0.5)
+      ) : null,
       input2("系列颜色", seriesColor(spec, seriesColumn), (color2) => seriesPatch({ color: color2, ...current.fillColor ? { fillColor: color2 } : {}, ...current.borderColor ? { borderColor: color2 } : {} }), disabled, { type: "color" }),
       filled || symbols ? h("div", null, input2(symbols ? "符号填充颜色" : "填充颜色", current.fillColor || seriesColor(spec, seriesColumn), (fillColor) => seriesPatch({ fillColor }), disabled, { type: "color" }), input2(symbols ? "符号边框颜色" : "边框颜色", current.borderColor || seriesColor(spec, seriesColumn), (borderColor) => seriesPatch({ borderColor }), disabled, { type: "color" })) : null,
       spec.kind !== "scatter" ? num(filled ? "边框宽度（pt）" : "线宽（pt）", current.lineWidth ?? spec.lineWidth, (lineWidth) => seriesPatch({ lineWidth }), disabled, 0.5, 8, 0.5) : null,
