@@ -127,7 +127,7 @@ test("第一步选择校验与图型过滤", () => {
 
 	const noX = selectionChartChoices(profile, [], { yCols: [1, 2] });
 	assert.ok(noX.length > 0);
-	assert.ok(noX.every((choice) => ["box", "histogram"].includes(choice.kind)));
+	assert.ok(noX.every((choice) => ["box", "histogram", "violin", "heatmap"].includes(choice.kind)));
 });
 
 test("推荐提示包含模板目录与已选列，不包含本地路径", () => {

@@ -457,3 +457,31 @@ print("ok")
 `;
  assert.equal(execFileSync(pyWithPandas,['-c',script],{encoding:'utf8'}).trim(),'ok');
 });
+
+test('plot_editor 与 plot_job 支持 stacked_lines、stacked_column、area、violin、heatmap 新图型',{skip:!py},async()=>{
+ const {plotSpecSchema}=await import('../src/plot/workspace.js');
+ for(const spec of [
+  {kind:'stacked_lines',xCol:0,yCols:[1,2],stackOffset:5},
+  {kind:'stacked_column',xCol:0,yCols:[1,2]},
+  {kind:'area',xCol:0,yCols:[1]},
+  {kind:'violin',yCols:[1,2]},
+  {kind:'heatmap',yCols:[1,2,3]}
+ ]){
+  assert.equal(plotSpecSchema.parse(spec).kind,spec.kind);
+ }
+ const script=`
+import inspect, sys
+sys.path.insert(0, ${JSON.stringify(runtimeDir)})
+import plot_editor, plot_job
+v_cmds = plot_editor.series_commands({"kind": "violin", "palette": "classic", "lineWidth": 2, "lineStyle": "solid", "symbolSize": 6, "yCols": [1], "series": [{"column": 1, "showPoints": True}]}, [1])
+assert "layer.plot1.boxchart.type=6;" in v_cmds
+h_cmds = plot_editor.series_commands({"kind": "heatmap", "palette": "classic", "lineWidth": 2, "lineStyle": "solid", "symbolSize": 6, "yCols": [1, 2], "series": []}, [1, 2])
+assert h_cmds == ""
+a_cmds = plot_editor.series_commands({"kind": "area", "palette": "classic", "lineWidth": 2, "lineStyle": "solid", "symbolSize": 6, "yCols": [1], "series": [{"column": 1, "fillColor": "#3B82F6"}]}, [1])
+assert "-pfb color(59,130,246);" in a_cmds
+src = inspect.getsource(plot_job.render_origin)
+assert "stacked_lines" in src and "stacked_column" in src and "w2m -r 2 method:=direct" in src and "plot:=204" in src
+print("ok")
+`;
+ assert.equal(execFileSync(py,['-c',script],{encoding:'utf8'}).trim(),'ok');
+});

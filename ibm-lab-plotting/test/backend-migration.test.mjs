@@ -109,7 +109,7 @@ test("Agent 工具注册函数保留工具名、参数和超时", async () => {
 
 test("关键 schema 默认值与图表目录保持", async () => {
 	const { chartCatalog, plotSpecSchema, validatePlotSelection } = await import("../src/plot/workspace.js");
-	assert.equal(chartCatalog.length, 7);
+	assert.equal(chartCatalog.length, 12);
 	assert.deepEqual(chartCatalog.map((row) => row.id), [
 		"line",
 		"line_symbol",
@@ -117,7 +117,12 @@ test("关键 schema 默认值与图表目录保持", async () => {
 		"column",
 		"bar",
 		"box",
-		"histogram"
+		"histogram",
+		"stacked_lines",
+		"stacked_column",
+		"area",
+		"violin",
+		"heatmap"
 	]);
 
 	const spec = plotSpecSchema.parse({ kind: "line", xCol: 0, yCols: [1] });

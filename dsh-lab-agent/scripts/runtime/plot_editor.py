@@ -68,7 +68,10 @@ def series_commands(spec, columns):
     grouped templates must use independent edit mode before per-plot styling.
     Keep initial rendering and the retained-graph path on this single adapter.
     """
-    commands=[];kind=spec['kind'];filled=kind in ('column','bar','box','histogram')
+    commands=[];kind=spec['kind']
+    if kind=='heatmap':
+        return ''
+    filled=kind in ('column','bar','box','histogram','stacked_column','area','violin')
     err_map={} if kind not in ('line','line_symbol','scatter','column') else {int(k):int(v) for k,v in (spec.get('yErrCols') or {}).items() if v is not None}
     slot=1
     for index,column in enumerate(columns):
@@ -97,13 +100,16 @@ def series_commands(spec, columns):
                              f'set {name} -kh {style.get("symbolEdgeWidth",15)};',
                              f'set {name} -paas 1;',
                              f'set {name} -z {style.get("symbolSize",spec["symbolSize"])};'])
-        if kind in ('line','line_symbol','scatter'):
+        if kind in ('line','line_symbol','scatter','stacked_lines','area'):
             commands.append(f'set {name} -q 0;')
-        if kind in ('column','bar'):
+        if kind in ('column','bar','stacked_column'):
             commands.append(f'set {name} -vg {style.get("barGap",20)};')
-        if kind=='box':
+        if kind in ('box','violin'):
             commands.append(f'layer.plot{slot}.boxchart.width={style.get("boxWidth",20)};')
-            commands.append(f'layer.plot{slot}.boxchart.type={2 if style.get("showPoints") else 0};')
+            if kind=='violin':
+                commands.append(f'layer.plot{slot}.boxchart.type={6 if style.get("showPoints") else 5};')
+            else:
+                commands.append(f'layer.plot{slot}.boxchart.type={2 if style.get("showPoints") else 0};')
         if kind=='column' and style.get('showPoints'):
             commands.extend([f'set {name} -k {style.get("symbolKind",2)};',f'set {name} -z {style.get("symbolSize",6)};'])
         if column in err_map:

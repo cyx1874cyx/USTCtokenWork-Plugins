@@ -17,7 +17,7 @@ async def call(tool_name,/,**fields):
  if not b.get('ok'):raise RuntimeError(b.get('message') or str(b))
  return b.get('data',{})
 def structural(s):
- result={k:s.get(k) for k in ('kind','xCol','yCols','yErrCols','layout','widthCm','heightCm','inset','yAxis2','y2Label')}
+ result={k:s.get(k) for k in ('kind','xCol','yCols','yErrCols','layout','widthCm','heightCm','inset','yAxis2','y2Label','stackOffset')}
  result['rightCols']=[s0['column'] for s0 in s.get('series',[]) if s0.get('yAxis')=='right']
  result['fits']=[(s0['column'],s0.get('fit')) for s0 in s.get('series',[]) if (s0.get('fit') or {}).get('kind') not in (None,'none')]
  # Binning changes derived data, so rebuild the histogram with its requested

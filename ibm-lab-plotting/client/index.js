@@ -20318,7 +20318,12 @@ var chartCatalog = [
   { id: "column", name: "柱状图", description: "逐项比较类别或样本的原始数值" },
   { id: "bar", name: "水平条形图", description: "类别名称较长时的逐项比较" },
   { id: "box", name: "箱线图", description: "比较各数值列的分布，不推断显著性" },
-  { id: "histogram", name: "直方图", description: "查看一个数值变量的频数分布" }
+  { id: "histogram", name: "直方图", description: "查看一个数值变量的频数分布" },
+  { id: "stacked_lines", name: "堆叠谱图", description: "多条谱线纵向错开对比（如 XRD/FTIR/Raman/UV-Vis）" },
+  { id: "stacked_column", name: "堆积柱状图", description: "各分组多成分总量及占比堆积对比" },
+  { id: "area", name: "面积图", description: "曲线下方填充色块，突出变化幅度与积分面积" },
+  { id: "violin", name: "小提琴图", description: "结合核密度与箱线分布比较各组数值" },
+  { id: "heatmap", name: "热图", description: "二维数值矩阵颜色映射，直观展示强弱分布" }
 ];
 var chartIds = chartCatalog.map((row) => row.id);
 var index = external_exports.number().int().min(0).max(255);
@@ -20344,6 +20349,7 @@ var plotSpecSchema = external_exports.object({
   legendY: external_exports.number().min(0).max(1).default(0.12),
   openFrame: external_exports.boolean().default(false),
   yErrCols: external_exports.record(external_exports.string().regex(/^\d+$/), index).default({}),
+  stackOffset: external_exports.number().min(0).optional(),
   palette: external_exports.enum(["classic", "blue", "warm"]).default("classic"),
   lineStyle: external_exports.enum(["solid", "distinct"]).default("distinct"),
   xAxis: limits.default({ scale: "linear" }),
@@ -20396,6 +20402,7 @@ var plotStylePatchSchema = external_exports.object({
   legendOrder: external_exports.array(index).max(16).optional(),
   openFrame: external_exports.boolean().optional(),
   yErrCols: external_exports.record(external_exports.string().regex(/^\d+$/), index).optional(),
+  stackOffset: external_exports.number().min(0).optional(),
   titleStyle: textStyleSchema.optional(),
   xTitleStyle: textStyleSchema.optional(),
   yTitleStyle: textStyleSchema.optional(),
@@ -20520,9 +20527,10 @@ function validatePlotSelection(spec, profile) {
     if (!spec.yCols.includes(yIdx) || errIdx === yIdx || errIdx === spec.xCol || !numeric(cols[errIdx])) throw Error("误差列必须是独立于 X/Y 的数值列");
   }
   if (spec.kind === "histogram" && spec.yCols.length !== 1) throw Error("直方图请选择一个数值列");
-  if (!["box", "histogram"].includes(spec.kind)) {
+  if (["stacked_lines", "stacked_column", "heatmap"].includes(spec.kind) && spec.yCols.length < 2) throw Error("该图型请至少选择两个数值列");
+  if (!["box", "histogram", "violin", "heatmap"].includes(spec.kind)) {
     if (spec.xCol === void 0 || !cols[spec.xCol] || spec.yCols.includes(spec.xCol)) throw Error("请选择独立的 X 列");
-    if (["line", "line_symbol", "scatter"].includes(spec.kind) && !numeric(cols[spec.xCol])) throw Error("点线图和散点图的 X 必须是数值列");
+    if (["line", "line_symbol", "scatter", "stacked_lines", "area"].includes(spec.kind) && !numeric(cols[spec.xCol])) throw Error("该图型的 X 必须是数值列");
   }
   const xIndices = ["histogram", "bar"].includes(spec.kind) ? spec.yCols : [spec.xCol];
   const yIndices = spec.kind === "bar" ? [spec.xCol] : spec.kind === "histogram" ? [] : spec.yCols;
@@ -20538,7 +20546,7 @@ function materializeNumericAxes(input3, profile) {
     return rows.length ? [Math.min(...rows.map((c) => c.min)), Math.max(...rows.map((c) => c.max))] : null;
   };
   for (const axis of ["x", "y"]) {
-    if (spec.kind === "histogram" || axis === "x" && spec.kind === "box" || axis === "y" && spec.kind === "bar") continue;
+    if (spec.kind === "histogram" || spec.kind === "heatmap" || axis === "x" && ["box", "violin"].includes(spec.kind) || axis === "y" && ["bar", "stacked_lines", "stacked_column"].includes(spec.kind)) continue;
     const indices = axis === "x" ? spec.kind === "bar" ? spec.yCols : [spec.xCol] : spec.yCols, domain2 = bounds2(indices);
     if (!domain2) continue;
     let [lo, hi] = domain2;
@@ -20986,7 +20994,7 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
     ) : h("section", { "data-axis-section": "digits" }, h("h5", null, "刻度文字"), positionFields, select("刻度字体", settings.tickFont || spec.fontFamily, fonts.map((font) => [font, font]), (tickFont) => patch({ tickFont }), disabled), num("刻度字号", settings.tickSize ?? spec.fontSize, (tickSize) => patch({ tickSize }), disabled, 6, 100), input2("刻度颜色", settings.tickColor || "#000000", (tickColor) => patch({ tickColor }), disabled, { type: "color" }), num("刻度文字旋转（°）", settings.tickRotation || 0, (tickRotation) => patch({ tickRotation }), disabled, -180, 180), select("数字格式", settings.format || "decimal", [["decimal", "小数"], ["scientific", "科学计数"], ["engineering", "工程计数"]], (format) => patch({ format }), disabled), num("小数位（-1 自动）", settings.decimals ?? -1, (decimals) => patch({ decimals }), disabled, -1, 12)));
   }
   if (selected === "series" || selected.startsWith("series:")) {
-    const filled = ["column", "bar", "box", "histogram"].includes(spec.kind), symbols = ["scatter", "line_symbol"].includes(spec.kind), errSupported = ["line", "line_symbol", "scatter", "column"].includes(spec.kind), currentErr = spec.yErrCols?.[String(seriesColumn)], errCandidates = (profile?.columns || []).filter((c) => c.type === "number" && c.count > 0 && c.index !== spec.xCol && !spec.yCols.includes(c.index));
+    const filled = ["column", "bar", "box", "histogram", "stacked_column", "area", "violin"].includes(spec.kind), symbols = ["scatter", "line_symbol"].includes(spec.kind), errSupported = ["line", "line_symbol", "scatter", "column"].includes(spec.kind), currentErr = spec.yErrCols?.[String(seriesColumn)], errCandidates = (profile?.columns || []).filter((c) => c.type === "number" && c.count > 0 && c.index !== spec.xCol && !spec.yCols.includes(c.index));
     const setErrCol = (val) => {
       const nextErr = { ...spec.yErrCols || {} };
       if (val === "") delete nextErr[String(seriesColumn)];
@@ -21047,9 +21055,10 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
       spec.kind !== "scatter" ? num(filled ? "边框宽度（pt）" : "线宽（pt）", current.lineWidth ?? spec.lineWidth, (lineWidth) => seriesPatch({ lineWidth }), disabled, 0.5, 8, 0.5) : null,
       spec.kind !== "scatter" ? select(filled ? "边框线型" : "线型", String(current.lineStyle ?? (!filled && spec.lineStyle === "distinct" ? spec.yCols.indexOf(seriesColumn) % 2 : 0)), [["0", "实线"], ["1", "虚线"], ["2", "点线"], ["3", "点划线"], ["4", "双点划线"]], (value) => seriesPatch({ lineStyle: Number(value) }), disabled) : null,
       symbols ? h("div", null, num("符号大小", current.symbolSize ?? spec.symbolSize, (symbolSize) => seriesPatch({ symbolSize }), disabled, 1, 30), select("符号形状", String(current.symbolKind ?? spec.yCols.indexOf(seriesColumn) % 5 + 1), [["1", "方形"], ["2", "圆形"], ["3", "上三角"], ["4", "下三角"], ["5", "菱形"]], (value) => seriesPatch({ symbolKind: Number(value) }), disabled), select("符号填充", current.symbolFill || "solid", [["solid", "实心"], ["open", "空心"]], (symbolFill) => seriesPatch({ symbolFill }), disabled)) : null,
-      ["column", "bar"].includes(spec.kind) ? num("柱间距（%）", current.barGap ?? 20, (barGap) => seriesPatch({ barGap }), disabled, 0, 100) : null,
-      spec.kind === "box" ? num("箱体宽度（pt）", current.boxWidth ?? 20, (boxWidth) => seriesPatch({ boxWidth }), disabled, 1, 100) : null,
-      ["box", "column"].includes(spec.kind) ? check2("叠加原始数据散点", !!current.showPoints, (showPoints) => seriesPatch({ showPoints }), disabled) : null,
+      ["column", "bar", "stacked_column"].includes(spec.kind) ? num("柱间距（%）", current.barGap ?? 20, (barGap) => seriesPatch({ barGap }), disabled, 0, 100) : null,
+      ["box", "violin"].includes(spec.kind) ? num(spec.kind === "violin" ? "小提琴宽度（pt）" : "箱体宽度（pt）", current.boxWidth ?? 20, (boxWidth) => seriesPatch({ boxWidth }), disabled, 1, 100) : null,
+      spec.kind === "stacked_lines" ? num("堆叠纵轴间距（留空自动）", spec.stackOffset, (stackOffset) => change({ stackOffset }), disabled, 0, void 0, "any") : null,
+      ["box", "violin", "column"].includes(spec.kind) ? check2("叠加原始数据散点", !!current.showPoints, (showPoints) => seriesPatch({ showPoints }), disabled) : null,
       ["line", "line_symbol", "scatter"].includes(spec.kind) ? (() => {
         const fit = current.fit || { kind: "none", showEquation: true };
         const patchFit = (v) => seriesPatch({ fit: { ...fit, ...v } });
