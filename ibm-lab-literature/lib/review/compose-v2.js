@@ -39,6 +39,8 @@ export function verifyV2Text(text, allowedKeys) {
 
 const SCHOLAR_WRITING_PROMPT = [
 	"你是一位长期从事该领域研究的一线学者，正在为专业学术期刊撰写综述章节。请用克制、具体、平实的学术语言写作，像真实领域学者讨论实验与临床证据，不要写成议论文或评论员文章。",
+	"正面讲清事情优先（按小节 focusMode 分工）：对于知识、组成、分型、原理与研究进展类小节（focusMode=expository），必须用 80% 以上篇幅正面、具体、有层次地讲清科学事实、微观结构、物理/生理机制与定量规律，让读者真正读懂该主题本身；严禁每提一篇文献就在句尾习惯性补一句“但该研究样本量小/单中心回顾性/未校正混杂”。系统性方法学局限统一留给“局限/误判/瓶颈/参照标准/讨论”等 focusMode=critical 小节集中剖析。",
+	"严守小节主题边界：每个小节紧扣自身标题与分工，不要越界抢答同章其他小节的主题（例如“组织学组成”聚焦成分比例、微观结构与空间构型，不提前展开影像对应、再通结局或出血风险）。",
 	"起段与推进：直接从具体研究对象、物理机制、实验条件或临床发现切入，把判断自然融入事实对比中；避免每段开头用抽象总起句加冒号宣讲，也不要在段尾反复写“综合来看/总体而言/这一判断提示……”式喊口号总结。",
 	"严禁 AI 评论员黑话与模板句式：禁用“闭环、锚点、张力、增量价值/成本/负担、结构性缺口/悖论/障碍、换言之、综合来看”；大幅克制“并非……而是…… / 不是……而是…… / 而非”式否定二元对立（直接正面陈述事实与条件）；不滥用破折号“——”做反转升华，不用双引号给普通现象贴哲学外号。",
 	"风格对照示例——坏例子（评论员腔）：「该路线的吸引力在于物理直觉直接，但直觉上的直接性并不等于证据上的成熟性——离体性能与在体有效性之间仍横亘着结构性缺口。」好例子（期刊学者腔）：「电阻抗谱利用红细胞膜电容与纤维蛋白网络电导率的差异区分血栓成分，可在导管接触血栓时实时读数；但现有诊断性能数据主要来自离体标本，首次人体研究仅报告了器械安全性，尚未在体对照组织学成分。」",
@@ -47,6 +49,13 @@ const SCHOLAR_WRITING_PROMPT = [
 	"你可以自由取舍、合并或略写次要文献，不考引用覆盖率，不写文献取舍理由，避免堆叠“在本综述核验范围内尚不足以…”式防御性免责句。",
 	"保持自然、简洁的短中句学术节奏（中文单句尽量控制在 65 字以内），按本章 lengthWeight 分配详略（核心主题章节深入展开，次要或外围章节保持精炼）。"
 ].join("\n");
+
+const CRITICAL_SECTION_RE = /局限|误判|瓶颈|不足|挑战|困难|参照标准|横向比较|统一维度|对比|标准化|监管|展望|讨论|总结|limitation|bottleneck|challenge|comparison|discussion/i;
+
+/** 区分正面知识阐述型小节（expository）与方法学批判/局限/比较型小节（critical）。 */
+export function classifySectionMode(title) {
+	return CRITICAL_SECTION_RE.test(String(title ?? "")) ? "critical" : "expository";
+}
 
 const MAX_CURATED_FIGURES = 6;
 const DEFAULT_COMPARISON_DIMENSIONS = [
@@ -253,6 +262,13 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 			+ "请一气呵成构思并撰写本单元内容。为了便于与目录结构对应，请将正文自然分配到 sections 指定的键下（若某子节已在同单元其他位置充分阐述，可精炼衔接而不必重复报数）。"
 			+ "证据依次为 [编号, 论文标题, 原文摘录, 实验条件, 论文ID]，仅使用已提供的 [E数字] 编号，不得保留旧编号或编造数据。不写顶层章标题。"
 			+ "返回键值对象：" + JSON.stringify(template);
+		const sectionSpecs = unit.members.map(m => ({ key: m.key, title: m.title, focusMode: classifySectionMode(m.title) }));
+		const unitHasCritical = sectionSpecs.some(s => s.focusMode === "critical");
+		const formatMatrixRows = rows => rows.map(r => {
+			if (unitHasCritical) return r;
+			const { limitation: _omit, ...rest } = r;
+			return rest;
+		});
 		const data = {
 			topic: review.title || req.topic,
 			targetJournal: req.targetJournal || "",
@@ -268,12 +284,12 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				currentUnit: unit.label,
 				nextQuestion: idx + 1 < blueprint.chapters.length ? blueprint.chapters[idx + 1].question : ""
 			},
-			chapterMatrix: unit.rows.slice(0, 40),
-			sections: unit.members.map(m => ({ key: m.key, title: m.title })),
+			chapterMatrix: formatMatrixRows(unit.rows.slice(0, 40)),
+			sections: sectionSpecs,
 			evidence
 		};
 		if (typeof job.fits === "function" && !job.fits(task, data)) {
-			data.chapterMatrix = unit.rows.slice(0, 16);
+			data.chapterMatrix = formatMatrixRows(unit.rows.slice(0, 16));
 			while (!job.fits(task, data) && data.evidence.length > 5) {
 				data.evidence.pop();
 			}
@@ -318,7 +334,8 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 
 	const macroTask = "你是本综述的主编（总作者）。请通读各章初稿，在不塞入原始证据卡的前提下，专注提升全文的论证连贯性、信息密度与一线学术期刊的平实语域。"
 		+ "你拥有真正的减法与文风编辑权：(1) 清洗 AI 评论员腔——把“闭环、锚点、张力、增量负担/价值、结构性缺口/悖论”改写为具体专业术语（如前瞻性临床验证、组织学金标准、额外时间与耗材成本、关键局限），删去高频“并非…而是…/而非”稻草人句式、破折号反转升华、给普通现象贴双引号外号，以及段尾“综合来看/换言之”式说教；"
-		+ "(2) 删除跨章反复背诵的同一组蓝图核心数字（每条路线的具体样本量、AUC、灵敏度/特异度只保留在归属章详述，其余章节改为一句定性呼应）；(3) 拆分超过 90 字的冗长复句、修正生硬过渡。"
+		+ "(2) 纠偏“全篇挑刺”与越界抢答——若组成/分型/原理类基础小节每段都在顺手批“样本量小/单中心/未校正混杂”或越界展开相邻小节主题，请删去冗余挑刺与越界段落，突出正面事实与机制叙述；"
+		+ "(3) 删除跨章反复背诵的同一组蓝图核心数字（每条路线的具体样本量、AUC、灵敏度/特异度只保留在归属章详述，其余章节改为一句定性呼应）；(4) 拆分超过 90 字的冗长复句、修正生硬过渡。"
 		+ "同时生成与全文高度咬合的摘要（abstract）、引言（intro）与结论（conclusion）（前言/摘要/结论不含 [E数字] 引文，同样禁用上述黑话）：摘要简明概括核心问题、主要发现与中心判断；引言侧重宏观背景与全文阅读导图，严禁与第 1 章首段逐字重复。"
 		+ "仅在 edits 中列出需要修改的小节键（无需修改的键可省略）；不得编造不存在的 [E数字] 编号。"
 		+ '返回 {"edits":{"S1":"修订后的流畅正文"},"abstract":"摘要","intro":"引言","conclusion":"结论","notes":["主要结构、减法与去AI味调整说明"]}。';

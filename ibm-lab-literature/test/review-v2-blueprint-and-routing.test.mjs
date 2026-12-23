@@ -13,7 +13,7 @@ import {
 import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose } from "../lib/review/composition.js";
 import { buildBlueprintPayload } from "../lib/review/author-blueprint.js";
-import { selectCuratedFigureSlots, resolveComparisonTableTarget, normalizeComparisonTable } from "../lib/review/compose-v2.js";
+import { selectCuratedFigureSlots, resolveComparisonTableTarget, normalizeComparisonTable, classifySectionMode } from "../lib/review/compose-v2.js";
 import { serializeMarkdown } from "../lib/review/export.js";
 import { assembleFullDocument } from "../lib/review/integrate.js";
 import { validateSource } from "../lib/review/targeted-revision.js";
@@ -442,4 +442,12 @@ test("normalizeComparisonTable aligns mismatched row/col counts and still reject
 		() => normalizeComparisonTable({ routes: ["阻抗"], rows: [["非法[E99]"]] }, ["物理量"], allowed),
 		/未提供证据 E99/
 	);
+});
+
+test("classifySectionMode separates expository knowledge sections from critical limitation/comparison sections", () => {
+	assert.equal(classifySectionMode("2.1 血栓的组织学组成"), "expository");
+	assert.equal(classifySectionMode("3.1.1 测量原理、电极配置与测量频段"), "expository");
+	assert.equal(classifySectionMode("3.1.4 性能证据、误判来源与局限"), "critical");
+	assert.equal(classifySectionMode("4.2 统一维度横向比较"), "critical");
+	assert.equal(classifySectionMode("5.2 各路线共性瓶颈"), "critical");
 });
