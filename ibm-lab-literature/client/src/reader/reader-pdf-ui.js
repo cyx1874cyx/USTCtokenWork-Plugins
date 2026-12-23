@@ -37,6 +37,8 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  const [zoom,setZoom]=useState({original:1,zh:1}),[pages,setPages]=useState({original:1,zh:1}),[viewLoading,setViewLoading]=useState({original:true,zh:false});
  const [wantTranslation,setWantTranslation]=useState(false),[translationAttempt,setTranslationAttempt]=useState(0),[zhError,setZhError]=useState('');
  const [materials,setMaterials]=useState([]),[choices,setChoices]=useState({original:'',zh:''}),[materialDocs,setMaterialDocs]=useState({}),[materialSources,setMaterialSources]=useState({});
+ const [reviewDialog,setReviewDialog]=useState(null),[reviewLoading,setReviewLoading]=useState(''),[reviewSubmitting,setReviewSubmitting]=useState(false),[reviewError,setReviewError]=useState(''),[reviewNotice,setReviewNotice]=useState('');
+ const reviewSeq=useRef(0);
  const [marginHost,setMarginHost]=useState(null);
  const [marginHostZh,setMarginHostZh]=useState(null);
  const [leaderHost,setLeaderHost]=useState(null);
@@ -126,6 +128,7 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
   return()=>{alive=false;if(!loaded){range?.abort();if(task)void task.destroy();if(opened?.lease&&leases.current.delete(opened.lease))void call('tasks_reader_close',{...request,lease:opened.lease}).catch(()=>{});}};
  },[key,refresh,readingId,wantTranslation,state.loading,translationAttempt]);
  const changeMode=next=>{
+  reviewSeq.current+=1;setReviewDialog(null);setReviewLoading('');setReviewSubmitting(false);setReviewError('');setReviewNotice('');
   if(next==='zh'||next==='dual'){setWantTranslation(true);if(zhError)setTranslationAttempt(value=>value+1);}
   if(next===preferences.current.mode)return;
   setAnnotationDraft(null);setAnnotationQuestion('');
@@ -158,6 +161,36 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
  };
  const button=(label,onClick,disabled=false,active=false,title=label)=>h('button',{type:'button',className:'ib-act','data-active':active||undefined,onClick,disabled,title,'aria-label':typeof title==='string'?title:undefined},label);
  const selected=side=>mode==='dual'?materials.find(row=>row.id===choices[side]):side==='original'&&mode==='si'?siMaterial:side==='original'&&['report','ppt'].includes(mode)?materials.find(row=>row.officeKind===(mode==='ppt'?'pptx':'docx')):null;
+ const reviewStateOf=row=>row?.reviewStatus==='approved'||row?.status==='succeeded'?'approved':row?.reviewStatus==='rejected'||row?.status==='failed'?'rejected':row?.status==='under-review'?'pending':'';
+ const reviewMaterial=mode==='report'||mode==='ppt'?selected('original'):null;
+ const reviewState=reviewStateOf(reviewMaterial);
+ const reviewKindLabel=row=>row?.officeKind==='pptx'?'PPT':'精读报告';
+ const reviewRequest=row=>row?.officeKind==='pptx'?{runId:row.artifactId}:{reportId:row.reportId??row.artifactId};
+ const closeReviewDialog=()=>{reviewSeq.current+=1;setReviewDialog(null);setReviewLoading('');setReviewSubmitting(false);setReviewError('');};
+ const openReviewConfirm=async material=>{
+  if(!material||reviewStateOf(material)!=='pending'||reviewLoading===material.id||reviewSubmitting)return;
+  const seq=++reviewSeq.current;setReviewLoading(material.id);setReviewError('');setReviewNotice('');
+  try{
+   let detail;
+   try{const result=await call('tasks_review_details',reviewRequest(material));detail=result.review;}catch(reason){detail={ok:false,findings:[{level:'warning',code:'SELF_CHECK_UNAVAILABLE',message:reason?.message||'自动自查详情暂时不可用，请以人工检查为准。'}]};}
+   if(reviewSeq.current!==seq)return;
+   setReviewDialog({material,detail});
+  }catch(error){if(reviewSeq.current===seq)setReviewError(error?.message??String(error));}
+  finally{if(reviewSeq.current===seq)setReviewLoading('');}
+ };
+ const approveReview=async()=>{
+  const target=reviewDialog?.material;if(!target||reviewSubmitting)return;
+  const seq=reviewSeq.current;setReviewSubmitting(true);setReviewError('');
+  try{
+   let updated;
+   if(target.officeKind==='pptx')updated=(await call('tasks_presentation_review',{fields:{runId:target.artifactId,decision:'approved',note:'已在阅读器人工确认自查提醒与分页版式'}})).run;
+   else updated=(await call('tasks_report_review',{fields:{reportId:target.reportId??target.artifactId,decision:'approved',note:'已在阅读器人工确认自查提醒与分页版式'}})).report;
+   if(reviewSeq.current!==seq)return;
+   setMaterials(old=>old.map(row=>row.id===target.id?{...row,status:updated?.status??'succeeded',reviewStatus:updated?.review?.status??'approved'}:row));
+   setReviewDialog(null);setReviewNotice(`已完成${reviewKindLabel(target)}审核，当前文件版本已锁定并开放下载。`);setMaterialRefresh(value=>value+1);
+  }catch(error){if(reviewSeq.current===seq)setReviewError(error?.message??String(error));}
+  finally{if(reviewSeq.current===seq)setReviewSubmitting(false);}
+ };
  const builtin=side=>{const material=selected(side);return !material||(side==='original'?material.id===(request.kind??'pdf')&&!material.translationId&&material.format==='pdf':Boolean(material.translationId)&&material.translationId===readingId&&material.kind===request.kind);};
  const panePdf=side=>builtin(side)?side==='zh'?zhDoc:doc:materialDocs[side];
  panePdfRef.current=panePdf;
@@ -215,14 +248,32 @@ function ReaderDocument({address: key, request, runtime, renderFactorySlot, sess
   :h('nav',{className:'ib-reader-controls','data-lit-guide':'reader-controls','aria-label':'阅读工具栏'},h('div',{className:'ib-reader-tabs','data-lit-guide':'reader-tabs'},modeButton('原文','original'),modeButton('中文','zh',!readingId),request.kind==='si'?null:modeButton('SI','si',!siMaterial),modeButton('精读','report',!materials.some(row=>row.officeKind==='docx')),modeButton('PPT','ppt',!materials.some(row=>row.officeKind==='pptx'))),modeButton('双栏对照','dual',!materials.length),...sharedControls);
  const content=h('div',{ref:fullscreen,className:'ib-reader'+(mode==='dual'?' ib-reader-fullscreen':''),'data-reader-mode':mode,'data-anno':annotationsOn&&regionAvailable?'true':'false','data-anno-linked':annotationsLinked?'true':'false'},
   state.loading?loading('正在读取已归档文献…'):state.error&&!['report','ppt'].includes(mode)?h('div',{className:'ib-reader-error',role:'alert'},'无法打开文献：'+state.error):h(React.Fragment,null,
-   h('header',{className:'ib-reader-header'},h('span',{title:state.title},state.title),h('div',{className:'ib-reader-header-actions'},h('button',{type:'button',className:'ib-act','data-lit-guide-trigger':'reader',title:'重新查看阅读器新手指引',onClick:()=>setReaderGuideOpen(true)},'? 新手指引'),mode==='dual'?button('退出全屏',exitDual):null)),
+   h('header',{className:'ib-reader-header'},h('span',{title:state.title},state.title),h('div',{className:'ib-reader-header-actions'},
+    reviewMaterial&&reviewState==='pending'?h('span',{className:'ib-reader-review-state','data-state':'pending',role:'status'},'待审核'):null,
+    reviewMaterial&&reviewState==='rejected'?h('span',{className:'ib-reader-review-state','data-state':'rejected',role:'status'},'已退回修改'):null,
+    reviewMaterial&&reviewState==='pending'?h('button',{type:'button',className:'ib-act ib-reader-review-confirm','data-primary':'true',disabled:reviewLoading===reviewMaterial.id||reviewSubmitting||Boolean(reviewDialog),onClick:()=>void openReviewConfirm(reviewMaterial),title:'确认已检查分页内容并完成审核'},reviewLoading===reviewMaterial.id?'读取自查…':'审核确认'):null,
+    reviewMaterial&&reviewState==='approved'?h('button',{type:'button',className:'ib-act ib-reader-review-done',disabled:true},'审核已完成'):null,
+    h('button',{type:'button',className:'ib-act','data-lit-guide-trigger':'reader',title:'重新查看阅读器新手指引',onClick:()=>setReaderGuideOpen(true)},'? 新手指引'),mode==='dual'?button('退出全屏',exitDual):null)),
    controls,
    error?h('div',{className:'ib-reader-error',role:'alert'},error):null,
+   reviewNotice?h('div',{className:'ib-reader-status ib-reader-review-notice',role:'status'},reviewNotice):null,
+   reviewError&&!reviewDialog?h('div',{className:'ib-reader-review-error',role:'alert'},'审核操作失败：'+reviewError):null,
    translation?.status==='failed'?h('small',{className:'ib-reader-status',role:'alert'},'翻译失败：'+(translation.error||translation.stage||'请重新翻译')):null,
    state.format==='pdf'||mode==='dual'||mode==='si'||['report','ppt'].includes(mode)?h('div',{className:'ib-pdf-panes','data-stacked':stacked&&mode==='dual'||undefined},pane('original'),pane('zh'),modeLoading?h('div',{className:'ib-reader-view-status',role:'status','aria-live':'polite'},spinner(),'正在加载'+(mode==='dual'?'对照视图':mode==='zh'?'译文':mode==='report'?'精读':mode==='ppt'?'PPT':mode==='si'?'SI':'原文')+'…'):null):null,
    state.format==='zip'&&mode!=='dual'&&!['report','ppt'].includes(mode)?h('div',{className:'ib-reader-files'},button('保存 SI',()=>void save('original').catch(onError)),h('p',null,'SI 文件列表'),(state.entries??[]).map(entry=>h('div',{key:entry.index},entry.name,' · '+Math.round(entry.bytes/1024)+' KB',entry.pdf?button('阅读 PDF',async()=>{try{const file=await call('tasks_reader_zip_pdf',{...request,index:entry.index}),pdf=await pdfTypes().getDocument({data:decode(file.base64),...pdfResources(call)}).promise;extraDocs.current.add(pdf);setDoc(pdf);setState(old=>({...old,format:'pdf',fileName:file.name,zipEntryIndex:entry.index}));}catch(error){onError(error);}}):null))):null,
    state.sourceFormat==='zip'&&state.format==='pdf'?button('返回 SI 文件列表',()=>{setDoc(null);void doc?.destroy().catch(()=>{});extraDocs.current.delete(doc);setState(old=>({...old,format:'zip',zipEntryIndex:undefined}));}):null,
-   state.format==='unsupported'&&mode!=='dual'&&!['report','ppt'].includes(mode)?h('p',null,'此格式请保存后使用对应软件打开。',button('保存材料',()=>void save('original').catch(onError))):null),
+   state.format==='unsupported'&&mode!=='dual'&&!['report','ppt'].includes(mode)?h('p',null,'此格式请保存后使用对应软件打开。',button('保存材料',()=>void save('original').catch(onError))):null,
+   reviewDialog?h('div',{className:'ib-reader-review-shade',role:'presentation',onClick:event=>{if(event.target===event.currentTarget&&!reviewSubmitting)closeReviewDialog();}},
+    h('section',{className:'ib-reader-review-card',role:'alertdialog','aria-modal':'true','aria-label':'审核确认'},
+     h('h3',null,'确认完成'+reviewKindLabel(reviewDialog.material)+'审核'),
+     h('p',null,'自动自查仅供参考，不构成通过门限。请结合当前分页预览人工判断；确认后将锁定当前文件版本并开放下载。'),
+     h('div',{className:'ib-reader-review-detail'},
+      h('div',{className:'ib-reader-review-detail-head'},h('b',null,reviewKindLabel(reviewDialog.material)+'自动自查提醒'),h('span',null,reviewDialog.detail?.ok?'未发现明显问题':'提醒项（不阻断审核）')),
+      reviewDialog.detail?.findings?.length?h('div',{className:'ib-reader-review-findings'},reviewDialog.detail.findings.map((finding,index)=>h('div',{key:`${finding.code||'item'}-${index}`,className:'ib-reader-review-finding','data-level':finding.level||finding.severity||'info'},h('i',null,finding.level||finding.severity||'info'),h('span',null,`${finding.code?`${finding.code}：`:''}${finding.message||''}`)))):h('div',{className:'ib-reader-review-empty'},reviewDialog.detail?.summary?.summary||'暂无结构化评审条目。')),
+     reviewError?h('div',{className:'ib-reader-review-error',role:'alert'},'审核失败：'+reviewError):null,
+     h('div',{className:'ib-reader-review-actions'},
+      h('button',{type:'button',className:'ib-act',disabled:reviewSubmitting,onClick:closeReviewDialog},'返回继续检查'),
+      h('button',{type:'button',className:'ib-act ib-reader-review-submit','data-primary':'true',disabled:reviewSubmitting,onClick:()=>void approveReview()},reviewSubmitting?'提交中…':'确认完成审核')))):null),
   h(LitOnboardingGuide,{stage:'reader',active:readerGuideOpen,scopeRef:fullscreen,onFinish:finishReaderGuide,onSkip:finishReaderGuide}));
  return h(React.Fragment,null,h('div',{className:'ib-reader-mount'},h('div',{ref:slot,className:'ib-reader-slot',hidden:mode==='dual'}),mode==='dual'?h('div',{className:'ib-reader'},'材料对照已全屏打开',button('返回侧栏',exitDual)):null),ReactDOM.createPortal(content,host));
 }
@@ -232,6 +283,32 @@ export const readerStyles=pdfViewerStyles+annotationStyles+`
 .ib-reader{font-family:system-ui,Segoe UI,Microsoft YaHei,sans-serif;font-size:12px;display:flex;flex-direction:column;height:100%;min-height:0;background:#fff;color:#303744;overflow:hidden}
 .ib-reader-fullscreen{position:fixed;inset:0;z-index:2147483000;width:100vw;height:100vh}
 .ib-reader-header{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #e1e5eb;gap:8px;min-height:30px;box-sizing:border-box}.ib-reader-header>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.ib-reader-header-actions{display:flex;align-items:center;gap:6px;flex:none}
+.ib-reader-review-state{font-size:11px;line-height:1;padding:4px 7px;border-radius:999px;background:#fff4dd;color:#8a5a00;border:1px solid #f0d7a6;white-space:nowrap}
+.ib-reader-review-state[data-state=rejected]{background:#fff0ee;color:#af3333;border-color:#f0c8c2}
+.ib-reader-review-confirm{background:#177a70!important;color:#fff!important;border-color:#177a70!important;font-weight:600}
+.ib-reader-review-confirm:hover{background:#13685f!important}
+.ib-reader-review-confirm:disabled{background:#8bb8b2!important;border-color:#8bb8b2!important}
+.ib-reader-review-done{background:#e8f5ef!important;color:#1d6b4f!important;border-color:#b8dcc9!important;font-weight:600;opacity:1!important}
+.ib-reader-review-notice{color:#1d6b4f;background:#edf8f2;border-bottom:1px solid #d4ecdf}
+.ib-reader-review-error{padding:6px 10px;color:#af3333;background:#fff0ee}
+.ib-reader-review-shade{position:fixed;inset:0;z-index:2147483100;display:grid;place-items:center;padding:24px;background:#1b273680;backdrop-filter:blur(2px)}
+.ib-reader-review-card{width:min(560px,100%);max-height:min(620px,86vh);overflow:auto;box-sizing:border-box;border:1px solid #dce1e8;border-radius:14px;background:#fff;color:#303744;padding:20px;box-shadow:0 24px 70px #00000038}
+.ib-reader-review-card h3{margin:0 0 8px;font-size:16px}
+.ib-reader-review-card>p{margin:0 0 14px;color:#5b6673;font-size:12px;line-height:1.65}
+.ib-reader-review-detail{border:1px solid #dce1e8;border-radius:10px;background:#f8fafc;padding:12px}
+.ib-reader-review-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.ib-reader-review-detail-head span{font-size:11px;color:#6a7380}
+.ib-reader-review-findings{display:grid;gap:6px}
+.ib-reader-review-finding{display:grid;grid-template-columns:52px 1fr;gap:8px;font-size:12px;line-height:1.55}
+.ib-reader-review-finding i{font-style:normal;text-transform:uppercase;font-size:10px;color:#7a8796}
+.ib-reader-review-finding[data-level=error] i{color:#af3333}.ib-reader-review-finding[data-level=warning] i{color:#8a5a00}
+.ib-reader-review-empty{font-size:12px;color:#5b6673;line-height:1.6}
+.ib-reader-review-card .ib-reader-review-error{margin-top:12px;border-radius:7px}
+.ib-reader-review-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.ib-reader-review-actions .ib-act{height:32px;padding:0 12px;border:1px solid #dce1e8;border-radius:7px;font:inherit;cursor:pointer;background:#fff;color:#303744}
+.ib-reader-review-actions .ib-reader-review-submit{background:#177a70;border-color:#177a70;color:#fff;font-weight:600}
+.ib-reader-review-actions .ib-act:disabled{opacity:.55;cursor:default}
 .ib-reader-controls,.ib-pdf-toolbar{display:flex;gap:5px;align-items:center;flex-wrap:wrap;padding:4px 6px;border-bottom:1px solid #e1e5eb;flex:none;background:#fff;min-height:30px;box-sizing:border-box}
 .ib-reader-controls label{display:flex;align-items:center;gap:3px;white-space:nowrap}.ib-reader .ib-act{font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;padding:3px 7px;cursor:pointer;white-space:nowrap}.ib-reader .ib-act:hover{background:#eef1f5}.ib-reader .ib-act[data-active=true]{background:#dde5ee;color:#21455e}.ib-reader button:disabled{opacity:.4;cursor:default}
 .ib-reader input,.ib-reader select{font:inherit;background:#fff;color:inherit;border:1px solid #dce1e8;border-radius:3px;padding:3px;min-width:0}.ib-reader input[type=number]{width:42px}.ib-reader input[aria-label="查找 PDF 文本"]{width:85px}.ib-pdf-toolbar select{width:85px}.ib-pdf-language{font-weight:500;color:#6a7380;white-space:nowrap}.ib-pdf-toolbar small{white-space:nowrap}
