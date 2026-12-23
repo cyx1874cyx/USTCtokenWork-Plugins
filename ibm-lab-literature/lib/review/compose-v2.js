@@ -175,7 +175,11 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		manuscript
 	});
 	const fittedMacro = await fitManuscript(job, macroTask, macroSections, macroPayload);
-	const macro = await job("全文宏观逻辑与减法编辑（v2）", macroTask, macroPayload(fittedMacro), v => {
+	const condensedKeys = new Set(fittedMacro.filter(s => s.condensed).map(s => s.key));
+	const effectiveMacroTask = condensedKeys.size
+		? macroTask + " 注意：当前稿件因篇幅超长已压缩为摘要视图（condensed: true），严禁在 edits 中重写被压缩小节的正文（请留空 edits），仅产出 abstract、intro、conclusion 与 notes（可在 notes 中指出需在终修阶段压缩或调整的 S 编号）。"
+		: macroTask;
+	const macro = await job("全文宏观逻辑与减法编辑（v2）", effectiveMacroTask, macroPayload(fittedMacro), v => {
 		if (!v || typeof v !== "object") throw new Error("缺少宏观编辑结果");
 		for (const k of ["abstract", "intro", "conclusion"]) {
 			if (!present(v[k])) throw new Error(`缺少 ${k}`);
@@ -183,7 +187,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		}
 		if (v.edits && typeof v.edits === "object") {
 			for (const [k, text] of Object.entries(v.edits)) {
-				if (!present(text)) continue;
+				if (condensedKeys.has(k) || !present(text)) continue;
 				verifyV2Text(text, allCardKeys);
 			}
 		}
@@ -191,6 +195,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 
 	const macroChanges = [];
 	for (const [key, after] of Object.entries(macro.edits ?? {})) {
+		if (condensedKeys.has(key)) continue;
 		const row = keyed.find(r => r.key === key);
 		if (!row || !present(after) || after.trim() === row.content) continue;
 		macroChanges.push({ before: row.content, after: after.trim(), reason: `${row.title} · 宏观逻辑与减法编辑`, applied: true });

@@ -19,6 +19,7 @@ const DEFAULT_VALUE = "__default__";
 const CUSTOM_VALUE = "__custom__";
 
 function selectionKey(sel) {
+	if (sel?.incomplete) return CUSTOM_VALUE;
 	return sel?.provider && sel?.model ? `${sel.provider}/${sel.model}` : DEFAULT_VALUE;
 }
 
@@ -30,6 +31,10 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
 	const [modelInput, setModelInput] = useState(selection?.model ?? "");
 
 	useEffect(() => {
+		if (selection?.incomplete) {
+			setCustomMode(true);
+			return;
+		}
 		const key = selectionKey(selection);
 		const matched = key === DEFAULT_VALUE || options.some(opt => opt.key === key);
 		if (matched) {
@@ -39,7 +44,7 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
 			setProviderInput(selection?.provider ?? "");
 			setModelInput(selection?.model ?? "");
 		}
-	}, [selection?.provider, selection?.model, options]);
+	}, [selection?.provider, selection?.model, selection?.incomplete, options]);
 
 	const selectValue = customMode ? CUSTOM_VALUE : knownKey;
 	const defaultHint = defaultSelection?.provider && defaultSelection?.model
@@ -55,8 +60,13 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
 		}
 		if (val === CUSTOM_VALUE) {
 			setCustomMode(true);
-			setProviderInput(selection?.provider ?? defaultSelection?.provider ?? "");
-			setModelInput(selection?.model ?? defaultSelection?.model ?? "");
+			const nextProvider = selection?.provider ?? defaultSelection?.provider ?? "";
+			const nextModel = selection?.model ?? defaultSelection?.model ?? "";
+			setProviderInput(nextProvider);
+			setModelInput(nextModel);
+			onChange(nextProvider.trim() && nextModel.trim()
+				? { provider: nextProvider.trim(), model: nextModel.trim() }
+				: { provider: nextProvider, model: nextModel, incomplete: true });
 			return;
 		}
 		setCustomMode(false);

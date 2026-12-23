@@ -49666,6 +49666,7 @@ function modelRoutingSummary(review) {
 var DEFAULT_VALUE = "__default__";
 var CUSTOM_VALUE = "__custom__";
 function selectionKey(sel) {
+  if (sel?.incomplete) return CUSTOM_VALUE;
   return sel?.provider && sel?.model ? `${sel.provider}/${sel.model}` : DEFAULT_VALUE;
 }
 function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSelection, disabled, onChange }) {
@@ -49675,6 +49676,10 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
   const [providerInput, setProviderInput] = (0, import_react24.useState)(selection?.provider ?? "");
   const [modelInput, setModelInput] = (0, import_react24.useState)(selection?.model ?? "");
   (0, import_react24.useEffect)(() => {
+    if (selection?.incomplete) {
+      setCustomMode(true);
+      return;
+    }
     const key2 = selectionKey(selection);
     const matched = key2 === DEFAULT_VALUE || options.some((opt) => opt.key === key2);
     if (matched) {
@@ -49684,7 +49689,7 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
       setProviderInput(selection?.provider ?? "");
       setModelInput(selection?.model ?? "");
     }
-  }, [selection?.provider, selection?.model, options]);
+  }, [selection?.provider, selection?.model, selection?.incomplete, options]);
   const selectValue = customMode ? CUSTOM_VALUE : knownKey;
   const defaultHint = defaultSelection?.provider && defaultSelection?.model ? `跟随系统默认（${defaultSelection.provider} · ${defaultSelection.model}）` : "跟随系统默认模型";
   const handleSelect = (event) => {
@@ -49696,8 +49701,11 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
     }
     if (val === CUSTOM_VALUE) {
       setCustomMode(true);
-      setProviderInput(selection?.provider ?? defaultSelection?.provider ?? "");
-      setModelInput(selection?.model ?? defaultSelection?.model ?? "");
+      const nextProvider = selection?.provider ?? defaultSelection?.provider ?? "";
+      const nextModel = selection?.model ?? defaultSelection?.model ?? "";
+      setProviderInput(nextProvider);
+      setModelInput(nextModel);
+      onChange(nextProvider.trim() && nextModel.trim() ? { provider: nextProvider.trim(), model: nextModel.trim() } : { provider: nextProvider, model: nextModel, incomplete: true });
       return;
     }
     setCustomMode(false);
