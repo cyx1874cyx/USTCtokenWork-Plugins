@@ -18,6 +18,33 @@ const marker = /\[E(\d+)\]/g;
 const keys = text => [...text.matchAll(marker)].map(m => Number(m[1]));
 const fail = msg => { throw new Error(msg); };
 
+/** 容错提取模型返回的顶层 JSON 对象，避免偶发尾随解释文本导致整批修订中断。 */
+export function parseJsonObjectLoose(rawText) {
+	const cleaned = String(rawText ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+	try {
+		return JSON.parse(cleaned);
+	} catch (firstErr) {
+		const start = cleaned.indexOf("{");
+		if (start < 0) throw firstErr;
+		let depth = 0;
+		let inString = false;
+		let escape = false;
+		for (let i = start; i < cleaned.length; i++) {
+			const ch = cleaned[i];
+			if (escape) { escape = false; continue; }
+			if (ch === "\\" && inString) { escape = true; continue; }
+			if (ch === "\"") { inString = !inString; continue; }
+			if (inString) continue;
+			if (ch === "{") depth++;
+			else if (ch === "}") {
+				depth--;
+				if (depth === 0) return JSON.parse(cleaned.slice(start, i + 1));
+			}
+		}
+		throw firstErr;
+	}
+}
+
 export function chapterGroups(sections) {
 	const byId = new Map(sections.map(s => [s.id, s]));
 	const groups = new Map();
@@ -79,7 +106,7 @@ async function generate(service, review, system, prompt, role = "worker") {
 			throw error;
 		}
 		const answer = assembler.blocks().filter(b => b.type === "text").map(b => b.text).join("").trim();
-		const parsed = JSON.parse(answer.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+		const parsed = parseJsonObjectLoose(answer);
 		const normalize = value => {
 			if (typeof value === "string") return value.replace(/\[E\d+(?:\s*[,，、]\s*E?\d+)+\]/g, group => group.match(/\d+/g).map(n => "[E" + n + "]").join(""));
 			if (Array.isArray(value)) return value.map(normalize);

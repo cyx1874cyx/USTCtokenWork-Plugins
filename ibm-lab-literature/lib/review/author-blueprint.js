@@ -90,14 +90,14 @@ export function buildBlueprintPayload({ topic, requirements, chapters, matrix, d
 
 export async function buildAuthorBlueprint(job, { topic, requirements, chapters, matrix, directionReports = [] }) {
 	const dimensions = Array.isArray(requirements?.comparisonDimensions) ? requirements.comparisonDimensions.filter(Boolean) : [];
-	const task = "你是这篇高水平学术综述的总作者。请先从 2–4 个互补学术视角（如临床/应用者、工程/机理学者、方法学审稿人）审视下列结构化证据矩阵，不要受限于逐条罗列目录，用平实、具体的生物医学与工程语言提出整篇文章要解答的核心科学问题、主要转化瓶颈、中心判断，以及 1–3 条有依据但明确标示为“作者假设”的研究方向。"
+	const task = "你是这篇高水平学术综述的总作者。请先从 2–4 个互补学术视角（如应用/临床者、机理/工程学者、方法学审稿人）审视下列结构化证据矩阵，不要受限于逐条罗列目录，用平实、具体的本学科专业语言提出整篇文章要解答的核心科学问题、主要转化瓶颈、中心判断，以及 1–3 条有依据但明确标示为“作者假设”的研究方向。"
 		+ "行文要求克制平实，禁止使用“闭环、锚点、张力、增量负担/价值、结构性缺口/悖论”等互联网或评论员黑话。"
 		+ "然后为每一章制定写作任务书：给出本章依次回答的 2–5 个递进问题、本章判断、独占详述的关键文献 paperId（避免他章重复报数）、仅入表或略写的文献 paperId、篇幅权重 lengthWeight（high|normal|compact，标题聚焦的核心技术/主线章给 high，外围背景或次要路线给 compact）、以及留给下一章的过渡问题。"
 		+ "同时为全篇统一规划 4–6 张核心原创/综合配图 figures（避免每小节堆砌几十张图；每张写明 chapterIndex、title、designNotes、caption，且 caption 不含未验证的旧数字）。"
 		+ (dimensions.length
-			? "指定最适合放置横向比较表的章号 tableChapter（从 1 开始）。"
-			: "若本综述涉及多条技术路线或方法对比，请在 comparisonDimensions 中提炼 4–6 个统一横向比较维度，并指定最适合放置横向比较表的章号 tableChapter（从 1 开始）。")
-		+ '返回 {"perspectives":[{"role":"视角名","insight":"核心追问或洞察"}],"question":"全文核心科学问题","paradox":"核心结构性矛盾","thesis":"中心判断与边界","hypotheses":[{"statement":"明确标示为假设的科学观点","basis":"推理前提与依据"}],"chapters":[{"question":"本章核心问题","questions":["递进问题1","递进问题2"],"claim":"本章核心判断","owns":"本章独占详述的核心研究与材料","lengthWeight":"high|normal|compact","anchorPaperIds":["p1"],"tableOnlyPaperIds":["p2"],"bridge":"与下一章的衔接问题"}],"figures":[{"chapterIndex":1,"kind":"original_schematic","title":"图题","designNotes":"构图要点","caption":"图注"}]'
+			? "指定最适合放置横向比较表的章号 tableChapter（从 1 开始），并在 comparisonRoutes 中列出被比较的主要技术路线/方法名称（严禁把参照标准或背景章节列入比较列）。"
+			: "若本综述涉及多条技术路线或方法对比，请在 comparisonDimensions 中提炼 4–6 个统一横向比较维度、在 comparisonRoutes 中列出被比较的主要技术路线/方法名称（不含参照标准或背景章），并指定最适合放置横向比较表的章号 tableChapter（从 1 开始）。")
+		+ '返回 {"perspectives":[{"role":"视角名","insight":"核心追问或洞察"}],"question":"全文核心科学问题","paradox":"核心转化瓶颈","thesis":"中心判断与边界","hypotheses":[{"statement":"明确标示为假设的科学观点","basis":"推理前提与依据"}],"chapters":[{"question":"本章核心问题","questions":["递进问题1","递进问题2"],"claim":"本章核心判断","owns":"本章独占详述的核心研究与材料","lengthWeight":"high|normal|compact","anchorPaperIds":["p1"],"tableOnlyPaperIds":["p2"],"bridge":"与下一章的衔接问题"}],"figures":[{"chapterIndex":1,"kind":"original_schematic","title":"图题","designNotes":"构图要点","caption":"图注"}],"comparisonRoutes":["路线1","路线2"]'
 		+ (dimensions.length ? ',"tableChapter":1' : ',"comparisonDimensions":["比较维度1"],"tableChapter":1') + "}。";
 
 	const payload = buildBlueprintPayload({
@@ -140,6 +140,9 @@ export async function buildAuthorBlueprint(job, { topic, requirements, chapters,
 	const inferredDimensions = Array.isArray(blueprint.comparisonDimensions)
 		? blueprint.comparisonDimensions.map(d => String(d ?? "").trim()).filter(Boolean).slice(0, 8)
 		: [];
+	const comparisonRoutes = Array.isArray(blueprint.comparisonRoutes)
+		? blueprint.comparisonRoutes.map(r => String(r ?? "").trim()).filter(Boolean).slice(0, 10)
+		: [];
 
 	return {
 		perspectives: Array.isArray(blueprint.perspectives) ? blueprint.perspectives : [],
@@ -161,6 +164,7 @@ export async function buildAuthorBlueprint(job, { topic, requirements, chapters,
 		})),
 		figures: curatedFigures,
 		comparisonDimensions: dimensions.length ? dimensions : inferredDimensions,
+		comparisonRoutes,
 		tableChapter: Number.isInteger(blueprint.tableChapter) && chapters[blueprint.tableChapter - 1] ? blueprint.tableChapter : null
 	};
 }
