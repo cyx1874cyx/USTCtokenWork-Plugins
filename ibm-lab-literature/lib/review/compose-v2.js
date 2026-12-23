@@ -327,6 +327,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				}
 			}, { role: "architect" });
 			for (const [k, after] of Object.entries(revised.edits ?? {})) {
+				if (!affectedKeys.has(k)) continue;
 				const row = keyed.find(r => r.key === k);
 				if (!row || !present(after) || after.trim() === row.content) continue;
 				finalChanges.push({ before: row.content, after: after.trim(), reason: `${row.title} · 定向终修`, applied: true });

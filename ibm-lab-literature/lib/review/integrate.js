@@ -558,20 +558,21 @@ export const reviewIntegrateMethods = {
 		const inputs = collectSectionInputs(raw, reviewId, bodyBySectionId);
 		const chain = review.config?.panelPlanning && review.fulltextTransition && this.ctx?.get?.("agents")?.create;
 		const isV2 = !targeted && (mode === "v2" || review.config?.pipelineVersion === "v2");
-		if (chain && !isV2 && review.runStatus !== "completed")
+		const targetedV2 = targeted && source?.quality?.pipelineVersion === "v2";
+		if (chain && !isV2 && !targetedV2 && review.runStatus !== "completed")
 			throw new ReviewError("INVALID_ARGUMENT", "请先完成精读和分节撰写再统稿");
 		const useEditorialPass = effectiveMode === "editorial" && Boolean(this.ctx?.get?.("agents")?.create);
 		if (targeted) {
-			if (!chain || !this.ctx.get("llm")?.prepareCall)
+			if (!(chain || targetedV2) || !this.ctx.get("llm")?.prepareCall)
 				throw new ReviewError("DEPENDENCY_UNAVAILABLE","当前环境不支持定向返修，已保留统稿");
 			validateSource(source,review,inputs);
 			progress.label = "Agent 正在核对终审意见";
 		}
-		if ((chain || isV2) && useEditorialPass) progress.snapshot = snapshotReviewRevision;
+		if ((chain || isV2 || targetedV2) && useEditorialPass) progress.snapshot = snapshotReviewRevision;
 		const effectiveReview = isV2 && review.config?.pipelineVersion !== "v2"
 			? { ...review, config: { ...(review.config ?? {}), pipelineVersion: "v2" } }
 			: review;
-		const composed = (chain || isV2) && useEditorialPass && this.ctx.get("llm")?.prepareCall
+		const composed = (chain || isV2 || targetedV2) && useEditorialPass && this.ctx.get("llm")?.prepareCall
 			? await compose(this, effectiveReview, raw, inputs, progress, join(dir,"..","review-editor-cache"), undefined, source)
 			: null;
 		const reports = chain && useEditorialPass && !composed ? await editChapters(this, review, raw, inputs, progress) : [];
@@ -664,7 +665,7 @@ export const reviewIntegrateMethods = {
 				}
 			});
 			// M09 扩展字段（契约工厂不含，落盘前补齐）：前言/书目/检查提示/章节顺序/引用完整性/覆盖率总账/插图筹备清单。
-			if ((chain || isV2) && useEditorialPass) {
+			if ((chain || isV2 || targetedV2) && useEditorialPass) {
 				if (diskReview.outlineVersion !== review.outlineVersion || diskReview.requirementsVersion !== review.requirementsVersion ||
 					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== (r.revisionId ?? null)))
 					throw new ReviewError("STALE_INPUT", "统稿期间上游产物已改变，请重新统稿");

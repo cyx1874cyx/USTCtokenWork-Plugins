@@ -205,7 +205,13 @@ test("compose v2 runs without prior section drafts, routes roles accurately, and
 				// 故意触发膨胀超限，验证防膨胀护栏拦截并重试
 				return { edits: { S1: longBase + "附加免责声明。".repeat(80) }, unresolved: [] };
 			}
-			return { edits: { S1: "在受控体外环路中，电极接触血栓即可获取宽频复阻抗谱，总准确率达 88% [E1]。" }, unresolved: [] };
+			return {
+				edits: {
+					S1: "在受控体外环路中，电极接触血栓即可获取宽频复阻抗谱，总准确率达 88% [E1]。",
+					S2: "越界非法修改 [E999]"
+				},
+				unresolved: []
+			};
 		}
 		throw new Error("Unexpected prompt payload: " + Object.keys(data).join(","));
 	};
