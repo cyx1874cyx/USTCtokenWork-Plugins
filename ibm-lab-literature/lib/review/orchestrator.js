@@ -1700,7 +1700,7 @@ export const reviewOrchestratorMethods = {
 		}).join("\n");
 		const poolCount = (domain.papers ?? []).length;
 		const isProposal = domain.stage === "proposal";
-		if (wp.unit === "write") return { ...domain, isolated: true, timeoutMs: leaseMs,
+		if (wp.unit === "write") return { ...domain, review: reviewRow ?? null, isolated: true, timeoutMs: leaseMs,
 			prompt: [
 				"任务 6 · 只负责指定章节。用 lab_review_get_context 读取需求、标题树、申请书写作要点、文献与证据卡（精讲 anchor 原文用 lab_review_read_paper_excerpts 按需拉取）。",
 				`本章关联文献 ${poolCount} 篇。写作要求：以饱满的学术段落展开（Prose-first，禁止问答式清单或过短碎节；避免机械套用“重要性→展望”Proposal 腔）；正文使用稳定锚点 [@paperId] 或簇状引用 [@p1; @p2]（统稿时确定性重编号）。`,
@@ -1725,7 +1725,7 @@ export const reviewOrchestratorMethods = {
 			isProposal && reviewRow.config?.panelPlanning ? "" : domain.conventions,
 			finishLine
 		].filter(Boolean).join("\n\n");
-		return { ...domain, prompt, isolated: !!reviewRow?.config?.panelPlanning, parentSession: parentSession ?? undefined, timeoutMs: leaseMs };
+		return { ...domain, review: reviewRow ?? null, prompt, isolated: !!reviewRow?.config?.panelPlanning, parentSession: parentSession ?? undefined, timeoutMs: leaseMs };
 	},
 
 	async _reviewHandleOutcome(projectId, reviewId, runId, outcome) {

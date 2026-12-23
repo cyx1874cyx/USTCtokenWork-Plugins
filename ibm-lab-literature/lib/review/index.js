@@ -112,6 +112,7 @@ export const reviewMethods = {
 
 export { ReviewStore } from "./store.js";
 export * from "./contracts.js";
+export { REVIEW_MODEL_ROLES, REVIEW_PIPELINE_VERSIONS, normalizeModelSelection, normalizeModelRouting, normalizePipelineVersion, resolveModelForRole, listAvailableModels } from "./model-routing.js";
 export { RealSearchAdapter, createTestAdapters } from "./adapters.js";
 export { RealWorkerAdapter } from "./worker-adapter.js";
 export { RealReadingAdapter } from "./reading-adapter.js";

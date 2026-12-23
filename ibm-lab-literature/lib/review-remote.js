@@ -13,6 +13,7 @@ import { cleanJson } from "dsh-lab-agent/json-boundary";
 export const REVIEW_REMOTE_METHOD_NAMES = Object.freeze([
 	"review_create", "review_get", "review_list", "review_rename", "review_archive", "review_delete",
 	"review_bind_session", "review_update_requirements", "review_requirements_history",
+	"review_list_models", "review_update_config",
 	"review_get_outline", "review_update_outline", "review_plan_work_packages",
 	"review_list_work_packages", "review_update_work_package", "review_delete_work_package",
 	"review_start", "review_pause", "review_resume", "review_cancel", "review_retry_step", "review_restart",

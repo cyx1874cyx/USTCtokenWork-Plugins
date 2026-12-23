@@ -239,7 +239,7 @@ export const reviewEvidenceMethods = {
 				});
 				questions.unshift({ text: "研究目的、样本、方法、定量结果、结论和局限。只记录可核对的原文证据。" });
 				const extracted = await reading.extractEvidence(projectId, { paper, paperId: paper.id,
-					sectionId: null, questions, sourceLevel: extractLevel, material, signal, readingResultId });
+					sectionId: null, questions, sourceLevel: extractLevel, material, signal, readingResultId, review });
 				for (const item of extracted ?? []) {
 					const fields = buildEvidenceFields({ ...item, sectionId: null }, { paper, material, sourceVersion, readingResultId });
 					if (fields?.sourceLevel !== "abstract" && fields?.sourceExcerpt.trim()) rows.push(fields);
@@ -262,7 +262,7 @@ export const reviewEvidenceMethods = {
 						&& (SOURCE_RANK[ev.sourceLevel] ?? 0) >= targetRank
 					);
 					if (cached) { reused = true; continue; }
-					const extracted = await reading.extractEvidence(projectId, { paper, paperId: paper.id, sectionId, questions: section.questions ?? [], sourceLevel: extractLevel, material });
+					const extracted = await reading.extractEvidence(projectId, { paper, paperId: paper.id, sectionId, questions: section.questions ?? [], sourceLevel: extractLevel, material, review });
 					for (const item of Array.isArray(extracted) ? extracted : []) {
 						const fields = buildEvidenceFields(item, { paper, material, sectionId, sourceVersion, readingResultId });
 						if (fields) rows.push(fields);

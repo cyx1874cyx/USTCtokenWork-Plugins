@@ -8,6 +8,7 @@
 
 import { createReviewTask, ReviewError, REQUIREMENT_PLAN_FIELDS, REQUIREMENT_FIELDS, REVIEW_STAGES, REVIEW_WRITING_DEPTHS, reviewStage, normalizeProposalTemplateRef } from "./contracts.js";
 import { expectRevision, bumpRevision, REVIEW_COLLECTIONS } from "./store.js";
+import { listAvailableModels, normalizeModelRouting, normalizePipelineVersion } from "./model-routing.js";
 import { removeSections } from "./article-git.js";
 import { assertKnownKeys } from "./outline.js";
 import { normalizeProposalTemplate } from "dsh-lab-agent/proposal-template";
@@ -307,5 +308,47 @@ export const reviewTaskMethods = {
 			requirementsVersion: review.requirementsVersion,
 			requirementHistory: review.requirementHistory ?? []
 		};
+	},
+
+	/** 枚举宿主可用模型列表，供前端手动配置强模型与普通模型。 */
+	async reviewListModels() {
+		return listAvailableModels(this.ctx);
+	},
+
+	/** 更新综述流程与双模型分层配置（pipelineVersion / modelRouting）。 */
+	async reviewUpdateConfig({ projectId, reviewId, pipelineVersion, modelRouting, expectedRevision } = {}) {
+		requireProject(projectId);
+		requireId(reviewId, "综述任务编号 reviewId");
+		if (pipelineVersion === undefined && modelRouting === undefined) {
+			throw new ReviewError("INVALID_ARGUMENT", "请至少指定 pipelineVersion 或 modelRouting");
+		}
+		return this.reviewStore().mutate(projectId, raw => {
+			const review = this.requireReview(raw, reviewId);
+			expectRevision(review, expectedRevision, "综述任务");
+			review.config = review.config ?? {};
+			if (pipelineVersion !== undefined) {
+				review.config.pipelineVersion = normalizePipelineVersion(pipelineVersion, review.config.pipelineVersion ?? "v1");
+			}
+			if (modelRouting !== undefined) {
+				review.config.modelRouting = normalizeModelRouting(modelRouting, review.config.modelRouting);
+			}
+			bumpRevision(review);
+			this.emitReviewEvent(raw, reviewId, "review.config_changed", {
+				entityId: reviewId,
+				revision: review.revision,
+				payload: {
+					pipelineVersion: review.config.pipelineVersion ?? "v1",
+					modelRouting: review.config.modelRouting ?? { architect: null, worker: null }
+				}
+			});
+			return {
+				reviewId,
+				revision: review.revision,
+				config: {
+					pipelineVersion: review.config.pipelineVersion ?? "v1",
+					modelRouting: review.config.modelRouting ?? { architect: null, worker: null }
+				}
+			};
+		});
 	}
 };

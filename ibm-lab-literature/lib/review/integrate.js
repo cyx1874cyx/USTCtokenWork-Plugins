@@ -180,9 +180,9 @@ export function renumberCitations({ sections, papers }) {
 	};
 
 	for (const section of sections ?? []) {
-		if (!section.revisionId) { unwrittenSectionIds.push(section.sectionId); continue; }
+		if (!section.revisionId && !section.generatedInCompose) { unwrittenSectionIds.push(section.sectionId); continue; }
 		sectionOrder.push(section.sectionId);
-		sectionRevisionIds.push(section.revisionId);
+		sectionRevisionIds.push(section.revisionId ?? null);
 		const sourceBlocks = Array.isArray(section.blocks) ? section.blocks : [];
 		const topRefs = Array.isArray(section.citationRefs) ? section.citationRefs : [];
 		const anchored = new Set();
@@ -557,17 +557,24 @@ export const reviewIntegrateMethods = {
 		for (const sectionId of readIds) bodyBySectionId[sectionId] = await readRevisionBody(dir, sectionId, latestSectionRevision(raw, reviewId, sectionId), raw.reviews[reviewId]);
 		const inputs = collectSectionInputs(raw, reviewId, bodyBySectionId);
 		const chain = review.config?.panelPlanning && review.fulltextTransition && this.ctx?.get?.("agents")?.create;
-		if (chain && review.runStatus !== "completed")
+		const isV2 = !targeted && (mode === "v2" || review.config?.pipelineVersion === "v2");
+		const targetedV2 = targeted && source?.quality?.pipelineVersion === "v2";
+		if (chain && !isV2 && !targetedV2 && review.runStatus !== "completed")
 			throw new ReviewError("INVALID_ARGUMENT", "请先完成精读和分节撰写再统稿");
 		const useEditorialPass = effectiveMode === "editorial" && Boolean(this.ctx?.get?.("agents")?.create);
 		if (targeted) {
-			if (!chain || !this.ctx.get("llm")?.prepareCall)
+			if (!(chain || targetedV2) || !this.ctx.get("llm")?.prepareCall)
 				throw new ReviewError("DEPENDENCY_UNAVAILABLE","当前环境不支持定向返修，已保留统稿");
 			validateSource(source,review,inputs);
 			progress.label = "Agent 正在核对终审意见";
 		}
-		if (chain && useEditorialPass) progress.snapshot = snapshotReviewRevision;
-		const composed = chain && useEditorialPass && this.ctx.get("llm")?.prepareCall ? await compose(this, review, raw, inputs, progress, join(dir,"..","review-editor-cache"), undefined, source) : null;
+		if ((chain || isV2 || targetedV2) && useEditorialPass) progress.snapshot = snapshotReviewRevision;
+		const effectiveReview = isV2 && review.config?.pipelineVersion !== "v2"
+			? { ...review, config: { ...(review.config ?? {}), pipelineVersion: "v2" } }
+			: review;
+		const composed = (chain || isV2 || targetedV2) && useEditorialPass && this.ctx.get("llm")?.prepareCall
+			? await compose(this, effectiveReview, raw, inputs, progress, join(dir,"..","review-editor-cache"), undefined, source)
+			: null;
 		const reports = chain && useEditorialPass && !composed ? await editChapters(this, review, raw, inputs, progress) : [];
 		if(composed) for(const item of inputs) {
 			const prev=latestSectionRevision(raw,reviewId,item.sectionId);
@@ -575,7 +582,7 @@ export const reviewIntegrateMethods = {
 		}
 		const preview = renumberCitations({ sections: inputs, papers: raw.papers ?? {} });
 		// 为无截断引言/摘要/结论生成构建每章结构化摘要（即使超 60KB 也能涵盖末章）。
-		preview.chapterSummaries = inputs.filter(item => item.revisionId).map(item => {
+		preview.chapterSummaries = inputs.filter(item => item.revisionId || item.generatedInCompose).map(item => {
 			const matchReport = reports.find(r => r.chapter === item.title);
 			const metrics = extractBodyMetrics(item.content);
 			return {
@@ -597,7 +604,7 @@ export const reviewIntegrateMethods = {
 		if (chain && useEditorialPass && !generated) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "全文统稿未完成，已保留分节正文，可重新统稿");
 		const frontMatter = generated ?? placeholderFrontMatter({
 			topic: review.requirements?.topic || review.title,
-			sectionTitles: inputs.filter(item => item.revisionId).map(item => item.title),
+			sectionTitles: inputs.filter(item => item.revisionId || item.generatedInCompose).map(item => item.title),
 			sectionCount: preview.sectionOrder.length,
 			bibliographyCount: preview.bibliography.length
 		});
@@ -630,7 +637,7 @@ export const reviewIntegrateMethods = {
 			const current = await this.reviewStore().snapshot(projectId);
 			if (current.reviews[reviewId]?.revision !== snapshotReviewRevision ||
 				latestSectionRevision(current,reviewId,null)?.id !== source.id ||
-				inputs.some(r=>latestSectionRevision(current,reviewId,r.sectionId)?.id !== r.revisionId))
+				inputs.some(r=>(latestSectionRevision(current,reviewId,r.sectionId)?.id ?? null) !== (r.revisionId ?? null)))
 				throw new ReviewError("STALE_INPUT","返修期间原稿或上游内容已改变，已保留原版本");
 		}
 		const commitMessage = (targeted ? "定向返修：" : "整合全文：") + `${review.title || review.requirements?.topic || reviewId}`;
@@ -658,9 +665,9 @@ export const reviewIntegrateMethods = {
 				}
 			});
 			// M09 扩展字段（契约工厂不含，落盘前补齐）：前言/书目/检查提示/章节顺序/引用完整性/覆盖率总账/插图筹备清单。
-			if (chain && useEditorialPass) {
+			if ((chain || isV2 || targetedV2) && useEditorialPass) {
 				if (diskReview.outlineVersion !== review.outlineVersion || diskReview.requirementsVersion !== review.requirementsVersion ||
-					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== r.revisionId))
+					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== (r.revisionId ?? null)))
 					throw new ReviewError("STALE_INPUT", "统稿期间上游产物已改变，请重新统稿");
 				if (targeted) {
 					if (diskReview.revision !== snapshotReviewRevision || latestSectionRevision(disk,reviewId,null)?.id !== source.id)
