@@ -393,6 +393,16 @@ scripts = " ".join(c["kwargs"].get("script", "") for c in calls if c["name"] == 
 legend_calls = [c["kwargs"].get("text", "") for c in calls if c["name"] == "origin_format_legend"]
 assert any("\\l(1.1) Abs" in t and "\\l(2.1) Phase" in t for t in legend_calls)
 assert "layer.x.reverse=1;" in scripts
+assert "layer.y.type=0;" in scripts
+log_calls = []
+async def fake_log_call(tool_name, /, **kwargs):
+    log_calls.append({"name": tool_name, "kwargs": kwargs})
+    return {}
+asyncio.run(plot_editor.apply_editor(fake_log_call, "G1", {**spec, "yAxis": {"scale": "log10"}}, left_cols, settle=False))
+log_scripts = " ".join(c["kwargs"].get("script", "") for c in log_calls if c["name"] == "origin_run_labtalk")
+assert "layer.y.type=2;" in log_scripts
+assert "layer -a;" in log_scripts
+assert any(c["name"] == "origin_set_axis" and c["kwargs"].get("axis") == "y" and c["kwargs"].get("scale") == "log10" for c in log_calls)
 assert "layer.x.breaks.enable=1; layer.x.breaks.count=1;" in scripts
 assert "layer.x.break1.from=1800; layer.x.break1.to=2600;" in scripts
 assert "layer -n Y;" in scripts

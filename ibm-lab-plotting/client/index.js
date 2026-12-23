@@ -20965,13 +20965,24 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
   if (selected === "title") return h(TextProperties, { text: spec.titleText, onText: (titleText) => change({ titleText, ...!spec.titleText ? { titleStyle: { ...spec.titleStyle, x: spec.titleStyle.x ?? 0.5, y: spec.titleStyle.y ?? 0.06 } } : {} }), style: { size: spec.titleSize, x: 0.5, y: 0.06, ...spec.titleStyle }, onChange: (patch) => textStyle("titleStyle", patch), spec, disabled });
   if (axis) {
     const settings = spec[axis + "Axis"], patch = (value) => change({ [axis + "Axis"]: { ...settings, ...value } }), styleKey = axis + "TitleStyle";
+    const setScale = (scale) => {
+      const next = { scale };
+      if (scale === "log10") {
+        if (settings.min !== void 0 && settings.min <= 0) next.min = void 0;
+        if (settings.max !== void 0 && settings.max <= 0) next.max = void 0;
+        next.step = void 0;
+      } else if (settings.scale === "log10") {
+        next.step = void 0;
+      }
+      patch(next);
+    };
     const positionFields = h("div", null, num("数字刻度水平偏移（% 字号）", settings.tickOffsetX ?? 0, (tickOffsetX) => patch({ tickOffsetX }), disabled, -500, 500, 5), num("数字刻度垂直偏移（% 字号，向下为正）", settings.tickOffsetY ?? 0, (tickOffsetY) => patch({ tickOffsetY }), disabled, -500, 500, 5), action("重置数字刻度位置", () => patch({ tickOffsetX: 0, tickOffsetY: 0 }), disabled));
     const part = selected.startsWith("axis-title:") ? "title" : selected.startsWith("ticks:") ? "digits" : "axis";
     return h("div", null, h("div", { className: "ib-plot-axis-tabs", role: "tablist", "aria-label": axis.toUpperCase() + " 坐标轴设置" }, ...[["axis", "轴线与刻度"], ["title", "轴标题"], ["digits", "数字刻度"]].map(([id, label2]) => h("button", { key: id, type: "button", role: "tab", "aria-selected": part === id, onClick: () => onSelect(id === "axis" ? axis : id === "title" ? "axis-title:" + axis : "ticks:" + axis) }, label2))), part === "title" ? h("section", { "data-axis-section": "title" }, h(TextProperties, { text: spec[axis + "Label"], onText: (value) => change({ [axis + "Label"]: value }), style: { size: spec.titleSize, ...spec[styleKey] }, onChange: (value) => textStyle(styleKey, value), spec, disabled })) : part === "axis" ? h(
       "section",
       { "data-axis-section": "axis" },
       h("h5", null, "坐标与刻度"),
-      select("坐标尺度", settings.scale, [["linear", "线性"], ["log10", "对数（10）"]], (scale) => patch({ scale }), disabled),
+      select("坐标尺度", settings.scale, [["linear", "线性"], ["log10", "对数（10）"]], setScale, disabled),
       num("最小值（留空自动）", settings.min, (min) => patch({ min }), disabled, void 0, void 0, "any"),
       num("最大值（留空自动）", settings.max, (max) => patch({ max }), disabled, void 0, void 0, "any"),
       num("主刻度间隔（留空自动）", settings.step, (step2) => patch({ step: step2 }), disabled, 0, void 0, "any"),
@@ -21044,7 +21055,18 @@ function EditorProperties({ selected, spec, change, profile, disabled, scene, on
         { className: "ib-plot-panel-editor" },
         h("legend", null, "右 Y 轴设置"),
         input2("右 Y 轴标题", spec.y2Label || "", (y2Label) => change({ y2Label }), disabled),
-        select("右轴尺度", spec.yAxis2?.scale || "linear", [["linear", "线性"], ["log10", "对数（10）"]], (scale) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, scale } }), disabled),
+        select("右轴尺度", spec.yAxis2?.scale || "linear", [["linear", "线性"], ["log10", "对数（10）"]], (scale) => {
+          const cur = spec.yAxis2 || { scale: "linear" };
+          const next = { ...cur, scale };
+          if (scale === "log10") {
+            if (next.min !== void 0 && next.min <= 0) delete next.min;
+            if (next.max !== void 0 && next.max <= 0) delete next.max;
+            delete next.step;
+          } else if (cur.scale === "log10") {
+            delete next.step;
+          }
+          change({ yAxis2: next });
+        }, disabled),
         num("右轴最小值（留空自动）", spec.yAxis2?.min, (min) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, min } }), disabled, void 0, void 0, "any"),
         num("右轴最大值（留空自动）", spec.yAxis2?.max, (max) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, max } }), disabled, void 0, void 0, "any"),
         check2("右轴反向", !!spec.yAxis2?.reverse, (reverse) => change({ yAxis2: { ...spec.yAxis2 || { scale: "linear" }, reverse } }), disabled),

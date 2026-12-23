@@ -264,11 +264,16 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
     commands.append(f'layer.showX2={opp_vis}; layer.showY2={opp_vis}; layer.x2.showAxes={opp_axes}; layer.y2.showAxes={opp_axes};')
     positions=[]
     commands.append(series_commands(spec,columns))
+    for axis in ('x','y'):
+        settings=spec[axis+'Axis']
+        commands.append(f'layer.{axis}.type={2 if settings.get("scale")=="log10" else 0};')
+    if any(spec[a+'Axis'].get('min') is None or spec[a+'Axis'].get('max') is None for a in ('x','y')):
+        commands.append('layer -a;')
     for axis, obj in [('x','xb'),('y','yl')]:
         settings=spec[axis+'Axis']
         # Setting the other auto axis must not undo this axis's manual limits.
         for field, prop in [('min','from'),('max','to'),('step','inc')]:
-            if field in settings:
+            if field in settings and settings[field] is not None:
                 commands.append(f'layer.{axis}.{prop}={settings[field]};')
         commands.extend([f'layer.{axis}.color={color(settings.get("color", "#000000"))};',
                          f'layer.{axis}.thickness={settings.get("lineWidth",3)};',
@@ -301,7 +306,7 @@ async def apply_editor(call, graph, spec, columns, layer=0, panel_number=None,se
         if 'format' in settings:
             commands.append(f'layer.{axis}.label.numFormat={dict(decimal=1,scientific=2,engineering=3)[settings["format"]]};')
         style=spec.get(axis+'TitleStyle',{})
-        await call('origin_set_axis',graph_name=graph,layer_index=layer,axis=axis,title=rich_text(spec[axis+'Label'],style),
+        await call('origin_set_axis',graph_name=graph,layer_index=layer,axis=axis,scale=settings.get('scale','linear'),title=rich_text(spec[axis+'Label'],style),
                    start=settings.get('min'),end=settings.get('max'),step=settings.get('step'))
         commands.append(object_style(obj,{"size":spec['titleSize'],**style},spec))
         positions.extend(f'{obj}.{axis_name}={coordinate(axis_name,style[axis_name],spec)};' for axis_name in ('x','y') if axis_name in style)
@@ -518,6 +523,7 @@ async def add_double_y_layer(call,graph,sheet,spec,right_cols,column_names=None)
             await call('origin_run_labtalk',script=f'plotxy iy:=[{sheet["book_name"]}]{sheet["sheet_name"]}!({spec["xCol"]+1},{col+1}) plot:={px_id} ogl:=[{graph}]2!;')
     y2=spec.get('yAxis2') or {'scale':'linear'}
     cmds=[f'win -a {graph}; layer -s 2;',series_commands(spec,right_cols),
+          f'layer.y.type={2 if y2.get("scale")=="log10" else 0};',
           f'layer.y.label.font=font({spec["fontFamily"]}); layer.y.label.pt={spec["fontSize"]};',
           f'layer.y2.color={color(y2.get("color","#000000"))}; layer.y2.thickness={y2.get("lineWidth",3)};',
           f'layer.y.reverse={int(bool(y2.get("reverse")))};',

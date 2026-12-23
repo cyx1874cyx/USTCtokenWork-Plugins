@@ -597,9 +597,24 @@ export function applyBoxReworkPatch(currentSpec,patch,profile){
   }
   next.yErrCols=cleaned;
  }
- for(const objKey of ['xAxis','yAxis','titleStyle','xTitleStyle','yTitleStyle','legendStyle','layout']){
+ for(const objKey of ['xAxis','yAxis','yAxis2','titleStyle','xTitleStyle','yTitleStyle','y2TitleStyle','legendStyle','layout','inset']){
   if(patch[objKey]&&typeof patch[objKey]==='object'&&!Array.isArray(patch[objKey])){
    next[objKey]={...(current[objKey]??{}),...patch[objKey]};
+  }
+ }
+ for(const axisKey of ['xAxis','yAxis','yAxis2']){
+  const curA=current[axisKey],nxtA=next[axisKey],patA=patch[axisKey];
+  if(!nxtA||!patA)continue;
+  if(patA.scale==='log10'&&curA?.scale!=='log10'){
+   const cleaned={...nxtA};
+   if(patA.min===undefined&&cleaned.min!==undefined&&cleaned.min<=0)delete cleaned.min;
+   if(patA.max===undefined&&cleaned.max!==undefined&&cleaned.max<=0)delete cleaned.max;
+   if(patA.step===undefined)delete cleaned.step;
+   next[axisKey]=cleaned;
+  }else if(patA.scale==='linear'&&curA?.scale==='log10'&&patA.step===undefined){
+   const cleaned={...nxtA};
+   delete cleaned.step;
+   next[axisKey]=cleaned;
   }
  }
  if(Array.isArray(patch.series)){
@@ -653,6 +668,8 @@ export function guidedReworkHeuristicPatch(currentSpec,boxes=[],promptText=''){
  if(!allText.trim())return null;
  const patch={};
  if(/隐藏图例|去掉图例|不要图例/.test(allText))patch.showLegend=false;
+ if(/y轴.*对数|纵轴.*对数|对数.*y轴|对数.*纵轴/i.test(allText))patch.yAxis={scale:'log10'};
+ if(/x轴.*对数|横轴.*对数|对数.*x轴|对数.*横轴/i.test(allText))patch.xAxis={scale:'log10'};
  else if(/显示图例/.test(allText))patch.showLegend=true;
  if(/图例.*右下|移到右下|移至右下/.test(allText)){patch.showLegend=true;patch.legendX=0.74;patch.legendY=0.78;}
  else if(/图例.*右上|移到右上|移至右上/.test(allText)){patch.showLegend=true;patch.legendX=0.74;patch.legendY=0.14;}
