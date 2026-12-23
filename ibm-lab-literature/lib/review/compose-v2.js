@@ -125,19 +125,27 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				currentChapter: brief,
 				nextQuestion: idx + 1 < blueprint.chapters.length ? blueprint.chapters[idx + 1].question : ""
 			},
-			chapterMatrix: chMatrix.rows,
+			chapterMatrix: chMatrix.rows.slice(0, 40),
 			sections: chapter.members.map(m => ({ key: m.key, title: m.title })),
 			evidence
 		};
+		// 若单章输入超出上下文预算，优先裁剪 chapterMatrix 行数再裁剪 evidence 尾部条目，保证不中断整篇统稿。
+		if (typeof job.fits === "function" && !job.fits(task, data)) {
+			data.chapterMatrix = chMatrix.rows.slice(0, 16);
+			while (!job.fits(task, data) && data.evidence.length > 5) {
+				data.evidence.pop();
+			}
+		}
+		const activeKeySet = new Set(data.evidence.map(e => e[0]));
 
 		const drafted = await job(`按章自由写作 · ${chapter.root.title}`, task, data, v => {
 			if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("必须返回按小节键组织的对象");
 			const written = keysList.filter(k => present(v[k]));
 			if (!written.length) throw new Error("本章至少需输出一个有效正文键");
-			for (const k of written) verifyV2Text(v[k], offeredKeySet);
+			for (const k of written) verifyV2Text(v[k], activeKeySet);
 		}, { role: "worker" });
 
-		return { idx, chapter, drafted, offeredKeySet };
+		return { idx, chapter, drafted, offeredKeySet: activeKeySet };
 	}));
 
 	const keyed = [];
@@ -250,11 +258,13 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				+ "对照原始证据卡，仅检查四类硬伤：(1) 数值/样本量/单位与原文不符；(2) 将体外或动物结果错误外推为人体临床结论；(3) 将相关关系写成因果结论；(4) 将未经证实的推测伪装成已证实事实。"
 				+ "特别注意：凡正文已明确标示为“假设、推测、可能、未来方向”的作者独立观点，严禁以“缺乏单篇原文直接证据”为由判错。"
 				+ '返回 {"findings":[{"key":"S1","severity":"fact_error|overclaim|citation_mismatch","issue":"具体问题与原文依据"}]}。无问题返回空数组。';
-			const res = await job(`独立事实核验 · ${chapter.root.title}`, factTask, {
-				chapter: chapter.root.title,
-				sections: chSections,
-				evidence: chapterEvidencePayload.get(idx) ?? []
-			}, v => {
+			const citedInCh = new Set(chSections.flatMap(s => keys(s.text)));
+			const chEvidence = (chapterEvidencePayload.get(idx) ?? []).filter(e => !citedInCh.size || citedInCh.has(e[0]));
+			const factData = { chapter: chapter.root.title, sections: chSections, evidence: chEvidence };
+			if (typeof job.fits === "function" && !job.fits(factTask, factData)) {
+				while (!job.fits(factTask, factData) && factData.evidence.length > 5) factData.evidence.pop();
+			}
+			const res = await job(`独立事实核验 · ${chapter.root.title}`, factTask, factData, v => {
 				if (!Array.isArray(v?.findings)) throw new Error("缺少 findings 数组");
 			}, { role: "worker" });
 			return { chapter: chapter.root.title, findings: res.findings };
@@ -295,7 +305,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		corrections: []
 	});
 
-	// Stage 5C: 总作者防膨胀定向终修（architect 强模型）
+	// Stage 5C: 总作者防膨胀定向终修（architect 强模型，按预算自动分批）
 	const affectedKeys = new Set([
 		...allFactFindings.map(f => f.key).filter(Boolean),
 		...(blindReview.comments ?? []).map(c => c.key).filter(Boolean),
@@ -311,37 +321,48 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 			+ "防膨胀硬约束：回应边界质疑时，优先通过前置条件定语或删去过头断言来解决，严禁在段尾追加“在本综述核验范围内尚不足以…”式防御性免责补丁；每节修订后篇幅原则上不得超过原节的 1.12 倍。"
 			+ "保留合法的 [E数字] 编号，不得编造新编号。"
 			+ '返回 {"edits":{"S1":"终修后的正文"},"unresolved":["仍需人工核对处，无则空数组"]}。';
-		const revData = {
-			blueprint: { question: blueprint.question, thesis: blueprint.thesis, hypotheses: blueprint.hypotheses },
-			factFindings: allFactFindings.filter(f => affectedKeys.has(f.key)),
-			readerComments: (blindReview.comments ?? []).filter(c => affectedKeys.has(c.key)),
-			readerCuts: (blindReview.cuts ?? []).filter(c => affectedKeys.has(c.key)),
-			sections: targetRows.map(r => ({ key: r.key, title: r.title, text: r.content, maxChars: Math.ceil(beforeLengths.get(r.key) * 1.12) + 80 }))
-		};
-		try {
-			const revised = await job("总作者防膨胀定向终修（v2）", revTask, revData, v => {
-				if (!v || typeof v !== "object" || !v.edits || typeof v.edits !== "object") throw new Error("缺少 edits 对象");
-				for (const [k, text] of Object.entries(v.edits)) {
-					if (!affectedKeys.has(k) || !present(text)) continue;
-					verifyV2Text(text, allCardKeys);
-					const limit = Math.ceil((beforeLengths.get(k) ?? 0) * 1.12) + 80;
-					const afterLen = countLen(text);
-					if (beforeLengths.get(k) >= 200 && afterLen > limit) {
-						throw new Error(`${k} 终修后膨胀过多（${afterLen} > 上限 ${limit}），请压缩删减而非堆叠免责段落`);
-					}
-				}
-			}, { role: "architect" });
-			for (const [k, after] of Object.entries(revised.edits ?? {})) {
-				if (!affectedKeys.has(k)) continue;
-				const row = keyed.find(r => r.key === k);
-				if (!row || !present(after) || after.trim() === row.content) continue;
-				finalChanges.push({ before: row.content, after: after.trim(), reason: `${row.title} · 定向终修`, applied: true });
-				row.content = after.trim();
+		const runRevBatch = async (batchRows, batchIndex) => {
+			const batchKeySet = new Set(batchRows.map(r => r.key));
+			const revData = {
+				blueprint: { question: blueprint.question, thesis: blueprint.thesis, hypotheses: blueprint.hypotheses },
+				factFindings: allFactFindings.filter(f => batchKeySet.has(f.key)),
+				readerComments: (blindReview.comments ?? []).filter(c => batchKeySet.has(c.key)),
+				readerCuts: (blindReview.cuts ?? []).filter(c => batchKeySet.has(c.key)),
+				sections: batchRows.map(r => ({ key: r.key, title: r.title, text: r.content, maxChars: Math.ceil(beforeLengths.get(r.key) * 1.12) + 80 }))
+			};
+			if (typeof job.fits === "function" && !job.fits(revTask, revData) && batchRows.length > 1) {
+				const mid = Math.ceil(batchRows.length / 2);
+				await runRevBatch(batchRows.slice(0, mid), `${batchIndex}a`);
+				await runRevBatch(batchRows.slice(mid), `${batchIndex}b`);
+				return;
 			}
-			if (Array.isArray(revised.unresolved)) finalIssues.push(...revised.unresolved.map(String));
-		} catch (error) {
-			finalIssues.push("定向终修未完全应用，已保留宏观编辑稿：" + String(error.message).slice(0, 140));
-		}
+			try {
+				const label = batchIndex ? `总作者防膨胀定向终修（v2 · ${batchIndex}）` : "总作者防膨胀定向终修（v2）";
+				const revised = await job(label, revTask, revData, v => {
+					if (!v || typeof v !== "object" || !v.edits || typeof v.edits !== "object") throw new Error("缺少 edits 对象");
+					for (const [k, text] of Object.entries(v.edits)) {
+						if (!batchKeySet.has(k) || !present(text)) continue;
+						verifyV2Text(text, allCardKeys);
+						const limit = Math.ceil((beforeLengths.get(k) ?? 0) * 1.12) + 80;
+						const afterLen = countLen(text);
+						if (beforeLengths.get(k) >= 200 && afterLen > limit) {
+							throw new Error(`${k} 终修后膨胀过多（${afterLen} > 上限 ${limit}），请压缩删减而非堆叠免责段落`);
+						}
+					}
+				}, { role: "architect" });
+				for (const [k, after] of Object.entries(revised.edits ?? {})) {
+					if (!batchKeySet.has(k)) continue;
+					const row = keyed.find(r => r.key === k);
+					if (!row || !present(after) || after.trim() === row.content) continue;
+					finalChanges.push({ before: row.content, after: after.trim(), reason: `${row.title} · 定向终修`, applied: true });
+					row.content = after.trim();
+				}
+				if (Array.isArray(revised.unresolved)) finalIssues.push(...revised.unresolved.map(String));
+			} catch (error) {
+				finalIssues.push("定向终修未完全应用，已保留宏观编辑稿：" + String(error.message).slice(0, 140));
+			}
+		};
+		await runRevBatch(targetRows, "");
 	}
 	reports.push({
 		chapter: "全文验收",

@@ -4,9 +4,89 @@
  * 在任何正文动笔之前，由强模型（architect 角色）只读“研究需求 + 结构化证据矩阵 + 方向报告摘要”
  * （不读十万字旧分节草稿，彻底消除锚定效应），先从多学科视角提炼核心科学问题、结构性矛盾、
  * 中心论点与明确标示的作者科学假设，再下发每章写作任务书（Chapter Brief）。
+ *
+ * 超大文献池自适应压缩：当跨章矩阵超出单次上下文预算时，按 anchor → table_only → cluster_support
+ * 优先级逐步压缩字段长度与每章展示行数，同时保留各章统计摘要（totalPapers/tierCounts），
+ * 确保 200+ 篇文献的大综述仍能一次装入总作者视野。
  */
 
 const present = value => typeof value === "string" && Boolean(value.trim());
+const clip = (text, max) => {
+	const s = String(text ?? "").trim();
+	return s.length <= max ? s : s.slice(0, Math.max(0, max - 1)) + "…";
+};
+
+const ROLE_RANK = Object.freeze({ anchor: 0, table_only: 1, cluster_support: 2 });
+
+function summarizeChapterMatrix(ch, chapters, { maxPapers, fieldMax, includeLimitation, includeRef }) {
+	const sorted = [...(ch.rows ?? [])].sort((a, b) =>
+		(ROLE_RANK[a.suggestedRole] ?? 9) - (ROLE_RANK[b.suggestedRole] ?? 9)
+		|| (b.evidenceKeys?.length ?? 0) - (a.evidenceKeys?.length ?? 0));
+	const tierCounts = {};
+	for (const r of sorted) tierCounts[r.studyTier || "other"] = (tierCounts[r.studyTier || "other"] ?? 0) + 1;
+	const kept = sorted.slice(0, maxPapers);
+	return {
+		chapterIndex: ch.chapterIndex,
+		title: ch.title,
+		subtopics: (chapters[ch.chapterIndex - 1]?.members?.map(m => m.title) ?? []).slice(0, 12),
+		totalPapers: sorted.length,
+		tierCounts,
+		papers: kept.map(r => {
+			const row = {
+				paperId: r.paperId,
+				title: clip(r.title, Math.min(140, fieldMax)),
+				tier: r.studyTier,
+				sample: clip(r.sample, Math.min(80, fieldMax)),
+				method: clip(r.method, fieldMax),
+				metrics: clip(r.keyMetrics, fieldMax),
+				role: r.suggestedRole
+			};
+			if (includeRef && r.referenceStandard) row.ref = clip(r.referenceStandard, Math.min(80, fieldMax));
+			if (includeLimitation && r.limitation) row.limitation = clip(r.limitation, fieldMax);
+			return row;
+		})
+	};
+}
+
+/**
+ * 在预算内逐级压缩总作者蓝图输入载荷（纯函数，便于单测验证）。
+ */
+export function buildBlueprintPayload({ topic, requirements, chapters, matrix, directionReports = [], task = "", fits = null }) {
+	const dimensions = Array.isArray(requirements?.comparisonDimensions) ? requirements.comparisonDimensions.filter(Boolean) : [];
+	const levels = [
+		{ maxPapers: 40, fieldMax: 240, includeLimitation: true, includeRef: true, maxReports: 12, reportMax: 400, notesMax: 2000 },
+		{ maxPapers: 24, fieldMax: 160, includeLimitation: true, includeRef: true, maxReports: 10, reportMax: 260, notesMax: 1200 },
+		{ maxPapers: 14, fieldMax: 110, includeLimitation: true, includeRef: false, maxReports: 6, reportMax: 180, notesMax: 800 },
+		{ maxPapers: 8, fieldMax: 80, includeLimitation: false, includeRef: false, maxReports: 4, reportMax: 120, notesMax: 500 },
+		{ maxPapers: 4, fieldMax: 60, includeLimitation: false, includeRef: false, maxReports: 0, reportMax: 0, notesMax: 300 },
+		{ maxPapers: 2, fieldMax: 40, includeLimitation: false, includeRef: false, maxReports: 0, reportMax: 0, notesMax: 200 }
+	];
+
+	let payload = null;
+	for (const level of levels) {
+		const compactMatrix = matrix.map(ch => summarizeChapterMatrix(ch, chapters, level));
+		const compactReports = level.maxReports > 0
+			? directionReports.slice(0, level.maxReports).map(rep => ({
+				title: clip(rep.title ?? rep.directionTitle ?? "", 100),
+				summary: clip(rep.summary ?? rep.synthesis ?? "", level.reportMax)
+			})).filter(r => r.summary)
+			: [];
+		payload = {
+			topic: clip(topic, 300),
+			requirements: {
+				purpose: clip(requirements?.purpose || "", 500),
+				targetJournal: clip(requirements?.targetJournal || "", 160),
+				voice: clip(requirements?.voice || "", 160),
+				comparisonDimensions: dimensions,
+				notes: clip(requirements?.notes || "", level.notesMax)
+			},
+			directionReports: compactReports,
+			evidenceMatrix: compactMatrix
+		};
+		if (!fits || fits(task, payload)) return payload;
+	}
+	return payload;
+}
 
 export async function buildAuthorBlueprint(job, { topic, requirements, chapters, matrix, directionReports = [] }) {
 	const dimensions = Array.isArray(requirements?.comparisonDimensions) ? requirements.comparisonDimensions.filter(Boolean) : [];
@@ -16,41 +96,17 @@ export async function buildAuthorBlueprint(job, { topic, requirements, chapters,
 		+ '返回 {"perspectives":[{"role":"视角名","insight":"核心追问或洞察"}],"question":"全文核心科学问题","paradox":"核心结构性矛盾","thesis":"中心判断与边界","hypotheses":[{"statement":"明确标示为假设的科学观点","basis":"推理前提与依据"}],"chapters":[{"question":"本章核心问题","questions":["递进问题1","递进问题2"],"claim":"本章核心判断","owns":"本章独占详述的核心研究与材料","anchorPaperIds":["p1"],"tableOnlyPaperIds":["p2"],"bridge":"与下一章的衔接问题"}]'
 		+ (dimensions.length ? ',"tableChapter":1' : "") + "}。";
 
-	const compactMatrix = matrix.map(ch => ({
-		chapterIndex: ch.chapterIndex,
-		title: ch.title,
-		subtopics: chapters[ch.chapterIndex - 1]?.members?.map(m => m.title) ?? [],
-		papers: ch.rows.map(r => ({
-			paperId: r.paperId,
-			title: r.title,
-			tier: r.studyTier,
-			sample: r.sample,
-			method: r.method,
-			metrics: r.keyMetrics,
-			ref: r.referenceStandard,
-			limitation: r.limitation,
-			role: r.suggestedRole,
-			evidenceKeys: r.evidenceKeys
-		}))
-	}));
-
-	const compactReports = directionReports.slice(0, 12).map(rep => ({
-		title: rep.title ?? rep.directionTitle ?? "",
-		summary: String(rep.summary ?? rep.synthesis ?? "").slice(0, 400)
-	})).filter(r => r.summary);
-
-	const blueprint = await job("写前总作者蓝图构思", task, {
+	const payload = buildBlueprintPayload({
 		topic,
-		requirements: {
-			purpose: requirements?.purpose || "",
-			targetJournal: requirements?.targetJournal || "",
-			voice: requirements?.voice || "",
-			comparisonDimensions: dimensions,
-			notes: requirements?.notes || ""
-		},
-		directionReports: compactReports,
-		evidenceMatrix: compactMatrix
-	}, v => {
+		requirements,
+		chapters,
+		matrix,
+		directionReports,
+		task,
+		fits: typeof job.fits === "function" ? job.fits : null
+	});
+
+	const blueprint = await job("写前总作者蓝图构思", task, payload, v => {
 		if (!present(v?.question) || !present(v?.thesis)) throw new Error("缺少核心科学问题 question 或中心判断 thesis");
 		if (!Array.isArray(v?.chapters) || v.chapters.length !== chapters.length) {
 			throw new Error(`chapters 长度必须等于章数 ${chapters.length}`);
