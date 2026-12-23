@@ -1,10 +1,9 @@
 /**
- * iBM Lab 文献综述 — 双模型分层与写作流程手动配置弹窗。
+ * iBM Lab 文献综述 — 双模型分层手动配置弹窗。
  *
  * 允许用户手动选择：
- * 1. 写作流水线模式：v2 蓝图分章写作（推荐） / v1 传统分节统稿；
- * 2. 强模型（architect）：写前总作者蓝图、全文宏观逻辑编辑、独立盲审与定向终修；
- * 3. 普通模型（worker）：PDF 精读、结构化证据矩阵蒸馏、分章初稿与逐章事实核验。
+ * 1. 强模型（architect）：写前总作者蓝图、全文宏观逻辑编辑、独立盲审与定向终修；
+ * 2. 普通模型（worker）：PDF 精读、结构化证据矩阵蒸馏、分章初稿与逐章事实核验。
  *
  * 模型列表自动从宿主 `review_list_models` 拉取，并支持“跟随系统默认模型”以及手动填写 provider/model。
  */
@@ -119,9 +118,7 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
 }
 
 export function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
-	const initialVersion = review?.config?.pipelineVersion === "v2" ? "v2" : "v1";
 	const initialRouting = review?.config?.modelRouting ?? { architect: null, worker: null };
-	const [pipelineVersion, setPipelineVersion] = useState(initialVersion);
 	const [architect, setArchitect] = useState(initialRouting.architect ?? null);
 	const [worker, setWorker] = useState(initialRouting.worker ?? null);
 	const [catalog, setCatalog] = useState({ defaultSelection: null, flat: [] });
@@ -163,13 +160,13 @@ export function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
 		setError("");
 		try {
 			await api.updateConfig(review.id, {
-				pipelineVersion,
+				pipelineVersion: "v2",
 				modelRouting: {
 					architect: architect?.provider && architect?.model ? { provider: architect.provider, model: architect.model } : null,
 					worker: worker?.provider && worker?.model ? { provider: worker.provider, model: worker.model } : null
 				}
 			}, review.revision);
-			notify(`已保存综述配置（${pipelineVersion === "v2" ? "v2 蓝图分章" : "v1 传统统稿"}）`);
+			notify("已保存综述双模型配置");
 			await onRefresh?.();
 			onClose?.();
 		} catch (saveError) {
@@ -182,40 +179,16 @@ export function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
 	return h(ReviewModal, {
 		close: onClose,
 		"aria-modal": true,
-		"aria-label": "模型与写作流程配置",
+		"aria-label": "综述模型配置",
 		onClick: event => { if (event.target === event.currentTarget) onClose?.(); }
 	},
 	h("div", { className: "ib-rw-dialog ib-rw-dialog-wide" },
 		h("div", { className: "ib-rw-dialog-head" },
-			h("h3", null, "模型与写作流程配置"),
+			h("h3", null, "综述双模型分层配置"),
 			h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, "✕")),
 		h("div", { className: "ib-rw-int-card" },
 			h("div", { className: "ib-rw-int-head" },
-				h("b", null, "写作流水线模式"),
-				h("span", { className: "ib-rw-chip", "data-tone": pipelineVersion === "v2" ? "ok" : "muted" },
-					pipelineVersion === "v2" ? "推荐 · 蓝图分章" : "兼容模式")),
-			h("div", { className: "ib-rw-mode-toggle", role: "radiogroup", "aria-label": "写作流水线模式" },
-				h("button", {
-					type: "button",
-					className: "ib-rw-mode-btn",
-					"data-active": pipelineVersion === "v2" ? "true" : undefined,
-					disabled: saving,
-					onClick: () => setPipelineVersion("v2")
-				},
-				h("strong", null, "v2 蓝图分章写作（推荐）"),
-				h("span", null, "证据矩阵蒸馏 → 写前总作者蓝图 → 按章自由写作 → 宏观减法编辑 → 独立核验/盲审 → 防膨胀终修")),
-				h("button", {
-					type: "button",
-					className: "ib-rw-mode-btn",
-					"data-active": pipelineVersion === "v1" ? "true" : undefined,
-					disabled: saving,
-					onClick: () => setPipelineVersion("v1")
-				},
-				h("strong", null, "v1 传统分节统稿"),
-				h("span", null, "沿用旧版逐节草稿重写、反证审查与分节证据审校流程")))),
-		h("div", { className: "ib-rw-int-card" },
-			h("div", { className: "ib-rw-int-head" },
-				h("b", null, "双模型分层手动配置"),
+				h("b", null, "手动选择强模型与普通模型"),
 				h("div", { className: "ib-rw-model-head-actions" },
 					h("button", { type: "button", className: "ib-rw-mini-btn", disabled: loading || saving, onClick: () => void loadModels() }, loading ? "加载中…" : "刷新模型"),
 					h("button", { type: "button", className: "ib-rw-mini-btn", disabled: saving, onClick: resetDefaults }, "恢复默认"))),

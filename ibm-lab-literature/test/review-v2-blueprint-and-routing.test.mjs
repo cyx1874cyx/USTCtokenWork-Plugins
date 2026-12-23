@@ -95,7 +95,7 @@ test("reviewUpdateConfig persists pipelineVersion and modelRouting with optimist
 
 	const summary = modelRoutingSummary(row);
 	assert.equal(summary.version, "v2");
-	assert.equal(summary.badge, "v2 · 双模型");
+	assert.equal(summary.badge, "双模型");
 	assert.equal(summary.architectLabel, "openai / gpt-5");
 	assert.equal(summary.workerLabel, "ustc-llm / deepseek-flash");
 });

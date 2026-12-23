@@ -49650,16 +49650,17 @@ function formatSelectionLabel(sel) {
   return `${sel.provider} / ${sel.model}`;
 }
 function modelRoutingSummary(review) {
-  const version3 = review?.config?.pipelineVersion === "v2" ? "v2" : "v1";
   const routing = review?.config?.modelRouting ?? {};
-  const hasCustom = Boolean(routing.architect?.model || routing.worker?.model);
+  const hasArchitect = Boolean(routing.architect?.model);
+  const hasWorker = Boolean(routing.worker?.model);
+  const hasCustom = hasArchitect || hasWorker;
   return {
-    version: version3,
-    versionLabel: version3 === "v2" ? "v2 蓝图分章" : "v1 传统统稿",
+    version: "v2",
+    versionLabel: "蓝图分章写作",
     architectLabel: formatSelectionLabel(routing.architect),
     workerLabel: formatSelectionLabel(routing.worker),
     hasCustom,
-    badge: version3 === "v2" ? hasCustom ? "v2 · 双模型" : "v2" : hasCustom ? "v1 · 自定义模型" : ""
+    badge: hasArchitect && hasWorker ? "双模型" : hasCustom ? "自定义模型" : ""
   };
 }
 
@@ -49771,9 +49772,7 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
   );
 }
 function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
-  const initialVersion = review?.config?.pipelineVersion === "v2" ? "v2" : "v1";
   const initialRouting = review?.config?.modelRouting ?? { architect: null, worker: null };
-  const [pipelineVersion, setPipelineVersion] = (0, import_react24.useState)(initialVersion);
   const [architect, setArchitect] = (0, import_react24.useState)(initialRouting.architect ?? null);
   const [worker, setWorker] = (0, import_react24.useState)(initialRouting.worker ?? null);
   const [catalog, setCatalog] = (0, import_react24.useState)({ defaultSelection: null, flat: [] });
@@ -49813,13 +49812,13 @@ function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
     setError("");
     try {
       await api.updateConfig(review.id, {
-        pipelineVersion,
+        pipelineVersion: "v2",
         modelRouting: {
           architect: architect?.provider && architect?.model ? { provider: architect.provider, model: architect.model } : null,
           worker: worker?.provider && worker?.model ? { provider: worker.provider, model: worker.model } : null
         }
       }, review.revision);
-      notify(`已保存综述配置（${pipelineVersion === "v2" ? "v2 蓝图分章" : "v1 传统统稿"}）`);
+      notify("已保存综述双模型配置");
       await onRefresh?.();
       onClose?.();
     } catch (saveError) {
@@ -49833,7 +49832,7 @@ function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
     {
       close: onClose,
       "aria-modal": true,
-      "aria-label": "模型与写作流程配置",
+      "aria-label": "综述模型配置",
       onClick: (event) => {
         if (event.target === event.currentTarget) onClose?.();
       }
@@ -49844,7 +49843,7 @@ function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
       h(
         "div",
         { className: "ib-rw-dialog-head" },
-        h("h3", null, "模型与写作流程配置"),
+        h("h3", null, "综述双模型分层配置"),
         h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, "✕")
       ),
       h(
@@ -49853,49 +49852,7 @@ function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
         h(
           "div",
           { className: "ib-rw-int-head" },
-          h("b", null, "写作流水线模式"),
-          h(
-            "span",
-            { className: "ib-rw-chip", "data-tone": pipelineVersion === "v2" ? "ok" : "muted" },
-            pipelineVersion === "v2" ? "推荐 · 蓝图分章" : "兼容模式"
-          )
-        ),
-        h(
-          "div",
-          { className: "ib-rw-mode-toggle", role: "radiogroup", "aria-label": "写作流水线模式" },
-          h(
-            "button",
-            {
-              type: "button",
-              className: "ib-rw-mode-btn",
-              "data-active": pipelineVersion === "v2" ? "true" : void 0,
-              disabled: saving,
-              onClick: () => setPipelineVersion("v2")
-            },
-            h("strong", null, "v2 蓝图分章写作（推荐）"),
-            h("span", null, "证据矩阵蒸馏 → 写前总作者蓝图 → 按章自由写作 → 宏观减法编辑 → 独立核验/盲审 → 防膨胀终修")
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              className: "ib-rw-mode-btn",
-              "data-active": pipelineVersion === "v1" ? "true" : void 0,
-              disabled: saving,
-              onClick: () => setPipelineVersion("v1")
-            },
-            h("strong", null, "v1 传统分节统稿"),
-            h("span", null, "沿用旧版逐节草稿重写、反证审查与分节证据审校流程")
-          )
-        )
-      ),
-      h(
-        "div",
-        { className: "ib-rw-int-card" },
-        h(
-          "div",
-          { className: "ib-rw-int-head" },
-          h("b", null, "双模型分层手动配置"),
+          h("b", null, "手动选择强模型与普通模型"),
           h(
             "div",
             { className: "ib-rw-model-head-actions" },
@@ -50192,7 +50149,6 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
   };
   const integrity = summary.citationIntegrity;
   const modelSummary = modelRoutingSummary(review);
-  const isV2 = modelSummary.version === "v2";
   const current = latestOutcome?.revisionRow?.id === summary.revisionId && latestOutcome?.revisionRow || revisions?.find((row) => row.id === summary.revisionId);
   const acceptance = current?.audit?.find((item) => item.chapter === "全文验收");
   const outstanding = acceptance?.checks?.flatMap((c) => c.issues).length ?? 0;
@@ -50246,14 +50202,13 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
           h("button", {
             type: "button",
             className: "ib-rw-btn",
-            disabled: integrating || exporting || !isV2 && summary.submittedChapterCount === 0,
+            disabled: integrating || exporting,
             onClick: () => void runIntegrate()
-          }, integrating === "editorial" ? "统稿中…" : isV2 ? summary.hasIntegrated ? "按 v2 重新统稿" : "按 v2 蓝图生成全文" : summary.hasIntegrated ? "重新统稿" : "立即统稿")
+          }, integrating === "editorial" ? "统稿中…" : summary.hasIntegrated ? "重新统稿" : "蓝图生成全文")
         ),
         h(
           "div",
           { className: "ib-rw-int-meta" },
-          h("span", { className: "ib-rw-chip", "data-tone": isV2 ? "ok" : "muted" }, modelSummary.versionLabel),
           h("span", null, `强模型：${modelSummary.architectLabel}`),
           h("span", null, `普通模型：${modelSummary.workerLabel}`),
           onOpenModelConfig ? h("button", { type: "button", className: "ib-rw-mini-btn", disabled: !!integrating || exporting, onClick: onOpenModelConfig }, "配置模型") : null
