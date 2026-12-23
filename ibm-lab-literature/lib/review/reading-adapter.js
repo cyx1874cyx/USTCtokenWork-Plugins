@@ -51,7 +51,7 @@ export class RealReadingAdapter {
 		return { readingResultId: report.id, reused: true, ready, materialHash, requirementsVersion };
 	}
 
-	async extractEvidence(projectId, { paper, sectionId, questions, sourceLevel, material, signal, readingResultId }) {
+	async extractEvidence(projectId, { paper, sectionId, questions, sourceLevel, material, signal, readingResultId, review = null }) {
 		signal?.throwIfAborted();
 		const mdPath = material?.mdPath;
 		let text = mdPath && existsSync(mdPath) ? await readFile(mdPath, "utf8") : "";
@@ -81,7 +81,7 @@ export class RealReadingAdapter {
 			const chunks = splitInput(text, size);
 			for (const markdown of chunks) {
 				const run = () => withReadingRetries((active, attempt) => this.extractChunk(projectId, {
-					paper, sectionId, questions: input, sourceLevel, markdown, note, signal: active, attempt
+					paper, sectionId, questions: input, sourceLevel, markdown, note, signal: active, attempt, review
 				}), signal);
 				const rows = general && chunks.length > 1
 					? await sharedCard({ root, text: markdown, generate: run, signal }) : await run();

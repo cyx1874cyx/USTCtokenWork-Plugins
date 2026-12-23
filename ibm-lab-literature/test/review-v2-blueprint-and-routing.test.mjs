@@ -13,6 +13,7 @@ import {
 import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose } from "../lib/review/composition.js";
 import { assembleFullDocument } from "../lib/review/integrate.js";
+import { RealReadingAdapter } from "../lib/review/reading-adapter.js";
 import { modelRoutingSummary } from "../client/src/review/review-model-config-model.js";
 
 async function scratch(t) {
@@ -227,8 +228,33 @@ test("compose v2 runs without prior section drafts, routes roles accurately, and
 		frontMatter: result.frontMatter,
 		sectionsById: raw.sections
 	});
+	// 回归校验（P1）：v2 不伪造持久化 revisionId，保留 null 供并发落盘校验，通过 generatedInCompose 参与重编号
+	assert.equal(inputs[0].revisionId, null);
+	assert.equal(inputs[0].generatedInCompose, true);
+	assert.deepEqual(assembled.sectionRevisionIds, []);
+	assert.deepEqual(assembled.sectionOrder, ["s1", "s2"]);
 	assert.match(assembled.content, /\[1\]/);
 	assert.match(assembled.content, /\[2\]/);
 	assert.doesNotMatch(assembled.content, /\[E\d+\]/);
 	assert.equal(assembled.bibliography.length, 2);
+});
+
+test("RealReadingAdapter forwards review config to extractChunk for worker model routing", async () => {
+	let receivedReview = null;
+	const adapter = new RealReadingAdapter({}, {});
+	adapter.extractChunk = async (_projectId, input) => {
+		receivedReview = input.review;
+		return [{ claim: "test", sourceExcerpt: "exact quote", conditions: "", sourceLocator: {}, relation: "supports" }];
+	};
+	const review = { id: "r1", config: { modelRouting: { architect: null, worker: { provider: "custom", model: "worker-fast" } } } };
+	const rows = await adapter.extractEvidence("p1", {
+		paper: { id: "paper-1", title: "Sample", abstract: "exact quote in abstract" },
+		sectionId: "sec-1",
+		questions: [],
+		sourceLevel: "abstract",
+		material: {},
+		review
+	});
+	assert.equal(receivedReview, review);
+	assert.equal(rows.length, 1);
 });

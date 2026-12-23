@@ -180,9 +180,9 @@ export function renumberCitations({ sections, papers }) {
 	};
 
 	for (const section of sections ?? []) {
-		if (!section.revisionId) { unwrittenSectionIds.push(section.sectionId); continue; }
+		if (!section.revisionId && !section.generatedInCompose) { unwrittenSectionIds.push(section.sectionId); continue; }
 		sectionOrder.push(section.sectionId);
-		sectionRevisionIds.push(section.revisionId);
+		if (section.revisionId) sectionRevisionIds.push(section.revisionId);
 		const sourceBlocks = Array.isArray(section.blocks) ? section.blocks : [];
 		const topRefs = Array.isArray(section.citationRefs) ? section.citationRefs : [];
 		const anchored = new Set();
@@ -581,7 +581,7 @@ export const reviewIntegrateMethods = {
 		}
 		const preview = renumberCitations({ sections: inputs, papers: raw.papers ?? {} });
 		// 为无截断引言/摘要/结论生成构建每章结构化摘要（即使超 60KB 也能涵盖末章）。
-		preview.chapterSummaries = inputs.filter(item => item.revisionId).map(item => {
+		preview.chapterSummaries = inputs.filter(item => item.revisionId || item.generatedInCompose).map(item => {
 			const matchReport = reports.find(r => r.chapter === item.title);
 			const metrics = extractBodyMetrics(item.content);
 			return {
@@ -603,7 +603,7 @@ export const reviewIntegrateMethods = {
 		if (chain && useEditorialPass && !generated) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "全文统稿未完成，已保留分节正文，可重新统稿");
 		const frontMatter = generated ?? placeholderFrontMatter({
 			topic: review.requirements?.topic || review.title,
-			sectionTitles: inputs.filter(item => item.revisionId).map(item => item.title),
+			sectionTitles: inputs.filter(item => item.revisionId || item.generatedInCompose).map(item => item.title),
 			sectionCount: preview.sectionOrder.length,
 			bibliographyCount: preview.bibliography.length
 		});
@@ -664,9 +664,9 @@ export const reviewIntegrateMethods = {
 				}
 			});
 			// M09 扩展字段（契约工厂不含，落盘前补齐）：前言/书目/检查提示/章节顺序/引用完整性/覆盖率总账/插图筹备清单。
-			if (chain && useEditorialPass) {
+			if ((chain || isV2) && useEditorialPass) {
 				if (diskReview.outlineVersion !== review.outlineVersion || diskReview.requirementsVersion !== review.requirementsVersion ||
-					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== r.revisionId))
+					inputs.some(r => (latestSectionRevision(disk, reviewId, r.sectionId)?.id ?? null) !== (r.revisionId ?? null)))
 					throw new ReviewError("STALE_INPUT", "统稿期间上游产物已改变，请重新统稿");
 				if (targeted) {
 					if (diskReview.revision !== snapshotReviewRevision || latestSectionRevision(disk,reviewId,null)?.id !== source.id)

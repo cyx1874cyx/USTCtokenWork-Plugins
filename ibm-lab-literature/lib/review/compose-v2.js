@@ -343,11 +343,12 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 	});
 
 	// 写回 inputs（复用下游 renumberCitations / assembleFullDocument / export.js）
+	// 保留原始 row.revisionId（供落盘并发检查比对 latestSectionRevision），用 generatedInCompose 标记本轮 v2 生成的正文。
 	inputs.forEach((row, i) => {
 		const slots = (row.figureSlots ?? []).map(slot => serializeFigureSlotBlock(slot));
 		const text = [keyed[i].content, ...slots].filter(Boolean).join("\n\n");
 		bindEvidence(row, text, cards);
-		if (!row.revisionId && text.trim()) row.revisionId = `v2-${row.sectionId}`;
+		if (text.trim()) row.generatedInCompose = true;
 	});
 
 	const frontMatter = Object.fromEntries(["intro", "abstract", "conclusion"].map(k => [k, { text: macro[k].trim(), status: "generated" }]));
