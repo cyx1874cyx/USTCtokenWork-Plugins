@@ -12,7 +12,7 @@
 import { ReviewError } from "./contracts.js";
 
 export const REVIEW_MODEL_ROLES = Object.freeze(["architect", "worker"]);
-export const REVIEW_PIPELINE_VERSIONS = Object.freeze(["v1", "v2"]);
+export const REVIEW_PIPELINE_VERSIONS = Object.freeze(["v2"]);
 
 function isPlainObject(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -48,14 +48,12 @@ export function normalizeModelRouting(value, base = null) {
 	};
 }
 
-/** 校验并规范化写作流水线版本（v1 | v2）。 */
-export function normalizePipelineVersion(value, fallback = "v1") {
+/** 校验并规范化写作流水线版本（旧版 v1 已下线，统一收敛为 v2）。 */
+export function normalizePipelineVersion(value, fallback = "v2") {
 	if (value === undefined || value === null || value === "") return fallback;
 	const text = String(value).trim().toLowerCase();
-	if (!REVIEW_PIPELINE_VERSIONS.includes(text)) {
-		throw new ReviewError("INVALID_ARGUMENT", `pipelineVersion 仅支持 ${REVIEW_PIPELINE_VERSIONS.join("/")}`);
-	}
-	return text;
+	if (text === "v2" || text === "v1") return "v2";
+	throw new ReviewError("INVALID_ARGUMENT", "pipelineVersion 仅支持 v2");
 }
 
 /**

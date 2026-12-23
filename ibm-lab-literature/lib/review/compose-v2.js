@@ -15,7 +15,7 @@
 import { serializeFigureSlotBlock } from "./figures.js";
 import { coveragePlan, evaluateCoverage } from "./editorial-coverage.js";
 import { fitManuscript } from "./manuscript-budget.js";
-import { distillEvidenceMatrix } from "./evidence-matrix.js";
+import { distillEvidenceMatrix, splitChapterWritingUnits } from "./evidence-matrix.js";
 import { buildAuthorBlueprint } from "./author-blueprint.js";
 
 const marker = /\[E(\d+)\]/g;
@@ -83,15 +83,29 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		corrections: []
 	});
 
-	// Stage 3: 按章连贯自由写作（开放全章证据池，不锚定旧草稿）
-	const chapterAllowedKeys = new Map();
-	const chapterEvidencePayload = new Map();
-	const chapterDrafts = await Promise.all(chapters.map(async (chapter, idx) => {
-		const brief = blueprint.chapters[idx];
+	// Stage 3: 按章（大章自动按二级技术路线分池）连贯自由写作，避免多条路线争抢同一 150KB 证据预算
+	const unitEvidencePayload = new Map();
+	const writingUnits = chapters.flatMap((chapter, idx) => {
+		const subUnits = splitChapterWritingUnits(chapter);
 		const chMatrix = matrix[idx];
-		const allowed = new Set(chMatrix.allowedKeys.length ? chMatrix.allowedKeys : [...allCardKeys]);
-		chapterAllowedKeys.set(idx, allowed);
+		return subUnits.map((unit, subIdx) => {
+			const unitMatrix = chMatrix.units?.[subIdx] ?? { rows: chMatrix.rows, allowedKeys: chMatrix.allowedKeys };
+			return {
+				unitId: `${idx}:${subIdx}`,
+				chapterIdx: idx,
+				chapter,
+				label: unit.label,
+				members: unit.members,
+				rows: unitMatrix.rows?.length ? unitMatrix.rows : chMatrix.rows,
+				allowedKeys: unitMatrix.allowedKeys?.length ? unitMatrix.allowedKeys : chMatrix.allowedKeys
+			};
+		});
+	});
 
+	const unitDrafts = await Promise.all(writingUnits.map(async unit => {
+		const idx = unit.chapterIdx;
+		const brief = blueprint.chapters[idx];
+		const allowed = new Set(unit.allowedKeys.length ? unit.allowedKeys : [...allCardKeys]);
 		const offeredCards = eligibleCards.filter(c => allowed.has(c.key));
 		const evidence = [];
 		let bytes = 0;
@@ -102,13 +116,12 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 			bytes += size;
 			evidence.push(entry);
 		}
-		const offeredKeySet = new Set(evidence.map(e => e[0]));
-		chapterEvidencePayload.set(idx, evidence);
+		unitEvidencePayload.set(unit.unitId, evidence);
 
-		const keysList = chapter.members.map(m => m.key);
+		const keysList = unit.members.map(m => m.key);
 		const template = Object.fromEntries(keysList.map(k => [k, "流畅自然的学术段落，可按论证需要自行分段"]));
 		const task = SCHOLAR_WRITING_PROMPT + "\n"
-			+ "请一气呵成构思并撰写本章内容。为了便于与目录结构对应，请将整章正文自然分配到 sections 指定的键下（若某子节已在同章其他位置充分阐述，可精炼衔接而不必重复报数）。"
+			+ "请一气呵成构思并撰写本单元内容。为了便于与目录结构对应，请将正文自然分配到 sections 指定的键下（若某子节已在同单元其他位置充分阐述，可精炼衔接而不必重复报数）。"
 			+ "证据依次为 [编号, 论文标题, 原文摘录, 实验条件, 论文ID]，仅使用已提供的 [E数字] 编号，不得保留旧编号或编造数据。不写顶层章标题。"
 			+ "返回键值对象：" + JSON.stringify(template);
 		const data = {
@@ -123,36 +136,41 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				hypotheses: blueprint.hypotheses,
 				previousBridge: idx > 0 ? blueprint.chapters[idx - 1].bridge : "",
 				currentChapter: brief,
+				currentUnit: unit.label,
 				nextQuestion: idx + 1 < blueprint.chapters.length ? blueprint.chapters[idx + 1].question : ""
 			},
-			chapterMatrix: chMatrix.rows.slice(0, 40),
-			sections: chapter.members.map(m => ({ key: m.key, title: m.title })),
+			chapterMatrix: unit.rows.slice(0, 40),
+			sections: unit.members.map(m => ({ key: m.key, title: m.title })),
 			evidence
 		};
-		// 若单章输入超出上下文预算，优先裁剪 chapterMatrix 行数再裁剪 evidence 尾部条目，保证不中断整篇统稿。
 		if (typeof job.fits === "function" && !job.fits(task, data)) {
-			data.chapterMatrix = chMatrix.rows.slice(0, 16);
+			data.chapterMatrix = unit.rows.slice(0, 16);
 			while (!job.fits(task, data) && data.evidence.length > 5) {
 				data.evidence.pop();
 			}
 		}
 		const activeKeySet = new Set(data.evidence.map(e => e[0]));
 
-		const drafted = await job(`按章自由写作 · ${chapter.root.title}`, task, data, v => {
+		const drafted = await job(`按章自由写作 · ${unit.label}`, task, data, v => {
 			if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("必须返回按小节键组织的对象");
 			const written = keysList.filter(k => present(v[k]));
-			if (!written.length) throw new Error("本章至少需输出一个有效正文键");
+			if (!written.length) throw new Error("本单元至少需输出一个有效正文键");
 			for (const k of written) verifyV2Text(v[k], activeKeySet);
 		}, { role: "worker" });
 
-		return { idx, chapter, drafted, offeredKeySet: activeKeySet };
+		return { unit, drafted, offeredKeySet: activeKeySet };
 	}));
 
+	const draftedByKey = new Map();
+	for (const { unit, drafted } of unitDrafts) {
+		for (const member of unit.members) {
+			draftedByKey.set(member.key, present(drafted[member.key]) ? drafted[member.key].trim() : "");
+		}
+	}
 	const keyed = [];
-	for (const { chapter, drafted } of chapterDrafts) {
+	for (const chapter of chapters) {
 		for (const member of chapter.members) {
-			const text = present(drafted[member.key]) ? drafted[member.key].trim() : "";
-			member.content = text;
+			member.content = draftedByKey.get(member.key) ?? "";
 			keyed.push(member);
 		}
 	}
@@ -249,25 +267,25 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		}
 	}
 
-	// Stage 5A (事实与引文核验 · worker 并行只读诊断) + Stage 5B (独立读者盲审 · architect 限条数+减法优先) 并行运行
+	// Stage 5A (事实与引文核验 · worker 按写作单元并行只读诊断) + Stage 5B (独立读者盲审 · architect 限条数+减法优先) 并行运行
 	const [factAudits, blindReview] = await Promise.all([
-		Promise.all(chapters.map(async (chapter, idx) => {
-			const chSections = chapter.members.filter(m => present(m.content)).map(m => ({ key: m.key, title: m.title, text: m.content }));
-			if (!chSections.length) return { chapter: chapter.root.title, findings: [] };
+		Promise.all(writingUnits.map(async unit => {
+			const chSections = unit.members.filter(m => present(m.content)).map(m => ({ key: m.key, title: m.title, text: m.content }));
+			if (!chSections.length) return { chapter: unit.label, findings: [] };
 			const factTask = "你是独立事实与引文核验员。只负责指出硬性事实问题，严禁直接重写正文。"
 				+ "对照原始证据卡，仅检查四类硬伤：(1) 数值/样本量/单位与原文不符；(2) 将体外或动物结果错误外推为人体临床结论；(3) 将相关关系写成因果结论；(4) 将未经证实的推测伪装成已证实事实。"
 				+ "特别注意：凡正文已明确标示为“假设、推测、可能、未来方向”的作者独立观点，严禁以“缺乏单篇原文直接证据”为由判错。"
 				+ '返回 {"findings":[{"key":"S1","severity":"fact_error|overclaim|citation_mismatch","issue":"具体问题与原文依据"}]}。无问题返回空数组。';
 			const citedInCh = new Set(chSections.flatMap(s => keys(s.text)));
-			const chEvidence = (chapterEvidencePayload.get(idx) ?? []).filter(e => !citedInCh.size || citedInCh.has(e[0]));
-			const factData = { chapter: chapter.root.title, sections: chSections, evidence: chEvidence };
+			const chEvidence = (unitEvidencePayload.get(unit.unitId) ?? []).filter(e => !citedInCh.size || citedInCh.has(e[0]));
+			const factData = { chapter: unit.label, sections: chSections, evidence: chEvidence };
 			if (typeof job.fits === "function" && !job.fits(factTask, factData)) {
 				while (!job.fits(factTask, factData) && factData.evidence.length > 5) factData.evidence.pop();
 			}
-			const res = await job(`独立事实核验 · ${chapter.root.title}`, factTask, factData, v => {
+			const res = await job(`独立事实核验 · ${unit.label}`, factTask, factData, v => {
 				if (!Array.isArray(v?.findings)) throw new Error("缺少 findings 数组");
 			}, { role: "worker" });
-			return { chapter: chapter.root.title, findings: res.findings };
+			return { chapter: unit.label, findings: res.findings };
 		})),
 		(async () => {
 			const readerTask = "你是目标期刊的独立匿名审稿人，第一次阅读这篇综述（不接触写作过程与证据卡）。"

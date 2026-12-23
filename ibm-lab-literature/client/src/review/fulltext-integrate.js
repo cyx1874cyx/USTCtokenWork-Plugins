@@ -257,7 +257,6 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 
 	const integrity = summary.citationIntegrity;
 	const modelSummary = modelRoutingSummary(review);
-	const isV2 = modelSummary.version === "v2";
 	const current = latestOutcome?.revisionRow?.id === summary.revisionId && latestOutcome?.revisionRow
 		|| revisions?.find(row => row.id === summary.revisionId);
 	const acceptance = current?.audit?.find(item=>item.chapter==="全文验收");
@@ -284,11 +283,10 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 						onClick: () => void runIntegrate(true)
 					}, integrating === "targeted" ? "返修中…" : "定向返修"),
 					h("button", {
-						type: "button", className: "ib-rw-btn", disabled: integrating || exporting || (!isV2 && summary.submittedChapterCount === 0),
+						type: "button", className: "ib-rw-btn", disabled: integrating || exporting,
 						onClick: () => void runIntegrate()
-					}, integrating === "editorial" ? "统稿中…" : (isV2 ? (summary.hasIntegrated ? "按 v2 重新统稿" : "按 v2 蓝图生成全文") : (summary.hasIntegrated ? "重新统稿" : "立即统稿")))),
+					}, integrating === "editorial" ? "统稿中…" : (summary.hasIntegrated ? "重新统稿" : "蓝图生成全文"))),
 				h("div", { className: "ib-rw-int-meta" },
-					h("span", { className: "ib-rw-chip", "data-tone": isV2 ? "ok" : "muted" }, modelSummary.versionLabel),
 					h("span", null, `强模型：${modelSummary.architectLabel}`),
 					h("span", null, `普通模型：${modelSummary.workerLabel}`),
 					onOpenModelConfig ? h("button", { type: "button", className: "ib-rw-mini-btn", disabled: !!integrating || exporting, onClick: onOpenModelConfig }, "配置模型") : null),

@@ -168,7 +168,7 @@ export function createReviewTask(projectId, { title, rawRequest, requirements, s
 		config: {
 			maxParallelWorkers: 3, maxModelConcurrency: 4, maxSupplementRounds: 3, proposalGenTimeoutMs: 420000,
 			supplementWallClockMs: 5400000, maxFailedSupplementPackages: 3, maxConsecutiveTimeouts: 2,
-			pipelineVersion: "v1",
+			pipelineVersion: "v2",
 			modelRouting: { architect: null, worker: null },
 			...(config ?? {})
 		},

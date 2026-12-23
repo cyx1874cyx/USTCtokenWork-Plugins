@@ -8,15 +8,16 @@ export function formatSelectionLabel(sel) {
 }
 
 export function modelRoutingSummary(review) {
-	const version = review?.config?.pipelineVersion === "v2" ? "v2" : "v1";
 	const routing = review?.config?.modelRouting ?? {};
-	const hasCustom = Boolean(routing.architect?.model || routing.worker?.model);
+	const hasArchitect = Boolean(routing.architect?.model);
+	const hasWorker = Boolean(routing.worker?.model);
+	const hasCustom = hasArchitect || hasWorker;
 	return {
-		version,
-		versionLabel: version === "v2" ? "v2 蓝图分章" : "v1 传统统稿",
+		version: "v2",
+		versionLabel: "蓝图分章写作",
 		architectLabel: formatSelectionLabel(routing.architect),
 		workerLabel: formatSelectionLabel(routing.worker),
 		hasCustom,
-		badge: version === "v2" ? (hasCustom ? "v2 · 双模型" : "v2") : (hasCustom ? "v1 · 自定义模型" : "")
+		badge: hasArchitect && hasWorker ? "双模型" : hasCustom ? "自定义模型" : ""
 	};
 }
