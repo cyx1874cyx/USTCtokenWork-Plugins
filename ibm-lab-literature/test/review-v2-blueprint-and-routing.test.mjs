@@ -11,7 +11,8 @@ import {
 	listAvailableModels
 } from "../lib/review/model-routing.js";
 import { reviewTaskMethods } from "../lib/review/tasks.js";
-import { compose } from "../lib/review/composition.js";
+import { compose, parseJsonObjectLoose } from "../lib/review/composition.js";
+import { normalizeStudyTier } from "../lib/review/evidence-matrix.js";
 import { buildBlueprintPayload } from "../lib/review/author-blueprint.js";
 import { selectCuratedFigureSlots, resolveComparisonTableTarget, normalizeComparisonTable, classifySectionMode } from "../lib/review/compose-v2.js";
 import { serializeMarkdown } from "../lib/review/export.js";
@@ -450,4 +451,20 @@ test("classifySectionMode separates expository knowledge sections from critical 
 	assert.equal(classifySectionMode("3.1.4 性能证据、误判来源与局限"), "critical");
 	assert.equal(classifySectionMode("4.2 统一维度横向比较"), "critical");
 	assert.equal(classifySectionMode("5.2 各路线共性瓶颈"), "critical");
+});
+
+test("normalizeStudyTier maps both cross-domain and legacy biomedical tiers cleanly", () => {
+	assert.equal(normalizeStudyTier("theory_or_simulation"), "theory_or_simulation");
+	assert.equal(normalizeStudyTier("lab_or_in_vitro"), "lab_or_in_vitro");
+	assert.equal(normalizeStudyTier("field_or_in_vivo"), "field_or_in_vivo");
+	assert.equal(normalizeStudyTier("in_vitro"), "lab_or_in_vitro");
+	assert.equal(normalizeStudyTier("in_vivo_human"), "field_or_in_vivo");
+	assert.equal(normalizeStudyTier("animal"), "pilot_or_ex_vivo");
+	assert.equal(normalizeStudyTier("unknown_value"), "other");
+});
+
+test("parseJsonObjectLoose recovers valid JSON when model appends trailing commentary", () => {
+	const parsed = parseJsonObjectLoose('```json\n{"edits":{"S1":"含花括号{示例}文本"},"unresolved":[]}\n```\n说明：以上已完成修改。');
+	assert.deepEqual(parsed, { edits: { S1: "含花括号{示例}文本" }, unresolved: [] });
+	assert.throws(() => parseJsonObjectLoose("纯文本无JSON"));
 });

@@ -8,7 +8,26 @@
  *   核心定量指标、参照标准、主要局限、建议角色 anchor/table_only/cluster_support）。
  */
 
-const STUDY_TIERS = Object.freeze(["in_vitro", "animal", "ex_vivo_human", "in_vivo_human", "simulation", "review", "other"]);
+const STUDY_TIERS = Object.freeze([
+	"theory_or_simulation",
+	"lab_or_in_vitro",
+	"pilot_or_ex_vivo",
+	"field_or_in_vivo",
+	"review",
+	"other"
+]);
+const LEGACY_TIER_MAP = Object.freeze({
+	simulation: "theory_or_simulation",
+	in_vitro: "lab_or_in_vitro",
+	animal: "pilot_or_ex_vivo",
+	ex_vivo_human: "pilot_or_ex_vivo",
+	in_vivo_human: "field_or_in_vivo"
+});
+export function normalizeStudyTier(tier) {
+	const key = String(tier ?? "").trim();
+	if (STUDY_TIERS.includes(key)) return key;
+	return LEGACY_TIER_MAP[key] ?? "other";
+}
 const SUGGESTED_ROLES = Object.freeze(["anchor", "table_only", "cluster_support"]);
 const present = value => typeof value === "string" && Boolean(value.trim());
 
@@ -108,11 +127,11 @@ export async function distillEvidenceMatrix(job, chapters, cards, linked, pool) 
 			if (!selected.length) {
 				return { unitKey: unit.key, label: unit.label, rows: [], allowedKeys: [] };
 			}
-			const task = "将本单元关联论文的精读证据蒸馏为结构化对比矩阵，供总作者构思与横向比较使用。按论文归并，不得编造未出现的数值或样本量。"
-				+ "studyTier 仅可取 in_vitro/animal/ex_vivo_human/in_vivo_human/simulation/review/other；"
+			const task = "将本单元关联论文的精读证据蒸馏为结构化对比矩阵，供总作者构思与横向比较使用。按论文归并，不得编造未出现的数值或样本规模。"
+				+ "studyTier 仅可取 theory_or_simulation（理论/数值仿真）、lab_or_in_vitro（实验室台架/体外/基准测试）、pilot_or_ex_vivo（小规模验证/动物/离体标本）、field_or_in_vivo（真实场景/工业/人体在体临床）、review（综述/荟萃）、other；"
 				+ "suggestedRole 仅可取 anchor（值得正文精讲的关键研究）、table_only（适合进对比表不单独占段）、cluster_support（适合背景合并引用）。"
 				+ "每行 evidenceKeys 必须全部来自输入的证据编号（数字数组）。"
-				+ '返回 {"rows":[{"paperId":"论文ID","title":"论文标题","studyTier":"in_vivo_human","sample":"样本量与对象","method":"核心物理量或方法","keyMetrics":"关键定量结果","referenceStandard":"参照标准","limitation":"主要混杂或局限","suggestedRole":"anchor","evidenceKeys":[1]}]}。';
+				+ '返回 {"rows":[{"paperId":"论文ID","title":"论文标题","studyTier":"field_or_in_vivo","sample":"样本规模或实验对象","method":"核心原理或方法","keyMetrics":"关键定量结果","referenceStandard":"对照基准或参照标准","limitation":"主要混杂或局限","suggestedRole":"anchor","evidenceKeys":[1]}]}。';
 			const data = {
 				chapter: unit.label,
 				subtopics: unit.members.map(m => m.title),
@@ -133,7 +152,7 @@ export async function distillEvidenceMatrix(job, chapters, cards, linked, pool) 
 			const rows = distilled.rows.map(row => ({
 				paperId: String(row.paperId).trim(),
 				title: String(row.title ?? "").trim(),
-				studyTier: STUDY_TIERS.includes(row.studyTier) ? row.studyTier : "other",
+				studyTier: normalizeStudyTier(row.studyTier),
 				sample: String(row.sample ?? "未报告").trim(),
 				method: String(row.method ?? "").trim(),
 				keyMetrics: String(row.keyMetrics ?? "未报告").trim(),
