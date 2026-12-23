@@ -74,9 +74,20 @@ export function EditorProperties({selected,spec,change,profile,disabled,scene,on
  if(selected==='title')return h(TextProperties,{text:spec.titleText,onText:titleText=>change({titleText,...(!spec.titleText?{titleStyle:{...spec.titleStyle,x:spec.titleStyle.x??.5,y:spec.titleStyle.y??.06}}:{})}),style:{size:spec.titleSize,x:.5,y:.06,...spec.titleStyle},onChange:patch=>textStyle('titleStyle',patch),spec,disabled});
  if(axis){
   const settings=spec[axis+'Axis'],patch=value=>change({[axis+'Axis']:{...settings,...value}}),styleKey=axis+'TitleStyle';
+  const setScale=scale=>{
+   const next={scale};
+   if(scale==='log10'){
+    if(settings.min!==undefined&&settings.min<=0)next.min=undefined;
+    if(settings.max!==undefined&&settings.max<=0)next.max=undefined;
+    next.step=undefined;
+   }else if(settings.scale==='log10'){
+    next.step=undefined;
+   }
+   patch(next);
+  };
   const positionFields=h('div',null,num('数字刻度水平偏移（% 字号）',settings.tickOffsetX??0,tickOffsetX=>patch({tickOffsetX}),disabled,-500,500,5),num('数字刻度垂直偏移（% 字号，向下为正）',settings.tickOffsetY??0,tickOffsetY=>patch({tickOffsetY}),disabled,-500,500,5),action('重置数字刻度位置',()=>patch({tickOffsetX:0,tickOffsetY:0}),disabled));
   const part=selected.startsWith('axis-title:')?'title':selected.startsWith('ticks:')?'digits':'axis';
-  return h('div',null,h('div',{className:'ib-plot-axis-tabs',role:'tablist','aria-label':axis.toUpperCase()+' 坐标轴设置'},...[["axis","轴线与刻度"],["title","轴标题"],["digits","数字刻度"]].map(([id,label])=>h('button',{key:id,type:'button',role:'tab','aria-selected':part===id,onClick:()=>onSelect(id==='axis'?axis:id==='title'?'axis-title:'+axis:'ticks:'+axis)},label))),part==='title'?h('section',{'data-axis-section':'title'},h(TextProperties,{text:spec[axis+'Label'],onText:value=>change({[axis+'Label']:value}),style:{size:spec.titleSize,...spec[styleKey]},onChange:value=>textStyle(styleKey,value),spec,disabled})):part==='axis'?h('section',{'data-axis-section':'axis'},h('h5',null,'坐标与刻度'),select('坐标尺度',settings.scale,[['linear','线性'],['log10','对数（10）']],scale=>patch({scale}),disabled),
+  return h('div',null,h('div',{className:'ib-plot-axis-tabs',role:'tablist','aria-label':axis.toUpperCase()+' 坐标轴设置'},...[["axis","轴线与刻度"],["title","轴标题"],["digits","数字刻度"]].map(([id,label])=>h('button',{key:id,type:'button',role:'tab','aria-selected':part===id,onClick:()=>onSelect(id==='axis'?axis:id==='title'?'axis-title:'+axis:'ticks:'+axis)},label))),part==='title'?h('section',{'data-axis-section':'title'},h(TextProperties,{text:spec[axis+'Label'],onText:value=>change({[axis+'Label']:value}),style:{size:spec.titleSize,...spec[styleKey]},onChange:value=>textStyle(styleKey,value),spec,disabled})):part==='axis'?h('section',{'data-axis-section':'axis'},h('h5',null,'坐标与刻度'),select('坐标尺度',settings.scale,[['linear','线性'],['log10','对数（10）']],setScale,disabled),
    num('最小值（留空自动）',settings.min,min=>patch({min}),disabled,undefined,undefined,'any'),num('最大值（留空自动）',settings.max,max=>patch({max}),disabled,undefined,undefined,'any'),num('主刻度间隔（留空自动）',settings.step,step=>patch({step}),disabled,0,undefined,'any'),num('次刻度数',settings.minorTicks??3,minorTicks=>patch({minorTicks}),disabled,0,20),
    select('刻度方向',settings.ticks||'in',[['none','隐藏'],['in','向内'],['out','向外'],['both','双向']],ticks=>patch({ticks}),disabled),select('网格',settings.grid||'none',[['none','隐藏'],['major','主网格'],['both','主 / 次网格']],grid=>patch({grid}),disabled),check('显示坐标轴',settings.visible!==false,visible=>patch({visible}),disabled),check('反向坐标轴（由大到小）',!!settings.reverse,reverse=>patch({reverse}),disabled),
    input('轴线颜色',settings.color||'#000000',color=>patch({color}),disabled,{type:'color'}),num('轴线宽度（pt）',settings.lineWidth??3,lineWidth=>patch({lineWidth}),disabled,.5,8,.5),
@@ -113,7 +124,7 @@ export function EditorProperties({selected,spec,change,profile,disabled,scene,on
   spec.layout?.mode!=='panels'&&errSupported&&spec.yCols.length>1?select('绑定 Y 轴',current.yAxis||'left',[['left','左 Y 轴（主轴）'],['right','右 Y 轴（双 Y 轴）']],yAxis=>seriesPatch({yAxis}),disabled):null,
   spec.layout?.mode!=='panels'&&errSupported&&spec.series?.some(s=>s.yAxis==='right')?h('fieldset',{className:'ib-plot-panel-editor'},h('legend',null,'右 Y 轴设置'),
    input('右 Y 轴标题',spec.y2Label||'',y2Label=>change({y2Label}),disabled),
-   select('右轴尺度',spec.yAxis2?.scale||'linear',[['linear','线性'],['log10','对数（10）']],scale=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),scale}}),disabled),
+   select('右轴尺度',spec.yAxis2?.scale||'linear',[['linear','线性'],['log10','对数（10）']],scale=>{const cur=spec.yAxis2||{scale:'linear'};const next={...cur,scale};if(scale==='log10'){if(next.min!==undefined&&next.min<=0)delete next.min;if(next.max!==undefined&&next.max<=0)delete next.max;delete next.step;}else if(cur.scale==='log10'){delete next.step;}change({yAxis2:next});},disabled),
    num('右轴最小值（留空自动）',spec.yAxis2?.min,min=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),min}}),disabled,undefined,undefined,'any'),
    num('右轴最大值（留空自动）',spec.yAxis2?.max,max=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),max}}),disabled,undefined,undefined,'any'),
    check('右轴反向',!!spec.yAxis2?.reverse,reverse=>change({yAxis2:{...(spec.yAxis2||{scale:'linear'}),reverse}}),disabled),

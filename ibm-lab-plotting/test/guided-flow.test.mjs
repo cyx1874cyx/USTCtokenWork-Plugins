@@ -182,6 +182,11 @@ test('类别 X 列不被静默替换，固定尺寸模板关闭参考图覆盖�
 
  const switchedY=applyBoxReworkPatch(base,{yCols:[2]},catProfile);
  assert.ok(switchedY.yAxis.max>=25,`expected switchedY.yAxis.max >= 25, got ${switchedY.yAxis.max}`);
+
+ const zeroMinBase=plotSpecSchema.parse({kind:'line_symbol',xCol:0,yCols:[1],yAxis:{scale:'linear',min:0,max:20,step:5}});
+ const logSwitched=applyBoxReworkPatch(zeroMinBase,{yAxis:{scale:'log10'}},catProfile);
+ assert.equal(logSwitched.yAxis.scale,'log10');
+ assert.ok(logSwitched.yAxis.min>0);
 });
 
 test('plotNeedsAttention 正确区分待处理、忙碌与已完成条目',()=>{
