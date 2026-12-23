@@ -38,10 +38,12 @@ export function verifyV2Text(text, allowedKeys) {
 }
 
 const SCHOLAR_WRITING_PROMPT = [
-	"你是一位长期从事该领域研究的学者，正在为高水平学术期刊撰写具有独立学术观点的综述章节。",
-	"先围绕本章蓝图中的核心问题组织论证，用具体物理过程、机制与临床/实验现实解释现象，避免逐篇罗列研究结果或空洞抽象套话。",
-	"明确区分四类内容：已发表事实与数据必须附对应 [E数字]；多篇研究允许综合归纳；机制推论须前提有据；鼓励提出科学假设与未来方向，并清晰标示为推测或假设。",
-	"禁止跨章复读蓝图统计数字：某条路线的具体样本量、AUC、灵敏度/特异度只在归属该路线的专属章节详述，其他章节提及仅用一句定性判断衔接，严禁反复背诵蓝图中的同一组数字。",
+	"你是一位长期从事该领域研究的一线学者，正在为专业学术期刊撰写综述章节。请用克制、具体、平实的学术语言写作，像真实领域学者讨论实验与临床证据，不要写成议论文或评论员文章。",
+	"起段与推进：直接从具体研究对象、物理机制、实验条件或临床发现切入，把判断自然融入事实对比中；避免每段开头用抽象总起句加冒号宣讲，也不要在段尾反复写“综合来看/总体而言/这一判断提示……”式喊口号总结。",
+	"严禁 AI 评论员黑话与模板句式：禁用“闭环、锚点、张力、增量价值/成本/负担、结构性缺口/悖论/障碍、换言之、综合来看”；大幅克制“并非……而是…… / 不是……而是…… / 而非”式否定二元对立（直接正面陈述事实与条件）；不滥用破折号“——”做反转升华，不用双引号给普通现象贴哲学外号。",
+	"风格对照示例——坏例子（评论员腔）：「该路线的吸引力在于物理直觉直接，但直觉上的直接性并不等于证据上的成熟性——离体性能与在体有效性之间仍横亘着结构性缺口。」好例子（期刊学者腔）：「电阻抗谱利用红细胞膜电容与纤维蛋白网络电导率的差异区分血栓成分，可在导管接触血栓时实时读数；但现有诊断性能数据主要来自离体标本，首次人体研究仅报告了器械安全性，尚未在体对照组织学成分。」",
+	"明确区分四类内容：已发表事实与数据必须附对应 [E数字]；多篇研究允许综合归纳；机制推论须前提有据；科学假设与未来方向需清晰标示为推测或假设（不要使用带方括号的标签）。",
+	"禁止跨章复读蓝图统计数字：某条路线的具体样本量、AUC、灵敏度/特异度只在归属该路线的专属章节详述，其他章节提及仅用一句定性判断衔接。",
 	"你可以自由取舍、合并或略写次要文献，不考引用覆盖率，不写文献取舍理由，避免堆叠“在本综述核验范围内尚不足以…”式防御性免责句。",
 	"保持自然、简洁的短中句学术节奏（中文单句尽量控制在 65 字以内），按本章 lengthWeight 分配详略（核心主题章节深入展开，次要或外围章节保持精炼）。"
 ].join("\n");
@@ -130,6 +132,46 @@ export function resolveComparisonTableTarget({ reqDimensions = [], blueprintDime
 		tableIndex = Math.min(groups.length - 1, 0);
 	}
 	return { dimensions, tableIndex };
+}
+
+/**
+ * 规整并校验模型生成的横向比较表（纯函数）：
+ * 容错对齐行数与列数（少行补“未报告”、多行截断，兼容 {dimension, cells} 对象行），
+ * 仅在缺少路线或单元格含非法 [E数字] 时抛错，避免因差一行导致整表丢失。
+ */
+export function normalizeComparisonTable(rawTable, dimensions, allowedKeys) {
+	if (!rawTable || typeof rawTable !== "object") throw new Error("缺少比较表对象");
+	const routes = (Array.isArray(rawTable.routes) ? rawTable.routes : []).map(r => String(r ?? "").trim()).filter(Boolean);
+	if (!routes.length) throw new Error("比较表缺少路线列 routes");
+	const rawRows = Array.isArray(rawTable.rows) ? rawTable.rows : [];
+	if (!rawRows.length) throw new Error("比较表缺少数据行 rows");
+
+	const byDim = new Map();
+	const seqRows = [];
+	for (const r of rawRows) {
+		if (Array.isArray(r)) {
+			seqRows.push(r);
+		} else if (r && typeof r === "object") {
+			const cells = Array.isArray(r.cells) ? r.cells : (Array.isArray(r.values) ? r.values : null);
+			if (cells) {
+				if (present(r.dimension)) byDim.set(r.dimension.trim(), cells);
+				seqRows.push(cells);
+			}
+		}
+	}
+
+	const normalizedRows = dimensions.map((dim, idx) => {
+		const src = byDim.get(dim) ?? seqRows[idx] ?? [];
+		return routes.map((_, colIdx) => {
+			const val = String(src[colIdx] ?? "").trim();
+			return val || "未报告";
+		});
+	});
+
+	for (const cell of [...routes, ...normalizedRows.flat()]) {
+		verifyV2Text(cell, allowedKeys);
+	}
+	return { routes, rows: normalizedRows };
 }
 
 export async function composeV2({ review, raw, inputs, cards, chapters, groups, req, total, job, bindEvidence }) {
@@ -274,11 +316,12 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		.filter(([, ids]) => ids.length > 1)
 		.map(([k, ids]) => ({ key: k, title: cards[k - 1]?.title ?? "", sections: ids }));
 
-	const macroTask = "你是本综述的主编（总作者）。请通读各章初稿，在不塞入原始证据卡的前提下，专注提升全文的论证连贯性、信息密度与学术可读性。"
-		+ "你拥有真正的减法与结构编辑权：重点删除跨章反复背诵的同一组蓝图核心数字（每条路线的具体样本量、AUC、灵敏度/特异度只保留在归属章详述，其余章节改为一句定性呼应）、拆分超过 90 字的冗长复句、合并啰嗦段落、修正生硬过渡、强化全文核心观点与假设表达。"
-		+ "同时生成与全文高度咬合的摘要（abstract）、引言（intro）与结论（conclusion）（前言/摘要/结论不含 [E数字] 引文）：摘要简明概括核心问题、主要发现与中心判断；引言侧重宏观背景与全文阅读导图，严禁与第 1 章首段逐字重复。"
+	const macroTask = "你是本综述的主编（总作者）。请通读各章初稿，在不塞入原始证据卡的前提下，专注提升全文的论证连贯性、信息密度与一线学术期刊的平实语域。"
+		+ "你拥有真正的减法与文风编辑权：(1) 清洗 AI 评论员腔——把“闭环、锚点、张力、增量负担/价值、结构性缺口/悖论”改写为具体专业术语（如前瞻性临床验证、组织学金标准、额外时间与耗材成本、关键局限），删去高频“并非…而是…/而非”稻草人句式、破折号反转升华、给普通现象贴双引号外号，以及段尾“综合来看/换言之”式说教；"
+		+ "(2) 删除跨章反复背诵的同一组蓝图核心数字（每条路线的具体样本量、AUC、灵敏度/特异度只保留在归属章详述，其余章节改为一句定性呼应）；(3) 拆分超过 90 字的冗长复句、修正生硬过渡。"
+		+ "同时生成与全文高度咬合的摘要（abstract）、引言（intro）与结论（conclusion）（前言/摘要/结论不含 [E数字] 引文，同样禁用上述黑话）：摘要简明概括核心问题、主要发现与中心判断；引言侧重宏观背景与全文阅读导图，严禁与第 1 章首段逐字重复。"
 		+ "仅在 edits 中列出需要修改的小节键（无需修改的键可省略）；不得编造不存在的 [E数字] 编号。"
-		+ '返回 {"edits":{"S1":"修订后的流畅正文"},"abstract":"摘要","intro":"引言","conclusion":"结论","notes":["主要结构与减法调整说明"]}。';
+		+ '返回 {"edits":{"S1":"修订后的流畅正文"},"abstract":"摘要","intro":"引言","conclusion":"结论","notes":["主要结构、减法与去AI味调整说明"]}。';
 	const macroSections = keyed.filter(r => present(r.content)).map(r => ({ key: r.key, title: r.title, text: r.content }));
 	const macroPayload = manuscript => ({
 		topic: review.title || req.topic,
@@ -338,13 +381,12 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 			matrix: matrix.map(m => ({ chapter: m.title, rows: m.rows.slice(0, 12) }))
 		};
 		try {
-			const comparison = await job("生成横向比较表（v2）", tableTask, tableData, v => {
-				if (!Array.isArray(v?.routes) || !v.routes.length || !Array.isArray(v?.rows) || v.rows.length !== dimensions.length) {
-					throw new Error("比较表维度行数不匹配");
-				}
-				if (v.rows.some(r => !Array.isArray(r) || r.length !== v.routes.length)) throw new Error("比较表列数不匹配");
-				for (const cell of [...v.routes, ...v.rows.flat()]) verifyV2Text(String(cell), cited.size ? cited : allCardKeys);
+			const allowedTableKeys = cited.size ? cited : allCardKeys;
+			let normalizedTable = null;
+			await job("生成横向比较表（v2）", tableTask, tableData, v => {
+				normalizedTable = normalizeComparisonTable(v, dimensions, allowedTableKeys);
 			}, { role: "architect" });
+			const comparison = normalizedTable;
 			const line = cells => "| " + cells.map(s => String(s).replace(/\|/g, "／").replace(/\s+/g, " ")).join(" | ") + " |";
 			const tableMd = [
 				line(["比较维度", ...comparison.routes]),
@@ -381,7 +423,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		})),
 		(async () => {
 			const readerTask = "你是目标期刊的独立匿名审稿人，第一次阅读这篇综述（不接触写作过程与证据卡）。"
-				+ "请站在读者视角提出最多 6 条最关键的可执行修改建议（聚焦逻辑漏洞、费解处、论点说服力），且必须在 cuts 数组中明确指出至少 1–2 处啰嗦、重复或可压缩删减的段落。不重写正文。"
+				+ "请站在读者视角提出最多 6 条最关键的可执行修改建议（聚焦逻辑漏洞、费解处、论点说服力与明显 AI 评论员黑话/腔调），且必须在 cuts 数组中明确指出至少 1–2 处啰嗦、重复或可压缩删减的段落。不重写正文。"
 				+ '返回 {"comments":[{"key":"S1","issue":"核心审稿意见"}],"cuts":[{"key":"S1","reason":"为何可删减或压缩"}]}。';
 			const readerSections = keyed.filter(r => present(r.content)).map(r => ({ key: r.key, title: r.title, text: r.content }));
 			const readerPayload = manuscript => ({
@@ -447,18 +489,23 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				await runRevBatch(batchRows.slice(mid), `${batchIndex}b`);
 				return;
 			}
+			const validateSectionEdit = (k, text) => {
+				verifyV2Text(text, allCardKeys);
+				const limit = Math.ceil((beforeLengths.get(k) ?? 0) * 1.12) + 80;
+				const afterLen = countLen(text);
+				if (beforeLengths.get(k) >= 200 && afterLen > limit) {
+					throw new Error(`${k} 终修后膨胀过多（${afterLen} > 上限 ${limit}），请压缩删减而非堆叠免责段落`);
+				}
+			};
+			let lastParsed = null;
 			try {
 				const label = batchIndex ? `总作者防膨胀定向终修（v2 · ${batchIndex}）` : "总作者防膨胀定向终修（v2）";
 				const revised = await job(label, revTask, revData, v => {
 					if (!v || typeof v !== "object" || !v.edits || typeof v.edits !== "object") throw new Error("缺少 edits 对象");
+					lastParsed = v;
 					for (const [k, text] of Object.entries(v.edits)) {
 						if (!batchKeySet.has(k) || !present(text)) continue;
-						verifyV2Text(text, allCardKeys);
-						const limit = Math.ceil((beforeLengths.get(k) ?? 0) * 1.12) + 80;
-						const afterLen = countLen(text);
-						if (beforeLengths.get(k) >= 200 && afterLen > limit) {
-							throw new Error(`${k} 终修后膨胀过多（${afterLen} > 上限 ${limit}），请压缩删减而非堆叠免责段落`);
-						}
+						validateSectionEdit(k, text);
 					}
 				}, { role: "architect" });
 				for (const [k, after] of Object.entries(revised.edits ?? {})) {
@@ -470,7 +517,26 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				}
 				if (Array.isArray(revised.unresolved)) finalIssues.push(...revised.unresolved.map(String));
 			} catch (error) {
-				finalIssues.push("定向终修未完全应用，已保留宏观编辑稿：" + String(error.message).slice(0, 140));
+				// 单节隔离挽救：若某 1 节校验失败导致整批重试仍未过，保留其余校验通过的小节修订，避免整批回退
+				let salvaged = 0;
+				for (const [k, after] of Object.entries(lastParsed?.edits ?? {})) {
+					if (!batchKeySet.has(k) || !present(after)) continue;
+					try {
+						validateSectionEdit(k, after);
+						const row = keyed.find(r => r.key === k);
+						if (!row || after.trim() === row.content) continue;
+						finalChanges.push({ before: row.content, after: after.trim(), reason: `${row.title} · 定向终修`, applied: true });
+						row.content = after.trim();
+						salvaged += 1;
+					} catch (secErr) {
+						finalIssues.push(`${k} 终修未通过校验已跳过：${String(secErr.message).slice(0, 100)}`);
+					}
+				}
+				if (!salvaged) {
+					finalIssues.push("定向终修未完全应用，已保留宏观编辑稿：" + String(error.message).slice(0, 140));
+				} else if (Array.isArray(lastParsed?.unresolved)) {
+					finalIssues.push(...lastParsed.unresolved.map(String));
+				}
 			}
 		};
 		await runRevBatch(targetRows, "");

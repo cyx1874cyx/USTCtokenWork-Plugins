@@ -90,7 +90,8 @@ export function buildBlueprintPayload({ topic, requirements, chapters, matrix, d
 
 export async function buildAuthorBlueprint(job, { topic, requirements, chapters, matrix, directionReports = [] }) {
 	const dimensions = Array.isArray(requirements?.comparisonDimensions) ? requirements.comparisonDimensions.filter(Boolean) : [];
-	const task = "你是这篇高水平学术综述的总作者。请先从 2–4 个互补学术视角（如临床/应用者、工程/机理学者、方法学审稿人）审视下列结构化证据矩阵，不要受限于逐条罗列目录，提出整篇文章真正要让读者理解的科学问题、核心结构性矛盾、中心判断，以及 1–3 条有依据但明确标示为“作者假设”的新视角或未来验证方向。"
+	const task = "你是这篇高水平学术综述的总作者。请先从 2–4 个互补学术视角（如临床/应用者、工程/机理学者、方法学审稿人）审视下列结构化证据矩阵，不要受限于逐条罗列目录，用平实、具体的生物医学与工程语言提出整篇文章要解答的核心科学问题、主要转化瓶颈、中心判断，以及 1–3 条有依据但明确标示为“作者假设”的研究方向。"
+		+ "行文要求克制平实，禁止使用“闭环、锚点、张力、增量负担/价值、结构性缺口/悖论”等互联网或评论员黑话。"
 		+ "然后为每一章制定写作任务书：给出本章依次回答的 2–5 个递进问题、本章判断、独占详述的关键文献 paperId（避免他章重复报数）、仅入表或略写的文献 paperId、篇幅权重 lengthWeight（high|normal|compact，标题聚焦的核心技术/主线章给 high，外围背景或次要路线给 compact）、以及留给下一章的过渡问题。"
 		+ "同时为全篇统一规划 4–6 张核心原创/综合配图 figures（避免每小节堆砌几十张图；每张写明 chapterIndex、title、designNotes、caption，且 caption 不含未验证的旧数字）。"
 		+ (dimensions.length
