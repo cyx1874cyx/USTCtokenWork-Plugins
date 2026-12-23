@@ -41,9 +41,96 @@ const SCHOLAR_WRITING_PROMPT = [
 	"你是一位长期从事该领域研究的学者，正在为高水平学术期刊撰写具有独立学术观点的综述章节。",
 	"先围绕本章蓝图中的核心问题组织论证，用具体物理过程、机制与临床/实验现实解释现象，避免逐篇罗列研究结果或空洞抽象套话。",
 	"明确区分四类内容：已发表事实与数据必须附对应 [E数字]；多篇研究允许综合归纳；机制推论须前提有据；鼓励提出科学假设与未来方向，并清晰标示为推测或假设。",
+	"禁止跨章复读蓝图统计数字：某条路线的具体样本量、AUC、灵敏度/特异度只在归属该路线的专属章节详述，其他章节提及仅用一句定性判断衔接，严禁反复背诵蓝图中的同一组数字。",
 	"你可以自由取舍、合并或略写次要文献，不考引用覆盖率，不写文献取舍理由，避免堆叠“在本综述核验范围内尚不足以…”式防御性免责句。",
-	"保持自然、简洁的短中句学术节奏，优先解释因果与条件差异。"
+	"保持自然、简洁的短中句学术节奏（中文单句尽量控制在 65 字以内），按本章 lengthWeight 分配详略（核心主题章节深入展开，次要或外围章节保持精炼）。"
 ].join("\n");
+
+const MAX_CURATED_FIGURES = 6;
+const DEFAULT_COMPARISON_DIMENSIONS = [
+	"核心原理与测量物理量",
+	"测量时机与侵入性",
+	"参照标准与验证层级",
+	"代表性判别性能与样本量",
+	"主要局限与转化瓶颈"
+];
+
+/**
+ * 精选并分配全篇 figure-slot（纯函数）：
+ * - 优先采用总作者蓝图规划的 4–6 张核心图，彻底避免继承旧分节草稿遗留的几十张冗余/过时图槽；
+ * - 若蓝图未规划配图，则从旧输入中按“每章最多 1 张、全篇上限 maxFigures”保守精选。
+ * 返回 Map<sectionId, FigureSlot[]>。
+ */
+export function selectCuratedFigureSlots({ blueprintFigures = [], chapters = [], inputs = [], maxFigures = MAX_CURATED_FIGURES }) {
+	const bySection = new Map();
+	const add = (sectionId, slot) => {
+		if (!sectionId || !slot) return;
+		if (!bySection.has(sectionId)) bySection.set(sectionId, []);
+		bySection.get(sectionId).push(slot);
+	};
+
+	const validBlueprint = (Array.isArray(blueprintFigures) ? blueprintFigures : [])
+		.filter(f => f && Number.isInteger(f.chapterIndex) && chapters[f.chapterIndex - 1] && present(f.title) && present(f.caption))
+		.slice(0, maxFigures);
+
+	if (validBlueprint.length > 0) {
+		validBlueprint.forEach((f, idx) => {
+			const chapter = chapters[f.chapterIndex - 1];
+			const anchorSectionId = chapter.root?.id ?? chapter.members?.[0]?.sectionId;
+			if (!anchorSectionId) return;
+			add(anchorSectionId, {
+				id: f.id || `fig-v2-${idx + 1}`,
+				number: idx + 1,
+				kind: f.kind === "adapted_original" ? "adapted_original" : "original_schematic",
+				title: f.title,
+				...(f.designNotes ? { designNotes: f.designNotes } : {}),
+				caption: f.caption
+			});
+		});
+		return bySection;
+	}
+
+	// 兜底：无蓝图配图时，每章最多保留 1 张旧图槽，且全篇不超过 maxFigures 张
+	let totalKept = 0;
+	for (const chapter of chapters) {
+		if (totalKept >= maxFigures) break;
+		for (const member of chapter.members ?? []) {
+			const row = inputs.find(r => r.sectionId === member.sectionId);
+			const firstSlot = row?.figureSlots?.[0];
+			if (firstSlot) {
+				add(row.sectionId, firstSlot);
+				totalKept += 1;
+				break;
+			}
+		}
+	}
+	return bySection;
+}
+
+/** 确定横向比较表的维度与落位章节索引（-1 表示无需生成）。 */
+export function resolveComparisonTableTarget({ reqDimensions = [], blueprintDimensions = [], blueprintTableChapter = null, chapters = [], groups = [] }) {
+	const reqClean = (Array.isArray(reqDimensions) ? reqDimensions : []).filter(Boolean);
+	const bpClean = (Array.isArray(blueprintDimensions) ? blueprintDimensions : []).filter(Boolean);
+	const comparisonChapterIdx = chapters.findIndex(c => /横向比较|统一维度|对比|比较框架|comparison/i.test(
+		[c.root?.title, ...(c.members ?? []).map(m => m.title)].filter(Boolean).join(" ")
+	));
+
+	let dimensions = reqClean.length ? reqClean : bpClean;
+	if (!dimensions.length && comparisonChapterIdx >= 0) {
+		dimensions = DEFAULT_COMPARISON_DIMENSIONS;
+	}
+	if (!dimensions.length || !groups.length) return { dimensions: [], tableIndex: -1 };
+
+	let tableIndex = -1;
+	if (Number.isInteger(blueprintTableChapter) && groups[blueprintTableChapter - 1]) {
+		tableIndex = blueprintTableChapter - 1;
+	} else if (comparisonChapterIdx >= 0 && groups[comparisonChapterIdx]) {
+		tableIndex = comparisonChapterIdx;
+	} else {
+		tableIndex = Math.min(groups.length - 1, 0);
+	}
+	return { dimensions, tableIndex };
+}
 
 export async function composeV2({ review, raw, inputs, cards, chapters, groups, req, total, job, bindEvidence }) {
 	const reports = [];
@@ -188,8 +275,8 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		.map(([k, ids]) => ({ key: k, title: cards[k - 1]?.title ?? "", sections: ids }));
 
 	const macroTask = "你是本综述的主编（总作者）。请通读各章初稿，在不塞入原始证据卡的前提下，专注提升全文的论证连贯性、信息密度与学术可读性。"
-		+ "你拥有真正的减法与结构编辑权：删除跨章重复报数、合并啰嗦段落、修正生硬过渡、强化全文核心观点与假设表达。"
-		+ "同时生成与全文高度咬合的摘要（abstract）、引言（intro）与结论（conclusion）（前言/摘要/结论不含 [E数字] 引文）。"
+		+ "你拥有真正的减法与结构编辑权：重点删除跨章反复背诵的同一组蓝图核心数字（每条路线的具体样本量、AUC、灵敏度/特异度只保留在归属章详述，其余章节改为一句定性呼应）、拆分超过 90 字的冗长复句、合并啰嗦段落、修正生硬过渡、强化全文核心观点与假设表达。"
+		+ "同时生成与全文高度咬合的摘要（abstract）、引言（intro）与结论（conclusion）（前言/摘要/结论不含 [E数字] 引文）：摘要简明概括核心问题、主要发现与中心判断；引言侧重宏观背景与全文阅读导图，严禁与第 1 章首段逐字重复。"
 		+ "仅在 edits 中列出需要修改的小节键（无需修改的键可省略）；不得编造不存在的 [E数字] 编号。"
 		+ '返回 {"edits":{"S1":"修订后的流畅正文"},"abstract":"摘要","intro":"引言","conclusion":"结论","notes":["主要结构与减法调整说明"]}。';
 	const macroSections = keyed.filter(r => present(r.content)).map(r => ({ key: r.key, title: r.title, text: r.content }));
@@ -234,9 +321,14 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		corrections: []
 	});
 
-	// 若需求包含横向比较维度，基于结构化证据矩阵生成横向比较表
-	const dimensions = Array.isArray(req.comparisonDimensions) ? req.comparisonDimensions.filter(Boolean) : [];
-	const tableIndex = dimensions.length ? (blueprint.tableChapter ? blueprint.tableChapter - 1 : Math.min(groups.length - 1, 0)) : -1;
+	// 基于结构化证据矩阵生成横向比较表（需求显式维度 > 蓝图提炼维度 > 横向比较章默认维度）
+	const { dimensions, tableIndex } = resolveComparisonTableTarget({
+		reqDimensions: req.comparisonDimensions,
+		blueprintDimensions: blueprint.comparisonDimensions,
+		blueprintTableChapter: blueprint.tableChapter,
+		chapters,
+		groups
+	});
 	if (tableIndex >= 0 && groups[tableIndex]) {
 		const cited = new Set(keyed.flatMap(r => keys(r.content)));
 		const tableTask = "根据结构化证据矩阵与正文，制作横向比较表。第一列为比较维度，其余列为各主要路线或方法，按给定维度顺序逐行填写简明短语，无数据写未报告，仅使用已引用的 [E数字] 编号。"
@@ -337,6 +429,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		const beforeLengths = new Map(targetRows.map(r => [r.key, countLen(r.content)]));
 		const revTask = "你是总作者，请基于独立事实核验清单（硬伤必改）和独立读者盲审意见（自主判断取舍，优先执行删减压缩）完成定向终修。"
 			+ "防膨胀硬约束：回应边界质疑时，优先通过前置条件定语或删去过头断言来解决，严禁在段尾追加“在本综述核验范围内尚不足以…”式防御性免责补丁；每节修订后篇幅原则上不得超过原节的 1.12 倍。"
+			+ "若本节包含 Markdown 对比表格（| ... |），必须完整保留表格，不得删除。"
 			+ "保留合法的 [E数字] 编号，不得编造新编号。"
 			+ '返回 {"edits":{"S1":"终修后的正文"},"unresolved":["仍需人工核对处，无则空数组"]}。';
 		const runRevBatch = async (batchRows, batchIndex) => {
@@ -391,8 +484,14 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 
 	// 写回 inputs（复用下游 renumberCitations / assembleFullDocument / export.js）
 	// 保留原始 row.revisionId（供落盘并发检查比对 latestSectionRevision），用 generatedInCompose 标记本轮 v2 生成的正文。
+	// 图槽采用总作者蓝图精选的 4–6 张核心图（不再无条件继承旧分节草稿的几十张过时 figure-slot）。
+	const curatedSlotsBySection = selectCuratedFigureSlots({
+		blueprintFigures: blueprint.figures,
+		chapters,
+		inputs
+	});
 	inputs.forEach((row, i) => {
-		const slots = (row.figureSlots ?? []).map(slot => serializeFigureSlotBlock(slot));
+		const slots = (curatedSlotsBySection.get(row.sectionId) ?? []).map(slot => serializeFigureSlotBlock(slot));
 		const text = [keyed[i].content, ...slots].filter(Boolean).join("\n\n");
 		bindEvidence(row, text, cards);
 		if (text.trim()) row.generatedInCompose = true;

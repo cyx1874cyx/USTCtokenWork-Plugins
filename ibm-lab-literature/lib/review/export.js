@@ -349,8 +349,8 @@ export function serializeMarkdown(document) {
 	if (document?.kind === "proposal") return serializeProposalMarkdown(document);
 	const lines = [`# ${document?.title || "文献综述"}`, ""];
 	const frontMatter = document?.frontMatter;
-	if (frontMatter?.intro?.text) lines.push("## 引言", "", String(frontMatter.intro.text), "");
 	if (frontMatter?.abstract?.text) lines.push("## 摘要", "", String(frontMatter.abstract.text), "");
+	if (frontMatter?.intro?.text) lines.push("## 引言", "", String(frontMatter.intro.text), "");
 	lines.push("## 正文", "");
 	for (const section of document?.sections ?? []) {
 		const level = Math.min(6, 2 + Math.max(1, section.depth ?? 1));
@@ -722,13 +722,13 @@ function docxBody(document, relFor) {
 		[docxRun("参考文献数"), docxRun(String(document.bibliographyCount ?? 0))]
 	]));
 	const frontMatter = document.frontMatter;
-	if (frontMatter?.intro?.text) {
-		parts.push(docxParagraph(docxRun("引言"), "Heading1"));
-		parts.push(docxParagraph(docxTextRuns(frontMatter.intro.text)));
-	}
 	if (frontMatter?.abstract?.text) {
 		parts.push(docxParagraph(docxRun("摘要"), "Heading1"));
 		parts.push(docxParagraph(docxTextRuns(frontMatter.abstract.text)));
+	}
+	if (frontMatter?.intro?.text) {
+		parts.push(docxParagraph(docxRun("引言"), "Heading1"));
+		parts.push(docxParagraph(docxTextRuns(frontMatter.intro.text)));
 	}
 	parts.push(docxParagraph(docxRun("正文"), "Heading1"));
 	for (const section of document.sections ?? []) {
