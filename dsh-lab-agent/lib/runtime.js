@@ -83,16 +83,26 @@ export class IbmRuntimeService extends Service {
   if (!officeToPdf) { try { officeToPdf = this.ctx.root?.get?.("officeToPdf"); } catch {} }
   return await this.track(() => runtimeEnvironment({ ...options, officeToPdf, venvPython: this.python(), setupError: this.pythonSetupError, inventory: this.pythonInventory }));
  }
+ setPlotScriptDir(dir){
+  const next=typeof dir==='string'&&dir.trim()?dir.trim():null;
+  if(next===this.plotScriptDir)return;
+  this.plotScriptDir=next;
+  if(this.plotSession&&!this.plotSession.closed){const prev=this.plotSession;this.plotSession=null;void prev.close().catch(()=>{});}
+ }
  async plot(projectId,action,args,options={}){
   if(!['inspect','prepare','render','status','image','layout','install-bridge'].includes(action))throw Error('不支持的绘图操作');
   if(action==='render'&&args.tier!=='preview'&&!args.layoutMode&&process.env.IBM_PLOT_FIXED_PAGE_MARGIN==='true')args={...args,layoutMode:'fixed'};
   const workspace=await this.ctx.ibmCore.ensureProjectWorkspace(projectId);
   const config=this.mcpConfig('origin',{projectId});config.cwd=workspace.path;
+  const scriptDir=options.scriptDir??this.plotScriptDir;
   if(action==='render'&&!args.referenceSpec){
-   if(!this.plotSession||this.plotSession.closed){const session=createPlotSession(config,this.processes.spawn);this.plotSession=session;this.ownResource(()=>session.close());}
+   if(!this.plotSession||this.plotSession.closed||this.plotSessionScriptDir!==scriptDir){
+    if(this.plotSession&&!this.plotSession.closed){const prev=this.plotSession;void prev.close().catch(()=>{});}
+    const session=createPlotSession(config,this.processes.spawn,{scriptDir});this.plotSession=session;this.plotSessionScriptDir=scriptDir;this.ownResource(()=>session.close());
+   }
    return this.track(()=>this.plotSession.run(args,{signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal}));
   }
-  return this.track(()=>runPlotJob(config,action,args,{spawnImpl:this.processes.spawn,onProgress:options.onProgress,timeoutMs:action==='status'?8000:action==='install-bridge'?30000:undefined,signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal}));
+  return this.track(()=>runPlotJob(config,action,args,{spawnImpl:this.processes.spawn,scriptDir,onProgress:options.onProgress,timeoutMs:action==='status'?8000:action==='install-bridge'?30000:undefined,signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal}));
  }
  async renderDeck(args,options={}) { return await this.track(()=>renderDeckJob(args,{spawnImpl:this.processes.spawn,signal:options.signal?AbortSignal.any([options.signal,this.controller.signal]):this.controller.signal})); }
  applications(options) { this.assertActive(); return describeApplications(options); }
