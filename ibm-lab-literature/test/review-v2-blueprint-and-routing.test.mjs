@@ -13,6 +13,8 @@ import {
 import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose } from "../lib/review/composition.js";
 import { buildBlueprintPayload } from "../lib/review/author-blueprint.js";
+import { selectCuratedFigureSlots, resolveComparisonTableTarget } from "../lib/review/compose-v2.js";
+import { serializeMarkdown } from "../lib/review/export.js";
 import { assembleFullDocument } from "../lib/review/integrate.js";
 import { validateSource } from "../lib/review/targeted-revision.js";
 import { RealReadingAdapter } from "../lib/review/reading-adapter.js";
@@ -347,4 +349,79 @@ test("buildBlueprintPayload progressively compresses oversized 200+ paper matric
 	assert.equal(payload.evidenceMatrix.length, 6);
 	assert.equal(payload.evidenceMatrix[0].totalPapers, 60);
 	assert.equal(payload.evidenceMatrix[0].papers[0].role, "anchor", "anchor papers must be prioritized when compressing");
+});
+
+test("selectCuratedFigureSlots prefers blueprint figures (<=6) over dozens of legacy section slots", () => {
+	const chapters = Array.from({ length: 8 }, (_, i) => ({
+		root: { id: `c${i + 1}`, title: `第${i + 1}章` },
+		members: [
+			{ sectionId: `c${i + 1}`, title: `第${i + 1}章` },
+			{ sectionId: `c${i + 1}-1`, title: `节${i + 1}.1` }
+		]
+	}));
+	const inputs = chapters.flatMap(ch => ch.members.map(m => ({
+		sectionId: m.sectionId,
+		figureSlots: [
+			{ id: `old-${m.sectionId}-a`, kind: "original_schematic", title: "旧图A", caption: "旧图注A" },
+			{ id: `old-${m.sectionId}-b`, kind: "original_schematic", title: "旧图B", caption: "旧图注B" }
+		]
+	})));
+
+	const bpMap = selectCuratedFigureSlots({
+		blueprintFigures: [
+			{ chapterIndex: 1, title: "工作流时间错配", caption: "Figure 1. 时间错配" },
+			{ chapterIndex: 3, title: "电阻抗谱测量链", caption: "Figure 2. 测量链" },
+			{ chapterIndex: 99, title: "越界章节应忽略", caption: "无效" }
+		],
+		chapters,
+		inputs
+	});
+	const bpSlots = [...bpMap.values()].flat();
+	assert.equal(bpSlots.length, 2);
+	assert.deepEqual([...bpMap.keys()], ["c1", "c3"]);
+	assert.equal(bpSlots[0].title, "工作流时间错配");
+
+	// 兜底模式：无蓝图图时每章最多 1 张、全篇上限 6 张
+	const fallbackMap = selectCuratedFigureSlots({ blueprintFigures: [], chapters, inputs });
+	const fallbackSlots = [...fallbackMap.values()].flat();
+	assert.equal(fallbackSlots.length, 6);
+});
+
+test("resolveComparisonTableTarget infers dimensions and target chapter when requirements omit comparisonDimensions", () => {
+	const chapters = [
+		{ root: { id: "c1", title: "1. 概述" }, members: [{ sectionId: "c1", title: "1. 概述" }] },
+		{ root: { id: "c2", title: "2. 五条技术路线" }, members: [{ sectionId: "c2", title: "2. 五条技术路线" }] },
+		{ root: { id: "c3", title: "3. 参照标准与统一维度横向比较" }, members: [{ sectionId: "c3", title: "3. 参照标准与统一维度横向比较" }] }
+	];
+	const groups = chapters.map(c => [c.root, c.members]);
+
+	const auto = resolveComparisonTableTarget({ reqDimensions: [], blueprintDimensions: [], blueprintTableChapter: null, chapters, groups });
+	assert.equal(auto.tableIndex, 2);
+	assert.ok(auto.dimensions.length >= 5);
+
+	const fromBlueprint = resolveComparisonTableTarget({
+		reqDimensions: [],
+		blueprintDimensions: ["物理量", "验证层级"],
+		blueprintTableChapter: 2,
+		chapters,
+		groups
+	});
+	assert.equal(fromBlueprint.tableIndex, 1);
+	assert.deepEqual(fromBlueprint.dimensions, ["物理量", "验证层级"]);
+});
+
+test("serializeMarkdown outputs Abstract before Introduction", () => {
+	const md = serializeMarkdown({
+		title: "血栓成分分析综述",
+		frontMatter: {
+			abstract: { text: "这是摘要内容。" },
+			intro: { text: "这是引言内容。" },
+			conclusion: { text: "这是结论内容。" }
+		},
+		sections: [{ numberPath: "1", title: "概述", depth: 1, blocks: [{ text: "正文段落。" }] }],
+		bibliography: []
+	});
+	const absIdx = md.indexOf("## 摘要");
+	const introIdx = md.indexOf("## 引言");
+	assert.ok(absIdx > 0 && introIdx > absIdx, "摘要应排在引言之前");
 });
