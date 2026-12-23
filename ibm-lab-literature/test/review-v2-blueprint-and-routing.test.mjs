@@ -13,7 +13,7 @@ import {
 import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose } from "../lib/review/composition.js";
 import { buildBlueprintPayload } from "../lib/review/author-blueprint.js";
-import { selectCuratedFigureSlots, resolveComparisonTableTarget } from "../lib/review/compose-v2.js";
+import { selectCuratedFigureSlots, resolveComparisonTableTarget, normalizeComparisonTable } from "../lib/review/compose-v2.js";
 import { serializeMarkdown } from "../lib/review/export.js";
 import { assembleFullDocument } from "../lib/review/integrate.js";
 import { validateSource } from "../lib/review/targeted-revision.js";
@@ -424,4 +424,22 @@ test("serializeMarkdown outputs Abstract before Introduction", () => {
 	const absIdx = md.indexOf("## 摘要");
 	const introIdx = md.indexOf("## 引言");
 	assert.ok(absIdx > 0 && introIdx > absIdx, "摘要应排在引言之前");
+});
+
+test("normalizeComparisonTable aligns mismatched row/col counts and still rejects invalid citations", () => {
+	const dims = ["物理量", "测量时机", "验证层级"];
+	const allowed = new Set([1, 2]);
+	const padded = normalizeComparisonTable({
+		routes: ["电阻抗谱", "医学影像"],
+		rows: [["复阻抗[E1]"], ["术中", "术前", "多余列"]]
+	}, dims, allowed);
+	assert.equal(padded.rows.length, 3);
+	assert.deepEqual(padded.rows[0], ["复阻抗[E1]", "未报告"]);
+	assert.deepEqual(padded.rows[1], ["术中", "术前"]);
+	assert.deepEqual(padded.rows[2], ["未报告", "未报告"]);
+
+	assert.throws(
+		() => normalizeComparisonTable({ routes: ["阻抗"], rows: [["非法[E99]"]] }, ["物理量"], allowed),
+		/未提供证据 E99/
+	);
 });
