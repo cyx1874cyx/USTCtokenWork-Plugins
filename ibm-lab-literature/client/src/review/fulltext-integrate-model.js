@@ -107,10 +107,11 @@ export function summarizeFulltextIntegration({ revisions = [], chapters = [], su
 		.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")) || (b.revision ?? 0) - (a.revision ?? 0) || String(b.id ?? "").localeCompare(String(a.id ?? "")));
 	const latest = fullRows[0] ?? null;
 	const chapterList = Array.isArray(chapters) ? chapters : [];
-	const currentSectionRevisionIds = chapterList
-		.map(chapter => submitted?.get?.(chapter.id)?.id ?? null)
-		.filter(Boolean);
 	const coveredIds = Array.isArray(latest?.inputVersions?.sectionRevisionIds) ? latest.inputVersions.sectionRevisionIds : [];
+	const hasNullCoveredIds = coveredIds.some(id => id === null);
+	const currentSectionRevisionIds = hasNullCoveredIds
+		? chapterList.map(chapter => submitted?.get?.(chapter.id)?.id ?? null)
+		: chapterList.map(chapter => submitted?.get?.(chapter.id)?.id ?? null).filter(Boolean);
 	const reviewChanged = Boolean(latest) && reviewRevision !== null && reviewRevision !== undefined
 		&& latest?.inputVersions?.reviewRevision !== reviewRevision;
 	const outlineChanged = Boolean(latest) && outlineVersion !== null && outlineVersion !== undefined

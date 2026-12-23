@@ -16,6 +16,7 @@ import { assembleFullDocument } from "../lib/review/integrate.js";
 import { validateSource } from "../lib/review/targeted-revision.js";
 import { RealReadingAdapter } from "../lib/review/reading-adapter.js";
 import { modelRoutingSummary } from "../client/src/review/review-model-config-model.js";
+import { summarizeFulltextIntegration } from "../client/src/review/fulltext-integrate-model.js";
 
 async function scratch(t) {
 	const dir = await mkdtemp(join(tmpdir(), "review-v2-"));
@@ -291,4 +292,28 @@ test("RealReadingAdapter forwards review config to extractChunk for worker model
 	});
 	assert.equal(receivedReview, review);
 	assert.equal(rows.length, 1);
+});
+
+test("summarizeFulltextIntegration treats unchanged draft-free v2 manuscripts with null sectionRevisionIds as fresh", () => {
+	const chapters = [{ id: "s1", title: "一章" }, { id: "s2", title: "二章" }];
+	const revisions = [{
+		id: "rev-full-1",
+		sectionId: null,
+		createdAt: "2026-12-23T00:00:00.000Z",
+		quality: { pipelineVersion: "v2" },
+		blocks: [{ sectionId: "s1", sectionTitle: "一章" }, { sectionId: "s2", sectionTitle: "二章" }],
+		inputVersions: { outlineVersion: 1, reviewRevision: 4, sectionRevisionIds: [null, null] }
+	}];
+	const fresh = summarizeFulltextIntegration({ revisions, chapters, submitted: new Map(), outlineVersion: 1, reviewRevision: 4 });
+	assert.equal(fresh.hasIntegrated, true);
+	assert.equal(fresh.stale, false);
+
+	const afterNewDraft = summarizeFulltextIntegration({
+		revisions,
+		chapters,
+		submitted: new Map([["s1", { id: "sec-rev-1" }]]),
+		outlineVersion: 1,
+		reviewRevision: 4
+	});
+	assert.equal(afterNewDraft.stale, true);
 });
