@@ -9,6 +9,7 @@ import {
 	downloadBase64File, reviewErrorMessage
 } from "./review-api.js";
 import { sectionRevisionsFor, summarizeFulltextIntegration } from "./fulltext-integrate-model.js";
+import { modelRoutingSummary } from "./review-model-config.js";
 
 const SUGGESTION_SECTIONS = Object.freeze([
 	{ key: "citation", label: "引用与证据校验", tone: "danger" },
@@ -101,7 +102,7 @@ export function SectionReviewCard({ review, chapter, revisions, workPackage, api
 /**
  * 全文统稿、引用完整性校验与多格式导出弹窗（B6）。
  */
-export function IntegrationExportDialog({ review, revisions, chapters, submitted, outlineVersion, api, notify, onRefresh, onClose }) {
+export function IntegrationExportDialog({ review, revisions, chapters, submitted, outlineVersion, api, notify, onRefresh, onOpenModelConfig, onClose }) {
 	const [formats, setFormats] = useState(() => new Set(["markdown", "docx", "ris", "bibtex"]));
 	const [integrating, setIntegrating] = useState(false);
 	const [exporting, setExporting] = useState(false);
@@ -255,6 +256,8 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 	};
 
 	const integrity = summary.citationIntegrity;
+	const modelSummary = modelRoutingSummary(review);
+	const isV2 = modelSummary.version === "v2";
 	const current = latestOutcome?.revisionRow?.id === summary.revisionId && latestOutcome?.revisionRow
 		|| revisions?.find(row => row.id === summary.revisionId);
 	const acceptance = current?.audit?.find(item=>item.chapter==="全文验收");
@@ -281,9 +284,14 @@ export function IntegrationExportDialog({ review, revisions, chapters, submitted
 						onClick: () => void runIntegrate(true)
 					}, integrating === "targeted" ? "返修中…" : "定向返修"),
 					h("button", {
-						type: "button", className: "ib-rw-btn", disabled: integrating || exporting || summary.submittedChapterCount === 0,
+						type: "button", className: "ib-rw-btn", disabled: integrating || exporting || (!isV2 && summary.submittedChapterCount === 0),
 						onClick: () => void runIntegrate()
-					}, integrating === "editorial" ? "统稿中…" : (summary.hasIntegrated ? "重新统稿" : "立即统稿"))),
+					}, integrating === "editorial" ? "统稿中…" : (isV2 ? (summary.hasIntegrated ? "按 v2 重新统稿" : "按 v2 蓝图生成全文") : (summary.hasIntegrated ? "重新统稿" : "立即统稿")))),
+				h("div", { className: "ib-rw-int-meta" },
+					h("span", { className: "ib-rw-chip", "data-tone": isV2 ? "ok" : "muted" }, modelSummary.versionLabel),
+					h("span", null, `强模型：${modelSummary.architectLabel}`),
+					h("span", null, `普通模型：${modelSummary.workerLabel}`),
+					onOpenModelConfig ? h("button", { type: "button", className: "ib-rw-mini-btn", disabled: !!integrating || exporting, onClick: onOpenModelConfig }, "配置模型") : null),
 				h("div", { className: "ib-rw-int-meta" },
 					h("span", null, `已提交章节 ${summary.submittedChapterCount}/${summary.totalChapterCount}`),
 					summary.hasIntegrated ? h("span", null, `去重参考文献 ${summary.bibliographyCount} 条`) : null,

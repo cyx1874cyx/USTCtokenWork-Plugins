@@ -72,7 +72,7 @@ export const REVIEW_EVENT_TYPES = Object.freeze([
 	"work_package.updated", "work_package.deleted", "search.round_undone", "search.task_deleted",
 	"direction_report.submitted", "direction_report.deleted", "proposal.updated", "proposal.state_changed",
 	"proposal.supplement_approved", "proposal.docx_attached", "worker.salvaged", "skeleton.changed",
-	"review.stage_changed"
+	"review.stage_changed", "review.config_changed"
 ]);
 
 /** 通用科研默认需求；不默认限定学科。用户当前课题与明确指令优先。 */
@@ -168,6 +168,8 @@ export function createReviewTask(projectId, { title, rawRequest, requirements, s
 		config: {
 			maxParallelWorkers: 3, maxModelConcurrency: 4, maxSupplementRounds: 3, proposalGenTimeoutMs: 420000,
 			supplementWallClockMs: 5400000, maxFailedSupplementPackages: 3, maxConsecutiveTimeouts: 2,
+			pipelineVersion: "v1",
+			modelRouting: { architect: null, worker: null },
 			...(config ?? {})
 		},
 		completionSummary: null,

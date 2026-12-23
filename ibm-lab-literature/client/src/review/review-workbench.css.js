@@ -587,4 +587,17 @@ dialog.ib-direction-history[open]{display:flex;flex-direction:column}
 .ib-rw-btn.ib-rw-btn-danger:hover:enabled{background:var(--rw-danger);filter:brightness(.94);color:#fff}
 .ib-flow-actions .ib-rw-btn.ib-rw-btn-danger:not(:disabled),.ib-flow-actions .ib-rw-btn.ib-rw-btn-danger:hover:enabled:not([data-primary]){background:var(--rw-danger);border-color:var(--rw-danger);color:#fff}
 
+
+.ib-rw-mode-toggle { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 8px; }
+.ib-rw-mode-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-subtle, #d8dee4); background: var(--surface-base, #fff); color: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+.ib-rw-mode-btn[data-active="true"] { border-color: var(--accent, #2563eb); background: color-mix(in srgb, var(--accent, #2563eb) 8%, transparent); }
+.ib-rw-mode-btn strong { font-size: 13px; }
+.ib-rw-mode-btn span { font-size: 12px; opacity: .78; line-height: 1.45; }
+.ib-rw-model-head-actions { display: flex; gap: 6px; }
+.ib-rw-model-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 10px; }
+.ib-rw-model-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-subtle, #d8dee4); background: var(--surface-subtle, rgba(0,0,0,.02)); }
+.ib-rw-model-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ib-rw-model-select { width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-subtle, #cfd7df); background: var(--surface-base, #fff); color: inherit; font-size: 13px; }
+.ib-rw-model-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+.ib-rw-model-input { width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-subtle, #cfd7df); background: var(--surface-base, #fff); color: inherit; font-size: 12px; }
 `;

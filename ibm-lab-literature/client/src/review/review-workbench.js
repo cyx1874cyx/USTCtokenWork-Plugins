@@ -13,6 +13,7 @@ import { reviewStep } from "./review-flow.js";
 import { MaterialBacklogDialog } from "./material-backlog.js";
 import { CHAPTER_STAGES, buildChapterProgress } from "./chapter-progress.js";
 import { IntegrationExportDialog, SectionReviewCard } from "./fulltext-integrate.js";
+import { ModelConfigDialog, modelRoutingSummary } from "./review-model-config.js";
 
 
 
@@ -171,11 +172,18 @@ export function ReviewWorkbench({
 		paused && h("label", null, "并发篇数 ", h("select", { value: readerLimit, onChange: e => setReaderLimit(Number(e.target.value)) },
 			Array.from({ length: 16 }, (_, i) => h("option", { key: i, value: i + 1 }, i + 1)))),
 		(paused || review.runStatus === "running") && button(paused ? "继续任务" : "暂停任务", control, !!retryBusy));
+	const modelSummary = modelRoutingSummary(review);
 	const actions = h("div", { className: "ib-flow-tools" },
 		readingTools,
 		review.editingError && h("div", { role: "alert", className: "ib-rw-error" }, "统稿未完成 · " + review.editingError),
 		taskError && h("div", { className: "ib-rw-error", role: "alert" }, taskError, button("重试", onRefresh)),
 		h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, onClick: () => setModal("export") }, "统稿与导出"),
+		h("button", {
+			type: "button",
+			className: "ib-rw-btn",
+			title: `强模型：${modelSummary.architectLabel} · 普通模型：${modelSummary.workerLabel}`,
+			onClick: () => setModal("model-config")
+		}, modelSummary.badge ? `模型配置（${modelSummary.badge}）` : "模型配置"),
 		!!integrated && button(showChapters ? "查看统稿" : "分章原稿", () => setShowChapters(!showChapters)),
 		button("撰写进度", () => setModal("progress")),
 		failedReaders.length > 0 && ["failed","completed"].includes(review.runStatus) && button("重试失败精读（" + failedReaders.length + " 篇）", retryReaders, !!retryBusy),
@@ -240,6 +248,7 @@ export function ReviewWorkbench({
 				return h("details", { key: id }, h("summary", null, section.title, ` · ${sources.length} 篇`),
 					sources.map(({ number, paper }) => h(SourceCard, { key: number, number, paper, busy: busyPaper === paper.paperId, onOpenOriginal: () => openOriginal(paper) })));
 			})),
-		modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, outlineVersion: snapshot?.outline?.outlineVersion ?? review?.outlineVersion ?? null, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
+		modal === "export" && review ? h(IntegrationExportDialog, { review, revisions: snapshot?.revisions ?? [], chapters, submitted, outlineVersion: snapshot?.outline?.outlineVersion ?? review?.outlineVersion ?? null, api, notify, onRefresh, onOpenModelConfig: () => setModal("model-config"), onClose: () => setModal(null) }) : null,
+		modal === "model-config" && review ? h(ModelConfigDialog, { review, api, notify, onRefresh, onClose: () => setModal(null) }) : null,
 		modal === "backlog" && review ? h(MaterialBacklogDialog, { review, api, notify, onClose: () => setModal(null), onRefresh }) : null);
 }

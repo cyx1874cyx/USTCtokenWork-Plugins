@@ -557,7 +557,8 @@ export const reviewIntegrateMethods = {
 		for (const sectionId of readIds) bodyBySectionId[sectionId] = await readRevisionBody(dir, sectionId, latestSectionRevision(raw, reviewId, sectionId), raw.reviews[reviewId]);
 		const inputs = collectSectionInputs(raw, reviewId, bodyBySectionId);
 		const chain = review.config?.panelPlanning && review.fulltextTransition && this.ctx?.get?.("agents")?.create;
-		if (chain && review.runStatus !== "completed")
+		const isV2 = !targeted && (mode === "v2" || review.config?.pipelineVersion === "v2");
+		if (chain && !isV2 && review.runStatus !== "completed")
 			throw new ReviewError("INVALID_ARGUMENT", "请先完成精读和分节撰写再统稿");
 		const useEditorialPass = effectiveMode === "editorial" && Boolean(this.ctx?.get?.("agents")?.create);
 		if (targeted) {
@@ -566,8 +567,13 @@ export const reviewIntegrateMethods = {
 			validateSource(source,review,inputs);
 			progress.label = "Agent 正在核对终审意见";
 		}
-		if (chain && useEditorialPass) progress.snapshot = snapshotReviewRevision;
-		const composed = chain && useEditorialPass && this.ctx.get("llm")?.prepareCall ? await compose(this, review, raw, inputs, progress, join(dir,"..","review-editor-cache"), undefined, source) : null;
+		if ((chain || isV2) && useEditorialPass) progress.snapshot = snapshotReviewRevision;
+		const effectiveReview = isV2 && review.config?.pipelineVersion !== "v2"
+			? { ...review, config: { ...(review.config ?? {}), pipelineVersion: "v2" } }
+			: review;
+		const composed = (chain || isV2) && useEditorialPass && this.ctx.get("llm")?.prepareCall
+			? await compose(this, effectiveReview, raw, inputs, progress, join(dir,"..","review-editor-cache"), undefined, source)
+			: null;
 		const reports = chain && useEditorialPass && !composed ? await editChapters(this, review, raw, inputs, progress) : [];
 		if(composed) for(const item of inputs) {
 			const prev=latestSectionRevision(raw,reviewId,item.sectionId);
