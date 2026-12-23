@@ -1,11 +1,14 @@
+import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {mkdtemp,writeFile,rm,rmdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 
-const script=fileURLToPath(new URL('../../scripts/runtime/plot_job.py',import.meta.url));
-export async function runPlotJob(config,action,args,{spawnImpl,signal,onProgress,timeoutMs=180000}={}){
+const defaultScript=fileURLToPath(new URL('../../scripts/runtime/plot_job.py',import.meta.url));
+export async function runPlotJob(config,action,args,{spawnImpl,signal,onProgress,timeoutMs=180000,scriptDir}={}){
  signal?.throwIfAborted();
+ const candidate=scriptDir?join(scriptDir,'plot_job.py'):null;
+ const script=candidate&&existsSync(candidate)?candidate:defaultScript;
  const directory=await mkdtemp(join(tmpdir(),'ibm-plot-request-')),request=join(directory,'request.json');
  try{
  await writeFile(request,JSON.stringify(args),'utf8');signal?.throwIfAborted();

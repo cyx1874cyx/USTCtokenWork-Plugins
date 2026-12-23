@@ -335,6 +335,20 @@ test('母包 plotRecordSchema 兼容子插件写入的 openFrame、yErrCols、gu
  assert.deepEqual(parsed.workflow.spec.yErrCols,{'1':2});
  assert.equal(parsed.workflow.guided.phase,'ready');
  assert.equal(parsed.workflow.history[0].spec.openFrame,true);
+ // 彻底解耦：子插件未来新增任意图型与字段时，母包归档校验必须无损透传
+ const future=plotRecordSchema.parse({
+  id:'plot-future',
+  projectId:'proj-1',
+  date:'2026-12-23',
+  topic:'未来图型透传测试',
+  createdAt:'2026-12-23T00:00:00.000Z',
+  updatedAt:'2026-12-23T00:00:00.000Z',
+  futureTopField:'ok',
+  workflow:{version:1,status:'completed',stage:'done',spec:{kind:'future_radar_chart',futureOption:{enabled:true}}}
+ });
+ assert.equal(future.futureTopField,'ok');
+ assert.equal(future.workflow.spec.kind,'future_radar_chart');
+ assert.equal(future.workflow.spec.futureOption.enabled,true);
 });
 
 test('plot_editor 支持反向坐标轴、断轴、双 Y 轴与画中画局部放大',{skip:!py},()=>{

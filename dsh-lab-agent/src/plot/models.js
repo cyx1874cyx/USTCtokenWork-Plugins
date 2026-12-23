@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { PROFILE_ID_RE } from "../goal-profile.js";
-import {plotWorkflowSchema} from './workspace.js';
-import {imageRecordSchema} from './image.js';
-import {layoutRecordSchema} from './layout.js';
 
-/** 绘图登记（0.4.0）：课题内成图/表征图的登记簿。 */
+/**
+ * 绘图登记（0.4.0）：母包侧归档持久化壳校验。
+ * workflow / image / layout 内部结构由 @ibm-lab/plotting 子插件独立演进与严格校验，
+ * 母包保持宽松透传，避免子插件新增图型或字段时要求同步发母包。
+ */
 export const plotRecordSchema = z.object({
 	id: z.string().regex(PROFILE_ID_RE),
 	projectId: z.string().regex(PROFILE_ID_RE).optional(),
@@ -17,12 +18,12 @@ export const plotRecordSchema = z.object({
 	conversationSessionId: z.string().min(1).optional(),
 	source: z.string().default("manual"),
 	notes: z.string().optional(),
-	workflow: plotWorkflowSchema.optional(),
-	image: imageRecordSchema.optional(),
-	layout: layoutRecordSchema.optional(),
+	workflow: z.record(z.string(), z.unknown()).optional(),
+	image: z.record(z.string(), z.unknown()).optional(),
+	layout: z.record(z.string(), z.unknown()).optional(),
 	createdAt: z.string(),
 	updatedAt: z.string()
-});
+}).passthrough();
 
 export function todayLocal() {
 	const d = new Date();
