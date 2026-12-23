@@ -80,9 +80,9 @@ export const readerMethods={
   }
   for(const id of this.table('reports').keys()){
    const report=this.table('reports').get(id);if(report.projectId!==request.projectId||report.bundleId!==bundle.id)continue;
-   if(report.docxPath&&existsSync(report.docxPath))materials.push({id:'report:'+id,label:'精读笔记',format:'pdf',officeKind:'docx',artifactId:id,reportId:id,path:report.docxPath});
+   if(report.docxPath&&existsSync(report.docxPath))materials.push({id:'report:'+id,label:'精读笔记',format:'pdf',officeKind:'docx',artifactId:id,reportId:id,status:report.status,reviewStatus:report.review?.status,path:report.docxPath});
    const ppt=this.ctx.ibmCore.listPresentationsForReport(id).find(row=>row.projectId===request.projectId&&row.pptxPath&&existsSync(row.pptxPath));
-   if(ppt)materials.push({id:'ppt:'+ppt.id,label:'PPT',format:'pdf',officeKind:'pptx',artifactId:ppt.id,reportId:id,path:ppt.pptxPath});
+   if(ppt)materials.push({id:'ppt:'+ppt.id,label:'PPT',format:'pdf',officeKind:'pptx',artifactId:ppt.id,reportId:id,status:ppt.status,reviewStatus:ppt.review?.status,path:ppt.pptxPath});
   }
   if(request.select){
    const selected=materials.find(row=>row.id===request.select);if(!selected)throw Error('该材料不存在或不属于当前文献');
