@@ -13,6 +13,7 @@ import {
 import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose } from "../lib/review/composition.js";
 import { assembleFullDocument } from "../lib/review/integrate.js";
+import { validateSource } from "../lib/review/targeted-revision.js";
 import { RealReadingAdapter } from "../lib/review/reading-adapter.js";
 import { modelRoutingSummary } from "../client/src/review/review-model-config-model.js";
 
@@ -231,12 +232,39 @@ test("compose v2 runs without prior section drafts, routes roles accurately, and
 	// 回归校验（P1）：v2 不伪造持久化 revisionId，保留 null 供并发落盘校验，通过 generatedInCompose 参与重编号
 	assert.equal(inputs[0].revisionId, null);
 	assert.equal(inputs[0].generatedInCompose, true);
-	assert.deepEqual(assembled.sectionRevisionIds, []);
+	assert.deepEqual(assembled.sectionRevisionIds, [null, null]);
 	assert.deepEqual(assembled.sectionOrder, ["s1", "s2"]);
+	// 回归校验（P2）：无预写分节草稿的 v2 统稿可顺利通过 targeted-revision 的 validateSource
+	validateSource({
+		reviewId: review.id,
+		quality: result.quality,
+		audit: result.reports,
+		frontMatter: result.frontMatter,
+		blocks: assembled.blocks,
+		inputVersions: { outlineVersion: 0, requirementsVersion: 1, sectionRevisionIds: assembled.sectionRevisionIds }
+	}, review, inputs.map(r => ({ ...r, revisionId: null })));
 	assert.match(assembled.content, /\[1\]/);
 	assert.match(assembled.content, /\[2\]/);
 	assert.doesNotMatch(assembled.content, /\[E\d+\]/);
 	assert.equal(assembled.bibliography.length, 2);
+});
+
+test("compose v2 rejects reviews whose only fulltext papers are excluded instead of falling back to excluded cards", async t => {
+	const dir = await scratch(t);
+	const review = { id: "r-excl", title: "排除测试", requirements: {}, config: { pipelineVersion: "v2" } };
+	const raw = {
+		sections: { s1: { id: "s1", title: "一章" } },
+		papers: { p1: { id: "p1", title: "Excluded Paper", selection: "excluded" } },
+		paperLinks: { pl1: { reviewId: "r-excl", paperId: "p1", selection: "excluded" } },
+		evidence: { e1: { id: "e1", reviewId: "r-excl", paperId: "p1", sourceLevel: "fulltext", sourceExcerpt: "secret excluded" } }
+	};
+	const inputs = [{ sectionId: "s1", title: "一章", content: "", revisionId: null, citationRefs: [] }];
+	let called = false;
+	await assert.rejects(
+		compose({}, review, raw, inputs, {}, dir, async () => { called = true; return {}; }),
+		/没有可用的有效全文证据/
+	);
+	assert.equal(called, false);
 });
 
 test("RealReadingAdapter forwards review config to extractChunk for worker model routing", async () => {

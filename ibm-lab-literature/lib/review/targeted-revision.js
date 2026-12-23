@@ -20,10 +20,11 @@ export function validateSource(source, review, inputs) {
 		!frontKeys.every(k=>present(source.frontMatter?.[k]?.text)))
 		throw Error("所选版本没有完整统稿与终审记录，无法定向返修");
 	const versions = source.inputVersions;
+	const draftFreeV2 = source.quality?.pipelineVersion === "v2";
 	if (source.reviewId !== review.id || versions?.outlineVersion !== (review.outlineVersion ?? 0) ||
 		versions.requirementsVersion !== (review.requirementsVersion ?? 1) ||
-		source.blocks.length !== inputs.length || inputs.some((s,i)=>!s.revisionId ||
-			versions.sectionRevisionIds[i] !== s.revisionId || source.blocks[i].sectionId !== s.sectionId ||
+		source.blocks.length !== inputs.length || inputs.some((s,i)=>(!draftFreeV2 && !s.revisionId) ||
+			(versions.sectionRevisionIds[i] ?? null) !== (s.revisionId ?? null) || source.blocks[i].sectionId !== s.sectionId ||
 			source.blocks[i].sectionTitle !== s.title))
 		throw Error("需求、大纲或分节版本已改变，不能套用旧稿的终审意见");
 }
@@ -182,7 +183,10 @@ export async function reviseManuscript({source,review,raw,inputs,cards,job,verif
 		d.status = open ? "unresolved" : d.targets.length ? "reviewed" : "retained";
 		ledger.changes.push({before:d.issue,after:d.reason,reason:d.targets.join("、") || "保留原文",applied:!open});
 	}
-	rows.forEach((r,i)=>bindEvidence(inputs[i],[r.text.replace(/\{\{TABLE_(\d+)\}\}/g,(_,n)=>r.tables[n-1]),...r.slots].join("\n\n"),cards));
+	rows.forEach((r,i)=>{
+		bindEvidence(inputs[i],[r.text.replace(/\{\{TABLE_(\d+)\}\}/g,(_,n)=>r.tables[n-1]),...r.slots].join("\n\n"),cards);
+		if (source.quality?.pipelineVersion === "v2" && !inputs[i].revisionId) inputs[i].generatedInCompose = true;
+	});
 	const cited = new Set(inputs.flatMap(s=>s.citationRefs.map(c=>c.paperId)));
 	const utilization = evaluateCoverage(coverage,cited,reasons);
 	for(const item of utilization.omissions) item.title=raw.papers[item.paperId]?.title;
@@ -192,5 +196,5 @@ export async function reviseManuscript({source,review,raw,inputs,cards,job,verif
 		{chapter:"全文验收",checks:[{focus:"定向返修后复验",issues}]});
 	const length=count([...rows.map(r=>r.text.replace(/^\s*\|.*$/gm,"")),...Object.values(front)].join("\n"));
 	const frontMatter=Object.fromEntries(frontKeys.map(k=>[k,{text:front[k],status:"generated"}]));
-	return {frontMatter,reports,quality:{length,total:source.quality.total,narrative,utilization,issues:[...issues,...utilization.issues]}};
+	return {frontMatter,reports,quality:{...(source.quality?.pipelineVersion ? {pipelineVersion:source.quality.pipelineVersion} : {}),length,total:source.quality.total,narrative,utilization,issues:[...issues,...utilization.issues]}};
 }

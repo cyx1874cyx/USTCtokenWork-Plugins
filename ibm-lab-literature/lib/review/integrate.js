@@ -182,7 +182,7 @@ export function renumberCitations({ sections, papers }) {
 	for (const section of sections ?? []) {
 		if (!section.revisionId && !section.generatedInCompose) { unwrittenSectionIds.push(section.sectionId); continue; }
 		sectionOrder.push(section.sectionId);
-		if (section.revisionId) sectionRevisionIds.push(section.revisionId);
+		sectionRevisionIds.push(section.revisionId ?? null);
 		const sourceBlocks = Array.isArray(section.blocks) ? section.blocks : [];
 		const topRefs = Array.isArray(section.citationRefs) ? section.citationRefs : [];
 		const anchored = new Set();
@@ -636,7 +636,7 @@ export const reviewIntegrateMethods = {
 			const current = await this.reviewStore().snapshot(projectId);
 			if (current.reviews[reviewId]?.revision !== snapshotReviewRevision ||
 				latestSectionRevision(current,reviewId,null)?.id !== source.id ||
-				inputs.some(r=>latestSectionRevision(current,reviewId,r.sectionId)?.id !== r.revisionId))
+				inputs.some(r=>(latestSectionRevision(current,reviewId,r.sectionId)?.id ?? null) !== (r.revisionId ?? null)))
 				throw new ReviewError("STALE_INPUT","返修期间原稿或上游内容已改变，已保留原版本");
 		}
 		const commitMessage = (targeted ? "定向返修：" : "整合全文：") + `${review.title || review.requirements?.topic || reviewId}`;

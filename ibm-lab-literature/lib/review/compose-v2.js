@@ -47,9 +47,11 @@ const SCHOLAR_WRITING_PROMPT = [
 
 export async function composeV2({ review, raw, inputs, cards, chapters, groups, req, total, job, bindEvidence }) {
 	const reports = [];
-	const allCardKeys = new Set(cards.map(c => c.key));
 	const batches = chapters.map(c => ({ part: c.members }));
 	const coverage = coveragePlan(raw, review.id, cards, inputs, batches);
+	const eligibleCards = cards.filter(c => coverage.pool.has(c.paperId));
+	if (!eligibleCards.length) throw new Error("没有可用的有效全文证据（池内文献均已排除或缺少全文摘录）");
+	const allCardKeys = new Set(eligibleCards.map(c => c.key));
 	const linked = new Map(inputs.map(r => [r.sectionId, new Set()]));
 	for (const link of Object.values(raw.sectionPaperLinks ?? {})) {
 		if (link.reviewId === review.id && linked.has(link.sectionId)) linked.get(link.sectionId).add(link.paperId);
@@ -90,7 +92,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		const allowed = new Set(chMatrix.allowedKeys.length ? chMatrix.allowedKeys : [...allCardKeys]);
 		chapterAllowedKeys.set(idx, allowed);
 
-		const offeredCards = cards.filter(c => allowed.has(c.key));
+		const offeredCards = eligibleCards.filter(c => allowed.has(c.key));
 		const evidence = [];
 		let bytes = 0;
 		for (const c of offeredCards) {
