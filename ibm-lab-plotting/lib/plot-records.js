@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { Service } from "@deepseek-ai/cordis";
 import { defineDomain, domainTable } from "@deepseek-ai/dsh-storage-domain";
 import { plotRecordSchema, todayLocal } from "../src/plot/models.js";
@@ -18,6 +19,13 @@ export class LabPlotRecordsService extends Service {
 	}
 	async [Service.init]() {
 		this.plotClosed=false;this.plotJobs=new Map();this.plotStarting=new Set();this.plotPreviews=new Map();this.plotPreviewCache=new Map();this.plotProgressState=new Map();this.plotArrangeJobs=new Map();
+		const runtimeDir = fileURLToPath(new URL("../scripts/runtime", import.meta.url));
+		this.plotRuntimeDir = runtimeDir;
+		this.ctx.get("ibmRuntime")?.setPlotScriptDir?.(runtimeDir);
+		this.ctx.inject?.(["ibmRuntime"], (runtimeCtx) => {
+			runtimeCtx.ibmRuntime?.setPlotScriptDir?.(runtimeDir);
+			return () => { runtimeCtx.ibmRuntime?.setPlotScriptDir?.(null); };
+		});
 		this.domain = await this.ctx.storageDomain.open(labPlotRecordsDomainSpec);
 		const projectFiles = this.ctx.get('ibmCore')?.projectFiles;
 		if (projectFiles) this.domain = await projectFiles.attachDomain(labPlotRecordsDomainSpec, this.domain);

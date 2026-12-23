@@ -1,6 +1,10 @@
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const script=fileURLToPath(new URL('../../scripts/runtime/plot_session.py',import.meta.url));
-export function createPlotSession(config,spawnImpl){
+const defaultScript=fileURLToPath(new URL('../../scripts/runtime/plot_session.py',import.meta.url));
+export function createPlotSession(config,spawnImpl,{scriptDir}={}){
+ const candidate=scriptDir?join(scriptDir,'plot_session.py'):null;
+ const script=candidate&&existsSync(candidate)?candidate:defaultScript;
  const child=spawnImpl(config.command,['-I',script],{cwd:config.cwd,env:config.env});let buffer='',pending=null,closed=false,tail=Promise.resolve();
  child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
  const fail=error=>{closed=true;if(pending){pending.reject(error);pending=null;}};
