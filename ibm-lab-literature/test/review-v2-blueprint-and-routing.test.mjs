@@ -12,6 +12,7 @@ import {
 } from "../lib/review/model-routing.js";
 import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose } from "../lib/review/composition.js";
+import { buildBlueprintPayload } from "../lib/review/author-blueprint.js";
 import { assembleFullDocument } from "../lib/review/integrate.js";
 import { validateSource } from "../lib/review/targeted-revision.js";
 import { RealReadingAdapter } from "../lib/review/reading-adapter.js";
@@ -316,4 +317,34 @@ test("summarizeFulltextIntegration treats unchanged draft-free v2 manuscripts wi
 		reviewRevision: 4
 	});
 	assert.equal(afterNewDraft.stale, true);
+});
+
+test("buildBlueprintPayload progressively compresses oversized 200+ paper matrices to stay within budget", () => {
+	const chapters = Array.from({ length: 6 }, (_, i) => ({
+		root: { title: `第${i + 1}章` },
+		members: Array.from({ length: 10 }, (_, j) => ({ title: `子节 ${i + 1}.${j + 1}` }))
+	}));
+	const matrix = chapters.map((ch, i) => ({
+		chapterIndex: i + 1,
+		title: ch.root.title,
+		rows: Array.from({ length: 60 }, (_, j) => ({
+			paperId: `p-${i}-${j}`,
+			title: `论文标题 ${i}-${j} ` + "长描述".repeat(30),
+			studyTier: j % 2 === 0 ? "in_vivo_human" : "in_vitro",
+			sample: "大样本队列 500 例",
+			method: "多频电阻抗与影像联合分析".repeat(10),
+			keyMetrics: "AUC 0.92 灵敏度 88% 特异度 91%".repeat(10),
+			referenceStandard: "组织病理 H&E",
+			limitation: "单中心回顾性样本偏倚".repeat(10),
+			suggestedRole: j < 3 ? "anchor" : "cluster_support",
+			evidenceKeys: [j + 1]
+		}))
+	}));
+	const budgetBytes = 40000;
+	const fits = (task, data) => Buffer.byteLength(task + "\n" + JSON.stringify(data)) <= budgetBytes;
+	const payload = buildBlueprintPayload({ topic: "大综述测试", requirements: { notes: "说明".repeat(500) }, chapters, matrix, task: "构思任务", fits });
+	assert.ok(fits("构思任务", payload), "compressed blueprint payload must fit inside tight budget");
+	assert.equal(payload.evidenceMatrix.length, 6);
+	assert.equal(payload.evidenceMatrix[0].totalPapers, 60);
+	assert.equal(payload.evidenceMatrix[0].papers[0].role, "anchor", "anchor papers must be prioritized when compressing");
 });
