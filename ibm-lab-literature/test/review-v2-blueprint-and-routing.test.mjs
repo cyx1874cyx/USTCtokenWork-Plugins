@@ -514,7 +514,7 @@ test("supplementTargetedEvidence queries worker on local paper text and records 
 			p2: { id: "p2", title: "Short Paper", abstract: "Only safety was reported." }
 		}
 	};
-	const cards = [{ key: 1, paperId: "p1", title: "EIS Paper", quote: "old quote" }];
+	const cards = [{ key: 1, evidenceId: "ev-persisted-1", paperId: "p1", title: "EIS Paper", quote: "old quote" }];
 	const roles = [];
 	const job = async (_label, _task, data, check, opts) => {
 		roles.push(opts?.role);
@@ -537,6 +537,7 @@ test("supplementTargetedEvidence queries worker on local paper text and records 
 	assert.deepEqual(roles, ["worker", "worker"]);
 	assert.equal(res.addedCards.length, 1);
 	assert.equal(res.addedCards[0].key, 2);
+	assert.equal(res.addedCards[0].evidenceId, "ev-persisted-1", "must reuse persisted evidenceId so citation integrity passes");
 	assert.equal(cards.length, 2);
 	assert.equal(res.notes.length, 1);
 	assert.match(res.notes[0], /原文未报告/);
