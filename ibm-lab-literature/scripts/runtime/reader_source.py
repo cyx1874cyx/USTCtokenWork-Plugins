@@ -177,9 +177,21 @@ def compose_pdf(source, directory):
                 jobs.append((rect, zh, size, color, bool(flags & 16), rotation, parts[0]['id']))
                 # No white paint over figures/backgrounds; remove only source text.
                 page.add_redact_annot(block['bbox'], fill=None, cross_out=False)
-            scanned = [b for b in data['blocks'] if b['page'] == number and b['kind'] == 'scan']
-            if scanned:
-                raise ValueError(f'第 {number} 页为扫描页，需要带位置的 OCR 后才能生成保留版式 PDF；已保存译文，可继续处理')
+            for block in [b for b in data['blocks'] if b['page'] == number and b['kind'] == 'scan']:
+                translation = data['translations'].get(block['id'], {})
+                zh = translation.get('zh', '')
+                if not zh.strip():
+                    raise ValueError(f'第 {number} 页扫描页尚未翻译')
+                overflow.append({
+                    'page': number,
+                    'id': block['id'],
+                    'kind': 'scan',
+                    'original': translation.get('original') or block.get('original', ''),
+                    'zh': zh,
+                    'note': '原扫描页图像已保留，完整原文转写与中文译文见本对照页。'
+                })
+                warnings.append(f'第 {number} 页为扫描页，已保留原页面图像；完整原文转写与中文译文见文末补充文字对照页')
+                translated += 1
             links = page.get_links()
             if jobs:
                 page.apply_redactions(images=0, graphics=0, text=0)
@@ -231,9 +243,11 @@ def compose_pdf(source, directory):
             raise ValueError('没有可排版译文块')
         probe.close()
         if overflow:
-            content='<h1>补充文字对照</h1><p>以下译文无法在原文区域内清晰排下，原文或原图文字已保留。可按原文页码与英文内容核对。</p>'
+            content='<h1>补充文字对照</h1><p>以下译文无法在原文区域内清晰排下，或所在页面为扫描页；原文或原图文字已保留。可按原文页码与英文内容核对。</p>'
             for item in overflow:
-                content+=f'<div class="label"><h3>原文第 {item["page"]} 页 · {html.escape(item["id"])}</h3><p><b>原文：</b>{legend_text(item["original"])}</p><p><b>中文：</b>{legend_text(item["zh"])}</p>'
+                label='扫描页转写' if item.get('kind')=='scan' else item['id']
+                original_label='原文转写：' if item.get('kind')=='scan' else '原文：'
+                content+=f'<div class="label"><h3>原文第 {item["page"]} 页 · {html.escape(label)}</h3><p><b>{original_label}</b>{legend_text(item["original"])}</p><p><b>中文：</b>{legend_text(item["zh"])}</p>'
                 if item['note']:
                     content+=f'<p class="note">核对说明：{legend_text(item["note"])}</p>'
                 content+='</div>'
