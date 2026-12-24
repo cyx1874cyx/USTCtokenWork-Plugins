@@ -47,3 +47,24 @@ test("evidence markers survive every internal cut at the passage byte limit", as
 	assert.equal(seen.join(""), rows.map(r => r.text).join(""));
 	assert.ok(result.every(r => r.text.endsWith(marker)));
 });
+
+test("fitManuscript gracefully salvages valid notes and clips oversized/unmarked notes when retries still fail", async () => {
+	const rows = [
+		{ key: "S1", title: "节1", text: "正文一".repeat(12000) + "[E1]" },
+		{ key: "S2", title: "节2", text: "正文二".repeat(12000) + "[E2]" }
+	];
+	const job = async (_label, _task, { passages }, check) => {
+		const badNotes = [
+			{ key: passages[0].key, part: passages[0].part, text: "漏了引文的合理摘要" },
+			{ key: passages[1].key, part: passages[1].part, text: "超长".repeat(900) + "[E2]" }
+		];
+		check({ notes: badNotes });
+		return { notes: badNotes };
+	};
+	job.fits = (task, data) => bytes(task, data) <= 60000;
+	const result = await fitManuscript(job, "核验", rows, body => ({ body }));
+	assert.equal(result.length, 2);
+	assert.ok(result.every(r => r.condensed));
+	assert.ok(result[0].text.includes("[E1]"), "missing source marker must be restored from passage");
+	assert.ok(Buffer.byteLength(result[1].text) <= 3000, "oversized note must be clipped within byte budget");
+});
