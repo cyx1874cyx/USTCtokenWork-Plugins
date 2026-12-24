@@ -338,12 +338,51 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		}
 		const activeKeySet = new Set(data.evidence.map(e => e[0]));
 
-		const drafted = await job(`按章自由写作 · ${unit.label}`, task, data, v => {
-			if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("必须返回按小节键组织的对象");
-			const missing = keysList.filter(k => !present(v[k]));
-			if (missing.length) throw new Error(`以下小节缺少正文，请逐节输出不得留空：${missing.join(", ")}`);
-			for (const k of keysList) verifyV2Text(v[k], activeKeySet);
-		}, { role: "worker" });
+		let lastDraftRaw = null;
+		let drafted = null;
+		try {
+			drafted = await job(`按章自由写作 · ${unit.label}`, task, data, v => {
+				if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("必须返回按小节键组织的对象");
+				lastDraftRaw = v;
+				const missing = keysList.filter(k => !present(v[k]));
+				if (missing.length) throw new Error(`以下小节缺少正文，请逐节输出不得留空：${missing.join(", ")}`);
+				for (const k of keysList) verifyV2Text(v[k], activeKeySet);
+			}, { role: "worker" });
+		} catch (err) {
+			if (err?.name === "AbortError" || err?.code === "ABORT_ERR") throw err;
+			// 若重试后仅因个别小节键漏写失败，保留已合法写好的键，并对缺失键逐一单键补写，既保 0 空节又不中断整轮统稿
+			const recovered = {};
+			for (const k of keysList) {
+				if (present(lastDraftRaw?.[k])) {
+					try {
+						verifyV2Text(lastDraftRaw[k], activeKeySet);
+						recovered[k] = lastDraftRaw[k].trim();
+					} catch {
+						// 该键未通过校验，交由下方单键补写
+					}
+				}
+			}
+			const stillMissing = unit.members.filter(m => !present(recovered[m.key]));
+			if (!stillMissing.length) {
+				drafted = recovered;
+			} else if (Object.keys(recovered).length > 0 || keysList.length > 1) {
+				for (const m of stillMissing) {
+					const singleTpl = { [m.key]: "流畅自然的学术段落" };
+					const singleTask = SCHOLAR_WRITING_PROMPT + "\n"
+						+ `请单独撰写小节「${m.title}」（键名 ${m.key}），紧扣本节标题展开，不重复同单元已写内容，仅使用已提供的 [E数字] 编号。`
+						+ "返回键值对象：" + JSON.stringify(singleTpl);
+					const singleData = { ...data, sections: [{ key: m.key, title: m.title, focusMode: classifySectionMode(m.title) }] };
+					const singleRes = await job(`单节补写 · ${m.title}`, singleTask, singleData, v => {
+						if (!v || typeof v !== "object" || !present(v[m.key])) throw new Error(`缺少 ${m.key} 正文`);
+						verifyV2Text(v[m.key], activeKeySet);
+					}, { role: "worker" });
+					recovered[m.key] = singleRes[m.key].trim();
+				}
+				drafted = recovered;
+			} else {
+				throw err;
+			}
+		}
 
 		return { unit, drafted, offeredKeySet: activeKeySet };
 	}));
