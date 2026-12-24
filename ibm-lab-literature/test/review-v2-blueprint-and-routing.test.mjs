@@ -12,7 +12,8 @@ import {
 } from "../lib/review/model-routing.js";
 import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose, parseJsonObjectLoose } from "../lib/review/composition.js";
-import { normalizeStudyTier } from "../lib/review/evidence-matrix.js";
+import { normalizeStudyTier, splitChapterWritingUnits } from "../lib/review/evidence-matrix.js";
+import { supplementTargetedEvidence, auditAnchorLoss } from "../lib/review/evidence-lookup.js";
 import { buildBlueprintPayload } from "../lib/review/author-blueprint.js";
 import { selectCuratedFigureSlots, resolveComparisonTableTarget, normalizeComparisonTable, classifySectionMode, verifyV2Text } from "../lib/review/compose-v2.js";
 import { serializeMarkdown } from "../lib/review/export.js";
@@ -476,4 +477,67 @@ test("verifyV2Text allows statistical intervals and physical ranges in brackets 
 	assert.throws(() => verifyV2Text("旧范围引用 [1-3] 不允许", allowed), /勿混用旧数字编号/);
 	assert.throws(() => verifyV2Text("合并引用 [E1, E2] 不允许", allowed), /勿混用旧数字编号/);
 	assert.throws(() => verifyV2Text("中文方括号 【E1】 不允许", allowed), /勿混用旧数字编号/);
+});
+
+test("splitChapterWritingUnits splits flat 2-level mega-chapters with >=4 direct children (P0-1)", () => {
+	const rows = [
+		{ id: "c3", parentId: null, title: "3. 五条技术路线" },
+		{ id: "c3-1", parentId: "c3", title: "3.1 电阻抗谱" },
+		{ id: "c3-2", parentId: "c3", title: "3.2 影像学" },
+		{ id: "c3-3", parentId: "c3", title: "3.3 力学反馈" },
+		{ id: "c3-4", parentId: "c3", title: "3.4 血液标志物" },
+		{ id: "c3-5", parentId: "c3", title: "3.5 光学光谱" }
+	];
+	const members = rows.map((r, i) => ({ sectionId: r.id, key: `S${i + 1}`, title: r.title }));
+	const units = splitChapterWritingUnits({ root: rows[0], rows, members });
+	assert.equal(units.length, 5, "each of the 5 routes must get its own writing unit and 150KB pool");
+	assert.equal(units[0].label, "3.1 电阻抗谱");
+});
+
+test("auditAnchorLoss flags only dropped blueprint anchor papers and ignores dropped secondary papers (P0-4)", () => {
+	const blueprint = { chapters: [{ chapterIndex: 1, title: "电阻抗谱", anchorPaperIds: ["p-anchor"] }] };
+	const cards = [
+		{ key: 1, paperId: "p-anchor", title: "Clotild FIH" },
+		{ key: 2, paperId: "p-secondary", title: "Secondary Paper" }
+	];
+	const draftedByKey = new Map([["S1", "初稿引用了 [E1] 与 [E2]。"]]);
+	const editedRows = [{ key: "S1", content: "宏编删掉了两篇引用，仅保留定性描述。" }];
+	const audit = auditAnchorLoss({ blueprint, draftedByKey, editedRows, cards });
+	assert.equal(audit.lostAnchors.length, 1);
+	assert.equal(audit.lostAnchors[0].paperId, "p-anchor");
+});
+
+test("supplementTargetedEvidence queries worker on local paper text and records unreported gracefully (P0-2/P0-3)", async () => {
+	const raw = {
+		papers: {
+			p1: { id: "p1", title: "EIS Paper", material: { fulltext: "We measured EIS from 1 kHz to 10 MHz with 4-electrode probe on 179 clots." } },
+			p2: { id: "p2", title: "Short Paper", abstract: "Only safety was reported." }
+		}
+	};
+	const cards = [{ key: 1, paperId: "p1", title: "EIS Paper", quote: "old quote" }];
+	const roles = [];
+	const job = async (_label, _task, data, check, opts) => {
+		roles.push(opts?.role);
+		const out = data.paperId === "p1"
+			? { found: true, items: [{ claim: "4-electrode 1 kHz–10 MHz", quote: "1 kHz to 10 MHz with 4-electrode probe on 179 clots", conditions: "n=179" }] }
+			: { found: false, items: [], note: "原文未报告频段" };
+		check(out);
+		return out;
+	};
+	const res = await supplementTargetedEvidence({
+		raw,
+		requests: [
+			{ key: "S1", paperId: "p1", question: "频段与电极配置" },
+			{ key: "S1", paperId: "p2", question: "频段与电极配置" }
+		],
+		cards,
+		job,
+		pool: new Set(["p1", "p2"])
+	});
+	assert.deepEqual(roles, ["worker", "worker"]);
+	assert.equal(res.addedCards.length, 1);
+	assert.equal(res.addedCards[0].key, 2);
+	assert.equal(cards.length, 2);
+	assert.equal(res.notes.length, 1);
+	assert.match(res.notes[0], /原文未报告/);
 });

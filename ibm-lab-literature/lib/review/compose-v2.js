@@ -17,6 +17,7 @@ import { coveragePlan, evaluateCoverage } from "./editorial-coverage.js";
 import { fitManuscript } from "./manuscript-budget.js";
 import { distillEvidenceMatrix, splitChapterWritingUnits } from "./evidence-matrix.js";
 import { buildAuthorBlueprint } from "./author-blueprint.js";
+import { supplementTargetedEvidence, auditAnchorLoss } from "./evidence-lookup.js";
 
 const marker = /\[E(\d+)\]/g;
 const keys = text => [...String(text ?? "").matchAll(marker)].map(m => Number(m[1]));
@@ -41,13 +42,13 @@ const SCHOLAR_WRITING_PROMPT = [
 	"你是一位长期从事该领域研究的一线学者，正在为专业学术期刊撰写综述章节。请用克制、具体、平实的本学科专业语言写作，像真实领域学者讨论实验、工程或应用证据，不要写成议论文或评论员文章。",
 	"正面讲清事情优先（按小节 focusMode 分工）：对于知识、组成、分型、原理与研究进展类小节（focusMode=expository），必须用 80% 以上篇幅正面、具体、有层次地讲清科学事实、微观结构、核心机制与定量规律，让读者真正读懂该主题本身；严禁每提一篇文献就在句尾习惯性补一句“但该研究样本量小/单中心/未校正混杂”。系统性方法学局限统一留给“局限/误判/瓶颈/参照标准/讨论”等 focusMode=critical 小节集中剖析。",
 	"严守小节主题边界：每个小节紧扣自身标题与分工，不要越界抢答同章或他章其他小节的主题（例如基础组成或原理小节聚焦对象结构与机制本身，不提前展开后续小节的对比或结局讨论）。",
-	"起段与推进：直接从具体研究对象、核心机制、实验条件或实测发现切入，把判断自然融入事实对比中；避免每段开头用抽象总起句加冒号宣讲，也不要在段尾反复写“综合来看/总体而言/这一判断提示……”式喊口号总结。",
+	"起段与节奏（破除机械豆腐块）：不要每段第一句都用抽象主题句（Topic Sentence）打头，至少一半段落请直接顺着上段未尽问题、具体实验/临床场景或代表性研究切入，让结论在事实之后自然浮现；避免通篇 100–130 字的均匀短段，核心机制或关键试验可顺势展开成 220–350 字的饱满叙事段，过渡或判断处用短段收束；句长在 15–80 字间自然起伏，中文引用编号放在句号之前。",
 	"严禁 AI 评论员黑话与模板句式：禁用“闭环、锚点、张力、增量价值/成本/负担、结构性缺口/悖论/障碍、换言之、综合来看”；大幅克制“并非……而是…… / 不是……而是…… / 而非”式否定二元对立（直接正面陈述事实与条件）；不滥用破折号“——”做反转升华，不用双引号给普通现象贴哲学外号。",
 	"风格对照示例——坏例子（评论员腔）：「该方法的吸引力在于物理直觉直接，但直觉上的直接性并不等于证据上的成熟性——实验室性能与真实场景有效性之间仍横亘着结构性缺口。」好例子（期刊学者腔）：「该方法通过监测目标界面在不同频率或激励条件下的响应差异实现原位表征，响应时间可达毫秒级；但现有定量性能主要来自受控实验室测试，真实复杂工况下的重复性与稳定性仍缺乏系统验证。」",
 	"明确区分四类内容：已发表事实与数据必须附对应 [E数字]；多篇研究允许综合归纳；机制推论须前提有据；科学假设与未来方向需清晰标示为推测或假设（不要使用带方括号的标签）。",
 	"禁止跨章复读蓝图统计数字：某条路线或方法的具体定量指标与性能参数只在归属该方法的专属章节详述，其他章节提及仅用一句定性判断衔接。",
 	"你可以自由取舍、合并或略写次要文献，不考引用覆盖率，不写文献取舍理由，避免堆叠“在本综述核验范围内尚不足以…”式防御性免责句。",
-	"保持自然、简洁的短中句学术节奏（中文单句尽量控制在 65 字以内，引用编号放在中文句号之前），按本章 lengthWeight 分配详略（核心主题章节深入展开，次要或外围章节保持精炼）。"
+	"按本章 lengthWeight 分配详略（核心主题章节深入展开，次要或外围章节保持精炼）。"
 ].join("\n");
 
 const CRITICAL_SECTION_RE = /局限|误判|瓶颈|不足|挑战|困难|参照标准|横向比较|统一维度|对比|标准化|监管|展望|讨论|总结|limitation|bottleneck|challenge|comparison|discussion/i;
@@ -221,7 +222,42 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		corrections: []
 	});
 
-	// Stage 3: 按章（大章自动按二级技术路线分池）连贯自由写作，避免多条路线争抢同一 150KB 证据预算
+	// P0-2 核心文献保护：检查蓝图指定的 anchorPaperIds 是否有全文证据卡，缺失且本地有可读原文时自动补读 1 轮
+	const coveredPaperIds = new Set(eligibleCards.map(c => c.paperId));
+	const missingAnchorReqs = [];
+	const seenMissingAnchors = new Set();
+	for (const ch of blueprint.chapters ?? []) {
+		for (const pid of ch.anchorPaperIds ?? []) {
+			if (!pid || seenMissingAnchors.has(pid) || coveredPaperIds.has(pid) || !coverage.pool.has(pid)) continue;
+			seenMissingAnchors.add(pid);
+			missingAnchorReqs.push({ paperId: pid, question: `提取该核心文献在「${ch.title}」中的关键实验条件、定量性能、参照标准与主要局限` });
+		}
+	}
+	if (missingAnchorReqs.length) {
+		const preSupp = await supplementTargetedEvidence({
+			raw,
+			requests: missingAnchorReqs,
+			cards,
+			job,
+			pool: coverage.pool,
+			maxPapers: 6
+		});
+		for (const c of preSupp.addedCards) {
+			eligibleCards.push(c);
+			allCardKeys.add(c.key);
+		}
+		reports.push({
+			chapter: "核心文献写前保护与补读（v2）",
+			changes: [],
+			checks: [{ focus: "anchor 文献证据完备性", issues: [
+				...(preSupp.addedCards.length ? [`已为核心文献补充 ${preSupp.addedCards.length} 条原文证据卡`] : []),
+				...preSupp.notes
+			] }],
+			corrections: []
+		});
+	}
+
+	// Stage 3: 按章（大章自动按二级技术路线分池）连贯自由写作，优先保障蓝图 anchor 文献进入 150KB 证据池
 	const unitEvidencePayload = new Map();
 	const writingUnits = chapters.flatMap((chapter, idx) => {
 		const subUnits = splitChapterWritingUnits(chapter);
@@ -243,8 +279,14 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 	const unitDrafts = await Promise.all(writingUnits.map(async unit => {
 		const idx = unit.chapterIdx;
 		const brief = blueprint.chapters[idx];
+		const anchorSet = new Set(brief.anchorPaperIds ?? []);
 		const allowed = new Set(unit.allowedKeys.length ? unit.allowedKeys : [...allCardKeys]);
-		const offeredCards = eligibleCards.filter(c => allowed.has(c.key));
+		for (const c of eligibleCards) {
+			if (anchorSet.has(c.paperId)) allowed.add(c.key);
+		}
+		const offeredCards = eligibleCards
+			.filter(c => allowed.has(c.key))
+			.sort((a, b) => (anchorSet.has(b.paperId) ? 1 : 0) - (anchorSet.has(a.paperId) ? 1 : 0));
 		const evidence = [];
 		let bytes = 0;
 		for (const c of offeredCards) {
@@ -259,7 +301,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		const keysList = unit.members.map(m => m.key);
 		const template = Object.fromEntries(keysList.map(k => [k, "流畅自然的学术段落，可按论证需要自行分段"]));
 		const task = SCHOLAR_WRITING_PROMPT + "\n"
-			+ "请一气呵成构思并撰写本单元内容。为了便于与目录结构对应，请将正文自然分配到 sections 指定的键下（若某子节已在同单元其他位置充分阐述，可精炼衔接而不必重复报数）。"
+			+ "请一气呵成构思并撰写本单元内容。为了便于与目录结构对应，请为 sections 中的每一个键都输出实质性正文，严禁将子节内容全并入父节而留下空子节。"
 			+ "证据依次为 [编号, 论文标题, 原文摘录, 实验条件, 论文ID]，仅使用已提供的 [E数字] 编号，不得保留旧编号或编造数据。不写顶层章标题。"
 			+ "返回键值对象：" + JSON.stringify(template);
 		const sectionSpecs = unit.members.map(m => ({ key: m.key, title: m.title, focusMode: classifySectionMode(m.title) }));
@@ -298,9 +340,9 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 
 		const drafted = await job(`按章自由写作 · ${unit.label}`, task, data, v => {
 			if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("必须返回按小节键组织的对象");
-			const written = keysList.filter(k => present(v[k]));
-			if (!written.length) throw new Error("本单元至少需输出一个有效正文键");
-			for (const k of written) verifyV2Text(v[k], activeKeySet);
+			const missing = keysList.filter(k => !present(v[k]));
+			if (missing.length) throw new Error(`以下小节缺少正文，请逐节输出不得留空：${missing.join(", ")}`);
+			for (const k of keysList) verifyV2Text(v[k], activeKeySet);
 		}, { role: "worker" });
 
 		return { unit, drafted, offeredKeySet: activeKeySet };
@@ -332,10 +374,11 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		.filter(([, ids]) => ids.length > 1)
 		.map(([k, ids]) => ({ key: k, title: cards[k - 1]?.title ?? "", sections: ids }));
 
-	const macroTask = "你是本综述的主编（总作者）。请通读各章初稿，在不塞入原始证据卡的前提下，专注提升全文的论证连贯性、信息密度与一线学术期刊的平实语域。"
+	const macroTask = "你是本综述的主编（总作者）。请通读各章初稿，在不塞入原始证据卡的前提下，专注提升全文的论证连贯性、信息密度与一线学术期刊的自然语域。"
 		+ "你拥有真正的减法与文风编辑权：(1) 清洗 AI 评论员腔——把“闭环、锚点、张力、增量负担/价值、结构性缺口/悖论”改写为具体专业术语（如独立外部验证、对照基准、额外时间与成本、关键局限），删去高频“并非…而是…/而非”稻草人句式、破折号反转升华、给普通现象贴双引号外号，以及段尾“综合来看/换言之”式说教；"
-		+ "(2) 纠偏“全篇挑刺”与越界抢答——若组成/分型/原理类基础小节每段都在顺手批“样本量小/单中心/未校正混杂”或越界展开相邻小节主题，请删去冗余挑刺与越界段落，突出正面事实与机制叙述；"
-		+ "(3) 删除跨章反复背诵的同一组蓝图核心数字（每条路线或方法的具体定量指标与性能参数只保留在归属章详述，其余章节改为一句定性呼应）；(4) 拆分超过 90 字的冗长复句、修正生硬过渡。"
+		+ "(2) 破除机械豆腐块节拍——避免通篇每段都是“首句抽象陈述句 + 3 句平铺”的均匀短段，请让关键机制或代表性试验自然连成饱满叙事段，段首交替使用具体实验/临床现象或上段未尽问题切入，句长在短句与中长句间自然起伏；"
+		+ "(3) 纠偏“全篇挑刺”与越界抢答——若组成/分型/原理类基础小节每段都在顺手批“样本量小/单中心/未校正混杂”或越界展开相邻小节主题，请删去冗余挑刺与越界段落，突出正面事实与机制叙述；"
+		+ "(4) 删除跨章反复背诵的同一组蓝图核心数字（每条路线或方法的具体定量指标与性能参数只保留在归属章详述，其余章节改为一句定性呼应），同时注意保留蓝图指定的核心里程碑文献（anchorPaperIds），不得清空已有小节的正文。"
 		+ "同时生成与全文高度咬合的摘要（abstract）、引言（intro）与结论（conclusion）（前言/摘要/结论不含 [E数字] 引文，同样禁用上述黑话）：摘要简明概括核心问题、主要发现与中心判断；引言侧重宏观背景与全文阅读导图，严禁与第 1 章首段逐字重复。"
 		+ "仅在 edits 中列出需要修改的小节键（无需修改的键可省略）；不得编造不存在的 [E数字] 编号。"
 		+ '返回 {"edits":{"S1":"修订后的流畅正文"},"abstract":"摘要","intro":"引言","conclusion":"结论","notes":["主要结构、减法与去AI味调整说明"]}。';
@@ -381,6 +424,18 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		corrections: []
 	});
 
+	// P0-4 主编信息损失审计：只检查蓝图显式指定的 anchor 核心文献是否被宏编整体误删，绝不限制次要文献减法
+	const anchorAudit = auditAnchorLoss({ blueprint, draftedByKey, editedRows: keyed, cards });
+	reports.push({
+		chapter: "主编信息损失审计（v2）",
+		changes: [],
+		checks: [{
+			focus: "核心里程碑文献保护",
+			issues: anchorAudit.lostAnchors.map(a => `${a.chapterTitle} · 核心文献「${a.title}」(${a.paperId}, E${a.evidenceKeys.join("/E")}) 在宏观编辑后未再被引用`)
+		}],
+		corrections: []
+	});
+
 	// 基于结构化证据矩阵生成横向比较表（需求显式维度 > 蓝图提炼维度 > 横向比较章默认维度）
 	const { dimensions, tableIndex } = resolveComparisonTableTarget({
 		reqDimensions: req.comparisonDimensions,
@@ -409,13 +464,34 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 			...(expectedRoutes.length ? { expectedRoutes } : {}),
 			matrix: matrix.map(m => ({ chapter: m.title, rows: m.rows.slice(0, 12) }))
 		};
+		let lastTableRaw = null;
+		let comparison = null;
+		const allowedTableKeys = cited.size ? cited : allCardKeys;
 		try {
-			const allowedTableKeys = cited.size ? cited : allCardKeys;
-			let normalizedTable = null;
 			await job("生成横向比较表（v2）", tableTask, tableData, v => {
-				normalizedTable = normalizeComparisonTable(v, dimensions, allowedTableKeys);
+				lastTableRaw = v;
+				comparison = normalizeComparisonTable(v, dimensions, allowedTableKeys);
 			}, { role: "architect" });
-			const comparison = normalizedTable;
+		} catch (error) {
+			// 自愈兜底：若重试后仅因个别游离未引 [E数字] 失败，剥离非法 [E数字] 后挽救整张比较表
+			if (lastTableRaw && typeof lastTableRaw === "object") {
+				try {
+					const scrub = cell => String(cell ?? "").replace(marker, (m, num) => allowedTableKeys.has(Number(num)) ? m : "").trim() || "未报告";
+					const scrubbed = {
+						routes: (Array.isArray(lastTableRaw.routes) ? lastTableRaw.routes : []).map(scrub),
+						rows: (Array.isArray(lastTableRaw.rows) ? lastTableRaw.rows : []).map(r =>
+							Array.isArray(r) ? r.map(scrub)
+								: (r && typeof r === "object" ? { ...r, cells: (r.cells ?? r.values ?? []).map(scrub) } : r))
+					};
+					comparison = normalizeComparisonTable(scrubbed, dimensions, allowedTableKeys);
+				} catch {
+					reports.push({ chapter: "横向比较表（v2）", changes: [], checks: [{ focus: "表格生成", issues: [String(error.message)] }], corrections: [] });
+				}
+			} else {
+				reports.push({ chapter: "横向比较表（v2）", changes: [], checks: [{ focus: "表格生成", issues: [String(error.message)] }], corrections: [] });
+			}
+		}
+		if (comparison) {
 			const line = cells => "| " + cells.map(s => String(s).replace(/\|/g, "／").replace(/\s+/g, " ")).join(" | ") + " |";
 			const tableMd = [
 				line(["比较维度", ...comparison.routes]),
@@ -425,8 +501,6 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 			const endId = groups[tableIndex][1].at(-1).id;
 			const targetRow = keyed.find(s => s.sectionId === endId);
 			if (targetRow) targetRow.content = (targetRow.content ? targetRow.content + "\n\n" : "") + tableMd;
-		} catch (error) {
-			reports.push({ chapter: "横向比较表（v2）", changes: [], checks: [{ focus: "表格生成", issues: [String(error.message)] }], corrections: [] });
 		}
 	}
 
@@ -452,13 +526,24 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		})),
 		(async () => {
 			const readerTask = "你是目标期刊的独立匿名审稿人，第一次阅读这篇综述（不接触写作过程与证据卡）。"
-				+ "请站在读者视角提出最多 6 条最关键的可执行修改建议（聚焦逻辑漏洞、费解处、论点说服力与明显 AI 评论员黑话/腔调），且必须在 cuts 数组中明确指出至少 1–2 处啰嗦、重复或可压缩删减的段落。不重写正文。"
-				+ '返回 {"comments":[{"key":"S1","issue":"核心审稿意见"}],"cuts":[{"key":"S1","reason":"为何可删减或压缩"}]}。';
+				+ "请站在读者视角提出最多 6 条最关键的可执行修改建议（聚焦逻辑漏洞、费解处、论点说服力与明显 AI 腔/单调节拍），在 cuts 数组中明确指出至少 1–2 处啰嗦、重复或可压缩删减的段落。"
+				+ "若某关键论述缺少原文实验参数、样本分组或验证细节且可通过回查已引文献补齐，可在 evidenceRequests 中最多提出 5 条定向核查请求（引用 citedPaperIndex 中的 paperId）。不重写正文。"
+				+ '返回 {"comments":[{"key":"S1","issue":"核心审稿意见"}],"cuts":[{"key":"S1","reason":"为何可删减或压缩"}],"evidenceRequests":[{"key":"S1","paperId":"p1","question":"需回查原文确认的具体参数或口径"}]}。';
 			const readerSections = keyed.filter(r => present(r.content)).map(r => ({ key: r.key, title: r.title, text: r.content }));
+			const citedPaperIndex = [];
+			const seenCitedPids = new Set();
+			for (const k of new Set(keyed.flatMap(r => keys(r.content)))) {
+				const card = eligibleCards.find(c => c.key === k);
+				if (!card || seenCitedPids.has(card.paperId)) continue;
+				seenCitedPids.add(card.paperId);
+				citedPaperIndex.push({ paperId: card.paperId, key: card.key, title: String(card.title ?? "").slice(0, 90) });
+				if (citedPaperIndex.length >= 60) break;
+			}
 			const readerPayload = manuscript => ({
 				topic: review.title || req.topic,
 				targetJournal: req.targetJournal || "",
 				abstract: macro.abstract,
+				citedPaperIndex,
 				manuscript
 			});
 			const fittedReader = await fitManuscript(job, readerTask, readerSections, readerPayload);
@@ -468,6 +553,34 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 			}, { role: "architect" });
 		})()
 	]);
+
+	// P0-3 盲审后自动定向补证（最多 1 轮、最多 6 篇本地全文精准回查，绝不发散重检）
+	const postReviewSupplement = await supplementTargetedEvidence({
+		raw,
+		requests: Array.isArray(blindReview.evidenceRequests) ? blindReview.evidenceRequests : [],
+		cards,
+		job,
+		pool: coverage.pool,
+		maxPapers: 6
+	});
+	for (const c of postReviewSupplement.addedCards) {
+		eligibleCards.push(c);
+		allCardKeys.add(c.key);
+	}
+	if (postReviewSupplement.addedCards.length || postReviewSupplement.notes.length) {
+		reports.push({
+			chapter: "盲审后定向回查补证（v2）",
+			changes: [],
+			checks: [{
+				focus: "原文定向核查",
+				issues: [
+					...(postReviewSupplement.addedCards.length ? [`已按盲审请求补充 ${postReviewSupplement.addedCards.length} 条原文证据卡（E${postReviewSupplement.addedCards.map(c => c.key).join("/E")}）`] : []),
+					...postReviewSupplement.notes
+				]
+			}],
+			corrections: []
+		});
+	}
 
 	const allFactFindings = factAudits.flatMap(a => a.findings.map(f => ({ ...f, chapter: a.chapter })));
 	reports.push({
@@ -486,11 +599,17 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		corrections: []
 	});
 
-	// Stage 5C: 总作者防膨胀定向终修（architect 强模型，按预算自动分批）
+	// Stage 5C: 总作者防膨胀定向终修（architect 强模型，带入定向补证结果与 anchor 遗失提醒，按预算自动分批）
+	const lostAnchorSectionKeys = anchorAudit.lostAnchors
+		.map(a => chapters[a.chapterIndex - 1]?.members?.[0]?.key)
+		.filter(Boolean);
+	const suppSectionKeys = postReviewSupplement.addedCards.map(c => c.supplementForSection).filter(Boolean);
 	const affectedKeys = new Set([
 		...allFactFindings.map(f => f.key).filter(Boolean),
 		...(blindReview.comments ?? []).map(c => c.key).filter(Boolean),
-		...(blindReview.cuts ?? []).map(c => c.key).filter(Boolean)
+		...(blindReview.cuts ?? []).map(c => c.key).filter(Boolean),
+		...lostAnchorSectionKeys,
+		...suppSectionKeys
 	].filter(k => keyed.some(r => r.key === k && present(r.content))));
 
 	const finalChanges = [];
@@ -498,10 +617,10 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 	if (affectedKeys.size) {
 		const targetRows = keyed.filter(r => affectedKeys.has(r.key));
 		const beforeLengths = new Map(targetRows.map(r => [r.key, countLen(r.content)]));
-		const revTask = "你是总作者，请基于独立事实核验清单（硬伤必改）和独立读者盲审意见（自主判断取舍，优先执行删减压缩）完成定向终修。"
+		const revTask = "你是总作者，请基于独立事实核验清单（硬伤必改）、独立读者盲审意见（自主判断取舍，优先执行删减压缩）、定向回查补充证据（supplementalEvidence）和核心文献遗失提醒（lostAnchors）完成定向终修。"
 			+ "防膨胀硬约束：回应边界质疑时，优先通过前置条件定语或删去过头断言来解决，严禁在段尾追加“在本综述核验范围内尚不足以…”式防御性免责补丁；每节修订后篇幅原则上不得超过原节的 1.12 倍。"
 			+ "若本节包含 Markdown 对比表格（| ... |），必须完整保留表格，不得删除。"
-			+ "保留合法的 [E数字] 编号，不得编造新编号。"
+			+ "保留合法的 [E数字] 编号，可使用 supplementalEvidence 新增的 [E数字]，不得编造新编号。"
 			+ '返回 {"edits":{"S1":"终修后的正文"},"unresolved":["仍需人工核对处，无则空数组"]}。';
 		const runRevBatch = async (batchRows, batchIndex) => {
 			const batchKeySet = new Set(batchRows.map(r => r.key));
@@ -510,6 +629,12 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				factFindings: allFactFindings.filter(f => batchKeySet.has(f.key)),
 				readerComments: (blindReview.comments ?? []).filter(c => batchKeySet.has(c.key)),
 				readerCuts: (blindReview.cuts ?? []).filter(c => batchKeySet.has(c.key)),
+				...(postReviewSupplement.addedCards.length ? {
+					supplementalEvidence: postReviewSupplement.addedCards.map(c => ({
+						key: c.key, paperId: c.paperId, title: c.title, claim: c.claim, quote: c.quote, conditions: c.conditions
+					}))
+				} : {}),
+				...(anchorAudit.lostAnchors.length ? { lostAnchors: anchorAudit.lostAnchors } : {}),
 				sections: batchRows.map(r => ({ key: r.key, title: r.title, text: r.content, maxChars: Math.ceil(beforeLengths.get(r.key) * 1.12) + 80 }))
 			};
 			if (typeof job.fits === "function" && !job.fits(revTask, revData) && batchRows.length > 1) {
