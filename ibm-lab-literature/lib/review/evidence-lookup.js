@@ -112,10 +112,25 @@ export async function supplementTargetedEvidence({ raw, requests = [], cards = [
 	for (const r of results) {
 		const paper = raw?.papers?.[r.req.paperId];
 		if (r.status === "found") {
+			const persistedEvId = cards.find(c => c.paperId === r.req.paperId && c.evidenceId)?.evidenceId ?? null;
 			for (const it of r.items) {
+				const keyNum = nextKey++;
+				const evId = persistedEvId ?? `ev-supp-${r.req.paperId}-${keyNum}`;
+				if (!persistedEvId && raw?.evidence && typeof raw.evidence === "object" && !raw.evidence[evId]) {
+					raw.evidence[evId] = {
+						id: evId,
+						paperId: r.req.paperId,
+						sourceLevel: "fulltext",
+						claim: String(it.claim ?? "").trim(),
+						sourceExcerpt: String(it.quote ?? "").trim(),
+						conditions: String(it.conditions ?? "").trim(),
+						deprecated: false,
+						needsReview: false
+					};
+				}
 				const card = {
-					key: nextKey++,
-					evidenceId: `ev-supp-${r.req.paperId}-${nextKey}`,
+					key: keyNum,
+					evidenceId: evId,
 					paperId: r.req.paperId,
 					title: paper?.title ?? "",
 					claim: String(it.claim ?? "").trim(),
