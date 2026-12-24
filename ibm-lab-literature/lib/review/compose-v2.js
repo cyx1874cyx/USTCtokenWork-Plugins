@@ -29,7 +29,7 @@ export function verifyV2Text(text, allowedKeys) {
 	if (text.includes("[@") || /缺口已登记|待补检|本批证据|证据卡/.test(text)) {
 		throw new Error("正文含内部流程字样或未转换锚点");
 	}
-	if (/\[[^\]\n]*\d[^\]\n]*\]|【[E\d]/.test(text.replace(marker, ""))) {
+	if (/\[\s*\d+(?:\s*[-–—,，、]\s*\d+)*\s*\]|\[\s*E\d+\s*[-–—,，、][^\]\n]*\]|【\s*E?\d/.test(text.replace(marker, ""))) {
 		throw new Error("引用请使用逐条 [E数字] 形式，勿混用旧数字编号");
 	}
 	for (const k of keys(text)) {
