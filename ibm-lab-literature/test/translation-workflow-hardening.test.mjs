@@ -93,3 +93,13 @@ test("reader_source.py uses win_long_path, clockwise 90-degree OCR rotation, and
 	assert.match(source, /mapped = \[\[p\[1\], image\.height - 1 - p\[0\]\] for p in quad\]/);
 	assert.match(source, /deduped_warnings = list\(dict\.fromkeys\(warnings\)\)/);
 });
+
+test("reader_source.py keeps scanned pages and appends their full transcription and translation", async () => {
+	const source = await readFile(fileURLToPath(new URL("../scripts/runtime/reader_source.py", import.meta.url)), "utf8");
+	assert.doesNotMatch(source, /需要带位置的 OCR/);
+	assert.match(source, /for block in \[b for b in data\['blocks'\] if b\['page'\] == number and b\['kind'\] == 'scan'\]/);
+	assert.match(source, /translation\.get\('original'\) or block\.get\('original', ''\)/);
+	assert.match(source, /'kind': 'scan'/);
+	assert.match(source, /label='扫描页转写'/);
+	assert.match(source, /完整原文转写与中文译文见文末补充文字对照页/);
+});
