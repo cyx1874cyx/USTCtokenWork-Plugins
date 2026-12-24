@@ -61,7 +61,7 @@ export function NmrJournalDialog({ mode = "entry", row, rows = [], onClose, noti
 			setError(reason.message);
 		}
 	};
-	return h("div", { className: "ib-overlay ib-nmr-modal-backdrop", onClick: (event) => { if (event.target === event.currentTarget) onClose(); } },
+	return h("div", { className: "ib-overlay ib-nmr-modal-backdrop ib-md3", onClick: (event) => { if (event.target === event.currentTarget) onClose(); } },
 		h("section", { className: "ib-nmr-form ib-nmr-journal-dialog", role: "dialog", "aria-modal": true, "aria-label": "期刊格式核磁文本", "data-ibm-nmr-journal": true },
 			h("header", { className: "ib-nmr-journal-head" },
 				h("div", null,
@@ -150,7 +150,7 @@ export function NmrAssistantDialog({ projectId, row, onSubmitTask, onOpenConvers
 			setBusy(false);
 		}
 	};
-	return h("div", { className: "ib-overlay ib-nmr-modal-backdrop", onClick: (event) => { if (event.target === event.currentTarget) onClose(); } },
+	return h("div", { className: "ib-overlay ib-nmr-modal-backdrop ib-md3", onClick: (event) => { if (event.target === event.currentTarget) onClose(); } },
 		h("section", { className: "ib-nmr-form ib-nmr-assistant-dialog", role: "dialog", "aria-modal": true, "aria-label": "异常峰位与归属追问", "data-ibm-nmr-journal": true },
 			h("header", { className: "ib-nmr-journal-head" },
 				h("div", null,
