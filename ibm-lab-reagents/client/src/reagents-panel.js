@@ -81,6 +81,15 @@ function cloudIcon() {
 	}));
 }
 
+function svgIcon(className, size, d, strokeWidth = 2) {
+	return h("svg", { className, viewBox: "0 0 24 24", width: size, height: size, "aria-hidden": "true", focusable: "false" },
+		h("path", { d, fill: "none", stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round" }));
+}
+
+const closeIcon = () => svgIcon("ib-md3-svg-icon", 20, "M6 6l12 12M18 6L6 18");
+const searchIcon = () => svgIcon("ib-reagent-search-icon", 20, "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2");
+const flaskIcon = () => svgIcon("ib-reagent-flask-icon", 34, "M9 3h6M10 3v5.5L4.8 17.5A2 2 0 0 0 6.5 20.5h11a2 2 0 0 0 1.7-3L14 8.5V3M7.5 14h9", 1.7);
+
 function ReagentMappingDialog({ source, onClose, onSave, saving, error }) {
 	const columns = Array.isArray(source?.columns) ? source.columns : [];
 	const initial = source?.schema || {};
@@ -129,28 +138,28 @@ function ReagentMappingDialog({ source, onClose, onSave, saving, error }) {
 				h("span", null, column)))));
 
 	return createPortal(h("div", {
-		className: "ib-overlay ib-reagent-modal",
+		className: "ib-overlay ib-reagent-modal ib-md3",
 		onClick: event => { if (event.target === event.currentTarget) onClose(); }
 	},
 		h("section", { className: "ib-reagent-detail ib-reagent-mapping", role: "dialog", "aria-modal": true, "aria-label": "试剂字段映射" },
 			h("header", null,
 				h("h2", null, "调整字段映射"),
-				h("button", { type: "button", className: "ib-act", autoFocus: true, onClick: onClose }, "关闭")),
-			h("p", null, `清单：${source?.label || source?.fileName || "当前清单"}。所有列名来自当前工作表，保存后立即生效。`),
-			error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
-			h("div", { className: "ib-reagent-mapping-grid" },
-				singleField("主标题（必填）", "titleColumn"),
-				singleField("副标题", "subtitleColumn"),
-				singleField("存放位置", "locationColumn"),
-				singleField("库存/状态", "statusColumn"),
-				multiField("标签列", "badgeColumns", 3),
-				multiField("筛选列", "filterColumns", 2)),
+				h("button", { type: "button", className: "ib-md3-icon-btn", "aria-label": "关闭", title: "关闭", autoFocus: true, onClick: onClose }, closeIcon())),
+			h("div", { className: "ib-reagent-dialog-body" },
+				h("p", null, `清单：${source?.label || source?.fileName || "当前清单"}。所有列名来自当前工作表，保存后立即生效。`),
+				error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
+				h("div", { className: "ib-reagent-mapping-grid" },
+					singleField("主标题（必填）", "titleColumn"),
+					singleField("副标题", "subtitleColumn"),
+					singleField("存放位置", "locationColumn"),
+					singleField("库存/状态", "statusColumn"),
+					multiField("标签列", "badgeColumns", 3),
+					multiField("筛选列", "filterColumns", 2))),
 			h("footer", null,
-				h("button", { type: "button", className: "ib-act", onClick: onClose, disabled: saving }, "取消"),
+				h("button", { type: "button", className: "ib-md3-btn ib-md3-btn-text", onClick: onClose, disabled: saving }, "取消"),
 				h("button", {
 					type: "button",
-					className: "ib-btn",
-					"data-primary": true,
+					className: "ib-md3-btn ib-md3-btn-filled",
 					disabled: saving || !draft.titleColumn,
 					onClick: () => onSave({ ...draft, mode: "manual" })
 				}, saving ? "保存中…" : "保存映射")))), document.body);
@@ -622,7 +631,7 @@ export function ReagentPanel({ call, project, ctx, active = true }) {
 	// 全屏状态 1：Agent 正在探索条目
 	if (exploringOverlay) {
 		const activeStep = Number(exploringOverlay.step) || 0;
-		return h("section", { className: "ib-reagents ib-reagent-fullscreen", "aria-label": "试剂管理" },
+		return h("section", { className: "ib-reagents ib-md3 ib-reagent-fullscreen", "aria-label": "试剂管理" },
 			h("div", { className: "ib-reagent-exploring-card", role: "status", "aria-live": "polite" },
 				h("div", { className: "ib-reagent-spinner", "aria-hidden": true }),
 				h("h2", null, "正在导入并探索条目…"),
@@ -638,7 +647,7 @@ export function ReagentPanel({ call, project, ctx, active = true }) {
 
 	return h("section", {
 		ref: panelRef,
-		className: `ib-reagents${dragging ? " is-dragging" : ""}`,
+		className: `ib-reagents ib-md3${dragging ? " is-dragging" : ""}`,
 		"aria-label": "试剂管理",
 		...dropHandlers
 	},
@@ -646,57 +655,58 @@ export function ReagentPanel({ call, project, ctx, active = true }) {
 
 		// 全屏状态 2：尚未导入任何本地清单时的全屏引导导入页
 		isLocalEmpty ? h("div", { className: `ib-reagent-empty-hero${dragging ? " is-dragging" : ""}` },
-			h("div", { className: "ib-reagent-empty-icon", "aria-hidden": true }, "🧪"),
+			h("div", { className: "ib-reagent-empty-icon", "aria-hidden": true }, flaskIcon()),
 			h("h2", null, "请导入试剂清单"),
 			h("p", null, "拖入任意结构的 Excel（.xlsx）文件到此处，或点击下方按钮选择文件。无需固定表头或试剂分类，Agent 将自动探索条目并生成检索视图。"),
 			h("div", { className: "ib-reagent-empty-actions" },
 				h("button", {
 					type: "button",
-					className: "ib-btn",
-					"data-primary": true,
+					className: "ib-md3-btn ib-md3-btn-filled",
 					"data-reagents-guide": "import",
 					onClick: () => void handlePickAndImport()
 				}, "导入 Excel 清单 (.xlsx)"),
 				h("button", {
 					type: "button",
-					className: "ib-btn ib-reagent-cloud-import",
+					className: "ib-md3-btn ib-md3-btn-tonal ib-reagent-cloud-import",
 					"data-reagents-guide": "cloud",
 					disabled: cloudAuthChecking,
 					onClick: () => void handleCloudImport()
 				}, cloudAuthChecking ? "校验中…" : "从云端导入"),
 				h("button", {
 					type: "button",
-					className: "ib-act",
+					className: "ib-md3-btn ib-md3-btn-text",
 					onClick: () => setGuideOpen(true)
 				}, "查看指引")),
 			h("small", null, "支持同时导入多份表格；修改原 Excel 保存后自动同步")) : h("div", { className: "ib-reagent-workspace" },
 			// 搜索框行
 			h("div", { className: "ib-reagent-search" },
 				h("div", { className: "ib-reagent-search-line", "data-reagents-guide": "search" },
-					h("input", {
-						id: "ib-reagent-query",
-						type: "search",
-						value: query,
-						placeholder: isCloudActive ? "检索实验室云端库存…" : "输入任意关键词检索条目（名称、CAS、货号、位置或任意单元格）",
-						onChange: event => { setQuery(event.target.value); setOffset(0); }
-					}),
-					h("button", { type: "button", className: "ib-act", onClick: () => void handlePickAndImport() }, "+ 导入清单"),
-					h("button", { type: "button", className: "ib-act", disabled: currentLoading, onClick: triggerRefresh }, currentLoading ? "同步中…" : "刷新"),
-					h("button", { type: "button", className: "ib-act", onClick: () => setGuideOpen(true) }, "指引"))),
+					h("div", { className: "ib-reagent-search-box" },
+						searchIcon(),
+						h("input", {
+							id: "ib-reagent-query",
+							type: "search",
+							value: query,
+							placeholder: isCloudActive ? "检索实验室云端库存…" : "输入任意关键词检索条目（名称、CAS、货号、位置或任意单元格）",
+							onChange: event => { setQuery(event.target.value); setOffset(0); }
+						})),
+					h("button", { type: "button", className: "ib-md3-btn ib-md3-btn-filled", onClick: () => void handlePickAndImport() }, "+ 导入清单"),
+					h("button", { type: "button", className: "ib-md3-btn ib-md3-btn-tonal", disabled: currentLoading, onClick: triggerRefresh }, currentLoading ? "同步中…" : "刷新"),
+					h("button", { type: "button", className: "ib-md3-btn ib-md3-btn-text", onClick: () => setGuideOpen(true) }, "指引"))),
 
 			// 文件来源胶囊：本地清单文件 + 已认证的实验室云端清单
 			h("div", { className: "ib-reagent-filters", "data-reagents-guide": "filters" },
 				h("div", { className: "ib-reagent-kinds", role: "group", "aria-label": "清单筛选", "data-reagents-guide": "sources" },
 					localSources.length ? h("button", {
 						type: "button",
-						className: "ib-act",
+						className: "ib-md3-chip",
 						"aria-pressed": sourceId === "all",
 						onClick: () => { setSourceId("all"); setFilters({}); setOffset(0); }
 					}, "全部清单", h("span", null, String(data?.totalAll ?? 0))) : null,
 					localSources.map(src => h("button", {
 						key: src.id,
 						type: "button",
-						className: "ib-act",
+						className: "ib-md3-chip",
 						"aria-pressed": sourceId === src.id,
 						title: src.path,
 						onClick: () => { setSourceId(src.id); setFilters({}); setOffset(0); }
@@ -704,21 +714,21 @@ export function ReagentPanel({ call, project, ctx, active = true }) {
 					cloudFiles.length ? cloudFiles.map(file => h("button", {
 						key: file.id,
 						type: "button",
-						className: "ib-act",
+						className: "ib-md3-chip",
 						"aria-pressed": sourceId === file.id,
 						title: `${cloudStatus?.labName || "实验室云端清单"} · ${file.label}`,
 						onClick: () => { setSourceId(file.id); setFilters({}); setOffset(0); }
 					}, file.label, cloudIcon(), h("span", null, String(file.count ?? 0)))) : cloudStatus?.matched ? h("button", {
 						key: CLOUD_SOURCE_ID,
 						type: "button",
-						className: "ib-act",
+						className: "ib-md3-chip",
 						"aria-pressed": sourceId === CLOUD_SOURCE_ID,
 						title: "实验室云端清单",
 						onClick: () => { setSourceId(CLOUD_SOURCE_ID); setFilters({}); setOffset(0); }
 					}, cloudStatus.labName || "实验室云端库存", cloudIcon()) : null,
 					h("button", {
 						type: "button",
-						className: "ib-act ib-reagent-fav-filter",
+						className: "ib-md3-chip ib-reagent-fav-filter",
 						"aria-pressed": onlyFavorites,
 						"data-reagents-guide": "favorites",
 						onClick: () => { setOnlyFavorites(old => !old); setOffset(0); }
@@ -754,18 +764,18 @@ export function ReagentPanel({ call, project, ctx, active = true }) {
 				activeSource ? h("div", { className: "ib-reagent-agent-actions" },
 					h("button", {
 						type: "button",
-						className: "ib-act",
+						className: "ib-md3-btn ib-md3-btn-text ib-md3-btn-sm",
 						disabled: Boolean(agentExploringId),
 						onClick: () => void runAgentExplore(activeSource.id, activeSource.label)
 					}, agentExploringId === activeSource.id ? "识别中…" : "重新识别"),
 					h("button", {
 						type: "button",
-						className: "ib-act",
+						className: "ib-md3-btn ib-md3-btn-text ib-md3-btn-sm",
 						disabled: Boolean(agentExploringId),
 						onClick: () => { setMappingError(""); setMappingOpen(true); }
 					}, "字段映射"),
-					h("button", { type: "button", className: "ib-act", onClick: () => void handleOpenSource(activeSource.id) }, "打开原表"),
-					h("button", { type: "button", className: "ib-act", onClick: () => void handleRemoveSource(activeSource.id) }, "移除")) : null) : null,
+					h("button", { type: "button", className: "ib-md3-btn ib-md3-btn-text ib-md3-btn-sm", onClick: () => void handleOpenSource(activeSource.id) }, "打开原表"),
+					h("button", { type: "button", className: "ib-md3-btn ib-md3-btn-danger ib-md3-btn-sm", onClick: () => void handleRemoveSource(activeSource.id) }, "移除")) : null) : null,
 
 			warnings.map(source => h("div", { className: "ib-reagent-source-warning", role: "status", key: source.id },
 				`${source.label}：${source.error}${source.stale ? "，当前显示上次读取的数据。" : "。"}`)),
@@ -803,8 +813,8 @@ export function ReagentPanel({ call, project, ctx, active = true }) {
 							h("span", null, row.statusText || "—"),
 							row.stockLevel ? h("small", { className: "ib-reagent-stock-badge", "data-level": row.stockLevel }, STOCK_LABELS[row.stockLevel] || "未识别") : null),
 						h("div", { className: "ib-reagent-row-actions" },
-							h("button", { className: "ib-act", type: "button", onClick: () => void handleCopy(row) }, copied ? "已复制" : "复制"),
-							h("button", { className: "ib-act", type: "button", onClick: () => setSelected(row), "aria-label": `查看 ${row.title} 详情` }, "详情")));
+							h("button", { className: "ib-md3-btn ib-md3-btn-tonal ib-md3-btn-sm", type: "button", onClick: () => void handleCopy(row) }, copied ? "已复制" : "复制"),
+							h("button", { className: "ib-md3-btn ib-md3-btn-text ib-md3-btn-sm", type: "button", onClick: () => setSelected(row), "aria-label": `查看 ${row.title} 详情` }, "详情")));
 				})),
 
 			!currentLoading && !visibleRecords.length ? h("div", { className: "ib-lit-empty" },
@@ -814,28 +824,29 @@ export function ReagentPanel({ call, project, ctx, active = true }) {
 
 			!cloudAggregatePending && currentData?.total > currentData?.limit ? h("div", { className: "ib-reagent-pagination" },
 				h("span", null, `${currentData.offset + 1}–${Math.min(currentData.offset + currentData.limit, currentData.total)} / ${currentData.total}`),
-				h("button", { className: "ib-act", disabled: currentLoading || currentData.offset === 0, onClick: () => setOffset(Math.max(0, currentData.offset - currentData.limit)) }, "上一页"),
-				h("button", { className: "ib-act", disabled: currentLoading || currentData.offset + currentData.limit >= currentData.total, onClick: () => setOffset(currentData.offset + currentData.limit) }, "下一页")) : null),
+				h("button", { className: "ib-md3-btn ib-md3-btn-tonal ib-md3-btn-sm", disabled: currentLoading || currentData.offset === 0, onClick: () => setOffset(Math.max(0, currentData.offset - currentData.limit)) }, "上一页"),
+				h("button", { className: "ib-md3-btn ib-md3-btn-tonal ib-md3-btn-sm", disabled: currentLoading || currentData.offset + currentData.limit >= currentData.total, onClick: () => setOffset(currentData.offset + currentData.limit) }, "下一页")) : null),
 
 		// 详情弹窗
 		selected ? createPortal(
-			h("div", { className: "ib-overlay ib-reagent-modal", onClick: event => { if (event.target === event.currentTarget) setSelected(null); } },
+			h("div", { className: "ib-overlay ib-reagent-modal ib-md3", onClick: event => { if (event.target === event.currentTarget) setSelected(null); } },
 				h("section", { className: "ib-reagent-detail", role: "dialog", "aria-modal": true, "aria-label": "试剂条目详情" },
 					h("header", null,
 						h("h2", null, selected.title),
-						h("button", { className: "ib-act", autoFocus: true, onClick: () => setSelected(null) }, "关闭")),
-					h("p", null, `${selected.sourceLabel} / ${selected.fileName} / ${selected.sheet} / 第 ${selected.row} 行`),
-					selected.casAsDate ? h("div", { className: "ib-reagent-source-warning", role: "status" },
-						"检测到 CAS 列被 Excel 存为日期，原始 CAS 文本可能已丢失。请核对原表，并在 Excel 中将该列设为文本后重新保存/导入。") : null,
-					h("dl", null,
-						(selected.fields || []).map((field, index) =>
-							h("div", { key: index, "data-warning": /日期/.test(field.note || "") ? "true" : undefined },
-								h("dt", null, field.label),
-								h("dd", null, field.value, field.note ? h("small", null, field.note) : null)))),
+						h("button", { className: "ib-md3-icon-btn", type: "button", "aria-label": "关闭", title: "关闭", autoFocus: true, onClick: () => setSelected(null) }, closeIcon())),
+					h("div", { className: "ib-reagent-dialog-body" },
+						h("p", null, `${selected.sourceLabel} / ${selected.fileName} / ${selected.sheet} / 第 ${selected.row} 行`),
+						selected.casAsDate ? h("div", { className: "ib-reagent-source-warning", role: "status" },
+							"检测到 CAS 列被 Excel 存为日期，原始 CAS 文本可能已丢失。请核对原表，并在 Excel 中将该列设为文本后重新保存/导入。") : null,
+						h("dl", null,
+							(selected.fields || []).map((field, index) =>
+								h("div", { key: index, "data-warning": /日期/.test(field.note || "") ? "true" : undefined },
+									h("dt", null, field.label),
+									h("dd", null, field.value, field.note ? h("small", null, field.note) : null))))),
 					h("footer", null,
-						h("button", { className: "ib-act", type: "button", onClick: () => void handleCopy(selected) }, copiedId === selected.id ? "已复制摘要" : "复制条目信息"),
+						h("button", { className: "ib-md3-btn ib-md3-btn-tonal", type: "button", onClick: () => void handleCopy(selected) }, copiedId === selected.id ? "已复制摘要" : "复制条目信息"),
 						selected.sourceId && !isCloudSourceId(selected.sourceId)
-							? h("button", { className: "ib-act", type: "button", onClick: () => void handleOpenSource(selected.sourceId) }, "打开原始清单")
+							? h("button", { className: "ib-md3-btn ib-md3-btn-text", type: "button", onClick: () => void handleOpenSource(selected.sourceId) }, "打开原始清单")
 							: null))),
 			document.body) : null,
 		mappingOpen && activeSource ? h(ReagentMappingDialog, {

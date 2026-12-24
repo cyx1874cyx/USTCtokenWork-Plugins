@@ -254,10 +254,10 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
  const selectedRow=rows.find(row=>row.id===selectedId)||rows[0]||null;
  const selectedProgressEntries=selectedRow?progressEntriesForTask(progress.snapshot,selectedRow.id):[];
  const unassociatedProgress=unassociatedProgressEntries(progress.snapshot,rows.map(row=>row.id));
- const toolbarActions=h('span',{className:'ib-nmr-main-actions'},
+ const toolbarActions=h('span',{className:'ib-nmr-main-actions ib-md3'},
   h(MnovaDiagnosticButton,{mnova}),
-  h('button',{type:'button',className:'ib-btn',disabled:busy,onClick:()=>setOnboarding({help:true})},'新手指引'),
-  h('button',{type:'button',className:'ib-btn','data-primary':'true','data-nmr-guide':'new',disabled:busy,onClick:()=>setForm(newForm())},'＋ 新建条目'));
+  h('button',{type:'button',className:'ib-md3-btn ib-md3-btn-tonal',disabled:busy,onClick:()=>setOnboarding({help:true})},'新手指引'),
+  h('button',{type:'button',className:'ib-md3-btn ib-md3-btn-filled','data-primary':'true','data-nmr-guide':'new',disabled:busy,onClick:()=>setForm(newForm())},'＋ 新建条目'));
  const detailNode=selectedRow?h('aside',{className:'ib-nmr-detail','aria-label':'核磁详情','data-nmr-guide':'detail'},
   h('div',{className:'ib-nmr-detail-head'},
    h('h2',null,'核磁详情'),
@@ -306,7 +306,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
     detailAction('期刊格式文本',miniIcon('journal'),!!selectedRow.journalData?.peaks?.length,()=>setJournal({mode:'entry',row:selectedRow}),!selectedRow.journalData?.peaks?.length,selectedRow.journalData?.peaks?.length?'复制/预览该条目的期刊格式核磁文本':'尚未登记峰表；完成分析时由科研助手从 Mnova 登记')
    ))
  ):null;
- return h('section',{className:'ib-nmr-panel ib-literature-drop','data-dragging':dragging?'true':undefined,'aria-label':'核磁解析，支持拖入核磁数据与结构文件',
+ return h('section',{className:'ib-nmr-panel ib-md3 ib-literature-drop','data-dragging':dragging?'true':undefined,'aria-label':'核磁解析，支持拖入核磁数据与结构文件',
   onDragEnter:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();dragDepth.current++;setDragging(true);}},
   onDragOver:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='copy';}},
   onDragLeave:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();if(--dragDepth.current<=0){dragDepth.current=0;setDragging(false);}}},
@@ -341,7 +341,7 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
       activeEntries.length?h('div',{className:'ib-nmr-inline-progress'},h(SpinSvg,null),h('span',null,activeEntries[0].stage?.label||'正在处理…')):null));
    })):h('div',{className:'ib-lit-empty'},loading?'正在读取核磁条目…':'点击右上角「＋ 新建条目」，选择核磁原始数据和分子结构式。')),
   detailNode),
- form?createPortal(h('div',{className:'ib-overlay ib-nmr-modal-backdrop'},h('section',{className:'ib-nmr-form',role:'dialog','aria-modal':true,'aria-label':'核磁条目输入',onDragOver:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();}},onDrop:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();void ingest(nmrDropFiles(event.dataTransfer),form);}}},
+ form?createPortal(h('div',{className:'ib-overlay ib-nmr-modal-backdrop ib-md3'},h('section',{className:'ib-nmr-form',role:'dialog','aria-modal':true,'aria-label':'核磁条目输入',onDragOver:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();}},onDrop:event=>{if(dataDrag(event)){event.preventDefault();event.stopPropagation();void ingest(nmrDropFiles(event.dataTransfer),form);}}},
  h('h3',null,form.existing?'补全核磁输入':'新建核磁条目'),
  h('div',{className:'ib-nmr-input-zones'},
   h(NmrInputZone,{kind:'data',name:selectedName(form.dataFile,form.inputPath),busy,onFiles:files=>void ingest(files,form,'data')}),
@@ -349,9 +349,9 @@ export function NmrPanel({projectId,call,onSubmitTask,onOpenConversation,onChang
  h('div',{className:'ib-form-grid'},field('compoundName','化合物名称（可选）'),field('nucleus','谱核')),
  h('details',{className:'ib-nmr-more-inputs'},h('summary',null,'更多信息'),h('div',{className:'ib-form-grid'},field('formula','分子式（可选）'),field('casNumber','CAS 号（若有）'),field('deuteratedSolvent','氘代溶剂'),field('smiles','结构 SMILES')),h('label',{className:'ib-field'},'分析要求',h('textarea',{value:form.instructions,disabled:busy,onChange:event=>setForm(old=>({...old,instructions:event.target.value}))}))),
  error?h('div',{className:'ib-error',role:'alert'},error):null,
- h('div',{className:'ib-form-foot'},h('span',{className:'ib-nmr-input-progress',role:'status'},`已选择 ${Number(dataReady)+Number(structureReady)} / 2 项（结构必选）`),h('button',{className:'ib-act',disabled:busy,onClick:()=>{setForm(null);setError('');}},'取消'),h('button',{className:'ib-act','data-kind':'accent',disabled:busy||!structureReady,onClick:()=>void saveForm()},busy?'正在创建…':form.existing?'保存输入':'新建条目')))),document.body):null,
+ h('div',{className:'ib-form-foot'},h('span',{className:'ib-nmr-input-progress',role:'status'},`已选择 ${Number(dataReady)+Number(structureReady)} / 2 项（结构必选）`),h('button',{className:'ib-md3-btn ib-md3-btn-text',type:'button',disabled:busy,onClick:()=>{setForm(null);setError('');}},'取消'),h('button',{className:'ib-md3-btn ib-md3-btn-filled',type:'button',disabled:busy||!structureReady,onClick:()=>void saveForm()},busy?'正在创建…':form.existing?'保存输入':'新建条目')))),document.body):null,
  drawing&&form?createPortal(h('div',{className:'ib-overlay ib-nmr-drawing'},h(KetcherEditorModal,{entry:{name:form.compoundName||form.title||'目标结构',smiles:form.smiles},onSave:smiles=>{if(!smiles?.trim()){setError('请先绘制分子结构');return;}setForm(old=>({...old,smiles,structurePath:'',structureFile:null}));setDrawing(false);setError('');},onCancel:()=>setDrawing(false)})),document.body):null,
- preview?createPortal(h('div',{className:'ib-overlay ib-nmr-modal-backdrop',onClick:event=>{if(event.target===event.currentTarget)setPreview(null);}},h('section',{className:'ib-nmr-preview',role:'dialog','aria-modal':true,'aria-label':preview.kind==='structure'?'输入结构式预览':preview.kind==='spectrum'?'标峰谱图预览':'标峰报告预览'},h('header',null,h('b',null,preview.row.compound?.name||preview.row.title),h('button',{className:'ib-act',onClick:()=>setPreview(null)},'关闭')),preview.kind==='structure'?h(NmrStructure,{row:preview.row,projectId,call,large:true}):preview.kind==='spectrum'?h(NmrSpectrumPreview,{row:preview.row,projectId,large:true}):h('iframe',{title:'核磁标峰报告',src:artifactUrl(projectId,preview.row,'report')+'&preview=1&v='+encodeURIComponent(preview.row.updatedAt||'current')}))),document.body):null,
+ preview?createPortal(h('div',{className:'ib-overlay ib-nmr-modal-backdrop ib-md3',onClick:event=>{if(event.target===event.currentTarget)setPreview(null);}},h('section',{className:'ib-nmr-preview',role:'dialog','aria-modal':true,'aria-label':preview.kind==='structure'?'输入结构式预览':preview.kind==='spectrum'?'标峰谱图预览':'标峰报告预览'},h('header',null,h('b',null,preview.row.compound?.name||preview.row.title),h('button',{type:'button',className:'ib-md3-btn ib-md3-btn-text',onClick:()=>setPreview(null)},'关闭')),preview.kind==='structure'?h(NmrStructure,{row:preview.row,projectId,call,large:true}):preview.kind==='spectrum'?h(NmrSpectrumPreview,{row:preview.row,projectId,large:true}):h('iframe',{title:'核磁标峰报告',src:artifactUrl(projectId,preview.row,'report')+'&preview=1&v='+encodeURIComponent(preview.row.updatedAt||'current')}))),document.body):null,
  journal?createPortal(h(NmrJournalDialog,{key:`journal-${journal.mode}-${journal.row?.id||'all'}`,mode:journal.mode,row:journal.row,rows,onClose:()=>setJournal(null),notify:setNotice}),document.body):null,
  assistant?createPortal(h(NmrAssistantDialog,{key:`assistant-${assistant.id}`,projectId,row:assistant,onSubmitTask,onOpenConversation,onClose:()=>setAssistant(null),notify:setNotice}),document.body):null,
  active&&onboarding?createPortal(h(NmrOnboarding,{projectId,mnova,help:onboarding.help,onClose:closeOnboarding}),document.body):null,
