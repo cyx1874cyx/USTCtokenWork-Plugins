@@ -1,0 +1,199 @@
+/**
+ * iBM Lab 文献综述 v2 — 核心文献保护、定向回查补证与主编信息损失审计（P0-2 / P0-3 / P0-4）。
+ *
+ * 设计原则：
+ * - P0-2 核心文献保护：写前检查蓝图 anchorPaperIds 在证据池中的全文证据覆盖，缺失时尝试对本地已解析全文补读；
+ * - P0-3 盲审后自动定向补证：最多 1 轮、最多 8 篇指定 paperId，由 worker 回读本地已解析全文回答具体问题，
+ *   不触发全网重检；原文未报告时诚实标记 unreported，绝不编造；
+ * - P0-4 主编信息损失审计：只对蓝图显式指定的 anchor 核心文献做缺失告警，绝不限制主编对次要文献和重复报数做减法。
+ */
+
+import { readFile } from "node:fs/promises";
+
+const markerRe = /\[E(\d+)\]/g;
+const extractKeys = text => [...String(text ?? "").matchAll(markerRe)].map(m => Number(m[1]));
+const present = value => typeof value === "string" && Boolean(value.trim());
+
+/**
+ * 尝试读取某篇论文的本地已解析全文文本（只读磁盘已有产物，不触发网络请求）。
+ */
+async function readLocalPaperText(paper) {
+	if (!paper || typeof paper !== "object") return "";
+	const material = paper.material ?? {};
+	const candidates = [
+		material.textPath,
+		material.fulltextPath,
+		material.parsedPath,
+		material.markdownPath,
+		paper.fulltextPath,
+		paper.textPath
+	].filter(p => typeof p === "string" && p.trim());
+
+	for (const filePath of candidates) {
+		try {
+			const raw = await readFile(filePath, "utf8");
+			if (raw && raw.trim().length >= 80) return raw.trim();
+		} catch {
+			// 文件不存在或不可读时继续尝试下一个候选路径
+		}
+	}
+	if (present(material.fulltext)) return material.fulltext.trim();
+	if (present(material.text)) return material.text.trim();
+	if (present(paper.abstract)) return paper.abstract.trim();
+	return "";
+}
+
+/**
+ * 针对强模型提出的定向查证请求（最多 maxPapers 篇），调度普通模型（worker）回查本地原文并生成补充证据卡。
+ *
+ * @param {object} params
+ * @param {object} params.raw - review-store 原始数据
+ * @param {Array<{paperId: string, question: string, key?: string}>} params.requests - 定向查证请求
+ * @param {Array<object>} params.cards - 现有证据卡数组（会原地追加新卡，分配连续 E编号）
+ * @param {Function} params.job - 模型调用器
+ * @param {Set<string>} [params.pool] - 合法文献池 paperId 集合
+ * @param {number} [params.maxPapers=8] - 单轮最多回查篇数硬上限
+ */
+export async function supplementTargetedEvidence({ raw, requests = [], cards = [], job, pool = null, maxPapers = 8 }) {
+	const cleanReqs = [];
+	const seen = new Set();
+	for (const req of requests ?? []) {
+		const paperId = String(req?.paperId ?? "").trim();
+		const question = String(req?.question ?? "").trim();
+		if (!paperId || !question) continue;
+		if (pool && !pool.has(paperId)) continue;
+		const dedupKey = `${paperId}::${question.slice(0, 60)}`;
+		if (seen.has(dedupKey)) continue;
+		seen.add(dedupKey);
+		cleanReqs.push({ paperId, question, sectionKey: req.key ? String(req.key) : null });
+		if (cleanReqs.length >= maxPapers) break;
+	}
+	if (!cleanReqs.length) return { addedCards: [], notes: [] };
+
+	const addedCards = [];
+	const notes = [];
+	let nextKey = cards.reduce((max, c) => Math.max(max, Number(c.key) || 0), 0) + 1;
+
+	const results = await Promise.all(cleanReqs.map(async req => {
+		const paper = raw?.papers?.[req.paperId];
+		if (!paper) return { req, status: "missing_paper", items: [] };
+		const existingForPaper = cards.filter(c => c.paperId === req.paperId);
+		const localText = await readLocalPaperText(paper);
+		const fallbackQuotes = existingForPaper.map(c => c.quote).filter(Boolean).join("\n\n");
+		const sourceText = (localText || fallbackQuotes).slice(0, 48000);
+		if (!sourceText) return { req, status: "no_local_fulltext", items: [] };
+
+		const task = "你是文献核查助手。请严格基于下面提供的单篇论文原文，回答指定核查问题。"
+			+ "只摘录原文明确记载的实验参数、样本分组、测量条件、定量指标或验证方式；若原文未报告，必须将 found 设为 false 并说明原文未报告，严禁推测或编造。"
+			+ '返回 {"found":true,"items":[{"claim":"简洁客观的事实结论","quote":"原文直接依据摘录（不超过400字）","conditions":"实验对象/样本量/条件"}],"note":"若未报告请说明"}。';
+		const data = {
+			paperId: req.paperId,
+			title: paper.title ?? "",
+			question: req.question,
+			sourceText
+		};
+		try {
+			const res = await job(`定向回查原文 · ${String(paper.title ?? req.paperId).slice(0, 28)}`, task, data, v => {
+				if (!v || typeof v !== "object" || typeof v.found !== "boolean") throw new Error("缺少 found 布尔字段");
+				if (v.found && (!Array.isArray(v.items) || !v.items.length)) throw new Error("found 为 true 时必须返回 items");
+			}, { role: "worker" });
+			if (!res.found) {
+				return { req, status: "unreported", note: String(res.note ?? "原文未报告该细节"), items: [] };
+			}
+			const validItems = (res.items ?? [])
+				.filter(it => present(it?.quote))
+				.slice(0, 2);
+			return { req, status: validItems.length ? "found" : "unreported", note: String(res.note ?? ""), items: validItems };
+		} catch (err) {
+			return { req, status: "error", note: String(err?.message ?? "回查失败").slice(0, 100), items: [] };
+		}
+	}));
+
+	for (const r of results) {
+		const paper = raw?.papers?.[r.req.paperId];
+		if (r.status === "found") {
+			for (const it of r.items) {
+				const card = {
+					key: nextKey++,
+					evidenceId: `ev-supp-${r.req.paperId}-${nextKey}`,
+					paperId: r.req.paperId,
+					title: paper?.title ?? "",
+					claim: String(it.claim ?? "").trim(),
+					quote: String(it.quote ?? "").trim(),
+					conditions: String(it.conditions ?? "").trim(),
+					locator: { source: "targeted_supplement" },
+					supplementForSection: r.req.sectionKey
+				};
+				cards.push(card);
+				addedCards.push(card);
+			}
+		} else {
+			notes.push(`${r.req.sectionKey ?? r.req.paperId} · 核查「${r.req.question.slice(0, 40)}」：${r.note || r.status}`);
+		}
+	}
+
+	return { addedCards, notes };
+}
+
+/**
+ * 主编信息损失审计（P0-4 纯函数）：
+ * 仅检查蓝图显式指定的 anchorPaperIds（核心里程碑文献）是否在 Stage 4 宏观编辑后被整体误删，
+ * 绝不限制主编删减次要文献或跨章重复报数。
+ */
+export function auditAnchorLoss({ blueprint, draftedByKey, editedRows, cards }) {
+	const paperIdByKey = new Map(cards.map(c => [Number(c.key), c.paperId]));
+	const keysByPaperId = new Map();
+	const titleByPaperId = new Map();
+	for (const c of cards) {
+		if (!keysByPaperId.has(c.paperId)) keysByPaperId.set(c.paperId, []);
+		keysByPaperId.get(c.paperId).push(Number(c.key));
+		if (c.title && !titleByPaperId.has(c.paperId)) titleByPaperId.set(c.paperId, c.title);
+	}
+
+	const citedInDraft = new Set();
+	for (const text of draftedByKey.values()) {
+		for (const k of extractKeys(text)) {
+			const pid = paperIdByKey.get(k);
+			if (pid) citedInDraft.add(pid);
+		}
+	}
+	const citedAfterMacro = new Set();
+	for (const row of editedRows) {
+		for (const k of extractKeys(row.content)) {
+			const pid = paperIdByKey.get(k);
+			if (pid) citedAfterMacro.add(pid);
+		}
+	}
+
+	const lostAnchors = [];
+	const missingBeforeMacro = [];
+	const seen = new Set();
+	for (const ch of blueprint?.chapters ?? []) {
+		for (const rawPid of ch.anchorPaperIds ?? []) {
+			const pid = String(rawPid ?? "").trim();
+			if (!pid || seen.has(pid)) continue;
+			seen.add(pid);
+			const evKeys = keysByPaperId.get(pid) ?? [];
+			if (!evKeys.length) continue;
+			if (!citedAfterMacro.has(pid)) {
+				const entry = {
+					paperId: pid,
+					title: titleByPaperId.get(pid) ?? pid,
+					chapterIndex: ch.chapterIndex,
+					chapterTitle: ch.title,
+					evidenceKeys: evKeys.slice(0, 4),
+					wasCitedInDraft: citedInDraft.has(pid)
+				};
+				if (entry.wasCitedInDraft) lostAnchors.push(entry);
+				else missingBeforeMacro.push(entry);
+			}
+		}
+	}
+
+	return {
+		lostAnchors,
+		missingBeforeMacro,
+		citedBeforeCount: citedInDraft.size,
+		citedAfterCount: citedAfterMacro.size
+	};
+}

@@ -50,7 +50,9 @@ export function splitChapterWritingUnits(chapter) {
 		if (r.parentId) childCountById.set(r.parentId, (childCountById.get(r.parentId) ?? 0) + 1);
 	}
 	const structuredSubroutes = directChildren.filter(c => (childCountById.get(c.id) ?? 0) > 0);
-	if (directChildren.length < 2 || (members.length < 8 && structuredSubroutes.length < 2)) {
+	// 展示大纲扁平化后（如 21 节大纲里第 3 章仅含 3.1–3.5 五个二级节、无三级子节点），
+	// 只要二级子节点 >= 4 或总节数 >= 8 或含多个三级子路线，均按二级路线独立拆池，避免合并大纲导致内容缩水。
+	if (directChildren.length < 2 || (directChildren.length < 4 && members.length < 8 && structuredSubroutes.length < 2)) {
 		return [{ key: rootId, label: chapter.root.title, members }];
 	}
 
@@ -83,24 +85,31 @@ export function splitChapterWritingUnits(chapter) {
 
 /**
  * 按写作单元（整章或二级子路线）聚合已验证的全文精读卡。
+ * 若传入 priorityPaperIds（如蓝图指定的 anchor 核心文献），优先装入其证据卡以防被字节预算挤掉。
  */
-export function collectUnitCards(members, cards, linked, pool, maxBytes = 120000) {
+export function collectUnitCards(members, cards, linked, pool, maxBytes = 120000, priorityPaperIds = null) {
 	const unitPaperIds = new Set();
 	for (const member of members) {
 		for (const id of linked.get(member.sectionId) ?? []) unitPaperIds.add(id);
 		for (const ref of member.citationRefs ?? []) if (ref?.paperId) unitPaperIds.add(ref.paperId);
 	}
+	const prioritySet = priorityPaperIds instanceof Set ? priorityPaperIds : new Set(Array.isArray(priorityPaperIds) ? priorityPaperIds : []);
+	for (const id of prioritySet) if (!pool || pool.has(id)) unitPaperIds.add(id);
+
 	const filtered = cards.filter(c => (!pool || pool.has(c.paperId)) && (unitPaperIds.size ? unitPaperIds.has(c.paperId) : true));
 	const byPaper = new Map();
 	for (const card of filtered) {
 		if (!byPaper.has(card.paperId)) byPaper.set(card.paperId, []);
 		byPaper.get(card.paperId).push(card);
 	}
+	const orderedEntries = [...byPaper.entries()].sort(([idA], [idB]) =>
+		(prioritySet.has(idB) ? 1 : 0) - (prioritySet.has(idA) ? 1 : 0));
 	const selected = [];
 	const allowedKeys = new Set();
 	let bytes = 0;
-	for (const [, paperCards] of byPaper) {
-		for (const c of paperCards.slice(0, 3)) {
+	for (const [paperId, paperCards] of orderedEntries) {
+		const perPaperCap = prioritySet.has(paperId) ? 5 : 3;
+		for (const c of paperCards.slice(0, perPaperCap)) {
 			const entry = [c.key, c.paperId, c.title, c.claim || "", c.quote.slice(0, 900), c.conditions || ""];
 			const size = Buffer.byteLength(JSON.stringify(entry));
 			if (bytes + size > maxBytes) continue;
