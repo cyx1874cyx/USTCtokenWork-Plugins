@@ -14,7 +14,7 @@ import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose, parseJsonObjectLoose } from "../lib/review/composition.js";
 import { normalizeStudyTier } from "../lib/review/evidence-matrix.js";
 import { buildBlueprintPayload } from "../lib/review/author-blueprint.js";
-import { selectCuratedFigureSlots, resolveComparisonTableTarget, normalizeComparisonTable, classifySectionMode } from "../lib/review/compose-v2.js";
+import { selectCuratedFigureSlots, resolveComparisonTableTarget, normalizeComparisonTable, classifySectionMode, verifyV2Text } from "../lib/review/compose-v2.js";
 import { serializeMarkdown } from "../lib/review/export.js";
 import { assembleFullDocument } from "../lib/review/integrate.js";
 import { validateSource } from "../lib/review/targeted-revision.js";
@@ -467,4 +467,13 @@ test("parseJsonObjectLoose recovers valid JSON when model appends trailing comme
 	const parsed = parseJsonObjectLoose('```json\n{"edits":{"S1":"含花括号{示例}文本"},"unresolved":[]}\n```\n说明：以上已完成修改。');
 	assert.deepEqual(parsed, { edits: { S1: "含花括号{示例}文本" }, unresolved: [] });
 	assert.throws(() => parseJsonObjectLoose("纯文本无JSON"));
+});
+
+test("verifyV2Text allows statistical intervals and physical ranges in brackets while still rejecting legacy citation numbers", () => {
+	const allowed = new Set([1, 2]);
+	assert.doesNotThrow(() => verifyV2Text("灵敏度 77%–85% [20%–60%]，95% CI [0.177, 0.722]，扫频 [1 kHz–10 MHz] [E1][E2]。", allowed));
+	assert.throws(() => verifyV2Text("旧编号引用 [1] 不允许", allowed), /勿混用旧数字编号/);
+	assert.throws(() => verifyV2Text("旧范围引用 [1-3] 不允许", allowed), /勿混用旧数字编号/);
+	assert.throws(() => verifyV2Text("合并引用 [E1, E2] 不允许", allowed), /勿混用旧数字编号/);
+	assert.throws(() => verifyV2Text("中文方括号 【E1】 不允许", allowed), /勿混用旧数字编号/);
 });
