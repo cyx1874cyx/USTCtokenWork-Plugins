@@ -12,7 +12,7 @@
  */
 
 export const PACKAGE_NAME = "@ibm-lab/nmr";
-export const PLUGIN_VERSION = "0.1.3";
+export const PLUGIN_VERSION = "0.1.4";
 
 /** 子插件 id（与 plugin-settings / release registry / 软开关一致）。 */
 export const PLUGIN_ID = "nmr";
