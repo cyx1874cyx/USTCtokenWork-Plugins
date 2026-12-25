@@ -5286,9 +5286,10 @@ var nmrProgressCss = `
 @keyframes ib-nmr-progress-indeterminate{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
 .ib-nmr-progress-error{color:var(--ib-np-danger);font-size:11.5px;line-height:1.45;word-break:break-word}
 .ib-nmr-progress-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.ib-nmr-progress-btn{appearance:none;border:0;background:var(--ib-np-card);color:var(--ib-np-ink);border-radius:999px;padding:4px 12px;font:inherit;font-size:11.5px;font-weight:500;line-height:18px;cursor:pointer}
-.ib-nmr-progress-btn:hover:enabled{background:var(--ib-accent-soft,color-mix(in srgb,var(--ib-np-run) 14%,#fff));color:var(--ib-accent-ink,var(--ib-np-run))}
-.ib-nmr-progress-btn:disabled{opacity:.5;cursor:default}
+.ib-nmr-progress-btn{appearance:none;border:0;background:var(--ib-np-card);color:var(--ib-np-ink);border-radius:9999px;padding:4px 12px;font:inherit;font-size:11.5px;font-weight:500;line-height:18px;cursor:pointer;transition:background .15s cubic-bezier(0.2,0,0,1),color .15s cubic-bezier(0.2,0,0,1)}
+.ib-nmr-progress-btn:hover:enabled{background:color-mix(in srgb,var(--ib-np-ink) 8%,var(--ib-np-card));color:var(--ib-accent-ink,var(--ib-np-run))}
+.ib-nmr-progress-btn:focus-visible{outline:3px solid var(--ib-np-run);outline-offset:2px}
+.ib-nmr-progress-btn:disabled{background:color-mix(in srgb,var(--ib-np-ink) 10%,transparent);color:color-mix(in srgb,var(--ib-np-ink) 38%,transparent);opacity:1;cursor:not-allowed}
 `;
 
 // client/src/entry.js

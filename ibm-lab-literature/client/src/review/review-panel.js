@@ -3,6 +3,7 @@ import { h, injectStyle, when } from 'dsh-lab-agent/client-sdk';
 import { PHASE_LABELS, RUN_STATUS_LABELS, STAGE_LABELS, createReviewApi, flattenSections, reviewErrorMessage } from './review-api.js';
 import { reviewCss } from './review.css.js';
 import { reviewWorkbenchCss } from './review-workbench.css.js';
+import { litMd3Css } from '../md3.css.js';
 import { ReviewWorkbench } from './review-workbench.js';
 import { draftKey, saveDrafts } from "./review-drafts.js";
 import { requirementsPrompt } from "./review-flow.js";
@@ -52,6 +53,7 @@ export function ReviewPanel({ projectId, call, sessionList, notify, onStartRevie
 	const entryRestored = useRef('');
 	useEffect(() => injectStyle('ib-review-styles', reviewCss), []);
 	useEffect(() => injectStyle('ib-review-workbench-styles', reviewWorkbenchCss), []);
+	useEffect(() => injectStyle('ib-review-md3-styles', litMd3Css), []);
 	useEffect(() => {
 		let disposed = false;
 		api.list().then(rows => {
