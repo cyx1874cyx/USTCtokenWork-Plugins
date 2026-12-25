@@ -15,32 +15,119 @@ const extractKeys = text => [...String(text ?? "").matchAll(markerRe)].map(m => 
 const present = value => typeof value === "string" && Boolean(value.trim());
 
 /**
- * 尝试读取某篇论文的本地已解析全文文本（只读磁盘已有产物，不触发网络请求）。
+ * 尝试读取某篇论文的本地已解析全文 Markdown 及补充材料（只读磁盘已有产物，不触发网络请求）。
+ * 优先使用系统标准字段 material.mdPath + material.siMdPath。
  */
-async function readLocalPaperText(paper) {
+export async function readLocalPaperText(paper) {
 	if (!paper || typeof paper !== "object") return "";
 	const material = paper.material ?? {};
-	const candidates = [
+	const primaryPaths = [
+		material.mdPath,
 		material.textPath,
 		material.fulltextPath,
 		material.parsedPath,
 		material.markdownPath,
+		paper.mdPath,
 		paper.fulltextPath,
 		paper.textPath
 	].filter(p => typeof p === "string" && p.trim());
 
-	for (const filePath of candidates) {
+	let mainText = "";
+	for (const filePath of primaryPaths) {
 		try {
 			const raw = await readFile(filePath, "utf8");
-			if (raw && raw.trim().length >= 80) return raw.trim();
+			if (raw && raw.trim().length >= 80) {
+				mainText = raw.trim();
+				break;
+			}
 		} catch {
 			// 文件不存在或不可读时继续尝试下一个候选路径
 		}
 	}
-	if (present(material.fulltext)) return material.fulltext.trim();
-	if (present(material.text)) return material.text.trim();
+	if (!mainText && present(material.fulltext)) mainText = material.fulltext.trim();
+	if (!mainText && present(material.text)) mainText = material.text.trim();
+
+	let siText = "";
+	const siPath = typeof material.siMdPath === "string" && material.siMdPath.trim() ? material.siMdPath.trim() : null;
+	if (siPath) {
+		try {
+			const rawSi = await readFile(siPath, "utf8");
+			if (rawSi && rawSi.trim().length >= 40) siText = rawSi.trim();
+		} catch {
+			// SI 不可读时静默忽略
+		}
+	}
+
+	if (mainText && siText) return `${mainText}\n\n--- Supplementary Information ---\n\n${siText}`;
+	if (mainText) return mainText;
+	if (siText) return siText;
 	if (present(paper.abstract)) return paper.abstract.trim();
 	return "";
+}
+
+const FIG_CAPTION_RE = /(?:^|\n)[ \t]*(?:\*{0,2})(?:Figure|Fig\.?)\s*(\d+[A-Za-z]?)(?:\*{0,2})[ \t]*[:.\-—–][ \t]*([^\n]{12,260})/gi;
+
+/**
+ * 收集可供总作者蓝图规划 adapted_original 引用原图拼图的候选原图清单：
+ * 1) 优先复用已有已校验的 adapted_original 图槽中的面板（sourcePaperId + sourceFigure）；
+ * 2) 从本地已解析的论文全文 Markdown (material.mdPath) 抽取真实存在的 Figure 图注。
+ */
+export async function collectCandidateFigures({ raw, inputs = [], pool = null, maxCandidates = 24 }) {
+	const candidates = [];
+	const seen = new Set();
+	const papers = raw?.papers ?? {};
+	const add = (sourcePaperId, sourceFigure, caption) => {
+		const pid = String(sourcePaperId ?? "").trim();
+		const fig = String(sourceFigure ?? "").trim();
+		const cap = String(caption ?? "").replace(/\s+/g, " ").trim().slice(0, 180);
+		if (!pid || !fig || !cap) return;
+		if (pool && !pool.has(pid)) return;
+		const key = `${pid}::${fig.toLowerCase()}`;
+		if (seen.has(key) || candidates.length >= maxCandidates) return;
+		seen.add(key);
+		candidates.push({
+			sourcePaperId: pid,
+			paperTitle: String(papers[pid]?.title ?? "").slice(0, 90),
+			sourceFigure: fig,
+			caption: cap
+		});
+	};
+
+	// 来源 1：已有分节稿或历史修订里的 adapted_original 面板
+	const slotSources = [
+		...(inputs ?? []).flatMap(r => r.figureSlots ?? []),
+		...Object.values(raw?.revisions ?? {}).filter(r => r?.sectionId).flatMap(r => r.figureSlots ?? [])
+	];
+	for (const slot of slotSources) {
+		if (slot?.kind !== "adapted_original") continue;
+		for (const panel of slot.panels ?? []) {
+			add(panel.sourcePaperId, panel.sourceFigure, panel.content || slot.title || slot.caption);
+		}
+	}
+
+	// 来源 2：从本地 mdPath 全文抽取真实 Figure 1..N 图注
+	if (candidates.length < maxCandidates) {
+		const mdPapers = Object.values(papers)
+			.filter(p => p?.id && (!pool || pool.has(p.id)) && typeof p.material?.mdPath === "string" && p.material.mdPath.trim())
+			.slice(0, 40);
+		for (const paper of mdPapers) {
+			if (candidates.length >= maxCandidates) break;
+			try {
+				const text = await readFile(paper.material.mdPath, "utf8");
+				let addedForPaper = 0;
+				FIG_CAPTION_RE.lastIndex = 0;
+				for (const m of text.matchAll(FIG_CAPTION_RE)) {
+					add(paper.id, `Figure ${m[1]}`, m[2]);
+					addedForPaper++;
+					if (addedForPaper >= 2 || candidates.length >= maxCandidates) break;
+				}
+			} catch {
+				// 忽略无法读取的文件
+			}
+		}
+	}
+
+	return candidates;
 }
 
 /**

@@ -17,7 +17,7 @@ import { coveragePlan, evaluateCoverage } from "./editorial-coverage.js";
 import { fitManuscript } from "./manuscript-budget.js";
 import { distillEvidenceMatrix, splitChapterWritingUnits } from "./evidence-matrix.js";
 import { buildAuthorBlueprint } from "./author-blueprint.js";
-import { supplementTargetedEvidence, auditAnchorLoss } from "./evidence-lookup.js";
+import { supplementTargetedEvidence, auditAnchorLoss, collectCandidateFigures } from "./evidence-lookup.js";
 
 const marker = /\[E(\d+)\]/g;
 const keys = text => [...String(text ?? "").matchAll(marker)].map(m => Number(m[1]));
@@ -42,7 +42,7 @@ const SCHOLAR_WRITING_PROMPT = [
 	"你是一位长期从事该领域研究的一线学者，正在为专业学术期刊撰写综述章节。请用克制、具体、平实的本学科专业语言写作，像真实领域学者讨论实验、工程或应用证据，不要写成议论文或评论员文章。",
 	"正面讲清事情优先（按小节 focusMode 分工）：对于知识、组成、分型、原理与研究进展类小节（focusMode=expository），必须用 80% 以上篇幅正面、具体、有层次地讲清科学事实、微观结构、核心机制与定量规律，让读者真正读懂该主题本身；严禁每提一篇文献就在句尾习惯性补一句“但该研究样本量小/单中心/未校正混杂”。系统性方法学局限统一留给“局限/误判/瓶颈/参照标准/讨论”等 focusMode=critical 小节集中剖析。",
 	"严守小节主题边界：每个小节紧扣自身标题与分工，不要越界抢答同章或他章其他小节的主题（例如基础组成或原理小节聚焦对象结构与机制本身，不提前展开后续小节的对比或结局讨论）。",
-	"起段与节奏（破除机械豆腐块）：不要每段第一句都用抽象主题句（Topic Sentence）打头，至少一半段落请直接顺着上段未尽问题、具体实验/临床场景或代表性研究切入，让结论在事实之后自然浮现；避免通篇 100–130 字的均匀短段，核心机制或关键试验可顺势展开成 220–350 字的饱满叙事段，过渡或判断处用短段收束；句长在 15–80 字间自然起伏，中文引用编号放在句号之前。",
+	"起段与段间自然衔接（破除“每段首句陈述句再展开”的机械感）：严禁连续两段都以独立的定义式/总结式陈述句（Topic Sentence）打头。请交替运用四种真人学者过渡手法：(1) 直接承接上段尾句的未尽问题、实验反常或转折切入；(2) 按研究演进或实验场景自然顺接；(3) 先摆具体现象、数据或矛盾，再把归纳判断留在段中或段尾；(4) 把同一论证链条里的相邻短段合并成 220–350 字的饱满叙事段，避免每段 120 字的整齐豆腐块。句长在 15–80 字间自然起伏，中文引用编号放在句号之前。",
 	"严禁 AI 评论员黑话与模板句式：禁用“闭环、锚点、张力、增量价值/成本/负担、结构性缺口/悖论/障碍、换言之、综合来看”；大幅克制“并非……而是…… / 不是……而是…… / 而非”式否定二元对立（直接正面陈述事实与条件）；不滥用破折号“——”做反转升华，不用双引号给普通现象贴哲学外号。",
 	"风格对照示例——坏例子（评论员腔）：「该方法的吸引力在于物理直觉直接，但直觉上的直接性并不等于证据上的成熟性——实验室性能与真实场景有效性之间仍横亘着结构性缺口。」好例子（期刊学者腔）：「该方法通过监测目标界面在不同频率或激励条件下的响应差异实现原位表征，响应时间可达毫秒级；但现有定量性能主要来自受控实验室测试，真实复杂工况下的重复性与稳定性仍缺乏系统验证。」",
 	"明确区分四类内容：已发表事实与数据必须附对应 [E数字]；多篇研究允许综合归纳；机制推论须前提有据；科学假设与未来方向需清晰标示为推测或假设（不要使用带方括号的标签）。",
@@ -96,6 +96,8 @@ export function selectCuratedFigureSlots({ blueprintFigures = [], chapters = [],
 				number: idx + 1,
 				kind: f.kind === "adapted_original" ? "adapted_original" : "original_schematic",
 				title: f.title,
+				...(Array.isArray(f.panels) && f.panels.length ? { panels: f.panels } : {}),
+				...(Array.isArray(f.sourcePaperIds) && f.sourcePaperIds.length ? { sourcePaperIds: f.sourcePaperIds } : {}),
 				...(f.designNotes ? { designNotes: f.designNotes } : {}),
 				caption: f.caption
 			});
@@ -207,14 +209,16 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		corrections: []
 	});
 
-	// Stage 2: 写前总作者蓝图（architect 强模型）
+	// Stage 2: 写前总作者蓝图（architect 强模型，传入真实候选原图清单以支持原创图+引用原图拼图）
 	const directionReports = Object.values(raw.directionReports ?? {}).filter(r => r.reviewId === review.id && !r.deleted);
+	const candidateFigures = await collectCandidateFigures({ raw, inputs, pool: coverage.pool });
 	const blueprint = await buildAuthorBlueprint(job, {
 		topic: review.title || req.topic,
 		requirements: req,
 		chapters,
 		matrix,
-		directionReports
+		directionReports,
+		candidateFigures
 	});
 	reports.push({
 		chapter: "写前总作者蓝图（v2）",
@@ -416,7 +420,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 
 	const macroTask = "你是本综述的主编（总作者）。请通读各章初稿，在不塞入原始证据卡的前提下，专注提升全文的论证连贯性、信息密度与一线学术期刊的自然语域。"
 		+ "你拥有真正的减法与文风编辑权：(1) 清洗 AI 评论员腔——把“闭环、锚点、张力、增量负担/价值、结构性缺口/悖论”改写为具体专业术语（如独立外部验证、对照基准、额外时间与成本、关键局限），删去高频“并非…而是…/而非”稻草人句式、破折号反转升华、给普通现象贴双引号外号，以及段尾“综合来看/换言之”式说教；"
-		+ "(2) 破除机械豆腐块节拍——避免通篇每段都是“首句抽象陈述句 + 3 句平铺”的均匀短段，请让关键机制或代表性试验自然连成饱满叙事段，段首交替使用具体实验/临床现象或上段未尽问题切入，句长在短句与中长句间自然起伏；"
+		+ "(2) 破除“每段首句写独立陈述句再展开”的生硬衔接——严禁连续两段都用独立主题句另起炉灶（例如坏例子：前段讲完离体实验，下段突然写「在体研究需要评估安全性。41例研究……」；好例子：直接承接上段写「这些离体分类结果能否延续到真实血管内环境？41例首次人体试验迈出了第一步……」）。请把同一条论证链里的相邻短段合并，善用“先摆现象/冲突、后引出判断”的倒推写法，让相邻段落如流水般自然推进；"
 		+ "(3) 纠偏“全篇挑刺”与越界抢答——若组成/分型/原理类基础小节每段都在顺手批“样本量小/单中心/未校正混杂”或越界展开相邻小节主题，请删去冗余挑刺与越界段落，突出正面事实与机制叙述；"
 		+ "(4) 删除跨章反复背诵的同一组蓝图核心数字（每条路线或方法的具体定量指标与性能参数只保留在归属章详述，其余章节改为一句定性呼应），同时注意保留蓝图指定的核心里程碑文献（anchorPaperIds），不得清空已有小节的正文；"
 		+ "(5) 将段尾高频的否定式免责收尾（如“该终点未评价…”、“仍需另行评价”、“不能据此比较…”、“解释能力较有限”）改写为前置条件限定或建设性推进表述（说明该研究奠定了什么前提、开启了什么下一步问题），做到严谨但不消极。"
@@ -659,7 +663,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		const targetRows = keyed.filter(r => affectedKeys.has(r.key));
 		const beforeLengths = new Map(targetRows.map(r => [r.key, countLen(r.content)]));
 		const revTask = "你是总作者，请基于独立事实核验清单（硬伤必改）、独立读者盲审意见（自主判断取舍，优先执行删减压缩）、定向回查补充证据（supplementalEvidence）和核心文献遗失提醒（lostAnchors）完成定向终修。"
-			+ "防膨胀与建设性语气约束：回应事实核验、边界质疑或原文未报告项时，优先通过前置条件定语自然收紧范围，或说明该进展为后续验证奠定的前提，严禁在段尾追加“在本综述核验范围内尚不足以…”、“该终点未评价…”、“仍需另行评价”等否定式免责补丁；每节修订后篇幅原则上不得超过原节的 1.12 倍。"
+			+ "防膨胀与建设性语气约束：回应事实核验、边界质疑或原文未报告项时，优先通过前置条件定语自然收紧范围，或说明该进展为后续验证奠定的前提，严禁在段尾追加“在本综述核验范围内尚不足以…”、“该终点未评价…”、“仍需另行评价”等否定式免责补丁；同时保持相邻段落的自然承接，不要把自然过渡改回“每段首句独立陈述句”的机械腔调；每节修订后篇幅原则上不得超过原节的 1.12 倍。"
 			+ "若本节包含 Markdown 对比表格（| ... |），必须完整保留表格，不得删除。"
 			+ "保留合法的 [E数字] 编号，可使用 supplementalEvidence 新增的 [E数字]，不得编造新编号。"
 			+ '返回 {"edits":{"S1":"终修后的正文"},"unresolved":["仍需人工核对处，无则空数组"]}。';

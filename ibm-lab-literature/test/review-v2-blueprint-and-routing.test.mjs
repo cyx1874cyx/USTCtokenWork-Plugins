@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -13,7 +13,7 @@ import {
 import { reviewTaskMethods } from "../lib/review/tasks.js";
 import { compose, parseJsonObjectLoose } from "../lib/review/composition.js";
 import { normalizeStudyTier, splitChapterWritingUnits } from "../lib/review/evidence-matrix.js";
-import { supplementTargetedEvidence, auditAnchorLoss } from "../lib/review/evidence-lookup.js";
+import { supplementTargetedEvidence, auditAnchorLoss, readLocalPaperText, collectCandidateFigures } from "../lib/review/evidence-lookup.js";
 import { buildBlueprintPayload } from "../lib/review/author-blueprint.js";
 import { selectCuratedFigureSlots, resolveComparisonTableTarget, normalizeComparisonTable, classifySectionMode, verifyV2Text } from "../lib/review/compose-v2.js";
 import { serializeMarkdown } from "../lib/review/export.js";
@@ -541,4 +541,28 @@ test("supplementTargetedEvidence queries worker on local paper text and records 
 	assert.equal(cards.length, 2);
 	assert.equal(res.notes.length, 1);
 	assert.match(res.notes[0], /原文未报告/);
+});
+
+test("readLocalPaperText and collectCandidateFigures read material.mdPath, siMdPath, and extract real Figure captions", async t => {
+	const dir = await scratch(t);
+	const mdPath = join(dir, "paper1.md");
+	const siPath = join(dir, "paper1-si.md");
+	await writeFile(mdPath, "# Methods\nWe measured 179 clots across 1 kHz-30 MHz.\n\nFigure 1: Microelectrode array rolled onto a 300 um wire for intravascular impedance sensing.\n\nFig. 2. ROC curves across RBC cutoffs from 20% to 60%.\n", "utf8");
+	await writeFile(siPath, "Table S1: Patient-level cross validation split across 5 centers.\n", "utf8");
+
+	const paper = { id: "p1", title: "EIS Paper", material: { mdPath, siMdPath: siPath } };
+	const text = await readLocalPaperText(paper);
+	assert.match(text, /179 clots/);
+	assert.match(text, /Supplementary Information/);
+	assert.match(text, /Table S1/);
+
+	const figs = await collectCandidateFigures({
+		raw: { papers: { p1: paper }, revisions: {} },
+		inputs: [],
+		pool: new Set(["p1"])
+	});
+	assert.equal(figs.length, 2);
+	assert.equal(figs[0].sourcePaperId, "p1");
+	assert.equal(figs[0].sourceFigure, "Figure 1");
+	assert.match(figs[0].caption, /Microelectrode array/);
 });

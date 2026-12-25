@@ -51,15 +51,15 @@ function summarizeChapterMatrix(ch, chapters, { maxPapers, fieldMax, includeLimi
 /**
  * 在预算内逐级压缩总作者蓝图输入载荷（纯函数，便于单测验证）。
  */
-export function buildBlueprintPayload({ topic, requirements, chapters, matrix, directionReports = [], task = "", fits = null }) {
+export function buildBlueprintPayload({ topic, requirements, chapters, matrix, directionReports = [], candidateFigures = [], task = "", fits = null }) {
 	const dimensions = Array.isArray(requirements?.comparisonDimensions) ? requirements.comparisonDimensions.filter(Boolean) : [];
 	const levels = [
-		{ maxPapers: 40, fieldMax: 240, includeLimitation: true, includeRef: true, maxReports: 12, reportMax: 400, notesMax: 2000 },
-		{ maxPapers: 24, fieldMax: 160, includeLimitation: true, includeRef: true, maxReports: 10, reportMax: 260, notesMax: 1200 },
-		{ maxPapers: 14, fieldMax: 110, includeLimitation: true, includeRef: false, maxReports: 6, reportMax: 180, notesMax: 800 },
-		{ maxPapers: 8, fieldMax: 80, includeLimitation: false, includeRef: false, maxReports: 4, reportMax: 120, notesMax: 500 },
-		{ maxPapers: 4, fieldMax: 60, includeLimitation: false, includeRef: false, maxReports: 0, reportMax: 0, notesMax: 300 },
-		{ maxPapers: 2, fieldMax: 40, includeLimitation: false, includeRef: false, maxReports: 0, reportMax: 0, notesMax: 200 }
+		{ maxPapers: 40, fieldMax: 240, includeLimitation: true, includeRef: true, maxReports: 12, reportMax: 400, notesMax: 2000, maxFigs: 20 },
+		{ maxPapers: 24, fieldMax: 160, includeLimitation: true, includeRef: true, maxReports: 10, reportMax: 260, notesMax: 1200, maxFigs: 14 },
+		{ maxPapers: 14, fieldMax: 110, includeLimitation: true, includeRef: false, maxReports: 6, reportMax: 180, notesMax: 800, maxFigs: 10 },
+		{ maxPapers: 8, fieldMax: 80, includeLimitation: false, includeRef: false, maxReports: 4, reportMax: 120, notesMax: 500, maxFigs: 6 },
+		{ maxPapers: 4, fieldMax: 60, includeLimitation: false, includeRef: false, maxReports: 0, reportMax: 0, notesMax: 300, maxFigs: 0 },
+		{ maxPapers: 2, fieldMax: 40, includeLimitation: false, includeRef: false, maxReports: 0, reportMax: 0, notesMax: 200, maxFigs: 0 }
 	];
 
 	let payload = null;
@@ -71,6 +71,14 @@ export function buildBlueprintPayload({ topic, requirements, chapters, matrix, d
 				summary: clip(rep.summary ?? rep.synthesis ?? "", level.reportMax)
 			})).filter(r => r.summary)
 			: [];
+		const compactFigures = level.maxFigs > 0 && Array.isArray(candidateFigures)
+			? candidateFigures.slice(0, level.maxFigs).map(f => ({
+				sourcePaperId: f.sourcePaperId,
+				paperTitle: clip(f.paperTitle || "", 80),
+				sourceFigure: f.sourceFigure,
+				caption: clip(f.caption || "", 140)
+			}))
+			: [];
 		payload = {
 			topic: clip(topic, 300),
 			requirements: {
@@ -81,6 +89,7 @@ export function buildBlueprintPayload({ topic, requirements, chapters, matrix, d
 				notes: clip(requirements?.notes || "", level.notesMax)
 			},
 			directionReports: compactReports,
+			...(compactFigures.length ? { candidateFigures: compactFigures } : {}),
 			evidenceMatrix: compactMatrix
 		};
 		if (!fits || fits(task, payload)) return payload;
@@ -88,16 +97,19 @@ export function buildBlueprintPayload({ topic, requirements, chapters, matrix, d
 	return payload;
 }
 
-export async function buildAuthorBlueprint(job, { topic, requirements, chapters, matrix, directionReports = [] }) {
+export async function buildAuthorBlueprint(job, { topic, requirements, chapters, matrix, directionReports = [], candidateFigures = [] }) {
 	const dimensions = Array.isArray(requirements?.comparisonDimensions) ? requirements.comparisonDimensions.filter(Boolean) : [];
+	const hasCandidateFigs = Array.isArray(candidateFigures) && candidateFigures.length > 0;
 	const task = "你是这篇高水平学术综述的总作者。请先从 2–4 个互补学术视角（如应用/临床者、机理/工程学者、方法学审稿人）审视下列结构化证据矩阵，不要受限于逐条罗列目录，用平实、具体的本学科专业语言提出整篇文章要解答的核心科学问题、主要转化瓶颈、中心判断，以及 1–3 条有依据但明确标示为“作者假设”的研究方向。"
 		+ "行文要求克制平实，禁止使用“闭环、锚点、张力、增量负担/价值、结构性缺口/悖论”等互联网或评论员黑话。"
 		+ "然后为每一章制定写作任务书：给出本章依次回答的 2–5 个递进问题、本章判断、独占详述的关键文献 paperId（避免他章重复报数）、仅入表或略写的文献 paperId、篇幅权重 lengthWeight（high|normal|compact，标题聚焦的核心技术/主线章给 high，外围背景或次要路线给 compact）、以及留给下一章的过渡问题。"
-		+ "同时为全篇统一规划 4–6 张核心原创/综合配图 figures（避免每小节堆砌几十张图；每张写明 chapterIndex、title、designNotes、caption，且 caption 不含未验证的旧数字）。"
+		+ (hasCandidateFigs
+			? "同时为全篇统一规划 4–6 张核心配图 figures，必须兼顾原创机制/框架图（original_schematic，2–3 张）与引用原图多面板拼图（adapted_original，2–3 张）：凡 adapted_original 必须提供 panels 数组，每个 panel 的 sourcePaperId 与 sourceFigure 必须严格取自 candidateFigures 中的真实条目，严禁编造图号。"
+			: "同时为全篇统一规划 4–6 张核心原创/综合配图 figures（避免每小节堆砌几十张图；每张写明 chapterIndex、title、designNotes、caption，且 caption 不含未验证的旧数字）。")
 		+ (dimensions.length
 			? "指定最适合放置横向比较表的章号 tableChapter（从 1 开始），并在 comparisonRoutes 中列出被比较的主要技术路线/方法名称（严禁把参照标准或背景章节列入比较列）。"
 			: "若本综述涉及多条技术路线或方法对比，请在 comparisonDimensions 中提炼 4–6 个统一横向比较维度、在 comparisonRoutes 中列出被比较的主要技术路线/方法名称（不含参照标准或背景章），并指定最适合放置横向比较表的章号 tableChapter（从 1 开始）。")
-		+ '返回 {"perspectives":[{"role":"视角名","insight":"核心追问或洞察"}],"question":"全文核心科学问题","paradox":"核心转化瓶颈","thesis":"中心判断与边界","hypotheses":[{"statement":"明确标示为假设的科学观点","basis":"推理前提与依据"}],"chapters":[{"question":"本章核心问题","questions":["递进问题1","递进问题2"],"claim":"本章核心判断","owns":"本章独占详述的核心研究与材料","lengthWeight":"high|normal|compact","anchorPaperIds":["p1"],"tableOnlyPaperIds":["p2"],"bridge":"与下一章的衔接问题"}],"figures":[{"chapterIndex":1,"kind":"original_schematic","title":"图题","designNotes":"构图要点","caption":"图注"}],"comparisonRoutes":["路线1","路线2"]'
+		+ '返回 {"perspectives":[{"role":"视角名","insight":"核心追问或洞察"}],"question":"全文核心科学问题","paradox":"核心转化瓶颈","thesis":"中心判断与边界","hypotheses":[{"statement":"明确标示为假设的科学观点","basis":"推理前提与依据"}],"chapters":[{"question":"本章核心问题","questions":["递进问题1","递进问题2"],"claim":"本章核心判断","owns":"本章独占详述的核心研究与材料","lengthWeight":"high|normal|compact","anchorPaperIds":["p1"],"tableOnlyPaperIds":["p2"],"bridge":"与下一章的衔接问题"}],"figures":[{"chapterIndex":1,"kind":"original_schematic|adapted_original","title":"图题","designNotes":"构图要点","panels":[{"label":"a","sourcePaperId":"p1","sourceFigure":"Figure 1","content":"子图内容"}],"caption":"图注"}],"comparisonRoutes":["路线1","路线2"]'
 		+ (dimensions.length ? ',"tableChapter":1' : ',"comparisonDimensions":["比较维度1"],"tableChapter":1') + "}。";
 
 	const payload = buildBlueprintPayload({
@@ -106,6 +118,7 @@ export async function buildAuthorBlueprint(job, { topic, requirements, chapters,
 		chapters,
 		matrix,
 		directionReports,
+		candidateFigures,
 		task,
 		fits: typeof job.fits === "function" ? job.fits : null
 	});
@@ -125,17 +138,33 @@ export async function buildAuthorBlueprint(job, { topic, requirements, chapters,
 		}
 	}, { role: "architect" });
 
+	const validCandidatePaperIds = new Set((candidateFigures ?? []).map(f => f.sourcePaperId).filter(Boolean));
 	const curatedFigures = (Array.isArray(blueprint.figures) ? blueprint.figures : [])
 		.filter(f => f && Number.isInteger(f.chapterIndex) && chapters[f.chapterIndex - 1] && present(f.title) && present(f.caption))
 		.slice(0, 6)
-		.map((f, idx) => ({
-			id: `fig-v2-${idx + 1}`,
-			chapterIndex: f.chapterIndex,
-			kind: f.kind === "adapted_original" ? "adapted_original" : "original_schematic",
-			title: String(f.title).trim(),
-			designNotes: String(f.designNotes ?? "").trim(),
-			caption: String(f.caption).trim()
-		}));
+		.map((f, idx) => {
+			const rawPanels = Array.isArray(f.panels) ? f.panels : [];
+			const validPanels = rawPanels
+				.filter(p => p && present(p.sourcePaperId) && present(p.sourceFigure)
+					&& (!validCandidatePaperIds.size || validCandidatePaperIds.has(String(p.sourcePaperId).trim())))
+				.map((p, pIdx) => ({
+					label: String(p.label ?? String.fromCharCode(97 + pIdx)).trim(),
+					sourcePaperId: String(p.sourcePaperId).trim(),
+					sourceFigure: String(p.sourceFigure).trim(),
+					...(present(p.content) ? { content: String(p.content).trim() } : {})
+				}));
+			const isAdapted = f.kind === "adapted_original" && validPanels.length > 0;
+			const sourcePaperIds = isAdapted ? [...new Set(validPanels.map(p => p.sourcePaperId))] : [];
+			return {
+				id: `fig-v2-${idx + 1}`,
+				chapterIndex: f.chapterIndex,
+				kind: isAdapted ? "adapted_original" : "original_schematic",
+				title: String(f.title).trim(),
+				designNotes: String(f.designNotes ?? "").trim(),
+				...(isAdapted ? { panels: validPanels, sourcePaperIds } : {}),
+				caption: String(f.caption).trim()
+			};
+		});
 
 	const inferredDimensions = Array.isArray(blueprint.comparisonDimensions)
 		? blueprint.comparisonDimensions.map(d => String(d ?? "").trim()).filter(Boolean).slice(0, 8)
