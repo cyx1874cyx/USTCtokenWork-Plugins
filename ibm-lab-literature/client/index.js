@@ -47726,14 +47726,14 @@ function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhas
     !restart && !fullMode && h("p", { className: "ib-rw-hint", style: { marginTop: 0 } }, currentMeta.hint),
     h(
       "div",
-      { hidden: !showStep(0), style: showStep(0) ? { display: "grid", gap: 10 } : void 0 },
+      { hidden: !showStep(0), style: showStep(0) ? { display: "grid", gap: 10 } : { display: "none" } },
       field("topic", "研究主题 *", "topic", { required: true, placeholder: "例如：急性缺血性卒中取栓术中血栓成分原位评估技术对比" }),
       field("purpose", "写作目的与目标读者", "purpose", { placeholder: "例如：面向神经介入与生物医学工程研究者，梳理技术路线与临床转化瓶颈" }),
       field("targetJournal", "目标期刊（选填）", "targetJournal", { maxLength: 200, placeholder: "例如：Advanced Materials / Stroke / Biosensors and Bioelectronics" })
     ),
     h(
       "div",
-      { hidden: !showStep(1), style: showStep(1) ? { display: "grid", gap: 10 } : void 0 },
+      { hidden: !showStep(1), style: showStep(1) ? { display: "grid", gap: 10 } : { display: "none" } },
       h(
         "div",
         null,
@@ -47760,7 +47760,7 @@ function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhas
     ),
     h(
       "div",
-      { hidden: !showStep(2), style: showStep(2) ? { display: "grid", gap: 10 } : void 0 },
+      { hidden: !showStep(2), style: showStep(2) ? { display: "grid", gap: 10 } : { display: "none" } },
       !restart && !fullMode && h(
         "div",
         { style: { border: "1px solid var(--ib-hair)", borderRadius: 10, padding: "10px 12px", background: "var(--ib-bg-soft, transparent)", display: "grid", gap: 4, fontSize: 12.5 } },
@@ -49547,7 +49547,7 @@ function toneFor(view) {
   if (view.status === "paused") return "warn";
   return "muted";
 }
-function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDialog = false }) {
+function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDialog = false, selectedId = null, onSelect = null }) {
   const directions = (0, import_react22.useMemo)(() => (packages ?? []).filter((row) => row && !row.deleted && row.unit !== "read" && row.unit !== "write"), [packages]);
   const [now, setNow] = (0, import_react22.useState)(() => Date.now());
   const [busy, setBusy] = (0, import_react22.useState)("");
@@ -49561,8 +49561,18 @@ function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDi
   (0, import_react22.useEffect)(() => {
     setNow(Date.now());
   }, [packages]);
-  if (!directions.length) return null;
   const rows = [...summary.views].sort((a, b) => (STATUS_ORDER[a.view.status] ?? 5) - (STATUS_ORDER[b.view.status] ?? 5) || String(a.row.createdAt ?? "").localeCompare(String(b.row.createdAt ?? "")) || String(a.row.id).localeCompare(String(b.row.id)));
+  const firstRowId = rows[0]?.row?.id ?? null;
+  (0, import_react22.useEffect)(() => {
+    if (!onSelect) return void 0;
+    if (selectedId && directions.some((row) => row.id === selectedId)) return void 0;
+    onSelect(firstRowId);
+    return void 0;
+  }, [directions, firstRowId, onSelect, selectedId]);
+  (0, import_react22.useEffect)(() => () => {
+    onSelect?.(null);
+  }, [onSelect]);
+  if (!directions.length) return null;
   const pausedOrCancelled = ["paused", "cancelled"].includes(review.runStatus);
   const act = async (id, fn) => {
     if (busy) return;
@@ -49617,13 +49627,17 @@ function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDi
       const title = row.title || row.id;
       const interactive = view.status === "running" || view.status === "failed";
       const busyKey = view.canForceRetry ? `force:${row.id}` : `retry:${row.id}`;
+      const isSelected = Boolean(onSelect && selectedId === row.id);
       return h(
         "article",
         {
           key: row.id,
           className: "ib-dir-progress-row",
           "data-status": view.status,
-          "data-stalled": view.stalled ? "true" : void 0
+          "data-stalled": view.stalled ? "true" : void 0,
+          "data-selected": isSelected ? "true" : void 0,
+          style: onSelect ? { cursor: "pointer", outline: isSelected ? "2px solid var(--ib-accent, #2f5d50)" : void 0 } : void 0,
+          onClick: onSelect ? () => onSelect(row.id) : void 0
         },
         h(
           "div",
@@ -49759,7 +49773,15 @@ function ReviewLayout({
       h(
         "div",
         { className: "ib-list-scroll", style: { padding: "12px 16px" } },
-        h(DirectionProgressPanel, { packages: snapshot.outline?.workPackages ?? [], review: snapshot.review, api, notify, onRefresh })
+        h(DirectionProgressPanel, {
+          packages: snapshot.outline?.workPackages ?? [],
+          review: snapshot.review,
+          api,
+          notify,
+          onRefresh,
+          selectedId: direction,
+          onSelect: setDirection
+        })
       )
     ),
     researchBoard && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools),

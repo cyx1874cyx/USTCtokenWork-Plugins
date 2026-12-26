@@ -49,7 +49,15 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 		list && h(PaperStage, { onDirection: setDirection, key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
 		researchBoard && h("main", { className: "ib-flow-page ib-stage-papers", "aria-label": "文献检索进度" },
 			h("div", { className: "ib-list-scroll", style: { padding: "12px 16px" } },
-				h(DirectionProgressPanel, { packages: snapshot.outline?.workPackages ?? [], review: snapshot.review, api, notify, onRefresh }))),
+				h(DirectionProgressPanel, {
+					packages: snapshot.outline?.workPackages ?? [],
+					review: snapshot.review,
+					api,
+					notify,
+					onRefresh,
+					selectedId: direction,
+					onSelect: setDirection
+				}))),
 		researchBoard && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools),
 		waiting && h("main", { className: "ib-flow-page ib-flow-wait", "aria-label": waiting, "aria-busy": true },
 			h("div", { role: "status" }, h("span", { "aria-hidden": true }), h("strong", null, waiting),
