@@ -144,6 +144,9 @@ function candidateRow(paper, bundle, { strong, score, reason }) {
 		title: bundle?.title ?? paper?.title ?? "",
 		doi: bundle?.doi ?? paper?.doi ?? null,
 		year: bundle?.year ?? paper?.year ?? null,
+		paperTitle: paper?.title ?? "",
+		paperDoi: paper?.doi ?? null,
+		paperYear: paper?.year ?? null,
 		score,
 		strong: Boolean(strong),
 		reason

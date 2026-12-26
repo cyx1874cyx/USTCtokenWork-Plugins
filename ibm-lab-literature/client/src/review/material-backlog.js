@@ -55,14 +55,14 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 						matched += 1;
 						nextResults.push({ name: file.name, ok: true, detail: "已自动匹配", bundleId, candidates: [], selectedPaperId: "" });
 					} else if (bundleId && candidates.length > 0) {
-						const firstId = candidates[0]?.paperId ?? candidates[0]?.id ?? "";
+						const soleId = candidates.length === 1 ? (candidates[0]?.paperId ?? candidates[0]?.id ?? "") : "";
 						nextResults.push({
 							name: file.name,
 							ok: true,
 							detail: result?.identityConflict ? "题录存在冲突，请确认关联论文" : "未唯一自动匹配，请选择候选论文确认关联",
 							bundleId,
 							candidates,
-							selectedPaperId: firstId
+							selectedPaperId: soleId
 						});
 					} else {
 						nextResults.push({ name: file.name, ok: true, detail: result?.identityConflict ? "上传成功但题录冲突" : "已上传（未找到匹配候选）", bundleId, candidates: [], selectedPaperId: "" });
@@ -144,9 +144,15 @@ export function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh 
 								const val = event.target.value;
 								setResults((old) => old.map((item, i) => i === idx ? { ...item, selectedPaperId: val } : item));
 							}
-						}, row.candidates.map((cand) => {
+						},
+						row.candidates.length > 1 && h("option", { value: "" }, "请选择目标论文…"),
+						row.candidates.map((cand) => {
 							const cid = cand.paperId ?? cand.id ?? "";
-							return h("option", { key: cid, value: cid }, `${cand.title || cid}${cand.year ? ` (${cand.year})` : ""}`);
+							const labelTitle = cand.paperTitle || cand.title || cid;
+							const labelYear = cand.paperYear ?? cand.year;
+							const labelDoi = cand.paperDoi || cand.doi;
+							return h("option", { key: cid, value: cid },
+								`${labelTitle}${labelYear ? ` (${labelYear})` : ""}${labelDoi ? ` · ${labelDoi}` : ""}`);
 						})),
 						h("button", {
 							type: "button", className: "ib-rw-mini-btn", "data-primary": true,
