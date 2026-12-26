@@ -8,6 +8,8 @@ import { DIRECTION_STALL_MS as BACKEND_STALL_MS } from "../lib/review/direction-
 import { DIRECTION_STALL_MS as FRONTEND_STALL_MS, directionProgressView } from "../client/src/review/review-direction-progress-model.js";
 import { downloadListRows } from "../lib/review/materials.js";
 import { toWosQuery } from "../lib/search-tasks-core.js";
+import { RealReadingAdapter } from "../lib/review/reading-adapter.js";
+import { mkdir } from "node:fs/promises";
 
 test("ReviewStore caches parsed snapshot by mtime+size, writes compact JSON, and invalidates on error", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "tw-review-store-cache-"));
@@ -107,4 +109,76 @@ test("toWosQuery preserves parenthesized structured WoS queries and pushes down 
 		"(TS=(thrombus) OR TI=(clot)) AND PY=(2016-2026)"
 	);
 	assert.equal(toWosQuery("stroke thrombus impedance"), 'TS=("stroke" AND "thrombus" AND "impedance")');
+});
+
+test("RealReadingAdapter hits sharedCard before PDF conversion and persists converted markdown for getMaterial", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "tw-reading-cache-"));
+	try {
+		const digestA = "a".repeat(64);
+		const digestB = "b".repeat(64);
+		const pdfA = join(dir, "a.pdf");
+		const pdfB = join(dir, "b.pdf");
+		await writeFile(pdfA, "%PDF-1.4 A");
+		await writeFile(pdfB, "%PDF-1.4 B");
+		await mkdir(join(dir, "review-reading-cards", "v1"), { recursive: true });
+		await writeFile(join(dir, "review-reading-cards", "v1", `${digestA}.json`), JSON.stringify({
+			digest: digestA,
+			textHash: "c".repeat(64),
+			rows: [{ claim: "缓存结论", sourceExcerpt: "Cached verbatim sentence.", conditions: "n=50", sourceLocator: {}, relation: "supports", questionId: null }]
+		}));
+		let convertCalls = 0;
+		const ctx = {
+			ibmCore: { requireProject: () => ({ workspacePath: dir }) },
+			ibmRuntime: {
+				python: () => "python",
+				convert: async () => {
+					convertCalls += 1;
+					return { available: true, text: "Converted fulltext paragraph with 95% accuracy in n=120 patients." };
+				}
+			}
+		};
+		const bundles = {
+			bA: { id: "bA", projectId: "p1", pdfPath: pdfA, pdfSha256: digestA },
+			bB: { id: "bB", projectId: "p1", pdfPath: pdfB, pdfSha256: digestB }
+		};
+		const lab = { config: {}, getBundle: id => bundles[id] };
+		const adapter = new RealReadingAdapter(ctx, lab);
+		adapter.extractChunk = async () => [{
+			claim: "新转换全文结论（95% 准确率）",
+			sourceExcerpt: "Converted fulltext paragraph with 95% accuracy in n=120 patients.",
+			conditions: "n=120",
+			sourceLocator: {},
+			relation: "supports",
+			questionId: null
+		}];
+
+		// 1. Cached card short-circuits PDF conversion
+		const rowsA = await adapter.extractEvidence("p1", {
+			paper: { id: "paperA", title: "Paper A" },
+			sectionId: null,
+			questions: [],
+			sourceLevel: "fulltext",
+			material: { bundleId: "bA", pdfPath: pdfA, materialHash: digestA }
+		});
+		assert.equal(convertCalls, 0, "cached general card should bypass runtime.convert");
+		assert.equal(rowsA.length, 1);
+		assert.equal(rowsA[0].claim, "缓存结论");
+
+		// 2. Uncached PDF converts once, persists markdown cache, and getMaterial resolves mdPath
+		const rowsB = await adapter.extractEvidence("p1", {
+			paper: { id: "paperB", title: "Paper B" },
+			sectionId: null,
+			questions: [],
+			sourceLevel: "fulltext",
+			material: { bundleId: "bB", pdfPath: pdfB, materialHash: digestB }
+		});
+		assert.equal(convertCalls, 1);
+		assert.equal(rowsB.length, 1);
+		const matB = await adapter.getMaterial("p1", "paperB", { bundleId: "bB" });
+		assert.ok(matB.mdPath && matB.mdPath.endsWith(`${digestB}.md`), `expected cached mdPath, got ${matB.mdPath}`);
+		const savedMd = await readFile(matB.mdPath, "utf8");
+		assert.match(savedMd, /95% accuracy/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 });

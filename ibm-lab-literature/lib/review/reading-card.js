@@ -78,9 +78,12 @@ export async function requestEvidence(ctx, { markdown, paper, questions, sourceL
 			const effort = model.reasoning?.efforts?.[0]?.id;
 			return effort ? { ...controls, reasoningEffort: effort } : controls;
 		});
+	const densityHint = sourceLevel === "fulltext" && !attempt
+		? "对全文研究请尽量提取 4–8 条高信息密度证据，系统覆盖：①方法/装置/材料与关键参数（尺寸、频段、剂量、成像或检测条件等），②实验模型/队列与样本量，③核心定量性能与统计结果（保留具体数值、单位、置信区间或 p 值），④机制解释或对照比较，⑤局限性、失效模式或反例；避免整篇只概括 1–2 条空泛结论。"
+		: "只提取该文献自身的研究目的、方法、样本、定量结果、反例和局限，不按综述章节重复作答。每项保留关键原文短句。";
 	const prompt = [
-		"只提取该文献自身的研究目的、方法、样本、定量结果、反例和局限，不按综述章节重复作答。每项保留关键原文短句。",
-		"有原图时可在对应行附 visualCandidates 数组（figureLabel、captionSummary、visualType、reuseValue），补充材料在 sourceLocator.section 注明 SI。只返回 JSON 数组，最多 " + (attempt ? 5 : 10) + " 项，不得编造。来源级别：" + sourceLevel, schema,
+		densityHint,
+		"每项必须保留原文逐字连续短句（sourceExcerpt）以便程序核验；有原图时可在对应行附 visualCandidates 数组（figureLabel、captionSummary、visualType、reuseValue），补充材料在 sourceLocator.section 注明 SI。只返回 JSON 数组，最多 " + (attempt ? 5 : 10) + " 项，不得编造。来源级别：" + sourceLevel, schema,
 		questions?.length ? "问题（有对应问题时返回 questionId）：" + JSON.stringify(questions) : "",
 		"标题：" + paper.title, note ? "参考笔记（必须以原文核对）：" + note.slice(0, 2000) : "",
 		"文献原文：", markdown

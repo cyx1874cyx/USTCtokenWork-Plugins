@@ -1,9 +1,17 @@
 /** 全文通用卡片和旧版章节定向提取共用宿主 llm，不创建 Agent 会话。 */
 import { splitInput } from "./task-budget.js";
-import { requestEvidence, sharedCard, withReadingRetries } from "./reading-card.js";
+import { cachedCard, requestEvidence, sharedCard, withReadingRetries } from "./reading-card.js";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { atomicWrite } from "../tasks/shared.js";
 import { ReviewError } from "./contracts.js";
+
+function cachedMarkdownPath(root, digest) {
+	return root && /^[a-f0-9]{64}$/i.test(String(digest ?? ""))
+		? join(root, "review-reading-cards", "md", `${digest}.md`)
+		: null;
+}
 
 export class RealReadingAdapter {
 	constructor(ctx, lab) {
@@ -17,7 +25,11 @@ export class RealReadingAdapter {
 		if (!bundleId) return { status: "missing", sourceLevel: "abstract", paperId };
 		const bundle = this.lab.getBundle(bundleId);
 		if (!bundle || bundle.projectId !== projectId) return { status: "missing", sourceLevel: "abstract", paperId };
-		const mdPath = bundle.paperMdPath && existsSync(bundle.paperMdPath) ? bundle.paperMdPath : null;
+		const workspaceRoot = this.ctx.ibmCore?.requireProject?.(projectId)?.workspacePath ?? null;
+		const fallbackMd = cachedMarkdownPath(workspaceRoot, bundle.pdfSha256);
+		const mdPath = bundle.paperMdPath && existsSync(bundle.paperMdPath)
+			? bundle.paperMdPath
+			: (fallbackMd && existsSync(fallbackMd) ? fallbackMd : null);
 		const hasFulltext = Boolean(mdPath || (bundle.pdfPath && existsSync(bundle.pdfPath)));
 		const status = bundle.pdfIntake?.status === "failed" ? "parse_failed"
 			: hasFulltext ? "ready"
@@ -53,15 +65,32 @@ export class RealReadingAdapter {
 
 	async extractEvidence(projectId, { paper, sectionId, questions, sourceLevel, material, signal, readingResultId, review = null }) {
 		signal?.throwIfAborted();
-		const mdPath = material?.mdPath;
-		let text = mdPath && existsSync(mdPath) ? await readFile(mdPath, "utf8") : "";
-		// 浏览器捕获的 PDF 不经过上传识别。在精读槽内按需转换，避免刷新材料清单时批量解析。
+		const general = sectionId == null && sourceLevel === "fulltext";
+		const root = this.ctx.ibmCore?.requireProject?.(projectId)?.workspacePath ?? null;
+		const mdCachePath = cachedMarkdownPath(root, material?.materialHash);
+		const mdPath = material?.mdPath && existsSync(material.mdPath)
+			? material.mdPath
+			: (mdCachePath && existsSync(mdCachePath) ? mdCachePath : null);
+		let text = mdPath ? await readFile(mdPath, "utf8") : "";
+		// 优先命中按 PDF SHA-256 缓存的通用精读卡片：避免对已精读过的浏览器捕获 PDF 重复拉起 Python 转换；
+		// 若存在补充材料 SI 则不短路，确保合并 SI 后按完整文本核验/重新生成。
+		const hasSi = Boolean(material?.siMdPath && existsSync(material.siMdPath));
+		if (!text.trim() && !hasSi && general && root && material?.materialHash) {
+			const prior = await cachedCard(root, material.materialHash);
+			if (prior?.rows?.length) {
+				return prior.rows.map(row => ({ ...row, paperId: paper.id, sectionId, sourceLevel }));
+			}
+		}
+		// 浏览器捕获的 PDF 不经过上传识别。在精读槽内按需转换，并落盘缓存 Markdown 供后续定向原文补证复用。
 		if (!text.trim() && sourceLevel === "fulltext" && material?.pdfPath && existsSync(material.pdfPath)) {
 			const runtime = this.ctx.ibmRuntime;
 			const result = await runtime.convert(material.pdfPath, { venvPython: runtime.python(this.lab.config) });
 			if (!result.available || result.error) throw new ReviewError("PARSE_FAILED", result.error || "PDF 转换服务不可用");
 			text = result.text?.trim();
 			if (!text) throw new ReviewError("PARSE_FAILED", "PDF 未提取到正文，请检查是否需要 OCR");
+			if (mdCachePath) {
+				await atomicWrite(mdCachePath, Buffer.from(text, "utf8")).catch(() => { /* 缓存写盘失败不阻断精读 */ });
+			}
 		}
 		if (!text.trim() && sourceLevel === "abstract") text = paper.abstract ?? "";
 		if (!text.trim()) throw new ReviewError("MATERIAL_MISSING", "缺少可阅读的材料文本");
@@ -69,8 +98,6 @@ export class RealReadingAdapter {
 			const si=(await readFile(material.siMdPath,"utf8")).trim();
 			if(si) text+="\n【补充材料 SI】\n"+si.slice(0,15000);
 		}
-		const general = sectionId == null && sourceLevel === "fulltext";
-		const root = general && this.ctx.ibmCore?.requireProject(projectId).workspacePath;
 		const report = general && readingResultId && this.lab.getReadingReport?.(readingResultId);
 		const note = report?.bundleId === material.bundleId && report?.paperCardPath
 			? await readFile(report.paperCardPath, "utf8").catch(() => "") : "";
