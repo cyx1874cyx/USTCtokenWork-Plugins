@@ -124,6 +124,7 @@ test("RealReadingAdapter hits sharedCard before PDF conversion and persists conv
 		await writeFile(join(dir, "review-reading-cards", "v1", `${digestA}.json`), JSON.stringify({
 			digest: digestA,
 			textHash: "c".repeat(64),
+			hasSi: false,
 			rows: [{ claim: "缓存结论", sourceExcerpt: "Cached verbatim sentence.", conditions: "n=50", sourceLocator: {}, relation: "supports", questionId: null }]
 		}));
 		let convertCalls = 0;

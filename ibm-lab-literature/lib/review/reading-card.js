@@ -44,14 +44,19 @@ export function verifiedRows(rows, markdown) {
 	return result;
 }
 
-export async function sharedCard({ root, digest, text, note, generate, signal }) {
+export async function sharedCard({ root, digest, text, note, generate, signal, hasSi = false }) {
 	const key = digest || hash(text);
 	const path = pathFor(root, key);
 	const prior = await cachedCard(root, key);
 	const textHash = hash(text);
 	if (prior?.textHash === textHash) {
 		const rows = verifiedRows(prior.rows, text);
-		if (rows.length) return rows;
+		if (rows.length) {
+			if (path && prior.hasSi === undefined) {
+				await atomicWrite(path, Buffer.from(JSON.stringify({ digest: key, textHash, hasSi: Boolean(hasSi), rows }))).catch(() => {});
+			}
+			return rows;
+		}
 	}
 	// 仅复用有原文依据的结构化卡。普通阅读笔记仅作为提示，不作为引文。
 	let rows = [];
@@ -64,7 +69,7 @@ export async function sharedCard({ root, digest, text, note, generate, signal })
 	if (!rows.length) rows = await generate();
 	signal?.throwIfAborted();
 	if (path && rows.length) {
-		await atomicWrite(path, Buffer.from(JSON.stringify({ digest: key, textHash, rows })));
+		await atomicWrite(path, Buffer.from(JSON.stringify({ digest: key, textHash, hasSi: Boolean(hasSi), rows })));
 	}
 	return rows;
 }

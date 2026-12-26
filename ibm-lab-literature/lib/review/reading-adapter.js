@@ -72,12 +72,12 @@ export class RealReadingAdapter {
 			? material.mdPath
 			: (mdCachePath && existsSync(mdCachePath) ? mdCachePath : null);
 		let text = mdPath ? await readFile(mdPath, "utf8") : "";
-		// 优先命中按 PDF SHA-256 缓存的通用精读卡片：避免对已精读过的浏览器捕获 PDF 重复拉起 Python 转换；
-		// 若存在补充材料 SI 则不短路，确保合并 SI 后按完整文本核验/重新生成。
+		// 优先命中按 PDF SHA-256 缓存的通用精读卡片：仅当缓存明确记录 hasSi === false（不含补充材料来源）
+		// 且当前材料也无 SI 时才短路跳过 PDF 转换；旧版无 provenance 缓存回退转换一次并补写 provenance。
 		const hasSi = Boolean(material?.siMdPath && existsSync(material.siMdPath));
 		if (!text.trim() && !hasSi && general && root && material?.materialHash) {
 			const prior = await cachedCard(root, material.materialHash);
-			if (prior?.rows?.length) {
+			if (prior?.hasSi === false && prior?.rows?.length) {
 				return prior.rows.map(row => ({ ...row, paperId: paper.id, sectionId, sourceLevel }));
 			}
 		}
@@ -116,7 +116,7 @@ export class RealReadingAdapter {
 			}
 			return results;
 		};
-		const rows = general ? await sharedCard({ root, digest: material.materialHash, text, note, generate, signal }) : await generate();
+		const rows = general ? await sharedCard({ root, digest: material.materialHash, text, note, generate, signal, hasSi }) : await generate();
 		return rows.map(row => ({ ...row, paperId: paper.id, sectionId, sourceLevel }));
 	}
 
