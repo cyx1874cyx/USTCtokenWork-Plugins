@@ -9,6 +9,7 @@ import { DIRECTION_STALL_MS as FRONTEND_STALL_MS, directionProgressView } from "
 import { downloadListRows } from "../lib/review/materials.js";
 import { toWosQuery } from "../lib/search-tasks-core.js";
 import { RealReadingAdapter } from "../lib/review/reading-adapter.js";
+import { normalizeV2EvidenceMarkers, verifyV2Text } from "../lib/review/compose-v2.js";
 import { mkdir } from "node:fs/promises";
 
 test("ReviewStore caches parsed snapshot by mtime+size, writes compact JSON, and invalidates on error", async () => {
@@ -182,4 +183,19 @@ test("RealReadingAdapter hits sharedCard before PDF conversion and persists conv
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+test("normalizeV2EvidenceMarkers expands grouped/range/fullwidth E-citations while preserving bare numeric rejection", () => {
+	assert.equal(normalizeV2EvidenceMarkers("多项研究证实[E1, E2; E3]与[E8, 9]一致。"), "多项研究证实[E1][E2][E3]与[E8][E9]一致。");
+	assert.equal(normalizeV2EvidenceMarkers("连续范围[E4-E6]与【E7】以及[E10–11]。"), "连续范围[E4][E5][E6]与[E7]以及[E10][E11]。");
+	// Oversized ranges are left untouched so verifyV2Text rejects them
+	assert.equal(normalizeV2EvidenceMarkers("过大范围[E1-E30]。"), "过大范围[E1-E30]。");
+	// Bare numeric citations remain untouched so verifyV2Text rejects them
+	assert.equal(normalizeV2EvidenceMarkers("旧编号[1, 2]与[3]。"), "旧编号[1, 2]与[3]。");
+
+	const allowed = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+	const normalized = normalizeV2EvidenceMarkers("综合结论[E1, E2; 3]与[E4-E6]以及【E7】。");
+	assert.doesNotThrow(() => verifyV2Text(normalized, allowed));
+	assert.throws(() => verifyV2Text(normalizeV2EvidenceMarkers("旧编号[1, 2]。"), allowed), /逐条 \[E数字\]/);
+	assert.throws(() => verifyV2Text(normalizeV2EvidenceMarkers("过大范围[E1-E30]。"), allowed), /逐条 \[E数字\]/);
 });
