@@ -194,3 +194,89 @@ test("parsePdfWithMineru omits Bearer token when upload_url points to a cross-or
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("parsePdfWithMineru supports MinerU 4.5.5 nested upload.url/headers and result_url with origin-scoped auth", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "tw-mineru-v455-"));
+	try {
+		const pdfPath = join(dir, "sample.pdf");
+		await writeFile(pdfPath, Buffer.from("%PDF-1.4 v455"));
+
+		// 1. Same-origin nested upload.url + headers + relative result_url
+		let seenUploadHeaders = null;
+		let seenDownloadAuth = null;
+		const sameOriginFetch = async (url, init = {}) => {
+			if (url.endsWith("/v1/tasks")) {
+				return {
+					ok: true, status: 200,
+					json: async () => ({
+						task_id: "t-455",
+						status: "waiting-file",
+						files: [{
+							file_id: "f-455",
+							file_name: "sample.pdf",
+							status: "waiting-file",
+							upload: { url: "/v1/tasks/t-455/uploads/f-455", headers: { "X-Custom-Upload": "yes" }, expires_at: 9999999999 }
+						}]
+					})
+				};
+			}
+			if (url === "http://127.0.0.1:18000/v1/tasks/t-455/uploads/f-455" && init.method === "PUT") {
+				seenUploadHeaders = init.headers;
+				return { ok: true, status: 200, body: { cancel: async () => {} } };
+			}
+			if (url === "http://127.0.0.1:18000/v1/tasks/t-455") {
+				return {
+					ok: true, status: 200,
+					json: async () => ({
+						task_id: "t-455",
+						status: "completed",
+						files: [{ file_id: "f-455", status: "completed", result_url: "/v1/files/f-out-455/content" }]
+					})
+				};
+			}
+			if (url === "http://127.0.0.1:18000/v1/files/f-out-455/content") {
+				seenDownloadAuth = init.headers?.Authorization ?? null;
+				return { ok: true, status: 200, arrayBuffer: async () => Buffer.from("# Same Origin OK") };
+			}
+			throw new Error(`unexpected ${url}`);
+		};
+		const cfg = { baseUrl: "http://127.0.0.1:18000", apiKey: "tok-455", tier: "basic", maxConcurrency: 1, timeoutMs: 10_000, pollIntervalMs: 10 };
+		const res1 = await parsePdfWithMineru(pdfPath, cfg, { fetchImpl: sameOriginFetch });
+		assert.equal(res1.text, "# Same Origin OK");
+		assert.equal(seenUploadHeaders["X-Custom-Upload"], "yes");
+		assert.equal(seenUploadHeaders.Authorization, "Bearer tok-455");
+		assert.equal(seenDownloadAuth, "Bearer tok-455");
+
+		// 2. Cross-origin result_url must omit Bearer token
+		let crossDownloadAuth = "NOT_CALLED";
+		const crossOriginFetch = async (url, init = {}) => {
+			if (url.endsWith("/v1/tasks")) {
+				return {
+					ok: true, status: 200,
+					json: async () => ({ task_id: "t-x", files: [{ file_id: "f-x" }] })
+				};
+			}
+			if (init.method === "PUT") return { ok: true, status: 200, body: { cancel: async () => {} } };
+			if (url.endsWith("/v1/tasks/t-x")) {
+				return {
+					ok: true, status: 200,
+					json: async () => ({
+						task_id: "t-x",
+						status: "completed",
+						files: [{ file_id: "f-x", result_url: "https://cdn.example.com/results/out.zip" }]
+					})
+				};
+			}
+			if (url === "https://cdn.example.com/results/out.zip") {
+				crossDownloadAuth = init.headers?.Authorization ?? null;
+				return { ok: true, status: 200, arrayBuffer: async () => Buffer.from("# Cross Origin OK") };
+			}
+			throw new Error(`unexpected ${url}`);
+		};
+		const res2 = await parsePdfWithMineru(pdfPath, cfg, { fetchImpl: crossOriginFetch });
+		assert.equal(res2.text, "# Cross Origin OK");
+		assert.equal(crossDownloadAuth, null, "cross-origin result_url must not receive Bearer token");
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
