@@ -24,6 +24,24 @@ const keys = text => [...String(text ?? "").matchAll(marker)].map(m => Number(m[
 const countLen = text => String(text ?? "").match(/\p{Script=Han}/gu)?.length || String(text ?? "").split(/\s+/).filter(Boolean).length;
 const present = value => typeof value === "string" && Boolean(value.trim());
 
+/** 确定性规整紧凑引文写法：[E12, E15] / [E12; 15] / [E12-E14] / 【E12】 → 逐条 [E12][E15]，仍保留无 E 的裸数字 [1] 供校验拦截。 */
+export function normalizeV2EvidenceMarkers(text) {
+	if (typeof text !== "string") return text;
+	let out = text.replace(/【\s*E(\d+)\s*】/g, "[E$1]");
+	out = out.replace(/[\[\u3010]\s*E(\d+)\s*[-–—]\s*E?(\d+)\s*[\]\u3011]/g, (full, a, b) => {
+		const start = Number(a);
+		const end = Number(b);
+		if (!Number.isInteger(start) || !Number.isInteger(end) || end < start || end - start > 15) return full;
+		const expanded = [];
+		for (let i = start; i <= end; i++) expanded.push(`[E${i}]`);
+		return expanded.join("");
+	});
+	out = out.replace(/[\[\u3010]\s*(E\d+(?:\s*[,，、;；]\s*E?\d+)+)\s*[\]\u3011]/g, (_full, inner) =>
+		inner.split(/\s*[,，、;；]\s*/).map(part => `[E${part.replace(/^E/i, "")}]`).join("")
+	);
+	return out;
+}
+
 /** v2 轻量正文校验：允许自然段落、自由小标题与全章/全池合法 [E编号]，禁止内部流程字样与伪造编号。 */
 export function verifyV2Text(text, allowedKeys) {
 	if (typeof text !== "string" || !text.trim()) throw new Error("正文不能为空");
@@ -181,10 +199,12 @@ export function normalizeComparisonTable(rawTable, dimensions, allowedKeys) {
 		});
 	});
 
-	for (const cell of [...routes, ...normalizedRows.flat()]) {
+	const cleanRoutes = routes.map(normalizeV2EvidenceMarkers);
+	const cleanRows = normalizedRows.map(row => row.map(normalizeV2EvidenceMarkers));
+	for (const cell of [...cleanRoutes, ...cleanRows.flat()]) {
 		verifyV2Text(cell, allowedKeys);
 	}
-	return { routes, rows: normalizedRows };
+	return { routes: cleanRoutes, rows: cleanRows };
 }
 
 export async function composeV2({ review, raw, inputs, cards, chapters, groups, req, total, job, bindEvidence }) {
@@ -351,7 +371,10 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 				lastDraftRaw = v;
 				const missing = keysList.filter(k => !present(v[k]));
 				if (missing.length) throw new Error(`以下小节缺少正文，请逐节输出不得留空：${missing.join(", ")}`);
-				for (const k of keysList) verifyV2Text(v[k], activeKeySet);
+				for (const k of keysList) {
+					v[k] = normalizeV2EvidenceMarkers(v[k]);
+					verifyV2Text(v[k], activeKeySet);
+				}
 			}, { role: "worker" });
 		} catch (err) {
 			if (err?.name === "AbortError" || err?.code === "ABORT_ERR") throw err;
@@ -360,8 +383,9 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 			for (const k of keysList) {
 				if (present(lastDraftRaw?.[k])) {
 					try {
-						verifyV2Text(lastDraftRaw[k], activeKeySet);
-						recovered[k] = lastDraftRaw[k].trim();
+						const norm = normalizeV2EvidenceMarkers(lastDraftRaw[k]);
+						verifyV2Text(norm, activeKeySet);
+						recovered[k] = norm.trim();
 					} catch {
 						// 该键未通过校验，交由下方单键补写
 					}
@@ -379,6 +403,7 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 					const singleData = { ...data, sections: [{ key: m.key, title: m.title, focusMode: classifySectionMode(m.title) }] };
 					const singleRes = await job(`单节补写 · ${m.title}`, singleTask, singleData, v => {
 						if (!v || typeof v !== "object" || !present(v[m.key])) throw new Error(`缺少 ${m.key} 正文`);
+						v[m.key] = normalizeV2EvidenceMarkers(v[m.key]);
 						verifyV2Text(v[m.key], activeKeySet);
 					}, { role: "worker" });
 					recovered[m.key] = singleRes[m.key].trim();
@@ -444,12 +469,15 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 		if (!v || typeof v !== "object") throw new Error("缺少宏观编辑结果");
 		for (const k of ["abstract", "intro", "conclusion"]) {
 			if (!present(v[k])) throw new Error(`缺少 ${k}`);
+			v[k] = normalizeV2EvidenceMarkers(v[k]);
 			verifyV2Text(v[k], new Set());
 		}
 		if (v.edits && typeof v.edits === "object") {
 			for (const [k, text] of Object.entries(v.edits)) {
 				if (condensedKeys.has(k) || !present(text)) continue;
-				verifyV2Text(text, allCardKeys);
+				const norm = normalizeV2EvidenceMarkers(text);
+				verifyV2Text(norm, allCardKeys);
+				v.edits[k] = norm;
 			}
 		}
 	}, { role: "architect" });
@@ -704,7 +732,9 @@ export async function composeV2({ review, raw, inputs, cards, chapters, groups, 
 					lastParsed = v;
 					for (const [k, text] of Object.entries(v.edits)) {
 						if (!batchKeySet.has(k) || !present(text)) continue;
-						validateSectionEdit(k, text);
+						const norm = normalizeV2EvidenceMarkers(text);
+						validateSectionEdit(k, norm);
+						v.edits[k] = norm;
 					}
 				}, { role: "architect" });
 				for (const [k, after] of Object.entries(revised.edits ?? {})) {
