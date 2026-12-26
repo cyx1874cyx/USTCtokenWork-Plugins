@@ -13,6 +13,7 @@ import { isSiFileName, normalizedPaperTitle } from '../literature/material-kind.
 import { groundedSiMetadata, matchingCandidates, matchingExcerpt, verifiedContentParent } from '../literature/material-match.js';
 import { publicationCitation } from '../literature/citation.js';
 import { isPathInside } from './shared.js';
+import { convertDocumentWithMineruFallback } from '../mineru-client.js';
 import { ReadingUploadStaging } from './upload-staging.js';
 import { normalizeBatch } from '../progress/batch.js';
 
@@ -314,7 +315,11 @@ export const pdfIntakeMethods = {
   try {
    let bundle = await this.pdfIntakeStore(bundleId, { status: 'running', phase: 'parse', stage: '正在转换文献文本', error: undefined });
    const sourcePath = bundle.pdfIntake.kind === 'si' ? bundle.siPath : bundle.pdfPath || bundle.siPath;
-   const converted = await this.ctx.ibmRuntime.convert(sourcePath, { venvPython: this.ctx.ibmRuntime.python(this.config) });
+   const converted = await convertDocumentWithMineruFallback(sourcePath, {
+    runtime: this.ctx.ibmRuntime,
+    runtimeOptions: { venvPython: this.ctx.ibmRuntime.python(this.config) },
+    logger: this.ctx.logger
+   });
    if (!converted.available || converted.error) throw Error(converted.error || 'MarkItDown 不可用');
    const markdown = converted.text?.trim();
    if (!markdown) throw Error('文献未提取到文本，请检查文档内容；扫描 PDF 请先进行 OCR 后重试');
