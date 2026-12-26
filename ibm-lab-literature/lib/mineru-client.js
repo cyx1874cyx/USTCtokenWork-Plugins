@@ -221,9 +221,16 @@ async function readBoundedResponse(res, maxBytes) {
 	return buf;
 }
 
-/**
- * 从 MinerU 返回的 ZIP 缓冲中安全提取主 Markdown 正文（防路径穿越与流式解压体积上限）。
- */
+function extractResultTarget(task, baseUrl) {
+	if (!task || typeof task !== "object") return null;
+	const directUrl = task.result_url ?? task.files?.[0]?.result_url ?? task.outputs?.[0]?.url;
+	if (typeof directUrl === "string" && directUrl.trim()) {
+		return new URL(directUrl.trim(), `${baseUrl}/`).toString();
+	}
+	const fileId = extractResultFileId(task) ?? task.files?.[0]?.file_id ?? task.files?.[0]?.id ?? null;
+	if (!fileId) return null;
+	return `${baseUrl}/v1/files/${encodeURIComponent(String(fileId))}/content`;
+}
 export async function extractMarkdownFromMineruZip(buffer, { maxZipBytes = MAX_ZIP_BYTES, maxMdBytes = MAX_MD_BYTES } = {}) {
 	if (!buffer || buffer.length === 0) throw new Error("MinerU 返回内容为空");
 	if (buffer.length > maxZipBytes) throw new Error("MinerU 返回 ZIP 超过安全上限");
@@ -289,24 +296,26 @@ export async function parsePdfWithMineru(pdfPath, config, { fetchImpl = fetch, s
 		const taskId = String(created?.task_id ?? created?.id ?? "").trim();
 		const fileInfo = created?.files?.[0] ?? created?.uploads?.[0] ?? null;
 		const uploadFileId = String(fileInfo?.file_id ?? fileInfo?.id ?? "").trim();
-		if (!taskId || (!uploadFileId && !fileInfo?.upload_url)) {
+		const rawUploadUrl = fileInfo?.upload?.url ?? fileInfo?.upload_url ?? null;
+		if (!taskId || (!uploadFileId && !rawUploadUrl)) {
 			throw new Error("MinerU 创建任务响应缺少 task_id 或 file_id");
 		}
 		const parsedBaseOrigin = new URL(config.baseUrl).origin;
-		const parsedUploadUrl = fileInfo?.upload_url
-			? new URL(fileInfo.upload_url, `${config.baseUrl}/`)
+		const parsedUploadUrl = rawUploadUrl
+			? new URL(rawUploadUrl, `${config.baseUrl}/`)
 			: new URL(`${config.baseUrl}/v1/tasks/${encodeURIComponent(taskId)}/uploads/${encodeURIComponent(uploadFileId)}`);
 		if (parsedUploadUrl.protocol !== "http:" && parsedUploadUrl.protocol !== "https:") {
 			throw new Error("MinerU 返回的上传地址协议不受支持");
 		}
 		const sameOriginUpload = parsedUploadUrl.origin === parsedBaseOrigin;
+		const serverUploadHeaders = fileInfo?.upload?.headers && typeof fileInfo.upload.headers === "object" ? fileInfo.upload.headers : {};
 
 		// 2. 上传 PDF（仅当上传地址与 MinerU 同源时附带 Bearer Token，避免向外部对象存储泄露密钥）
 		const uploadRes = await fetchImpl(parsedUploadUrl.toString(), {
 			method: "PUT",
 			headers: sameOriginUpload
-				? authHeaders(config.apiKey, { "Content-Type": "application/pdf" })
-				: { "Content-Type": "application/pdf" },
+				? authHeaders(config.apiKey, { "Content-Type": "application/pdf", ...serverUploadHeaders })
+				: { "Content-Type": "application/pdf", ...serverUploadHeaders },
 			body: pdfBuffer,
 			signal: activeSignal
 		});
@@ -339,12 +348,17 @@ export async function parsePdfWithMineru(pdfPath, config, { fetchImpl = fetch, s
 			await sleep(config.pollIntervalMs, undefined, { signal: activeSignal });
 		}
 
-		// 4. 下载结果 ZIP 并提取 Markdown
-		const resultFileId = extractResultFileId(taskState);
-		if (!resultFileId) throw new Error("MinerU 任务已完成但未返回结果 file_id");
-		const contentRes = await fetchImpl(`${config.baseUrl}/v1/files/${encodeURIComponent(resultFileId)}/content`, {
+		// 4. 下载结果 ZIP 并提取 Markdown（支持 files[0].result_url 与 /v1/files/{file_id}/content，同源才附带 Bearer Token）
+		const resultUrlStr = extractResultTarget(taskState, config.baseUrl);
+		if (!resultUrlStr) throw new Error("MinerU 任务已完成但未返回结果地址或 file_id");
+		const parsedResultUrl = new URL(resultUrlStr);
+		if (parsedResultUrl.protocol !== "http:" && parsedResultUrl.protocol !== "https:") {
+			throw new Error("MinerU 返回的下载地址协议不受支持");
+		}
+		const sameOriginResult = parsedResultUrl.origin === parsedBaseOrigin;
+		const contentRes = await fetchImpl(parsedResultUrl.toString(), {
 			method: "GET",
-			headers: authHeaders(config.apiKey),
+			headers: sameOriginResult ? authHeaders(config.apiKey) : {},
 			signal: activeSignal
 		});
 		if (!contentRes.ok) {
