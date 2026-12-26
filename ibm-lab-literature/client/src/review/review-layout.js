@@ -7,6 +7,7 @@ import { useNodeActions } from "./review-node-actions.js";
 import { RevisionTools } from "./review-annotations.js";
 import { PaperStage } from "./review-paper-stage.js";
 import { StagePreview } from "./review-stage-preview.js";
+import { DirectionProgressPanel } from "./review-direction-progress.js";
 
 export function ReviewLayout({ step, status, title, documentKey, actions, onBack, children,
 	editing = false, send, formId, api, notify, onRefresh, snapshot, sections, defaultView = step, writingProgress, runningActions }) {
@@ -26,14 +27,15 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 	const go = id => choose({ step, id, job: job?.label });
 	const waiting = showsGeneration(job, view) ? job.label :
 		snapshot.loadingBodies && !preview && snapshot.review.stage === "fulltext" ? "正在加载最新全文" : "";
-	const list = view === "research" || view === "materials";
+	const list = view === "materials";
+	const researchBoard = view === "research";
 	const [direction, setDirection] = useState(null);
 	const node = useNodeActions({ direction, view, step, snapshot, api, notify, send, onRefresh, formId });
 	const tools = !waiting && h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
 	const showDocument = view === "outline" || (view === "proposal" && snapshot.proposalData?.proposal);
 	const canRevise = showDocument || (snapshot.review.stage === "fulltext" && !preview);
 	const documentId = showDocument ? view : documentKey;
-	return h("div", { className: "ib-flow-layout", "data-list": list || undefined, "aria-label": title },
+	return h("div", { className: "ib-flow-layout", "data-list": (list || researchBoard) || undefined, "aria-label": title },
 		h("section", { className: "ib-flow-track", "aria-label": "综述进度" },
 			h("button", { type: "button", className: "ib-rw-back", onClick: onBack }, "← 任务列表"),
 			h("ol", null, stages.map(({ id, label, phase, enabled }, index) =>
@@ -45,16 +47,20 @@ export function ReviewLayout({ step, status, title, documentKey, actions, onBack
 						h("span", { className: "ib-flow-label" }, label),
 						phase === "current" && status && h("span", { className: "ib-flow-status", role: "status" }, status)))))),
 		list && h(PaperStage, { onDirection: setDirection, key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
+		researchBoard && h("main", { className: "ib-flow-page ib-stage-papers", "aria-label": "文献检索进度" },
+			h("div", { className: "ib-list-scroll", style: { padding: "12px 16px" } },
+				h(DirectionProgressPanel, { packages: snapshot.outline?.workPackages ?? [], review: snapshot.review, api, notify, onRefresh }))),
+		researchBoard && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools),
 		waiting && h("main", { className: "ib-flow-page ib-flow-wait", "aria-label": waiting, "aria-busy": true },
 			h("div", { role: "status" }, h("span", { "aria-hidden": true }), h("strong", null, waiting),
 				h("p", null, "完成后将自动显示最新文档"))),
-		!list && !waiting && h("div", { key: pageTitle, className: "ib-flow-reader" },
+		!list && !researchBoard && !waiting && h("div", { key: pageTitle, className: "ib-flow-reader" },
 			h("main", { ref: page, className: "ib-flow-page", "aria-label": pageTitle, "data-editing": editing || undefined },
 				h("div", { className: "ib-flow-sheet" }, preview || showDocument
 					? h(StagePreview, { view, snapshot, sections, writingProgress }) : children)),
 			h(HeadingRail, { page })),
 		waiting && runningActions && h("aside", { className: "ib-flow-actions", "aria-label": "任务操作" }, runningActions),
-		!list && !waiting && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
+		!list && !researchBoard && !waiting && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" },
 			canRevise ? h(RevisionTools, { key: documentId, documentId, page, review: snapshot.review, send: node.annotate, notify,
 				checkRestart: (view === "outline" && step !== "outline") || (view === "proposal" && snapshot.review.stage === "fulltext")
 					? api.checkRestart : null }, tools) : tools),

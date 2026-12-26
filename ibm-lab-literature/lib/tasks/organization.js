@@ -11,18 +11,26 @@ export const organizationMethods={
   this.ctx.ibmCore.requireProject(projectId);
   if(!Array.isArray(reportIds)||!reportIds.length||reportIds.length>5000||reportIds.some(id=>typeof id!=='string'))throw Error('请选择有效的精读条目');
   if(!['before','after'].includes(position))throw Error('排序位置无效');
-  const ids=[...new Set(reportIds)],all=this.listReadingReports(projectId),rows=ids.map(id=>all.find(row=>row.id===id));
+  const ids=[...new Set(reportIds)],all=this.listReadingReports(projectId),byId=new Map(all.map(row=>[row.id,row])),rows=ids.map(id=>byId.get(id));
   if(rows.some(row=>!row))throw Error('精读条目不存在或不属于当前课题');
   if(rows.some(row=>['queued','running','rejected'].includes(this.table('bundles').get(row.bundleId)?.pdfIntake?.status)))throw Error('请在文献识别完成后再移动');
-  if(targetId&&!all.some(row=>row.id===targetId))throw Error('排序目标不存在或不属于当前课题');
+  if(targetId&&!byId.has(targetId))throw Error('排序目标不存在或不属于当前课题');
   const changeFolder=Object.hasOwn(request,'folderId'),folderId=request.folderId||undefined;
   if(changeFolder&&folderId&&!this.listReadingFolders(projectId).some(row=>row.id===folderId))throw Error('文件夹不存在或不属于当前课题');
   if(!targetId&&!changeFolder)throw Error('请指定排序位置或目标文件夹');
   const now=new Date().toISOString(),written=[];
   try{
-   if(changeFolder)for(const row of rows){
-    if(row.folderId===folderId)continue;
-    await this.table('reports').put(row.id,readingReportSchema.parse({...row,folderId,classification:folderId?{reason:'手动拖动归类',source:'human',updatedAt:now}:undefined,updatedAt:now}));written.push(row);
+   if(changeFolder){
+    const updates=[];
+    for(const row of rows){
+     if(row.folderId===folderId)continue;
+     const next=readingReportSchema.parse({...row,folderId,classification:folderId?{reason:'手动拖动归类',source:'human',updatedAt:now}:undefined,updatedAt:now});
+     updates.push({row,next});
+    }
+    const results=await Promise.allSettled(updates.map(item=>this.table('reports').put(item.row.id,item.next).then(()=>item.row)));
+    let firstError=null;
+    for(const res of results){if(res.status==='fulfilled')written.push(res.value);else if(!firstError)firstError=res.reason;}
+    if(firstError)throw firstError;
    }
    if(targetId){
     const order=moveReadingIds(all.map(row=>row.id),ids,targetId,position);
@@ -54,9 +62,32 @@ export const organizationMethods={
  });},
  async deleteReadingFolder({projectId,id}){return this.withFolderLock(projectId,async()=>{
   const project=this.ctx.ibmCore.requireProject(projectId);if(!(project.readingFolders??[]).some(row=>row.id===id))throw Error('文件夹不存在或不属于当前课题');
-  for(const report of this.listReadingReports(projectId))if(report.folderId===id)await this.table('reports').put(report.id,readingReportSchema.parse({...report,folderId:undefined,classification:undefined,updatedAt:new Date().toISOString()}));
-  await this.ctx.ibmCore.table('projects').put(projectId,coreProjectSchema.parse({...project,readingFolders:project.readingFolders.filter(row=>row.id!==id),updatedAt:new Date().toISOString()}));return {deleted:true};
+  const now=new Date().toISOString();
+  const toClear=this.listReadingReports(projectId).filter(report=>report.folderId===id);
+  await Promise.all(toClear.map(report=>this.table('reports').put(report.id,readingReportSchema.parse({...report,folderId:undefined,classification:undefined,updatedAt:now}))));
+  await this.ctx.ibmCore.table('projects').put(projectId,coreProjectSchema.parse({...project,readingFolders:project.readingFolders.filter(row=>row.id!==id),updatedAt:now}));return {deleted:true};
  });},
+ async classifyReadingReportsBatch({projectId,reportIds,folderId,name,reason='',source='human'}){
+  this.ctx.ibmCore.requireProject(projectId);
+  const uniqueIds=[...new Set((reportIds??[]).filter(Boolean))];
+  if(!uniqueIds.length)return {updated:[],failed:[]};
+  if(name)folderId=(await this.saveReadingFolder({projectId,name})).id;
+  return this.withFolderLock(projectId,async()=>{
+   if(folderId&&!this.listReadingFolders(projectId).some(row=>row.id===folderId))throw Error('文件夹不存在或不属于当前课题');
+   const now=new Date().toISOString(),updated=[],failed=[];
+   await Promise.all(uniqueIds.map(async reportId=>{
+    try{
+     const report=this.getReadingReport(reportId);
+     if(!report||report.projectId!==projectId)throw Error('精读条目不存在或不属于当前课题');
+     if(report.folderId===(folderId||undefined))return;
+     const next=readingReportSchema.parse({...report,folderId:folderId||undefined,classification:folderId?{reason:String(reason).slice(0,1000),source,updatedAt:now}:undefined,updatedAt:now});
+     await this.table('reports').put(reportId,next);
+     updated.push(next);
+    }catch(error){failed.push({reportId,message:error?.message??String(error)});}
+   }));
+   return {updated,failed};
+  });
+ },
  async classifyReadingReport({projectId,reportId,folderId,name,reason='',source='human'}){
   this.ctx.ibmCore.requireProject(projectId);let report=this.getReadingReport(reportId);
   if(!report||report.projectId!==projectId)throw Error('精读条目不存在或不属于当前课题');

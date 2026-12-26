@@ -46983,7 +46983,7 @@ var litMd3Css = `
 `;
 
 // client/src/review/review-workbench.js
-var import_react26 = require("react");
+var import_react27 = require("react");
 
 // client/src/review/review-paper-parse.js
 function expandCitationNumbers(inner) {
@@ -47580,27 +47580,105 @@ function headingEntries(nodes) {
 }
 
 // client/src/review/review-reader.js
+var DEFAULT_TOPIC_PLACEHOLDER = "我想新建一项文献综述，请先与我明确研究主题、目标和边界。";
+var WIZARD_STEPS = [
+  { id: 0, title: "1. 核心主题与定位", hint: "先用几句话说清想综述的科学问题、目标读者或投稿期刊。" },
+  { id: 1, title: "2. 范围与对比维度", hint: "可先填大致年份与关注范围，或直接让科研助手帮你细化补充。" },
+  { id: 2, title: "3. 确认需求并定稿", hint: "核对整理好的需求摘要与语言/格式偏好，确认后生成分节大纲。" }
+];
 function ReviewReader({ target, children }) {
   return h("article", { className: "ib-flow-copy", "data-review-target": JSON.stringify(target) }, children);
 }
 function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhase, restart }) {
   const busy = phase === "saving";
   const [error, setError] = (0, import_react15.useState)("");
+  const [stepIndex, setStepIndex] = (0, import_react15.useState)(0);
+  const [fullMode, setFullMode] = (0, import_react15.useState)(Boolean(restart));
+  const [refining, setRefining] = (0, import_react15.useState)(false);
+  const [refineHint, setRefineHint] = (0, import_react15.useState)("");
   const req = withRequirementDefaults(review.requirements);
-  const field = (name, label, value, options = {}) => h(
+  const initialTopic = req.topic === DEFAULT_TOPIC_PLACEHOLDER ? "" : req.topic;
+  const [draft, setDraft] = (0, import_react15.useState)(() => ({
+    topic: initialTopic,
+    purpose: req.purpose ?? "",
+    targetJournal: req.targetJournal ?? "",
+    from: req.timeRange?.from ?? "",
+    to: req.timeRange?.to ?? "",
+    inclusion: (req.inclusion ?? []).join("；"),
+    exclusion: (req.exclusion ?? []).join("；"),
+    comparisonDimensions: (req.comparisonDimensions ?? []).join("；"),
+    draftLang: req.languagePlan?.draft ?? "中文",
+    finalLang: req.languagePlan?.final ?? "中文",
+    submissionLang: req.languagePlan?.submission ?? "English",
+    words: req.targetLength?.value === 6e3 && !req.targetLength?.explicit ? "" : req.targetLength?.value ?? "",
+    citationFormat: req.citationFormat ?? "numbered",
+    styleRegister: req.styleRegister ?? "general",
+    notes: req.notes ?? ""
+  }));
+  const update = (key2) => (event) => setDraft((old) => ({ ...old, [key2]: event.target.value }));
+  const field = (name, label, key2, options = {}) => h(
     "label",
     null,
     label,
-    h("input", { type: "text", name, defaultValue: value ?? "", ...options })
+    h("input", { type: "text", name, value: draft[key2] ?? "", onChange: update(key2), ...options })
   );
-  const choice = (name, label, values2) => h("label", null, label, h(
+  const choice = (name, label, key2, values2) => h("label", null, label, h(
     "select",
-    { name, defaultValue: req[name] },
+    { name, value: draft[key2] ?? "", onChange: update(key2) },
     values2.map(([value, title]) => h("option", { key: value, value }, title))
   ));
+  const refineWithAgent = async () => {
+    if (busy || refining) return;
+    if (!String(draft.topic).trim()) {
+      setError("请先填写研究主题，再让科研助手帮你细化需求。");
+      setStepIndex(0);
+      return;
+    }
+    setRefining(true);
+    setError("");
+    setRefineHint("");
+    try {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({
+        topic: draft.topic,
+        purpose: draft.purpose,
+        targetJournal: draft.targetJournal,
+        from: draft.from,
+        to: draft.to,
+        inclusion: draft.inclusion,
+        exclusion: draft.exclusion,
+        comparisonDimensions: draft.comparisonDimensions,
+        draft: draft.draftLang,
+        final: draft.finalLang,
+        submission: draft.submissionLang,
+        words: draft.words,
+        citationFormat: draft.citationFormat,
+        styleRegister: draft.styleRegister,
+        notes: draft.notes
+      })) fd.set(k, String(v ?? ""));
+      const patch = formRequirements(fd);
+      const saved = await api.updateRequirements(review.id, patch, review.revision, "问答引导阶段保存基础需求");
+      if (review.title !== patch.topic) await api.rename(review.id, patch.topic, saved.revision);
+      await send(
+        `我已填写了综述基础需求（主题：${patch.topic}）。请基于以上信息向我提出 3–5 个关键细化建议（包括合理的年份范围、纳入/排除边界、核心对比维度及潜在遗漏视角），并在我确认后帮我更新综述需求表。`,
+        "requirements"
+      );
+      setRefineHint("已发送给右侧科研助手，细化后的需求会自动回填到这里；你也可以直接进入第 3 步确认。");
+      await onRefresh?.();
+    } catch (e) {
+      setError(reviewErrorMessage(e));
+    } finally {
+      setRefining(false);
+    }
+  };
   const submit = async (event) => {
     event.preventDefault();
     if (busy) return;
+    if (!String(draft.topic).trim()) {
+      setError("请先填写研究主题。");
+      setStepIndex(0);
+      return;
+    }
     setPhase("saving");
     setError("");
     try {
@@ -47621,35 +47699,123 @@ function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhas
     }
   };
   if (phase === "sent") return h("p", { role: "status" }, "正在生成分节大纲，保存后将在这里显示。");
+  const showStep = (index) => fullMode || stepIndex === index;
+  const currentMeta = WIZARD_STEPS[stepIndex] ?? WIZARD_STEPS[0];
   return h(
     "form",
     { id: formId, onSubmit: submit, className: "ib-flow-form" },
-    field("topic", "研究主题 *", req.topic === "我想新建一项文献综述，请先与我明确研究主题、目标和边界。" ? "" : req.topic, { required: true, placeholder: "想综述哪个问题？" }),
-    field("purpose", "写作目的与目标读者", req.purpose),
+    !restart && h(
+      "div",
+      { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10, paddingBottom: 8, borderBottom: "1px solid var(--ib-hair)" } },
+      !fullMode ? h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } }, WIZARD_STEPS.map((step) => h("button", {
+        key: step.id,
+        type: "button",
+        className: "ib-rw-mini-btn",
+        "data-primary": stepIndex === step.id ? "true" : void 0,
+        onClick: () => {
+          setError("");
+          setStepIndex(step.id);
+        }
+      }, step.title))) : h("strong", { style: { fontSize: 13 } }, "完整需求表单"),
+      h(
+        "button",
+        { type: "button", className: "ib-rw-link-btn", onClick: () => setFullMode((v) => !v) },
+        fullMode ? "切回分步问答引导" : "展开全部字段"
+      )
+    ),
+    !restart && !fullMode && h("p", { className: "ib-rw-hint", style: { marginTop: 0 } }, currentMeta.hint),
     h(
       "div",
-      null,
-      field("from", "起始年份", req.timeRange.from, { type: "number", min: 1, max: 9999, placeholder: "不限" }),
-      field("to", "截止年份", req.timeRange.to, { type: "number", min: 1, max: 9999, placeholder: "不限" })
-    ),
-    h("div", null, field("inclusion", "纳入范围", req.inclusion.join("；")), field("exclusion", "排除范围", req.exclusion.join("；"))),
-    field("comparisonDimensions", "对比维度", req.comparisonDimensions.join("；"), { placeholder: "多个维度用分号分隔" }),
-    h(
-      "div",
-      null,
-      field("draft", "起草语言", req.languagePlan?.draft ?? "中文"),
-      field("final", "定稿语言", req.languagePlan?.final ?? "中文"),
-      field("submission", "投稿语言", req.languagePlan?.submission ?? "English")
+      { hidden: !showStep(0), style: showStep(0) ? { display: "grid", gap: 10 } : void 0 },
+      field("topic", "研究主题 *", "topic", { required: true, placeholder: "例如：急性缺血性卒中取栓术中血栓成分原位评估技术对比" }),
+      field("purpose", "写作目的与目标读者", "purpose", { placeholder: "例如：面向神经介入与生物医学工程研究者，梳理技术路线与临床转化瓶颈" }),
+      field("targetJournal", "目标期刊（选填）", "targetJournal", { maxLength: 200, placeholder: "例如：Advanced Materials / Stroke / Biosensors and Bioelectronics" })
     ),
     h(
       "div",
-      null,
-      field("words", "参考字数（选填）", req.targetLength.value === 6e3 && !req.targetLength.explicit ? "" : req.targetLength.value ?? "", { type: "number", min: 500, max: 5e5, placeholder: "不限，按论证需要展开" }),
-      choice("citationFormat", "引用格式", CITATION_FORMAT_OPTIONS.map((row) => [row.value, row.label])),
-      choice("styleRegister", "写作语域", [["general", "通用"], ["journal", "期刊"], ["thesis", "学位论文"]])
+      { hidden: !showStep(1), style: showStep(1) ? { display: "grid", gap: 10 } : void 0 },
+      h(
+        "div",
+        null,
+        field("from", "起始年份", "from", { type: "number", min: 1, max: 9999, placeholder: "如 2016（不限可留空）" }),
+        field("to", "截止年份", "to", { type: "number", min: 1, max: 9999, placeholder: "如 2026（不限可留空）" })
+      ),
+      h(
+        "div",
+        null,
+        field("inclusion", "纳入范围", "inclusion", { placeholder: "多个条件用分号分隔" }),
+        field("exclusion", "排除范围", "exclusion", { placeholder: "多个条件用分号分隔" })
+      ),
+      field("comparisonDimensions", "核心对比维度", "comparisonDimensions", { placeholder: "例如：检测原理；空间分辨率；响应时间；临床就绪度（用分号分隔）" }),
+      !restart && !fullMode && h(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 } },
+        h(
+          "button",
+          { type: "button", className: "ib-rw-btn", disabled: busy || refining, onClick: () => void refineWithAgent() },
+          refining ? "正在发送给科研助手…" : "让科研助手基于当前回答细化需求"
+        ),
+        refineHint && h("span", { className: "ib-rw-hint", style: { margin: 0 } }, refineHint)
+      )
     ),
-    field("targetJournal", "目标期刊", req.targetJournal, { maxLength: 200 }),
-    h("label", null, "其他要求", h("textarea", { name: "notes", defaultValue: req.notes })),
+    h(
+      "div",
+      { hidden: !showStep(2), style: showStep(2) ? { display: "grid", gap: 10 } : void 0 },
+      !restart && !fullMode && h(
+        "div",
+        { style: { border: "1px solid var(--ib-hair)", borderRadius: 10, padding: "10px 12px", background: "var(--ib-bg-soft, transparent)", display: "grid", gap: 4, fontSize: 12.5 } },
+        h("b", null, "需求汇总确认"),
+        h("div", null, "主题：", draft.topic || "（未填写）"),
+        draft.purpose && h("div", null, "目的与读者：", draft.purpose),
+        (draft.from || draft.to) && h("div", null, "年份范围：", `${draft.from || "不限"} – ${draft.to || "不限"}`),
+        draft.inclusion && h("div", null, "纳入范围：", draft.inclusion),
+        draft.exclusion && h("div", null, "排除范围：", draft.exclusion),
+        draft.comparisonDimensions && h("div", null, "对比维度：", draft.comparisonDimensions),
+        draft.targetJournal && h("div", null, "目标期刊：", draft.targetJournal)
+      ),
+      h(
+        "div",
+        null,
+        field("draft", "起草语言", "draftLang"),
+        field("final", "定稿语言", "finalLang"),
+        field("submission", "投稿语言", "submissionLang")
+      ),
+      h(
+        "div",
+        null,
+        field("words", "参考字数（选填）", "words", { type: "number", min: 500, max: 5e5, placeholder: "不限，按论证需要展开" }),
+        choice("citationFormat", "引用格式", "citationFormat", CITATION_FORMAT_OPTIONS.map((row) => [row.value, row.label])),
+        choice("styleRegister", "写作语域", "styleRegister", [["general", "通用"], ["journal", "期刊"], ["thesis", "学位论文"]])
+      ),
+      h("label", null, "其他要求", h("textarea", { name: "notes", value: draft.notes, onChange: update("notes"), placeholder: "如必须涵盖的经典文献、特殊结构偏好等" }))
+    ),
+    !restart && !fullMode && h(
+      "div",
+      { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 10 } },
+      h(
+        "div",
+        { style: { display: "flex", gap: 8 } },
+        stepIndex > 0 && h("button", { type: "button", className: "ib-rw-btn", onClick: () => setStepIndex((s) => Math.max(0, s - 1)) }, "上一步"),
+        stepIndex < WIZARD_STEPS.length - 1 && h("button", {
+          type: "button",
+          className: "ib-rw-btn",
+          "data-primary": true,
+          onClick: () => {
+            if (stepIndex === 0 && !String(draft.topic).trim()) {
+              setError("请先填写研究主题。");
+              return;
+            }
+            setError("");
+            setStepIndex((s) => Math.min(WIZARD_STEPS.length - 1, s + 1));
+          }
+        }, "下一步")
+      ),
+      stepIndex === 0 && h(
+        "button",
+        { type: "button", className: "ib-rw-mini-btn", disabled: busy || refining, onClick: () => void refineWithAgent() },
+        refining ? "发送中…" : "先发给助手细化"
+      )
+    ),
     error && h("span", { role: "alert", className: "ib-rw-error" }, error)
   );
 }
@@ -47990,7 +48156,7 @@ function ReviewModal({ close, children, ...props }) {
 }
 
 // client/src/review/review-layout.js
-var import_react22 = require("react");
+var import_react23 = require("react");
 
 // client/src/review/review-generation.js
 var labels = { outline: "分节大纲", proposal: "申请书", writing: "全文" };
@@ -49028,6 +49194,8 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
   const [original, showOriginal] = (0, import_react21.useState)(false);
   const [history, showHistory] = (0, import_react21.useState)(false);
   const [busy, setBusy] = (0, import_react21.useState)(false);
+  const [capturing, setCapturing] = (0, import_react21.useState)(false);
+  const [actionError, setActionError] = (0, import_react21.useState)("");
   const task = active?.task;
   const rows = active?.rows ?? [];
   const keyOf = (paper) => task ? paper.id : paper.paperId;
@@ -49079,6 +49247,96 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
       setBusy(false);
     }
   }
+  async function batchCapture() {
+    if (busy || capturing) return;
+    const targetRows = (selected.size > 0 ? rows.filter((paper) => selected.has(keyOf(paper))) : rows).filter((paper) => paper?.material?.status !== "ready");
+    if (!targetRows.length) {
+      const msg = selected.size > 0 ? "所选文献都已有正文，无需捕获" : "当前范围没有待下载的文献";
+      setActionError(msg);
+      notify(msg);
+      return;
+    }
+    const limit = 200;
+    const slice = targetRows.slice(0, limit);
+    const preDeferred = targetRows.length - slice.length;
+    setCapturing(true);
+    setActionError("");
+    try {
+      const bundleSet = new Set(slice.map((p) => p.bundleId ?? p.material?.bundleId).filter(Boolean));
+      const needRegisterIds = slice.filter((p) => !(p.bundleId ?? p.material?.bundleId)).map(keyOf).filter(Boolean);
+      let firstPrepareError = "";
+      if (needRegisterIds.length > 0) {
+        const prepared = await api.addPendingToReading(review.id, void 0, needRegisterIds);
+        for (const id of prepared?.bundleIds ?? []) {
+          if (id) bundleSet.add(id);
+        }
+        if (prepared?.failed?.[0]?.message) firstPrepareError = prepared.failed[0].message;
+      }
+      const bundleIds = [...bundleSet];
+      if (!bundleIds.length) {
+        const msg = firstPrepareError || "所选文献无法建立可捕获条目；请改用「导出 DOI」或本地 PDF 上传";
+        setActionError(msg);
+        notify(msg);
+        return;
+      }
+      const result = await api.batchBrowserCapture(bundleIds);
+      if (result?.needsBridge) {
+        const msg = "浏览器捕获桥未就绪：请安装/启用文献捕获扩展并重启宿主后重试";
+        setActionError(msg);
+        notify(msg);
+        return;
+      }
+      if (!result?.ok) {
+        const msg = result?.error || "浏览器批量捕获启动失败";
+        setActionError(msg);
+        notify(msg);
+        return;
+      }
+      const batchItems = result.batch?.items ?? [];
+      const skipped = result.batch?.skipped ?? [];
+      const deferred = preDeferred + (Number(result.batch?.deferredCount) || 0);
+      const batchLimit = Number(result.batch?.limit) || limit;
+      window.open(result.handoffUrl, "_blank");
+      notify(`已开始浏览器批量捕获 ${batchItems.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}${deferred > 0 ? `；单次上限 ${batchLimit} 篇，剩余 ${deferred} 篇可在完成后继续` : ""}`);
+      refresh();
+    } catch (e) {
+      const msg = reviewErrorMessage(e);
+      setActionError(msg);
+      notify(msg);
+    } finally {
+      setCapturing(false);
+    }
+  }
+  function exportDois() {
+    const targetRows = selected.size > 0 ? rows.filter((paper) => selected.has(keyOf(paper))) : rows;
+    const dois = [];
+    const seen = /* @__PURE__ */ new Set();
+    let missingDoi = 0;
+    for (const paper of targetRows) {
+      const raw = String(paper?.doi ?? "").trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "").trim();
+      if (!raw) {
+        missingDoi += 1;
+        continue;
+      }
+      const key2 = raw.toLowerCase();
+      if (seen.has(key2)) continue;
+      seen.add(key2);
+      dois.push(raw);
+    }
+    if (!dois.length) {
+      const msg = "当前所选文献都没有可导出的 DOI";
+      setActionError(msg);
+      notify(msg);
+      return;
+    }
+    const content = dois.join("\n") + "\n";
+    const safeName = String(review.title || "待下载文献").replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
+    downloadBlob2(`${safeName}-DOI.txt`, new Blob([content], { type: "text/plain;charset=utf-8" }));
+    navigator.clipboard?.writeText?.(dois.join("\n")).catch(() => {
+    });
+    setActionError("");
+    notify(`已导出 ${dois.length} 条 DOI（已同步复制到剪贴板${missingDoi ? `；另有 ${missingDoi} 篇无 DOI` : ""}）`);
+  }
   const title = active?.title ?? (research ? "文献检索" : "补齐文献");
   return h(
     import_react21.default.Fragment,
@@ -49098,8 +49356,20 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
             anchor.current = null;
             select(selected.size === ids.length ? [] : ids);
           }, !ids.length),
-          button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
-          !research && active?.id === "missing" && review.stage === "proposal" && review.proposalState === "completed" && button("无法获取，跳过", skipSelected, busy || !selected.size),
+          !research && h(
+            "button",
+            {
+              type: "button",
+              className: "ib-rw-btn",
+              "data-primary": true,
+              onClick: () => void batchCapture(),
+              disabled: busy || capturing || !rows.length
+            },
+            capturing ? "准备捕获中…" : selected.size ? `浏览器批量捕获 (${selected.size})` : "浏览器批量捕获"
+          ),
+          !research && button(selected.size ? `导出 DOI (${selected.size})` : "导出 DOI", exportDois, !rows.length),
+          button(`加入精读 (${selected.size})`, () => run(false), busy || capturing || !selected.size),
+          !research && active?.id === "missing" && review.stage === "proposal" && review.proposalState === "completed" && button("无法获取，跳过", skipSelected, busy || capturing || !selected.size),
           task && button("导出 RIS", () => run(true), busy || !selected.size),
           button("刷新列表", refresh),
           research && h("button", {
@@ -49115,6 +49385,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
       h(
         "div",
         { className: "ib-list-scroll" },
+        actionError && h("p", { role: "alert", className: "ib-rw-error" }, actionError),
         error && h("p", { role: "alert", className: "ib-rw-error" }, "检索记录读取失败，显示可用的文献池数据。", error),
         !rows.length && h("p", { className: "ib-st-empty" }, loading2 ? "正在读取检索记录…" : research ? "该方向暂无检索结果" : "当前范围暂无文献"),
         rows.map((paper, index) => {
@@ -49159,6 +49430,257 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
   );
 }
 
+// client/src/review/review-direction-progress.js
+var import_react22 = __toESM(require("react"), 1);
+
+// client/src/review/review-direction-progress-model.js
+var DIRECTION_STALL_MS = 24e4;
+var STATUS_LABELS = Object.freeze({
+  pending: "待启动",
+  ready: "排队中",
+  running: "调研中",
+  waiting_material: "等待全文",
+  blocked: "受阻",
+  succeeded: "已完成",
+  failed: "失败",
+  paused: "已暂停",
+  cancelled: "已取消",
+  stale: "待更新"
+});
+var STAGE_LABELS2 = Object.freeze({
+  starting: "准备中",
+  queued: "排队中",
+  searching: "检索中",
+  reading: "阅读筛选",
+  filtering: "筛选记录",
+  reporting: "整理报告",
+  submitted: "已提交",
+  paused: "已暂停",
+  failed: "失败",
+  cancelled: "已取消"
+});
+function formatDirectionDuration(ms) {
+  const value = Math.max(0, Number(ms) || 0);
+  if (value < 1e3) return "0 秒";
+  const seconds = Math.floor(value / 1e3);
+  if (seconds < 60) return `${seconds} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} 分 ${seconds % 60} 秒`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} 小时 ${minutes % 60} 分`;
+}
+function directionProgressView(wp, { now = Date.now(), stalledMs = DIRECTION_STALL_MS } = {}) {
+  const progress = wp?.progress && typeof wp.progress === "object" ? wp.progress : {};
+  const status = wp?.status ?? "pending";
+  const running = status === "running";
+  const stage = progress.stage ?? (status === "succeeded" ? "submitted" : status);
+  const lastProgressAt = progress.lastProgressAt ?? wp?.lastProgressAt ?? progress.updatedAt ?? null;
+  const lastMs = lastProgressAt ? Date.parse(lastProgressAt) : NaN;
+  const lastProgressAgoMs = Number.isFinite(lastMs) ? Math.max(0, now - lastMs) : null;
+  const stalled = running && stage !== "queued" && lastProgressAgoMs != null && lastProgressAgoMs > stalledMs;
+  const startedAt = stage === "queued" ? null : progress.startedAt ?? wp?.createdAt ?? null;
+  const startedMs = startedAt ? Date.parse(startedAt) : NaN;
+  const ended = ["succeeded", "failed", "blocked", "paused", "cancelled"].includes(status);
+  const elapsedMs = Number.isFinite(startedMs) ? Math.max(0, (ended && lastMs ? Math.min(now, lastMs) : now) - startedMs) : null;
+  const search = progress.search ?? {};
+  const searches = Number(progress.searches ?? search.total ?? 0) || 0;
+  const papers = Math.max(Number(progress.papers ?? 0) || 0, Number(progress.linkedPapers ?? 0) || 0, Number(progress.reportPaperCount ?? 0) || 0);
+  const reportSubmitted = progress.reportStatus === "submitted" || stage === "submitted" || status === "succeeded" && progress.reportStatus !== "draft";
+  const reportDraft = !reportSubmitted && progress.reportStatus === "draft";
+  const errorMessage = progress.error?.message ?? progress.error ?? wp?.error?.message ?? "";
+  let label = progress.label ?? "";
+  if (!label) {
+    if (status === "failed" || status === "blocked") label = errorMessage || "执行失败";
+    else if (status === "running") label = "正在启动方向子智能体";
+    else label = STATUS_LABELS[status] ?? status;
+  }
+  return {
+    status,
+    stage,
+    statusLabel: stage === "queued" ? "排队中" : STATUS_LABELS[status] ?? status,
+    stageLabel: STAGE_LABELS2[stage] ?? stage,
+    label,
+    activity: progress.activity ?? "",
+    detail: progress.detail ?? "",
+    query: progress.query ?? search.query ?? "",
+    lastTool: progress.lastTool ?? null,
+    lastToolFailed: progress.lastToolFailed === true,
+    stalled,
+    elapsedMs,
+    lastProgressAt,
+    lastProgressAgoMs,
+    searches,
+    searchRunning: (progress.search?.status ?? null) === "running",
+    searchFailed: Number(search.failed ?? 0) > 0,
+    papers,
+    linkedPapers: Number(progress.linkedPapers ?? 0) || 0,
+    reportSubmitted,
+    reportDraft,
+    reportStatus: progress.reportStatus ?? (reportSubmitted ? "submitted" : reportDraft ? "draft" : null),
+    attempt: progress.attempt ?? null,
+    groupKey: progress.groupKey ?? wp?.directionGroup ?? null,
+    errorMessage,
+    canForceRetry: running,
+    canRetry: status === "failed"
+  };
+}
+function summarizeDirections(packages, options = {}) {
+  const views = (packages ?? []).filter((row) => row && !row.deleted).map((row) => ({ row, view: directionProgressView(row, options) }));
+  const counts = { total: views.length, running: 0, queued: 0, succeeded: 0, failed: 0, paused: 0, cancelled: 0, blocked: 0, stalled: 0, submittedReports: 0, searches: 0, papers: 0 };
+  for (const { view } of views) {
+    if (view.status in counts) counts[view.status] += 1;
+    if (view.stalled) counts.stalled += 1;
+    if (view.reportSubmitted) counts.submittedReports += 1;
+    counts.searches += view.searches;
+    counts.papers += view.papers;
+  }
+  counts.active = counts.running + counts.queued;
+  return { views, counts };
+}
+
+// client/src/review/review-direction-progress.js
+var STATUS_ORDER = { running: 0, ready: 1, pending: 1, stale: 1, failed: 2, blocked: 2, paused: 3, cancelled: 4, succeeded: 9 };
+function toneFor(view) {
+  if (view.stalled || view.status === "failed" || view.status === "blocked") return "danger";
+  if (view.status === "running") return "run";
+  if (view.status === "succeeded") return "ok";
+  if (view.status === "paused") return "warn";
+  return "muted";
+}
+function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDialog = false }) {
+  const directions = (0, import_react22.useMemo)(() => (packages ?? []).filter((row) => row && !row.deleted && row.unit !== "read" && row.unit !== "write"), [packages]);
+  const [now, setNow] = (0, import_react22.useState)(() => Date.now());
+  const [busy, setBusy] = (0, import_react22.useState)("");
+  const summary = summarizeDirections(directions, { now });
+  const live = summary.counts.running > 0 || summary.counts.queued > 0;
+  (0, import_react22.useEffect)(() => {
+    if (!live) return void 0;
+    const timer = setInterval(() => setNow(Date.now()), 1e3);
+    return () => clearInterval(timer);
+  }, [live]);
+  (0, import_react22.useEffect)(() => {
+    setNow(Date.now());
+  }, [packages]);
+  if (!directions.length) return null;
+  const rows = [...summary.views].sort((a, b) => (STATUS_ORDER[a.view.status] ?? 5) - (STATUS_ORDER[b.view.status] ?? 5) || String(a.row.createdAt ?? "").localeCompare(String(b.row.createdAt ?? "")) || String(a.row.id).localeCompare(String(b.row.id)));
+  const pausedOrCancelled = ["paused", "cancelled"].includes(review.runStatus);
+  const act = async (id, fn) => {
+    if (busy) return;
+    setBusy(id);
+    try {
+      await fn();
+      await onRefresh?.();
+    } catch (error) {
+      notify?.(reviewErrorMessage(error));
+    } finally {
+      setBusy("");
+    }
+  };
+  const forceRetry = (row) => {
+    if (typeof window !== "undefined" && !window.confirm(`将中断该方向所在章节会话并重新排队未提交的方向，确定中断并重试「${row.title || row.id}」吗？`)) return;
+    void act(`force:${row.id}`, async () => {
+      const result = await api.retryStep(review.id, { workPackageId: row.id, force: true });
+      const count2 = result?.interruptedWorkPackageIds?.length ?? 1;
+      notify?.(`已中断本章会话并重新排队 ${count2} 个方向`);
+    });
+  };
+  const retryFailed = (row) => void act(`retry:${row.id}`, async () => {
+    await api.retryStep(review.id, { workPackageId: row.id });
+    notify?.(`已重新排队「${row.title || row.id}」`);
+  });
+  const count = summary.counts;
+  return h(
+    "section",
+    { className: "ib-dir-progress" + (inDialog ? " ib-dir-progress-modal" : ""), role: "region", "aria-label": "分方向调研进度" },
+    h(
+      "header",
+      { className: "ib-dir-progress-head" },
+      h(
+        "div",
+        { className: "ib-dir-progress-title" },
+        h("strong", null, "分方向调研进度"),
+        h("span", { className: "ib-dir-progress-count" }, `${count.submittedReports}/${count.total} 份报告`)
+      ),
+      h(
+        "div",
+        { className: "ib-dir-progress-chips" },
+        count.running > 0 && h("span", { className: "ib-rw-chip", "data-tone": "run" }, `调研中 ${count.running}`),
+        count.queued > 0 && h("span", { className: "ib-rw-chip", "data-tone": "muted" }, `排队 ${count.queued}`),
+        count.stalled > 0 && h("span", { className: "ib-rw-chip", "data-tone": "warn" }, `疑似卡死 ${count.stalled}`),
+        count.failed > 0 && h("span", { className: "ib-rw-chip", "data-tone": "danger" }, `失败 ${count.failed}`),
+        count.paused > 0 && h("span", { className: "ib-rw-chip", "data-tone": "warn" }, `暂停 ${count.paused}`),
+        count.succeeded > 0 && h("span", { className: "ib-rw-chip", "data-tone": "ok" }, `已完成 ${count.succeeded}`),
+        h("span", { className: "ib-dir-progress-stats" }, `检索 ${count.searches} 轮 · 入池 ${count.papers} 篇`)
+      )
+    ),
+    h("div", { className: "ib-dir-progress-list" }, rows.map(({ row, view }) => {
+      const title = row.title || row.id;
+      const interactive = view.status === "running" || view.status === "failed";
+      const busyKey = view.canForceRetry ? `force:${row.id}` : `retry:${row.id}`;
+      return h(
+        "article",
+        {
+          key: row.id,
+          className: "ib-dir-progress-row",
+          "data-status": view.status,
+          "data-stalled": view.stalled ? "true" : void 0
+        },
+        h(
+          "div",
+          { className: "ib-dir-progress-row-head" },
+          h("b", { className: "ib-dir-progress-row-title", title }, title),
+          h(
+            "div",
+            { style: { display: "flex", gap: 6, alignItems: "center", flexShrink: 0 } },
+            view.stageLabel && view.stageLabel !== view.statusLabel && h("span", { className: "ib-rw-chip", "data-tone": "muted" }, view.stageLabel),
+            h("span", { className: "ib-rw-chip", "data-tone": toneFor(view) }, view.stalled ? "疑似卡死" : view.statusLabel)
+          )
+        ),
+        h("p", { className: "ib-dir-progress-label" }, view.label || view.stageLabel),
+        view.activity && view.activity !== view.label && h("p", { className: "ib-dir-progress-activity" }, "活动：", view.activity),
+        view.detail && h("p", { className: "ib-dir-progress-detail" }, view.detail),
+        view.stalled && h(
+          "p",
+          { className: "ib-dir-progress-stalled", role: "status" },
+          `已超过 ${Math.round(DIRECTION_STALL_MS / 1e3)} 秒无新进展，可能卡住；可中断并重试该章节会话。`
+        ),
+        (view.status === "failed" || view.status === "blocked") && view.errorMessage && h("p", { className: "ib-dir-progress-error", role: "alert" }, view.errorMessage),
+        h(
+          "div",
+          { className: "ib-dir-progress-meta" },
+          view.elapsedMs != null && ["running", "ready", "pending"].includes(view.status) && h("span", null, `已运行 ${formatDirectionDuration(view.elapsedMs)}`),
+          view.lastProgressAgoMs != null && h("span", null, `最近更新 ${formatDirectionDuration(view.lastProgressAgoMs)}前`),
+          view.searches > 0 && h("span", null, `检索 ${view.searches} 轮`),
+          view.papers > 0 && h("span", null, `入池 ${view.papers} 篇`),
+          view.reportDraft && h("span", null, "报告草稿已保存"),
+          view.reportSubmitted && h("span", null, "报告已提交")
+        ),
+        interactive && h(
+          "div",
+          { className: "ib-dir-progress-actions" },
+          view.canForceRetry && h("button", {
+            type: "button",
+            className: "ib-rw-btn ib-dir-force-retry",
+            disabled: Boolean(busy) || pausedOrCancelled,
+            title: "中断当前章节会话并重新排队未提交方向",
+            onClick: () => forceRetry(row)
+          }, busy === busyKey ? "中断中…" : "中断并重试"),
+          view.canRetry && h(
+            "button",
+            {
+              type: "button",
+              className: "ib-rw-btn ib-dir-retry",
+              disabled: Boolean(busy) || pausedOrCancelled,
+              onClick: () => retryFailed(row)
+            },
+            busy === busyKey ? "重试中…" : "重试"
+          )
+        )
+      );
+    }))
+  );
+}
+
 // client/src/review/review-layout.js
 function ReviewLayout({
   step,
@@ -49180,10 +49702,10 @@ function ReviewLayout({
   writingProgress,
   runningActions
 }) {
-  const page = (0, import_react22.useRef)(null);
-  const [selection, choose] = (0, import_react22.useState)(null);
+  const page = (0, import_react23.useRef)(null);
+  const [selection, choose] = (0, import_react23.useState)(null);
   const job = snapshot.generation;
-  (0, import_react22.useLayoutEffect)(() => {
+  (0, import_react23.useLayoutEffect)(() => {
     if (job?.label) choose(null);
   }, [job?.label]);
   if (job) {
@@ -49197,8 +49719,9 @@ function ReviewLayout({
   const pageTitle = preview ? selected.label : documentKey;
   const go = (id) => choose({ step, id, job: job?.label });
   const waiting = showsGeneration(job, view) ? job.label : snapshot.loadingBodies && !preview && snapshot.review.stage === "fulltext" ? "正在加载最新全文" : "";
-  const list = view === "research" || view === "materials";
-  const [direction, setDirection] = (0, import_react22.useState)(null);
+  const list = view === "materials";
+  const researchBoard = view === "research";
+  const [direction, setDirection] = (0, import_react23.useState)(null);
   const node = useNodeActions({ direction, view, step, snapshot, api, notify, send, onRefresh, formId });
   const tools = !waiting && h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
   const showDocument = view === "outline" || view === "proposal" && snapshot.proposalData?.proposal;
@@ -49206,7 +49729,7 @@ function ReviewLayout({
   const documentId = showDocument ? view : documentKey;
   return h(
     "div",
-    { className: "ib-flow-layout", "data-list": list || void 0, "aria-label": title },
+    { className: "ib-flow-layout", "data-list": list || researchBoard || void 0, "aria-label": title },
     h(
       "section",
       { className: "ib-flow-track", "aria-label": "综述进度" },
@@ -49230,6 +49753,16 @@ function ReviewLayout({
       )))
     ),
     list && h(PaperStage, { onDirection: setDirection, key: view, view, snapshot, api, notify, onRefresh, actions: tools }),
+    researchBoard && h(
+      "main",
+      { className: "ib-flow-page ib-stage-papers", "aria-label": "文献检索进度" },
+      h(
+        "div",
+        { className: "ib-list-scroll", style: { padding: "12px 16px" } },
+        h(DirectionProgressPanel, { packages: snapshot.outline?.workPackages ?? [], review: snapshot.review, api, notify, onRefresh })
+      )
+    ),
+    researchBoard && h("aside", { className: "ib-flow-actions", "aria-label": "综述操作" }, tools),
     waiting && h(
       "main",
       { className: "ib-flow-page ib-flow-wait", "aria-label": waiting, "aria-busy": true },
@@ -49241,7 +49774,7 @@ function ReviewLayout({
         h("p", null, "完成后将自动显示最新文档")
       )
     ),
-    !list && !waiting && h(
+    !list && !researchBoard && !waiting && h(
       "div",
       { key: pageTitle, className: "ib-flow-reader" },
       h(
@@ -49252,7 +49785,7 @@ function ReviewLayout({
       h(HeadingRail, { page })
     ),
     waiting && runningActions && h("aside", { className: "ib-flow-actions", "aria-label": "任务操作" }, runningActions),
-    !list && !waiting && h(
+    !list && !researchBoard && !waiting && h(
       "aside",
       { className: "ib-flow-actions", "aria-label": "综述操作" },
       canRevise ? h(RevisionTools, {
@@ -49269,11 +49802,11 @@ function ReviewLayout({
   );
 }
 function HeadingRail({ page }) {
-  const [entries, setEntries] = (0, import_react22.useState)([]);
-  const [current, setCurrent] = (0, import_react22.useState)(0);
-  const [tip, setTip] = (0, import_react22.useState)(null);
-  const list = (0, import_react22.useRef)(null);
-  (0, import_react22.useLayoutEffect)(() => {
+  const [entries, setEntries] = (0, import_react23.useState)([]);
+  const [current, setCurrent] = (0, import_react23.useState)(0);
+  const [tip, setTip] = (0, import_react23.useState)(null);
+  const list = (0, import_react23.useRef)(null);
+  (0, import_react23.useLayoutEffect)(() => {
     const reader = page.current;
     const sheet = reader.firstElementChild;
     const read2 = () => {
@@ -49285,7 +49818,7 @@ function HeadingRail({ page }) {
     observer.observe(sheet, { subtree: true, childList: true, characterData: true });
     return () => observer.disconnect();
   }, [page]);
-  (0, import_react22.useLayoutEffect)(() => {
+  (0, import_react23.useLayoutEffect)(() => {
     if (!entries.length) return;
     const reader = page.current;
     let offsets;
@@ -49308,7 +49841,7 @@ function HeadingRail({ page }) {
       reader.removeEventListener("scroll", track);
     };
   }, [entries, page]);
-  (0, import_react22.useLayoutEffect)(() => {
+  (0, import_react23.useLayoutEffect)(() => {
     const rail = list.current;
     const tick = rail?.children[current];
     if (!tick || rail.matches(":hover, :focus-within")) return;
@@ -49369,16 +49902,7 @@ function ReviewDialog({ title, close, children }) {
 }
 
 // client/src/review/material-backlog.js
-var import_react23 = require("react");
-var STATUS_LABELS = Object.freeze({
-  missing: "缺正文",
-  matching: "待确认归属",
-  uploading: "上传/解析中",
-  ready: "已就绪",
-  parse_failed: "解析失败",
-  unavailable: "无法获取",
-  skipped: "已摘要降级"
-});
+var import_react24 = require("react");
 function fileToBase642(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -49387,246 +49911,89 @@ function fileToBase642(file) {
     reader.readAsDataURL(file);
   });
 }
-function StatusChip({ status }) {
-  const tone = status === "ready" ? "ok" : status === "parse_failed" ? "danger" : status === "skipped" || status === "unavailable" ? "muted" : "warn";
-  return h("span", { className: "ib-rw-chip", "data-tone": tone }, STATUS_LABELS[status] ?? status);
-}
 function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
-  const [backlog, setBacklog] = (0, import_react23.useState)(null);
-  const [selected, setSelected] = (0, import_react23.useState)(() => /* @__PURE__ */ new Set());
-  const [busy, setBusy] = (0, import_react23.useState)("");
-  const [error, setError] = (0, import_react23.useState)("");
-  const [dropActive, setDropActive] = (0, import_react23.useState)(false);
-  const [uploadTarget, setUploadTarget] = (0, import_react23.useState)(null);
-  const fileInput = (0, import_react23.useRef)(null);
-  const load2 = (0, import_react23.useCallback)(async () => {
-    try {
-      const result = await api.materialBacklog(review.stage === "proposal" ? review.id : void 0);
-      setBacklog(result);
-      setError("");
-      return result;
-    } catch (loadError) {
-      setError(reviewErrorMessage(loadError));
-      return null;
-    }
-  }, [api, review.id, review.stage]);
-  (0, import_react23.useEffect)(() => {
-    void load2();
-  }, [load2]);
-  const items = backlog?.items ?? [];
-  const selectedRows = (0, import_react23.useMemo)(() => items.filter((item) => selected.has(item.key)), [items, selected]);
-  const groups = backlog?.reviews ?? [];
-  const toggle = (0, import_react23.useCallback)((key2) => {
-    setSelected((old) => {
-      const next = new Set(old);
-      if (next.has(key2)) next.delete(key2);
-      else next.add(key2);
-      return next;
-    });
-  }, []);
-  const toggleAll = (0, import_react23.useCallback)(() => {
-    setSelected((old) => old.size === items.length ? /* @__PURE__ */ new Set() : new Set(items.map((item) => item.key)));
-  }, [items]);
-  const capture = (0, import_react23.useCallback)(async () => {
-    if (busy) return;
-    const bundleIds = [...new Set(selectedRows.map((row) => row.bundleId).filter(Boolean))];
-    if (bundleIds.length === 0) {
-      notify("所选文献都没有可捕获的出版社条目；请改用本地 PDF 上传");
-      return;
-    }
-    setBusy("capture");
-    setError("");
-    try {
-      const result = await api.batchBrowserCapture(bundleIds);
-      if (result?.needsBridge) {
-        notify("浏览器捕获桥未就绪：请安装/启用文献捕获扩展并重启宿主后重试");
-        return;
-      }
-      if (!result?.ok) {
-        notify(result?.error || "批量捕获失败");
-        return;
-      }
-      const batchItems = result.batch?.items ?? [];
-      const skipped = result.batch?.skipped ?? [];
-      const deferredCount = Number(result.batch?.deferredCount) || 0;
-      const limit = Number(result.batch?.limit) || 200;
-      window.open(result.handoffUrl, "_blank");
-      notify(`已开始批量捕获 ${batchItems.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}${deferredCount > 0 ? `；单次上限 ${limit} 篇，剩余 ${deferredCount} 篇可在完成后继续` : ""}；完成后解析会自动唤醒等待章节`);
-      await load2();
-    } catch (captureError) {
-      setError(reviewErrorMessage(captureError));
-    } finally {
-      setBusy("");
-    }
-  }, [api, busy, load2, notify, selectedRows]);
-  const uploadFiles = (0, import_react23.useCallback)(async (files, target = null) => {
+  const [busy, setBusy] = (0, import_react24.useState)(false);
+  const [error, setError] = (0, import_react24.useState)("");
+  const [results, setResults] = (0, import_react24.useState)([]);
+  const [dropActive, setDropActive] = (0, import_react24.useState)(false);
+  const fileInput = (0, import_react24.useRef)(null);
+  const uploadFiles = (0, import_react24.useCallback)(async (files) => {
     const list = [...files ?? []].filter((file) => /\.pdf$/i.test(file.name));
     if (busy) return;
     if (list.length === 0) {
-      notify("请选择 PDF 文件");
+      const msg = "请选择 PDF 文件";
+      setError(msg);
+      notify(msg);
       return;
     }
-    const selectedFiles = target ? list.slice(0, 1) : list;
-    setBusy("upload");
+    setBusy(true);
     setError("");
     let ok = 0;
     let matched = 0;
     const failures = [];
+    const nextResults = [];
     try {
-      for (const file of selectedFiles) {
+      for (const file of list) {
         try {
           const base64 = await fileToBase642(file);
-          const result = await api.uploadMaterial(target?.reviewId ?? review.id, {
-            name: file.name,
-            base64,
-            ...target ? { paperId: target.paperId } : {}
-          });
+          const result = await api.uploadMaterial(review.id, { name: file.name, base64 });
           ok += 1;
           if (result?.paperId) matched += 1;
-          if (result?.identityConflict) failures.push(`${file.name}：上传成功但题录与该论文不一致，需在「获取文献」中确认关联`);
+          if (result?.identityConflict) {
+            const warn2 = `${file.name}：上传成功但题录冲突，需手动确认归属`;
+            failures.push(warn2);
+            nextResults.push({ name: file.name, ok: true, detail: "题录待确认" });
+          } else {
+            nextResults.push({ name: file.name, ok: true, detail: result?.paperId ? "已自动匹配" : "已上传，等待匹配" });
+          }
         } catch (uploadError) {
-          failures.push(`${file.name}：${reviewErrorMessage(uploadError)}`);
+          const reason = reviewErrorMessage(uploadError);
+          failures.push(`${file.name}：${reason}`);
+          nextResults.push({ name: file.name, ok: false, detail: reason });
         }
       }
-      notify(target ? `已为「${target.title || target.paperId}」上传全文${failures.length ? "；请查看提示" : "，解析完成后自动替换摘要降级"}` : `已上传 ${ok}/${selectedFiles.length} 个 PDF${matched ? `，自动匹配 ${matched} 篇` : ""}${failures.length ? `；失败 ${failures.length} 个` : ""}`);
+      setResults(nextResults);
+      notify(`已上传 ${ok}/${list.length} 个 PDF${matched ? `，自动匹配 ${matched} 篇` : ""}${failures.length ? `；失败 ${failures.length} 个` : ""}`);
       if (failures.length) setError(failures.slice(0, 3).join("；"));
-      await load2();
       await onRefresh?.();
     } finally {
-      setBusy("");
+      setBusy(false);
     }
-  }, [api, busy, load2, notify, onRefresh, review.id]);
-  const skipSelected = (0, import_react23.useCallback)(async () => {
-    if (busy || selectedRows.length === 0) return;
-    setBusy("skip");
-    setError("");
-    try {
-      const byReview = /* @__PURE__ */ new Map();
-      for (const row of selectedRows) {
-        if (!byReview.has(row.reviewId)) byReview.set(row.reviewId, []);
-        byReview.get(row.reviewId).push(row.paperId);
-      }
-      let skipped = 0;
-      let woken = 0;
-      for (const [reviewId, paperIds] of byReview) {
-        const result = await api.batchSkipMaterials(reviewId, paperIds, { reason: "全文暂不可得，采用摘要级证据继续写作", skip: true });
-        skipped += (result?.skippedPaperIds ?? []).length;
-        woken += (result?.readyWorkPackageIds ?? []).length;
-      }
-      notify(`已摘要降级 ${skipped} 篇${woken ? `，唤醒 ${woken} 个等待章节` : ""}；后续获得全文后可再次上传覆盖`);
-      setSelected(/* @__PURE__ */ new Set());
-      await load2();
-      await onRefresh?.();
-    } catch (skipError) {
-      setError(reviewErrorMessage(skipError));
-    } finally {
-      setBusy("");
-    }
-  }, [api, busy, load2, notify, onRefresh, selectedRows]);
-  const onDrop = (0, import_react23.useCallback)((event) => {
+  }, [api, busy, notify, onRefresh, review.id]);
+  const onDrop = (0, import_react24.useCallback)((event) => {
     event.preventDefault();
     setDropActive(false);
     void uploadFiles(event.dataTransfer?.files);
   }, [uploadFiles]);
-  const renderItem = (item) => h(
-    "label",
-    { key: item.key, className: "ib-rw-source", style: { display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6, cursor: "pointer" } },
-    h("input", { type: "checkbox", checked: selected.has(item.key), onChange: () => toggle(item.key), style: { marginTop: 4 } }),
-    h(
-      "div",
-      { style: { flex: 1, minWidth: 0 } },
-      h(
-        "div",
-        { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
-        h("b", { style: { fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "52%" }, title: item.title }, item.title || item.paperId),
-        h(StatusChip, { status: item.materialStatus }),
-        item.waitingWorkPackageIds.length ? h("span", { className: "ib-rw-chip", "data-tone": "warn" }, `等待章节 ${item.waitingWorkPackageIds.length}`) : null,
-        item.bundleId ? h("span", { className: "ib-rw-chip", "data-tone": "muted" }, "可浏览器捕获") : null
-      ),
-      h("div", { className: "ib-rw-source-meta", style: { marginTop: 2 } }, [item.journal, item.year, item.doi].filter(Boolean).join(" · ") || "缺少题录信息"),
-      item.sections?.length ? h("div", { className: "ib-rw-source-zh" }, item.sections.map((section) => section.title).filter(Boolean).join(" / ")) : null,
-      item.materialError ? h("div", { className: "ib-rw-source-zh", title: item.materialError }, item.materialError) : null
-    ),
-    h(
-      "div",
-      { style: { display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" } },
-      item.sourceUrl ? h("a", { href: item.sourceUrl, target: "_blank", rel: "noreferrer", className: "ib-rw-link-btn", onClick: (event) => event.stopPropagation() }, "来源") : null,
-      h("button", {
-        type: "button",
-        className: "ib-rw-link-btn",
-        disabled: Boolean(busy),
-        title: "为该论文上传 PDF，覆盖此前的摘要降级",
-        onClick: (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setUploadTarget(item);
-          fileInput.current?.click();
-        }
-      }, "上传替换")
-    )
-  );
-  const renderGroup = (group) => h(
-    "section",
-    { key: group.reviewId, style: { marginBottom: 10 } },
-    h(
-      "div",
-      { className: "ib-rp-outline-head", style: { marginTop: 0 } },
-      h("b", null, group.title || group.reviewId),
-      h("span", { className: "ib-rw-pane-sub" }, `${group.total} 篇 · 等待章节 ${group.waitingWorkPackageCount}`),
-      group.reviewId === review.id ? h("span", { className: "ib-rw-chip", "data-tone": "ok" }, "当前综述") : null
-    ),
-    group.items.map(renderItem)
-  );
   return h(
     ReviewModal,
-    { close: onClose, "aria-modal": true, "aria-label": "缺失全文批量补全", onClick: (event) => {
+    { close: onClose, "aria-modal": true, "aria-label": "上传本地 PDF 文献", onClick: (event) => {
       if (event.target === event.currentTarget) onClose();
     } },
     h(
       "div",
-      { className: "ib-rw-dialog", style: { maxWidth: 900, width: "min(900px, 94vw)" } },
+      { className: "ib-rw-dialog", style: { maxWidth: 620, width: "min(620px, 92vw)" } },
       h(
         "div",
         { className: "ib-rw-dialog-head" },
-        h("h3", null, "缺失全文批量补全"),
+        h("h3", null, "上传本地 PDF 文献"),
         h("button", { type: "button", className: "ib-rw-icon-btn", "aria-label": "关闭", onClick: onClose }, "×")
       ),
       h(
         "p",
         { className: "ib-rw-hint" },
-        review.stage === "proposal" ? "请补齐纳入文献，解析完成后返回申请书点击「全文撰写」。" : `共 ${backlog?.total ?? 0} 篇待补全（当前综述 ${review.title || review.id}）；等待章节 ${backlog?.waitingWorkPackageCount ?? 0} 个。材料解析完成后章节工作包会自动置回 ready 并继续写作。`
-      ),
-      h(
-        "div",
-        { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "8px 0" } },
-        h("button", {
-          type: "button",
-          className: "ib-rw-btn",
-          "data-primary": true,
-          disabled: Boolean(busy) || selectedRows.length === 0,
-          title: selectedRows.length > 200 ? "单次最多批量捕获 200 篇，将自动先获取前 200 篇可捕获文献" : "通过浏览器扩展批量捕获所选文献正文（单次最多 200 篇）",
-          onClick: () => void capture()
-        }, busy === "capture" ? "正在布防…" : selectedRows.length > 200 ? `浏览器批量捕获（先取前 200 / ${selectedRows.length}）` : "浏览器批量捕获"),
-        h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => {
-          setUploadTarget(null);
-          fileInput.current?.click();
-        } }, busy === "upload" ? "上传中…" : "选择本地 PDF"),
-        review.stage !== "proposal" && h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy) || selectedRows.length === 0, onClick: () => void skipSelected() }, busy === "skip" ? "处理中…" : "摘要降级（继续写作）"),
-        h("button", { type: "button", className: "ib-rw-btn", disabled: Boolean(busy), onClick: () => void load2() }, "刷新"),
-        h("button", { type: "button", className: "ib-rw-mini-btn", disabled: items.length === 0, onClick: toggleAll }, selected.size === items.length ? "取消全选" : "全选")
+        `批量选择或拖拽本地 PDF 到此处，系统会自动按 DOI 与题名匹配到当前综述（${review.title || review.id}）并启动解析；浏览器批量捕获与导出 DOI 请直接在「补齐文献」中央工具栏操作。`
       ),
       h("input", {
         ref: fileInput,
         type: "file",
         accept: "application/pdf,.pdf",
-        multiple: !uploadTarget,
+        multiple: true,
         style: { display: "none" },
         onChange: (event) => {
           const files = Array.from(event.target.files ?? []);
-          const target = uploadTarget;
           event.target.value = "";
-          setUploadTarget(null);
-          void uploadFiles(files, target);
+          void uploadFiles(files);
         }
       }),
       h("div", {
@@ -49639,15 +50006,25 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
         onDragLeave: () => setDropActive(false),
         onDrop,
         onClick: () => {
-          setUploadTarget(null);
-          fileInput.current?.click();
+          if (!busy) fileInput.current?.click();
         }
-      }, `拖拽 PDF 到这里批量上传（写入当前综述：${review.title || review.id}；按 DOI/题名自动匹配，解析进度见任务面板）`),
-      error ? h("div", { className: "ib-rw-error", role: "alert" }, error) : null,
-      items.length === 0 ? h("div", { className: "ib-rw-empty" }, backlog ? "当前没有缺失全文的论文，全部章节材料已就绪。" : "正在汇总缺失全文清单…") : h("div", { className: "ib-rw-links-scroll", style: { maxHeight: "46vh", marginTop: 8 } }, groups.map(renderGroup)),
+      }, busy ? "正在上传并登记 PDF…" : "点击选择或拖拽多个 PDF 文件到这里批量上传登记"),
+      error ? h("div", { className: "ib-rw-error", role: "alert", style: { marginTop: 8 } }, error) : null,
+      results.length > 0 && h(
+        "ul",
+        { style: { margin: "10px 0 0", paddingLeft: 18, maxHeight: "28vh", overflow: "auto", fontSize: 12.5, lineHeight: 1.7 } },
+        results.map((row, idx) => h(
+          "li",
+          { key: idx },
+          h("b", null, row.name),
+          " — ",
+          h("span", { style: { color: row.ok ? "var(--ib-ok, #2f5d50)" : "var(--ib-danger, #b42318)" } }, row.detail)
+        ))
+      ),
       h(
         "div",
         { className: "ib-rw-dialog-actions" },
+        h("button", { type: "button", className: "ib-rw-btn", "data-primary": true, disabled: busy, onClick: () => fileInput.current?.click() }, busy ? "上传中…" : "选择本地 PDF"),
         h("button", { type: "button", className: "ib-rw-btn", onClick: onClose }, "关闭")
       )
     )
@@ -49752,10 +50129,10 @@ function buildChapterProgress({ chapters = [], workPackages = [], revisions = /*
 }
 
 // client/src/review/fulltext-integrate.js
-var import_react25 = require("react");
+var import_react26 = require("react");
 
 // client/src/review/review-model-config.js
-var import_react24 = require("react");
+var import_react25 = require("react");
 
 // client/src/review/review-model-config-model.js
 function formatSelectionLabel(sel) {
@@ -49787,10 +50164,10 @@ function selectionKey(sel) {
 function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSelection, disabled, onChange }) {
   const knownKey = selectionKey(selection);
   const isKnown = knownKey === DEFAULT_VALUE || options.some((opt) => opt.key === knownKey);
-  const [customMode, setCustomMode] = (0, import_react24.useState)(!isKnown);
-  const [providerInput, setProviderInput] = (0, import_react24.useState)(selection?.provider ?? "");
-  const [modelInput, setModelInput] = (0, import_react24.useState)(selection?.model ?? "");
-  (0, import_react24.useEffect)(() => {
+  const [customMode, setCustomMode] = (0, import_react25.useState)(!isKnown);
+  const [providerInput, setProviderInput] = (0, import_react25.useState)(selection?.provider ?? "");
+  const [modelInput, setModelInput] = (0, import_react25.useState)(selection?.model ?? "");
+  (0, import_react25.useEffect)(() => {
     if (selection?.incomplete) {
       setCustomMode(true);
       return;
@@ -49886,13 +50263,13 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
 }
 function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
   const initialRouting = review?.config?.modelRouting ?? { architect: null, worker: null };
-  const [architect, setArchitect] = (0, import_react24.useState)(initialRouting.architect ?? null);
-  const [worker, setWorker] = (0, import_react24.useState)(initialRouting.worker ?? null);
-  const [catalog, setCatalog] = (0, import_react24.useState)({ defaultSelection: null, flat: [] });
-  const [loading2, setLoading] = (0, import_react24.useState)(true);
-  const [saving, setSaving] = (0, import_react24.useState)(false);
-  const [error, setError] = (0, import_react24.useState)("");
-  const loadModels = (0, import_react24.useCallback)(async () => {
+  const [architect, setArchitect] = (0, import_react25.useState)(initialRouting.architect ?? null);
+  const [worker, setWorker] = (0, import_react25.useState)(initialRouting.worker ?? null);
+  const [catalog, setCatalog] = (0, import_react25.useState)({ defaultSelection: null, flat: [] });
+  const [loading2, setLoading] = (0, import_react25.useState)(true);
+  const [saving, setSaving] = (0, import_react25.useState)(false);
+  const [error, setError] = (0, import_react25.useState)("");
+  const loadModels = (0, import_react25.useCallback)(async () => {
     setLoading(true);
     setError("");
     try {
@@ -49907,7 +50284,7 @@ function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
       setLoading(false);
     }
   }, [api]);
-  (0, import_react24.useEffect)(() => {
+  (0, import_react25.useEffect)(() => {
     void loadModels();
   }, [loadModels]);
   const resetDefaults = () => {
@@ -50017,16 +50394,16 @@ var SUGGESTION_SECTIONS = Object.freeze([
   { key: "unwritten", label: "待写作章节", tone: "muted" }
 ]);
 function SectionReviewCard({ review, chapter, revisions, workPackage, api, notify, onRefresh }) {
-  const [rejectOpen, setRejectOpen] = (0, import_react25.useState)(false);
-  const [feedback, setFeedback] = (0, import_react25.useState)("");
-  const [busy, setBusy] = (0, import_react25.useState)(false);
-  const [showAll, setShowAll] = (0, import_react25.useState)(false);
-  const history = (0, import_react25.useMemo)(() => sectionRevisionsFor(revisions, chapter?.id), [revisions, chapter?.id]);
+  const [rejectOpen, setRejectOpen] = (0, import_react26.useState)(false);
+  const [feedback, setFeedback] = (0, import_react26.useState)("");
+  const [busy, setBusy] = (0, import_react26.useState)(false);
+  const [showAll, setShowAll] = (0, import_react26.useState)(false);
+  const history = (0, import_react26.useMemo)(() => sectionRevisionsFor(revisions, chapter?.id), [revisions, chapter?.id]);
   const rejections = Array.isArray(chapter?.rejectionHistory) ? [...chapter.rejectionHistory].reverse() : [];
   const visibleHistory = showAll ? history : history.slice(0, 3);
   const isRunning = workPackage?.status === "running";
   const canReject = Boolean(review && chapter && workPackage && !isRunning);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     setRejectOpen(false);
     setFeedback("");
     setShowAll(false);
@@ -50120,15 +50497,15 @@ function SectionReviewCard({ review, chapter, revisions, workPackage, api, notif
   );
 }
 function IntegrationExportDialog({ review, revisions, chapters, submitted, outlineVersion, api, notify, onRefresh, onOpenModelConfig, onClose }) {
-  const [formats, setFormats] = (0, import_react25.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
-  const [integrating, setIntegrating] = (0, import_react25.useState)(false);
-  const [exporting, setExporting] = (0, import_react25.useState)(false);
-  const [retryingFormat, setRetryingFormat] = (0, import_react25.useState)("");
-  const [error, setError] = (0, import_react25.useState)("");
-  const [latestOutcome, setLatestOutcome] = (0, import_react25.useState)(null);
-  const [exportRows, setExportRows] = (0, import_react25.useState)([]);
-  const [template, setTemplate] = (0, import_react25.useState)(null);
-  const [loadingTemplate, setLoadingTemplate] = (0, import_react25.useState)(false);
+  const [formats, setFormats] = (0, import_react26.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
+  const [integrating, setIntegrating] = (0, import_react26.useState)(false);
+  const [exporting, setExporting] = (0, import_react26.useState)(false);
+  const [retryingFormat, setRetryingFormat] = (0, import_react26.useState)("");
+  const [error, setError] = (0, import_react26.useState)("");
+  const [latestOutcome, setLatestOutcome] = (0, import_react26.useState)(null);
+  const [exportRows, setExportRows] = (0, import_react26.useState)([]);
+  const [template, setTemplate] = (0, import_react26.useState)(null);
+  const [loadingTemplate, setLoadingTemplate] = (0, import_react26.useState)(false);
   const importTemplate = (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -50146,9 +50523,9 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
     setLoadingTemplate(true);
     reader.readAsDataURL(file);
   };
-  const [historyExports, setHistoryExports] = (0, import_react25.useState)([]);
-  const [downloadingId, setDownloadingId] = (0, import_react25.useState)("");
-  const summary = (0, import_react25.useMemo)(() => {
+  const [historyExports, setHistoryExports] = (0, import_react26.useState)([]);
+  const [downloadingId, setDownloadingId] = (0, import_react26.useState)("");
+  const summary = (0, import_react26.useMemo)(() => {
     const mergedRevisions = latestOutcome?.revisionRow ? [latestOutcome.revisionRow, ...Array.isArray(revisions) ? revisions.filter((row) => row.id !== latestOutcome.revisionRow.id) : []] : revisions;
     const effectiveReviewRevision = Number.isFinite(review?.revision) && Number.isFinite(latestOutcome?.revision) ? Math.max(review.revision, latestOutcome.revision) : review?.revision ?? latestOutcome?.revision ?? null;
     return summarizeFulltextIntegration({
@@ -50159,14 +50536,14 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
       reviewRevision: effectiveReviewRevision
     });
   }, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion, review?.revision]);
-  const loadHistory = (0, import_react25.useCallback)(async () => {
+  const loadHistory = (0, import_react26.useCallback)(async () => {
     try {
       const res = await api.listExports(review.id);
       setHistoryExports((res.exports ?? []).slice(0, 8));
     } catch {
     }
   }, [api, review.id]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     void loadHistory();
   }, [loadHistory]);
   const toggleFormat = (format) => setFormats((old) => {
@@ -50554,10 +50931,10 @@ function ReviewWorkbench({
   onRefresh,
   taskError
 }) {
-  const [modal, setModal] = (0, import_react26.useState)(null);
-  const [busyPaper, setBusyPaper] = (0, import_react26.useState)("");
-  const [retryBusy, setRetryBusy] = (0, import_react26.useState)("");
-  const [showChapters, setShowChapters] = (0, import_react26.useState)(false);
+  const [modal, setModal] = (0, import_react27.useState)(null);
+  const [busyPaper, setBusyPaper] = (0, import_react27.useState)("");
+  const [retryBusy, setRetryBusy] = (0, import_react27.useState)("");
+  const [showChapters, setShowChapters] = (0, import_react27.useState)(false);
   const chapters = review.fulltextTransition && snapshot.outline.workPackages.some((w) => w.unit === "write") ? sections.filter((s) => s.writingMode !== "merged_into_parent") : snapshot.outline.sections;
   const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
   const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
@@ -50581,7 +50958,7 @@ function ReviewWorkbench({
   const metric = (name, row) => name + " " + row.cited + "/" + row.total + (row.total ? "（" + (100 * row.cited / row.total).toFixed(1) + "%）" : "");
   const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
   const close = () => setModal(null);
-  const openOriginal = (0, import_react26.useCallback)(async (paper) => {
+  const openOriginal = (0, import_react27.useCallback)(async (paper) => {
     const bundleId = paper.bundleId ?? paper.material?.bundleId;
     setBusyPaper(paper.paperId);
     try {
@@ -50617,7 +50994,7 @@ function ReviewWorkbench({
       setRetryBusy("");
     }
   };
-  const retryChapter = (0, import_react26.useCallback)(async (row) => {
+  const retryChapter = (0, import_react27.useCallback)(async (row) => {
     const workPackageId = row?.workPackage?.id;
     if (!review || !workPackageId || retryBusy) return;
     setRetryBusy(row.id);
@@ -50632,7 +51009,7 @@ function ReviewWorkbench({
     }
   }, [api, notify, onRefresh, review, retryBusy]);
   const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
-  const [readerLimit, setReaderLimit] = (0, import_react26.useState)(review.config?.readerConcurrency ?? 8);
+  const [readerLimit, setReaderLimit] = (0, import_react27.useState)(review.config?.readerConcurrency ?? 8);
   const readers = snapshot.outline.workPackages.filter((w) => w.unit === "read");
   const count = (status2) => readers.filter((w) => w.status === status2).length;
   const paused = review.runStatus === "paused";
@@ -50833,7 +51210,7 @@ function ReviewWorkbench({
 }
 
 // client/src/review/use-review-generation.js
-var import_react27 = require("react");
+var import_react28 = require("react");
 function read(key2) {
   try {
     return JSON.parse(sessionStorage.getItem(key2));
@@ -50850,13 +51227,13 @@ function save(key2, job) {
 }
 function useReviewGeneration(projectId, reviewId, sessionList, refreshRef, notify) {
   const key2 = "ib-review-job:" + JSON.stringify([projectId, reviewId]);
-  const [current, set] = (0, import_react27.useState)(null);
+  const [current, set] = (0, import_react28.useState)(null);
   const job = current?.key === key2 ? current : null;
-  (0, import_react27.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     const saved = read(key2);
     set(saved?.sessionId && sessionList ? saved : null);
   }, [key2, sessionList]);
-  (0, import_react27.useEffect)(() => {
+  (0, import_react28.useEffect)(() => {
     if (!job?.sessionId || !sessionList) return;
     return watchDocumentTurn(sessionList, job.sessionId, async () => {
       await refreshRef.current?.();
@@ -50864,7 +51241,7 @@ function useReviewGeneration(projectId, reviewId, sessionList, refreshRef, notif
       set((old) => old?.id === job.id ? null : old);
     });
   }, [key2, job, sessionList, refreshRef]);
-  const track = (0, import_react27.useCallback)(async (document2, action, run, chat = false) => {
+  const track = (0, import_react28.useCallback)(async (document2, action, run, chat = false) => {
     const next = { ...documentJob(document2, action), key: key2, id: crypto.randomUUID() };
     set(next);
     let watching = false;
@@ -50892,254 +51269,6 @@ function useReviewGeneration(projectId, reviewId, sessionList, refreshRef, notif
 
 // client/src/review/review-proposal-workbench.js
 var import_react29 = require("react");
-
-// client/src/review/review-direction-progress.js
-var import_react28 = __toESM(require("react"), 1);
-
-// client/src/review/review-direction-progress-model.js
-var DIRECTION_STALL_MS = 9e4;
-var STATUS_LABELS2 = Object.freeze({
-  pending: "待启动",
-  ready: "排队中",
-  running: "调研中",
-  waiting_material: "等待全文",
-  blocked: "受阻",
-  succeeded: "已完成",
-  failed: "失败",
-  paused: "已暂停",
-  cancelled: "已取消",
-  stale: "待更新"
-});
-var STAGE_LABELS2 = Object.freeze({
-  starting: "准备中",
-  queued: "排队中",
-  searching: "检索中",
-  reading: "阅读筛选",
-  filtering: "筛选记录",
-  reporting: "整理报告",
-  submitted: "已提交",
-  paused: "已暂停",
-  failed: "失败",
-  cancelled: "已取消"
-});
-function formatDirectionDuration(ms) {
-  const value = Math.max(0, Number(ms) || 0);
-  if (value < 1e3) return "0 秒";
-  const seconds = Math.floor(value / 1e3);
-  if (seconds < 60) return `${seconds} 秒`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} 分 ${seconds % 60} 秒`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours} 小时 ${minutes % 60} 分`;
-}
-function directionProgressView(wp, { now = Date.now(), stalledMs = DIRECTION_STALL_MS } = {}) {
-  const progress = wp?.progress && typeof wp.progress === "object" ? wp.progress : {};
-  const status = wp?.status ?? "pending";
-  const running = status === "running";
-  const stage = progress.stage ?? (status === "succeeded" ? "submitted" : status);
-  const lastProgressAt = progress.lastProgressAt ?? wp?.lastProgressAt ?? progress.updatedAt ?? null;
-  const lastMs = lastProgressAt ? Date.parse(lastProgressAt) : NaN;
-  const lastProgressAgoMs = Number.isFinite(lastMs) ? Math.max(0, now - lastMs) : null;
-  const stalled = running && stage !== "queued" && lastProgressAgoMs != null && lastProgressAgoMs > stalledMs;
-  const startedAt = stage === "queued" ? null : progress.startedAt ?? wp?.createdAt ?? null;
-  const startedMs = startedAt ? Date.parse(startedAt) : NaN;
-  const ended = ["succeeded", "failed", "blocked", "paused", "cancelled"].includes(status);
-  const elapsedMs = Number.isFinite(startedMs) ? Math.max(0, (ended && lastMs ? Math.min(now, lastMs) : now) - startedMs) : null;
-  const search = progress.search ?? {};
-  const searches = Number(progress.searches ?? search.total ?? 0) || 0;
-  const papers = Math.max(Number(progress.papers ?? 0) || 0, Number(progress.linkedPapers ?? 0) || 0, Number(progress.reportPaperCount ?? 0) || 0);
-  const reportSubmitted = progress.reportStatus === "submitted" || stage === "submitted" || status === "succeeded" && progress.reportStatus !== "draft";
-  const reportDraft = !reportSubmitted && progress.reportStatus === "draft";
-  const errorMessage = progress.error?.message ?? progress.error ?? wp?.error?.message ?? "";
-  let label = progress.label ?? "";
-  if (!label) {
-    if (status === "failed" || status === "blocked") label = errorMessage || "执行失败";
-    else if (status === "running") label = "正在启动方向子智能体";
-    else label = STATUS_LABELS2[status] ?? status;
-  }
-  return {
-    status,
-    stage,
-    statusLabel: stage === "queued" ? "排队中" : STATUS_LABELS2[status] ?? status,
-    stageLabel: STAGE_LABELS2[stage] ?? stage,
-    label,
-    activity: progress.activity ?? "",
-    detail: progress.detail ?? "",
-    query: progress.query ?? search.query ?? "",
-    lastTool: progress.lastTool ?? null,
-    lastToolFailed: progress.lastToolFailed === true,
-    stalled,
-    elapsedMs,
-    lastProgressAt,
-    lastProgressAgoMs,
-    searches,
-    searchRunning: (progress.search?.status ?? null) === "running",
-    searchFailed: Number(search.failed ?? 0) > 0,
-    papers,
-    linkedPapers: Number(progress.linkedPapers ?? 0) || 0,
-    reportSubmitted,
-    reportDraft,
-    reportStatus: progress.reportStatus ?? (reportSubmitted ? "submitted" : reportDraft ? "draft" : null),
-    attempt: progress.attempt ?? null,
-    groupKey: progress.groupKey ?? wp?.directionGroup ?? null,
-    errorMessage,
-    canForceRetry: running,
-    canRetry: status === "failed"
-  };
-}
-function summarizeDirections(packages, options = {}) {
-  const views = (packages ?? []).filter((row) => row && !row.deleted).map((row) => ({ row, view: directionProgressView(row, options) }));
-  const counts = { total: views.length, running: 0, queued: 0, succeeded: 0, failed: 0, paused: 0, cancelled: 0, blocked: 0, stalled: 0, submittedReports: 0, searches: 0, papers: 0 };
-  for (const { view } of views) {
-    if (view.status in counts) counts[view.status] += 1;
-    if (view.stalled) counts.stalled += 1;
-    if (view.reportSubmitted) counts.submittedReports += 1;
-    counts.searches += view.searches;
-    counts.papers += view.papers;
-  }
-  counts.active = counts.running + counts.queued;
-  return { views, counts };
-}
-
-// client/src/review/review-direction-progress.js
-var STATUS_ORDER = { running: 0, ready: 1, pending: 1, stale: 1, failed: 2, blocked: 2, paused: 3, cancelled: 4, succeeded: 9 };
-function toneFor(view) {
-  if (view.stalled || view.status === "failed" || view.status === "blocked") return "danger";
-  if (view.status === "running") return "run";
-  if (view.status === "succeeded") return "ok";
-  if (view.status === "paused") return "warn";
-  return "muted";
-}
-function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDialog = false }) {
-  const directions = (0, import_react28.useMemo)(() => (packages ?? []).filter((row) => row && !row.deleted && row.unit !== "read" && row.unit !== "write"), [packages]);
-  const [now, setNow] = (0, import_react28.useState)(() => Date.now());
-  const [busy, setBusy] = (0, import_react28.useState)("");
-  const summary = summarizeDirections(directions, { now });
-  const live = summary.counts.running > 0 || summary.counts.queued > 0;
-  (0, import_react28.useEffect)(() => {
-    if (!live) return void 0;
-    const timer = setInterval(() => setNow(Date.now()), 1e3);
-    return () => clearInterval(timer);
-  }, [live]);
-  (0, import_react28.useEffect)(() => {
-    setNow(Date.now());
-  }, [packages]);
-  if (!directions.length) return null;
-  const rows = [...summary.views].sort((a, b) => (STATUS_ORDER[a.view.status] ?? 5) - (STATUS_ORDER[b.view.status] ?? 5) || String(a.row.createdAt ?? "").localeCompare(String(b.row.createdAt ?? "")) || String(a.row.id).localeCompare(String(b.row.id)));
-  const pausedOrCancelled = ["paused", "cancelled"].includes(review.runStatus);
-  const act = async (id, fn) => {
-    if (busy) return;
-    setBusy(id);
-    try {
-      await fn();
-      await onRefresh?.();
-    } catch (error) {
-      notify?.(reviewErrorMessage(error));
-    } finally {
-      setBusy("");
-    }
-  };
-  const forceRetry = (row) => {
-    if (typeof window !== "undefined" && !window.confirm(`将中断该方向所在章节会话并重新排队未提交的方向，确定中断并重试「${row.title || row.id}」吗？`)) return;
-    void act(`force:${row.id}`, async () => {
-      const result = await api.retryStep(review.id, { workPackageId: row.id, force: true });
-      const count2 = result?.interruptedWorkPackageIds?.length ?? 1;
-      notify?.(`已中断本章会话并重新排队 ${count2} 个方向`);
-    });
-  };
-  const retryFailed = (row) => void act(`retry:${row.id}`, async () => {
-    await api.retryStep(review.id, { workPackageId: row.id });
-    notify?.(`已重新排队「${row.title || row.id}」`);
-  });
-  const count = summary.counts;
-  return h(
-    "section",
-    { className: "ib-dir-progress" + (inDialog ? " ib-dir-progress-modal" : ""), role: "region", "aria-label": "分方向调研进度" },
-    h(
-      "header",
-      { className: "ib-dir-progress-head" },
-      h(
-        "div",
-        { className: "ib-dir-progress-title" },
-        h("strong", null, "分方向调研进度"),
-        h("span", { className: "ib-dir-progress-count" }, `${count.submittedReports}/${count.total} 份报告`)
-      ),
-      h(
-        "div",
-        { className: "ib-dir-progress-chips" },
-        count.running > 0 && h("span", { className: "ib-rw-chip", "data-tone": "run" }, `调研中 ${count.running}`),
-        count.queued > 0 && h("span", { className: "ib-rw-chip", "data-tone": "muted" }, `排队 ${count.queued}`),
-        count.stalled > 0 && h("span", { className: "ib-rw-chip", "data-tone": "warn" }, `疑似卡死 ${count.stalled}`),
-        count.failed > 0 && h("span", { className: "ib-rw-chip", "data-tone": "danger" }, `失败 ${count.failed}`),
-        count.paused > 0 && h("span", { className: "ib-rw-chip", "data-tone": "warn" }, `暂停 ${count.paused}`),
-        count.succeeded > 0 && h("span", { className: "ib-rw-chip", "data-tone": "ok" }, `已完成 ${count.succeeded}`),
-        h("span", { className: "ib-dir-progress-stats" }, `检索 ${count.searches} 轮 · 入池 ${count.papers} 篇`)
-      )
-    ),
-    h("div", { className: "ib-dir-progress-list" }, rows.map(({ row, view }) => {
-      const title = row.title || row.id;
-      const interactive = view.status === "running" || view.status === "failed";
-      const busyKey = view.canForceRetry ? `force:${row.id}` : `retry:${row.id}`;
-      return h(
-        "article",
-        {
-          key: row.id,
-          className: "ib-dir-progress-row",
-          "data-status": view.status,
-          "data-stalled": view.stalled ? "true" : void 0
-        },
-        h(
-          "div",
-          { className: "ib-dir-progress-row-head" },
-          h("b", { className: "ib-dir-progress-row-title", title }, title),
-          h("span", { className: "ib-rw-chip", "data-tone": toneFor(view) }, view.stalled ? "疑似卡死" : view.statusLabel)
-        ),
-        h("p", { className: "ib-dir-progress-label" }, view.label || view.stageLabel),
-        view.activity && view.activity !== view.label && h("p", { className: "ib-dir-progress-activity" }, "活动：", view.activity),
-        view.detail && h("p", { className: "ib-dir-progress-detail" }, view.detail),
-        view.stalled && h(
-          "p",
-          { className: "ib-dir-progress-stalled", role: "status" },
-          `已超过 ${Math.round(DIRECTION_STALL_MS / 1e3)} 秒无新进展，可能卡住；可中断并重试该章节会话。`
-        ),
-        (view.status === "failed" || view.status === "blocked") && view.errorMessage && h("p", { className: "ib-dir-progress-error", role: "alert" }, view.errorMessage),
-        h(
-          "div",
-          { className: "ib-dir-progress-meta" },
-          view.elapsedMs != null && ["running", "ready", "pending"].includes(view.status) && h("span", null, `已运行 ${formatDirectionDuration(view.elapsedMs)}`),
-          view.lastProgressAgoMs != null && h("span", null, `最近更新 ${formatDirectionDuration(view.lastProgressAgoMs)}前`),
-          view.searches > 0 && h("span", null, `检索 ${view.searches} 轮`),
-          view.papers > 0 && h("span", null, `入池 ${view.papers} 篇`),
-          view.reportDraft && h("span", null, "报告草稿已保存"),
-          view.reportSubmitted && h("span", null, "报告已提交")
-        ),
-        interactive && h(
-          "div",
-          { className: "ib-dir-progress-actions" },
-          view.canForceRetry && h("button", {
-            type: "button",
-            className: "ib-rw-btn ib-dir-force-retry",
-            disabled: Boolean(busy) || pausedOrCancelled,
-            title: "中断当前章节会话并重新排队未提交方向",
-            onClick: () => forceRetry(row)
-          }, busy === busyKey ? "中断中…" : "中断并重试"),
-          view.canRetry && h(
-            "button",
-            {
-              type: "button",
-              className: "ib-rw-btn ib-dir-retry",
-              disabled: Boolean(busy) || pausedOrCancelled,
-              onClick: () => retryFailed(row)
-            },
-            busy === busyKey ? "重试中…" : "重试"
-          )
-        )
-      );
-    }))
-  );
-}
-
-// client/src/review/review-proposal-workbench.js
 var BUSY_STATES = /* @__PURE__ */ new Set(["synthesizing", "supplementing", "generating", "exporting"]);
 var ICON_PATHS2 = {
   back: ["M19 12H5", "M12 19l-7-7 7-7"],
@@ -51455,7 +51584,6 @@ function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, 
     view === "research" && h(
       "div",
       { className: "ib-flow-group" },
-      button("分方向调研进度", () => setModal("directions"), false),
       state4 !== "completed" && ["running", "waiting_material"].includes(review.runStatus) && button("暂停调研", () => run(() => api.pause(review.id)), pending),
       state4 !== "completed" && ["running", "waiting_material", "paused"].includes(review.runStatus) && button("取消调研", () => {
         if (window.confirm("确定取消本次综述任务？已提交的成果会保留，未完成的方向将停止。")) void run(() => api.cancel(review.id));
@@ -51590,6 +51718,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
       return void 0;
     }
     writeStored(`ib-review-active:${projectId}`, activeId);
+    let nextPollMs = 4e3;
     const refresh2 = () => {
       if (disposed) return Promise.resolve();
       if (inFlight) return inFlight.then(refresh2);
@@ -51606,6 +51735,9 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
             api.listDirectionReports(activeId)
           ]);
           if (disposed || generation2 !== loadGeneration.current) return;
+          const idleProposal = review?.stage === "proposal" && (proposalData?.proposalState ?? review?.proposalState) === "completed";
+          const idleFulltext = review?.stage === "fulltext" && ["completed", "paused", "failed", "cancelled"].includes(review?.runStatus);
+          nextPollMs = idleProposal || idleFulltext ? 2e4 : 4e3;
           setSnapshot({ review, outline, revisions: revisions.revisions ?? [], download: download2, papers: papers.papers ?? [], proposalData, reports: directionReports.reports ?? [] });
           setTaskError("");
         } catch (error) {
@@ -51613,7 +51745,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
         }
       })().finally(() => {
         inFlight = null;
-        if (!disposed) timer = setTimeout(refresh2, 4e3);
+        if (!disposed) timer = setTimeout(refresh2, nextPollMs);
       });
       return inFlight;
     };

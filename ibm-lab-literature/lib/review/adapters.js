@@ -75,7 +75,7 @@ export class RealSearchAdapter {
 	}
 
 	/** 执行一轮检索；显式 source 走单库，缺省按 WoS → Scopus → 开放库 → 网页搜索降级。 */
-	async search(projectId, { taskId, query, source, limit = 25, page } = {}) {
+	async search(projectId, { taskId, query, source, limit = 50, page } = {}) {
 		const task = await this.createOrLinkTask(projectId, { taskId });
 		const request = { taskId: task.id, query, limit: Math.min(limit, 50), page: page ?? 1, screening: true };
 		try {

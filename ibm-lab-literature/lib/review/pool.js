@@ -445,8 +445,8 @@ export const reviewPoolMethods = {
 		if (sessionRuns.length && !sessionRuns.some(r => r.id === active?.id)) throw new ReviewError("STALE_INPUT", "请使用本会话当前工作包");
 		if (active) {
 			page ??= 1;
-			if (!Number.isSafeInteger(page) || !Number.isSafeInteger(limit ?? 25)) throw new ReviewError("INVALID_ARGUMENT", "页码和每页数量必须为正整数");
-			limit = Math.min(limit ?? 25, 50);
+			if (!Number.isSafeInteger(page) || !Number.isSafeInteger(limit ?? 50)) throw new ReviewError("INVALID_ARGUMENT", "页码和每页数量必须为正整数");
+			limit = Math.min(limit ?? 50, 50);
 		}
 		if (active?.queued) throw new ReviewError("INVALID_ARGUMENT", "请先完成本章当前工作包");
 		const started = Date.now();
@@ -460,6 +460,21 @@ export const reviewPoolMethods = {
 		// 英文预检：派发前拒绝含中文的检索式（数据库以英文索引为主，中文式命中近零、白耗轮次）。
 		if (/[\u3400-\u4dbf\u4e00-\u9fff]/.test(trimmedQuery)) {
 			throw new ReviewError("INVALID_ARGUMENT", "检索式必须使用英文学术术语：请把中文关键词翻译为英文后再检索（章节 searchTopics 同样需要英文）。", { query: trimmedQuery });
+		}
+		const requirements = this.requireReview(preview, reviewId).requirements ?? {};
+		// P1-1：若综述配置了年份范围且当前为 WoS 语法检索式（未显式写 PY=/PUBYEAR），自动下推 PY=(from-to)，减少无效翻页。
+		const fromYear = Number(requirements.timeRange?.from);
+		const toYear = Number(requirements.timeRange?.to);
+		const hasValidFrom = Number.isInteger(fromYear) && fromYear >= 1900 && fromYear <= 2100;
+		const hasValidTo = Number.isInteger(toYear) && toYear >= 1900 && toYear <= 2100;
+		if ((!source || source === "wos") && (hasValidFrom || hasValidTo)
+			&& /\b(?:TS|TI|AB|AK|KP)\s*=/i.test(trimmedQuery)
+			&& !/\b(?:PY\s*[=(]|PUBYEAR\b)/i.test(trimmedQuery)) {
+			const startY = hasValidFrom ? fromYear : 1900;
+			const endY = hasValidTo ? toYear : (new Date().getFullYear() + 1);
+			if (startY <= endY) {
+				trimmedQuery = `(${trimmedQuery}) AND PY=(${startY}-${endY})`;
+			}
 		}
 		const search = this.reviewAdapters().search;
 		const gap = gapId ? preview.gaps?.[gapId] : null;
@@ -485,7 +500,6 @@ export const reviewPoolMethods = {
 		// 轮次恒带幂等键：显式键复用任意历史轮次；自动键只回收中断的 running 轮次，
 		// succeeded 轮次按 AC04-04 允许重检（去重合并），failed 轮次重试产生新记录。
 		const roundKey = active && idempotencyKey ? active.id + ":" + idempotencyKey : idempotencyKey ?? `auto:${reviewId}:${task.id}:v${workPackage?.inputVersion ?? 1}:${source ?? "all"}:${limit ?? 0}:${page ?? 0}:${trimmedQuery}`;
-		const requirements = this.requireReview(preview, reviewId).requirements ?? {};
 		// 事务 #1：预写检索关联与 running 轮次（网络调用前落盘，中断可确认）；幂等键命中直接返回记录。
 		const currentReview = raw => {
 			const current = this.requireReview(raw, reviewId);

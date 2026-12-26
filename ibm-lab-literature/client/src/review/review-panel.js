@@ -81,6 +81,7 @@ export function ReviewPanel({ projectId, call, sessionList, notify, onStartRevie
 		setSnapshot(null); setTaskError(''); setLoaded(null);
 		if (!activeId) { refreshRef.current = null; return undefined; }
 		writeStored(`ib-review-active:${projectId}`, activeId);
+		let nextPollMs = 4000;
 		const refresh = () => {
 			if (disposed) return Promise.resolve();
 			if (inFlight) return inFlight.then(refresh);
@@ -92,12 +93,15 @@ export function ReviewPanel({ projectId, call, sessionList, notify, onStartRevie
 						api.getProposal(activeId), api.listDirectionReports(activeId)
 					]);
 					if (disposed || generation !== loadGeneration.current) return;
+					const idleProposal = review?.stage === "proposal" && (proposalData?.proposalState ?? review?.proposalState) === "completed";
+					const idleFulltext = review?.stage === "fulltext" && ["completed", "paused", "failed", "cancelled"].includes(review?.runStatus);
+					nextPollMs = (idleProposal || idleFulltext) ? 20000 : 4000;
 					setSnapshot({ review, outline, revisions: revisions.revisions ?? [], download, papers: papers.papers ?? [], proposalData, reports: directionReports.reports ?? [] });
 					setTaskError('');
 				} catch (error) { if (!disposed) setTaskError(reviewErrorMessage(error)); }
 			})().finally(() => {
 				inFlight = null;
-				if (!disposed) timer = setTimeout(refresh, 4000);
+				if (!disposed) timer = setTimeout(refresh, nextPollMs);
 			});
 			return inFlight;
 		};

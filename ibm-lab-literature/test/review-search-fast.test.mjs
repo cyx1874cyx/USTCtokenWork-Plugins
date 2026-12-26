@@ -76,12 +76,12 @@ test("direction workers cannot invoke the annotation subagent tool", () => {
 });
 
 test("paging a search does not consume another query and coverage is recorded", async () => {
-	const f = fixture({ search: { papers: [], round: { source: "wos", totalAvailable: 48 } } });
+	const f = fixture({ search: { papers: [], round: { source: "wos", totalAvailable: 88 } } });
 	const run = f.raw.workerRuns.run = { id: "run", reviewId: "r", workPackageId: "wp", status: "running", screeningOnly: true };
 	const request = { projectId: "p", reviewId: "r", workPackageId: "wp", query: "clot histology" };
 	const first = await f.service.reviewSearch(request);
 	assert.equal(first.nextPage, 2);
-	assert.equal(first.total, 48);
+	assert.equal(first.total, 88);
 	const second = await f.service.reviewSearch({ ...request, page: 2 });
 	assert.equal(second.hasMore, false);
 	assert.equal(second.remainingQueries, 2);

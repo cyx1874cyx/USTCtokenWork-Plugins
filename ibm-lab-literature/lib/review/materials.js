@@ -370,10 +370,22 @@ export function affectedWaitingWorkPackages(raw, reviewId, paper) {
 /** 待下载清单行（纯函数）：纳入/优先/待定且未完全就绪的唯一论文；排序 priority 降序 + createdAt。 */
 export function downloadListRows(raw, reviewId, { includeUnavailable = false } = {}) {
 	const sources = proposalSources(raw, reviewId);
-	const sectionLinks = Object.values(raw.sectionPaperLinks ?? {}).filter(link => link.reviewId === reviewId);
+	const paperLinkByPaperId = new Map();
+	for (const link of Object.values(raw.paperLinks ?? {})) {
+		if (link && link.reviewId === reviewId && !paperLinkByPaperId.has(link.paperId)) {
+			paperLinkByPaperId.set(link.paperId, link);
+		}
+	}
+	const sectionLinksByPaperId = new Map();
+	for (const link of Object.values(raw.sectionPaperLinks ?? {})) {
+		if (!link || link.reviewId !== reviewId) continue;
+		let bucket = sectionLinksByPaperId.get(link.paperId);
+		if (!bucket) { bucket = []; sectionLinksByPaperId.set(link.paperId, bucket); }
+		bucket.push(link);
+	}
 	const rows = [];
 	for (const paper of poolPapers(raw, reviewId)) {
-		const link = findPaperLink(raw, reviewId, paper.id);
+		const link = paperLinkByPaperId.get(paper.id) ?? null;
 		const selection = link?.selection ?? "pending";
 		// Raw search hits are not a request for the user to obtain a paper.
 		if (!["included", "priority"].includes(selection)) continue;
@@ -383,10 +395,11 @@ export function downloadListRows(raw, reviewId, { includeUnavailable = false } =
 		const material = isPlainObject(paper.material) ? paper.material : emptyMaterial();
 		if (isMaterialFullyReady(material, requirement)) continue;
 		if (!includeUnavailable && USER_DECISION_STATUSES.has(material.status)) continue;
-		const paperSectionIds = unique(sectionLinks.filter(row => row.paperId === paper.id).map(row => row.sectionId));
+		const paperSectionLinks = sectionLinksByPaperId.get(paper.id) ?? [];
+		const paperSectionIds = unique(paperSectionLinks.map(row => row.sectionId));
 		const searchLinkIds = unique([
 			...(link?.searchLinkIds ?? []),
-			...sectionLinks.filter(row => row.paperId === paper.id).flatMap(row => row.searchLinkIds ?? [])
+			...paperSectionLinks.flatMap(row => row.searchLinkIds ?? [])
 		]);
 		const purposes = unique(searchLinkIds.map(id => raw.searchLinks?.[id]?.purpose ?? ""));
 		const doi = paper.doi ?? null;
@@ -498,21 +511,49 @@ export const reviewMaterialMethods = {
 
 		const links = [];
 		const failed = [];
-		for (const paper of papers) {
-			const paperId = paper.id;
-			try {
-				const intake = await this.reviewAdapters().search.addToReading(projectId, paper);
-				if (!intake?.bundleId) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "精读登记未返回条目");
-				links.push({ paperId, bundleId: intake.bundleId, reportId: intake.reportId ?? null });
-				if (intake.reportId) {
-					try {
-						await this.classifyReadingReport({ projectId, reportId: intake.reportId, folderId: folder.id, reason: "综述待获取文献", source: "human" });
-					} catch (error) {
-						failed.push({ paperId, title: paper.title || paperId, message: `已加入精读但归档失败：${error?.message ?? error}` });
+		const CONCURRENCY = 6;
+		for (let i = 0; i < papers.length; i += CONCURRENCY) {
+			const batch = papers.slice(i, i + CONCURRENCY);
+			await Promise.all(batch.map(async paper => {
+				const paperId = paper.id;
+				try {
+					const intake = await this.reviewAdapters().search.addToReading(projectId, paper);
+					if (!intake?.bundleId) throw new ReviewError("DEPENDENCY_UNAVAILABLE", "精读登记未返回条目");
+					links.push({ paperId, title: paper.title || paperId, bundleId: intake.bundleId, reportId: intake.reportId ?? null });
+				} catch (error) {
+					failed.push({ paperId, title: paper.title || paperId, message: error?.message ?? String(error) });
+				}
+			}));
+		}
+		const reportLinks = links.filter(link => link.reportId);
+		if (reportLinks.length > 0) {
+			if (typeof this.classifyReadingReportsBatch === "function") {
+				try {
+					const batchRes = await this.classifyReadingReportsBatch({
+						projectId,
+						reportIds: reportLinks.map(link => link.reportId),
+						folderId: folder.id,
+						reason: "综述待获取文献",
+						source: "human"
+					});
+					const byReportId = new Map(reportLinks.map(link => [link.reportId, link]));
+					for (const err of batchRes?.failed ?? []) {
+						const link = byReportId.get(err.reportId);
+						failed.push({ paperId: link?.paperId ?? err.reportId, title: link?.title ?? err.reportId, message: `已加入精读但归档失败：${err.message}` });
+					}
+				} catch (error) {
+					for (const link of reportLinks) {
+						failed.push({ paperId: link.paperId, title: link.title, message: `已加入精读但归档失败：${error?.message ?? error}` });
 					}
 				}
-			} catch (error) {
-				failed.push({ paperId, title: paper.title || paperId, message: error?.message ?? String(error) });
+			} else {
+				for (const link of reportLinks) {
+					try {
+						await this.classifyReadingReport({ projectId, reportId: link.reportId, folderId: folder.id, reason: "综述待获取文献", source: "human" });
+					} catch (error) {
+						failed.push({ paperId: link.paperId, title: link.title, message: `已加入精读但归档失败：${error?.message ?? error}` });
+					}
+				}
 			}
 		}
 		if (links.length > 0) {

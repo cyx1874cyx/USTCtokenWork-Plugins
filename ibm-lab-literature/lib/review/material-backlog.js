@@ -145,7 +145,7 @@ export const reviewMaterialBacklogMethods = {
 			.filter((row) => (reviewId && row.id === reviewId) || reviewStage(row) === "fulltext")
 			.filter((row) => !reviewId || row.id === reviewId);
 		for (const review of targets) {
-			try { await this.reviewGetDownloadList({ projectId, reviewId: review.id, includeUnavailable: true }); }
+			try { await this.reviewRefreshMaterials(projectId, review.id); }
 			catch { /* 单个综述刷新失败不阻断其它综述的汇总。 */ }
 		}
 		const raw = await this.reviewStore().snapshot(projectId);

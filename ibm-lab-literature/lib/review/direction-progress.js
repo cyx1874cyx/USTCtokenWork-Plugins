@@ -6,7 +6,7 @@
  * 这里提供纯函数分组键与进度投影，供调度、列表、概览与前端测试共用。
  */
 
-export const DIRECTION_STALL_MS = 90_000;
+export const DIRECTION_STALL_MS = 240_000;
 
 const TERMINAL_RUN = new Set(["succeeded", "failed", "cancelled"]);
 const RUNNING_WP = new Set(["running"]);

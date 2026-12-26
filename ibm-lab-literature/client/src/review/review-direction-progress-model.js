@@ -2,7 +2,7 @@
  * 综述分方向调研进度模型：从工作包持久化 progress/status 派生前端可读视图。
  * 纯函数，无 React 依赖，便于单测；卡死阈值与后端 DIRECTION_STALL_MS 保持一致。
  */
-export const DIRECTION_STALL_MS = 90000;
+export const DIRECTION_STALL_MS = 240000;
 
 const STATUS_LABELS = Object.freeze({
 	pending: "待启动",
