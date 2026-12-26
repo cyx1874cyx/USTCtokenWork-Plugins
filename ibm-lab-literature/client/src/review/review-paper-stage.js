@@ -225,7 +225,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 					capturing ? "准备捕获中…" : (selected.size ? `浏览器批量捕获 (${selected.size})` : "浏览器批量捕获")),
 				!research && button(selected.size ? `导出 DOI (${selected.size})` : "导出 DOI", exportDois, !rows.length),
 				button(`加入精读 (${selected.size})`, () => run(false), busy || capturing || !selected.size),
-				!research && active?.id === "missing" && review.stage === "proposal" && review.proposalState === "completed" && button("无法获取，跳过", skipSelected, busy || capturing || !selected.size),
+				!research && active?.id === "missing" && (review.stage === "fulltext" || (review.stage === "proposal" && review.proposalState === "completed")) && button("无法获取，跳过", skipSelected, busy || capturing || !selected.size),
 				task && button("导出 RIS", () => run(true), busy || !selected.size),
 				button("刷新列表", refresh),
 				research && h("button", { type: "button", className: "ib-rw-btn ib-history-toggle",

@@ -762,12 +762,28 @@ export async function saveWosKey(core, projectId, apiKey) {
 	const value = String(apiKey || "").trim();
 	await saveKeysConfig(core, (config) => ({ ...config, keys: { ...(config.keys || {}), wos: value }, wosApiKey: value, updatedAt: now() }));
 }
-export function toWosQuery(raw) {
+export function toWosQuery(raw, timeRange = null) {
 	const text = safeText(raw);
-	if (/^\s*\(*\s*(TS|TI|AB|AK|KP|AU|DO|PY|SO)\s*=/i.test(text)) return text;
-	const scopus = toScopusQuery(text);
-	const inner = scopus.match(/^TITLE-ABS-KEY\((.*)\)$/i)?.[1] || scopus;
-	return `TS=(${inner})`;
+	let base;
+	if (/^\s*\(*\s*(TS|TI|AB|AK|KP|AU|DO|PY|SO)\s*=/i.test(text)) {
+		base = text;
+	} else {
+		const scopus = toScopusQuery(text);
+		const inner = scopus.match(/^TITLE-ABS-KEY\((.*)\)$/i)?.[1] || scopus;
+		base = `TS=(${inner})`;
+	}
+	if (timeRange && !/\b(?:PY\s*[=(]|PUBYEAR\b)/i.test(base)) {
+		const fromYear = Number(timeRange.from);
+		const toYear = Number(timeRange.to);
+		const hasFrom = Number.isInteger(fromYear) && fromYear >= 1900 && fromYear <= 2100;
+		const hasTo = Number.isInteger(toYear) && toYear >= 1900 && toYear <= 2100;
+		if (hasFrom || hasTo) {
+			const startY = hasFrom ? fromYear : 1900;
+			const endY = hasTo ? toYear : (new Date().getFullYear() + 1);
+			if (startY <= endY) return `(${base}) AND PY=(${startY}-${endY})`;
+		}
+	}
+	return base;
 }
 function wosEntry(hit) {
 	const doi = hit?.identifiers?.doi;
@@ -816,7 +832,7 @@ export async function runWosSearch(core, projectId, request = {}) {
 	if (!snapshotTask) throw new Error("检索任务不存在");
 	const apiKey = await resolveWosKey(core, projectId);
 	if (!apiKey) throw Object.assign(new Error("未配置 WoS Starter API Key"), { code: "missing-key" });
-	const query = toWosQuery(request.query || snapshotTask.requirement || snapshotTask.title);
+	const query = toWosQuery(request.query || snapshotTask.requirement || snapshotTask.title, request.timeRange);
 	const limit = Math.max(1, Math.min(50, Number(request.limit) || 25));
 	const page = Math.max(1, Number(request.page) || 1);
 	const roundId = `round-${Date.now().toString(36)}`;

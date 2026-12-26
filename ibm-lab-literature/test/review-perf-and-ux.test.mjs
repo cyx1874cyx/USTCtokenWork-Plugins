@@ -93,13 +93,17 @@ test("downloadListRows indexes paperLinks and sectionPaperLinks in O(N) while pr
 	assert.equal(rows[1].paperId, "pB");
 });
 
-test("toWosQuery preserves parenthesized structured WoS queries with pushed-down PY filter", () => {
+test("toWosQuery preserves parenthesized structured WoS queries and pushes down timeRange only for WoS", () => {
 	assert.equal(
 		toWosQuery("(TS=(microneedle)) AND PY=(2020-2026)"),
 		"(TS=(microneedle)) AND PY=(2020-2026)"
 	);
 	assert.equal(
-		toWosQuery("(TS=(thrombus) OR TI=(clot)) AND PY=(2016-2026)"),
+		toWosQuery("TS=(microneedle)", { from: 2020, to: 2026 }),
+		"(TS=(microneedle)) AND PY=(2020-2026)"
+	);
+	assert.equal(
+		toWosQuery("(TS=(thrombus) OR TI=(clot)) AND PY=(2016-2026)", { from: 2020, to: 2026 }),
 		"(TS=(thrombus) OR TI=(clot)) AND PY=(2016-2026)"
 	);
 	assert.equal(toWosQuery("stroke thrombus impedance"), 'TS=("stroke" AND "thrombus" AND "impedance")');

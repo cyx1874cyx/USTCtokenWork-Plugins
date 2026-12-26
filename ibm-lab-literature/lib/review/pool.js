@@ -462,20 +462,6 @@ export const reviewPoolMethods = {
 			throw new ReviewError("INVALID_ARGUMENT", "检索式必须使用英文学术术语：请把中文关键词翻译为英文后再检索（章节 searchTopics 同样需要英文）。", { query: trimmedQuery });
 		}
 		const requirements = this.requireReview(preview, reviewId).requirements ?? {};
-		// P1-1：若综述配置了年份范围且当前为 WoS 语法检索式（未显式写 PY=/PUBYEAR），自动下推 PY=(from-to)，减少无效翻页。
-		const fromYear = Number(requirements.timeRange?.from);
-		const toYear = Number(requirements.timeRange?.to);
-		const hasValidFrom = Number.isInteger(fromYear) && fromYear >= 1900 && fromYear <= 2100;
-		const hasValidTo = Number.isInteger(toYear) && toYear >= 1900 && toYear <= 2100;
-		if ((!source || source === "wos") && (hasValidFrom || hasValidTo)
-			&& /\b(?:TS|TI|AB|AK|KP)\s*=/i.test(trimmedQuery)
-			&& !/\b(?:PY\s*[=(]|PUBYEAR\b)/i.test(trimmedQuery)) {
-			const startY = hasValidFrom ? fromYear : 1900;
-			const endY = hasValidTo ? toYear : (new Date().getFullYear() + 1);
-			if (startY <= endY) {
-				trimmedQuery = `(${trimmedQuery}) AND PY=(${startY}-${endY})`;
-			}
-		}
 		const search = this.reviewAdapters().search;
 		const gap = gapId ? preview.gaps?.[gapId] : null;
 		const taskTitle = searchTaskTitle({
@@ -556,7 +542,7 @@ export const reviewPoolMethods = {
 		let failure = null;
 		const dispatched = Date.now();
 		try {
-			result = await search.search(projectId, { taskId: task.id, query: trimmedQuery, source, limit, page });
+			result = await search.search(projectId, { taskId: task.id, query: trimmedQuery, source, limit, page, timeRange: requirements.timeRange });
 		} catch (error) {
 			failure = error instanceof ReviewError ? error : classifySearchError(error);
 		}
