@@ -23,28 +23,48 @@ const FAILED_STATUS = new Set(["failed", "error", "cancelled", "canceled", "expi
 
 const semaphores = new Map();
 
-function acquireSlot(key, limit) {
+function acquireSlot(key, limit, signal) {
+	if (signal?.aborted) return Promise.reject(signal.reason ?? new Error("aborted"));
 	let state = semaphores.get(key);
 	if (!state) {
 		state = { active: 0, queue: [] };
 		semaphores.set(key, state);
 	}
 	const cap = Math.max(1, Math.min(8, Math.trunc(limit) || 1));
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
+		let settled = false;
 		const grant = () => {
+			if (settled) return false;
+			settled = true;
+			signal?.removeEventListener?.("abort", onAbort);
 			state.active += 1;
 			let released = false;
 			resolve(() => {
 				if (released) return;
 				released = true;
 				state.active = Math.max(0, state.active - 1);
-				const next = state.queue.shift();
-				if (next) next();
-				else if (state.active === 0) semaphores.delete(key);
+				while (state.queue.length) {
+					const next = state.queue.shift();
+					if (next()) return;
+				}
+				if (state.active === 0) semaphores.delete(key);
 			});
+			return true;
 		};
-		if (state.active < cap) grant();
-		else state.queue.push(grant);
+		const onAbort = () => {
+			if (settled) return;
+			settled = true;
+			const idx = state.queue.indexOf(grant);
+			if (idx >= 0) state.queue.splice(idx, 1);
+			if (state.active === 0 && state.queue.length === 0) semaphores.delete(key);
+			reject(signal.reason ?? new Error("aborted"));
+		};
+		if (state.active < cap) {
+			grant();
+		} else {
+			state.queue.push(grant);
+			signal?.addEventListener?.("abort", onAbort, { once: true });
+		}
 	});
 }
 
@@ -62,7 +82,7 @@ function defaultConfigPath(env = process.env) {
 function readJsonFileSafe(filePath) {
 	if (!filePath || !existsSync(filePath)) return null;
 	try {
-		const parsed = JSON.parse(readFileSync(filePath, "utf8"));
+		const parsed = JSON.parse(readFileSync(filePath, "utf8").replace(/^\uFEFF/, ""));
 		return parsed && typeof parsed === "object" ? parsed : null;
 	} catch {
 		return null;
@@ -72,7 +92,7 @@ function readJsonFileSafe(filePath) {
 function readSecretFileSafe(filePath) {
 	if (!filePath || !existsSync(filePath)) return "";
 	try {
-		return readFileSync(filePath, "utf8").trim();
+		return readFileSync(filePath, "utf8").replace(/^\uFEFF/, "").trim();
 	} catch {
 		return "";
 	}
@@ -248,7 +268,7 @@ export async function parsePdfWithMineru(pdfPath, config, { fetchImpl = fetch, s
 	const fileName = basename(pdfPath) || "document.pdf";
 	const timeoutSignal = AbortSignal.timeout(config.timeoutMs);
 	const activeSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-	const release = await acquireSlot(config.baseUrl, config.maxConcurrency);
+	const release = await acquireSlot(config.baseUrl, config.maxConcurrency, activeSignal);
 	try {
 		activeSignal.throwIfAborted();
 		// 1. 创建任务
