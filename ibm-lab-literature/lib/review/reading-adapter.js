@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite } from "../tasks/shared.js";
+import { convertDocumentWithMineruFallback } from "../mineru-client.js";
 import { ReviewError } from "./contracts.js";
 
 function cachedMarkdownPath(root, digest) {
@@ -81,10 +82,15 @@ export class RealReadingAdapter {
 				return prior.rows.map(row => ({ ...row, paperId: paper.id, sectionId, sourceLevel }));
 			}
 		}
-		// 浏览器捕获的 PDF 不经过上传识别。在精读槽内按需转换，并落盘缓存 Markdown 供后续定向原文补证复用。
+		// 浏览器捕获的 PDF 不经过上传识别。在精读槽内按需转换（配置了 MinerU 时优先走 MinerU，失败自动降级本地转换），并落盘缓存 Markdown 供后续定向原文补证复用。
 		if (!text.trim() && sourceLevel === "fulltext" && material?.pdfPath && existsSync(material.pdfPath)) {
 			const runtime = this.ctx.ibmRuntime;
-			const result = await runtime.convert(material.pdfPath, { venvPython: runtime.python(this.lab.config) });
+			const result = await convertDocumentWithMineruFallback(material.pdfPath, {
+				runtime,
+				runtimeOptions: { venvPython: runtime.python(this.lab.config) },
+				logger: this.ctx.logger,
+				signal
+			});
 			if (!result.available || result.error) throw new ReviewError("PARSE_FAILED", result.error || "PDF 转换服务不可用");
 			text = result.text?.trim();
 			if (!text) throw new ReviewError("PARSE_FAILED", "PDF 未提取到正文，请检查是否需要 OCR");
