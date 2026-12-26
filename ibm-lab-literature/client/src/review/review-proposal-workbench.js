@@ -236,7 +236,6 @@ export function ProposalWorkbench({ review, snapshot, proposalData, reports, sec
 		view === "outline" && planning && sections.length > 0 && !ready && button("补全计划", () => run(() => send(planningPrompt(review.id))), pending),
 		view === "outline" && !planning && sections.length > 0 && button("重新调研", restartResearch, pending, false, true),
 		view === "research" && h("div", { className: "ib-flow-group" },
-			button("分方向调研进度", () => setModal("directions"), false),
 			state !== "completed" && ["running", "waiting_material"].includes(review.runStatus) &&
 				button("暂停调研", () => run(() => api.pause(review.id)), pending),
 			state !== "completed" && ["running", "waiting_material", "paused"].includes(review.runStatus) &&

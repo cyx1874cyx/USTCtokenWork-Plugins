@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { h } from "dsh-lab-agent/client-sdk";
 import { SearchPaperContent, downloadSearchRis } from "../search-tasks-panel.js";
-import { MATERIAL_STATUS_LABELS, reviewErrorMessage } from "./review-api.js";
+import { MATERIAL_STATUS_LABELS, downloadBlob, reviewErrorMessage } from "./review-api.js";
 import { materialGroups, researchDirections, searchHistory } from "./review-paper-groups.js";
 
 export function PaperStage({ view, snapshot, api, notify, onRefresh, actions, onDirection }) {
@@ -78,6 +78,8 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 	const [original, showOriginal] = useState(false);
 	const [history, showHistory] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const [capturing, setCapturing] = useState(false);
+	const [actionError, setActionError] = useState("");
 	const task = active?.task;
 	const rows = active?.rows ?? [];
 	const keyOf = paper => task ? paper.id : paper.paperId;
@@ -124,6 +126,93 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 		} catch (e) { notify(reviewErrorMessage(e)); }
 		finally { setBusy(false); }
 	}
+	async function batchCapture() {
+		if (busy || capturing) return;
+		const targetRows = (selected.size > 0 ? rows.filter(paper => selected.has(keyOf(paper))) : rows)
+			.filter(paper => paper?.material?.status !== "ready");
+		if (!targetRows.length) {
+			const msg = selected.size > 0 ? "所选文献都已有正文，无需捕获" : "当前范围没有待下载的文献";
+			setActionError(msg);
+			notify(msg);
+			return;
+		}
+		const limit = 200;
+		const slice = targetRows.slice(0, limit);
+		const preDeferred = targetRows.length - slice.length;
+		setCapturing(true);
+		setActionError("");
+		try {
+			const bundleSet = new Set(slice.map(p => p.bundleId ?? p.material?.bundleId).filter(Boolean));
+			const needRegisterIds = slice.filter(p => !(p.bundleId ?? p.material?.bundleId)).map(keyOf).filter(Boolean);
+			let firstPrepareError = "";
+			if (needRegisterIds.length > 0) {
+				const prepared = await api.addPendingToReading(review.id, undefined, needRegisterIds);
+				for (const id of prepared?.bundleIds ?? []) {
+					if (id) bundleSet.add(id);
+				}
+				if (prepared?.failed?.[0]?.message) firstPrepareError = prepared.failed[0].message;
+			}
+			const bundleIds = [...bundleSet];
+			if (!bundleIds.length) {
+				const msg = firstPrepareError || "所选文献无法建立可捕获条目；请改用「导出 DOI」或本地 PDF 上传";
+				setActionError(msg);
+				notify(msg);
+				return;
+			}
+			const result = await api.batchBrowserCapture(bundleIds);
+			if (result?.needsBridge) {
+				const msg = "浏览器捕获桥未就绪：请安装/启用文献捕获扩展并重启宿主后重试";
+				setActionError(msg);
+				notify(msg);
+				return;
+			}
+			if (!result?.ok) {
+				const msg = result?.error || "浏览器批量捕获启动失败";
+				setActionError(msg);
+				notify(msg);
+				return;
+			}
+			const batchItems = result.batch?.items ?? [];
+			const skipped = result.batch?.skipped ?? [];
+			const deferred = preDeferred + (Number(result.batch?.deferredCount) || 0);
+			const batchLimit = Number(result.batch?.limit) || limit;
+			window.open(result.handoffUrl, "_blank");
+			notify(`已开始浏览器批量捕获 ${batchItems.length} 篇正文${skipped.length ? `（跳过 ${skipped.length} 篇）` : ""}${deferred > 0 ? `；单次上限 ${batchLimit} 篇，剩余 ${deferred} 篇可在完成后继续` : ""}`);
+			refresh();
+		} catch (e) {
+			const msg = reviewErrorMessage(e);
+			setActionError(msg);
+			notify(msg);
+		} finally {
+			setCapturing(false);
+		}
+	}
+	function exportDois() {
+		const targetRows = selected.size > 0 ? rows.filter(paper => selected.has(keyOf(paper))) : rows;
+		const dois = [];
+		const seen = new Set();
+		let missingDoi = 0;
+		for (const paper of targetRows) {
+			const raw = String(paper?.doi ?? "").trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "").trim();
+			if (!raw) { missingDoi += 1; continue; }
+			const key = raw.toLowerCase();
+			if (seen.has(key)) continue;
+			seen.add(key);
+			dois.push(raw);
+		}
+		if (!dois.length) {
+			const msg = "当前所选文献都没有可导出的 DOI";
+			setActionError(msg);
+			notify(msg);
+			return;
+		}
+		const content = dois.join("\n") + "\n";
+		const safeName = String(review.title || "待下载文献").replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
+		downloadBlob(`${safeName}-DOI.txt`, new Blob([content], { type: "text/plain;charset=utf-8" }));
+		navigator.clipboard?.writeText?.(dois.join("\n")).catch(() => {});
+		setActionError("");
+		notify(`已导出 ${dois.length} 条 DOI（已同步复制到剪贴板${missingDoi ? `；另有 ${missingDoi} 篇无 DOI` : ""}）`);
+	}
 	const title = active?.title ?? (research ? "文献检索" : "补齐文献");
 	return h(React.Fragment, null,
 		h("main", { className: "ib-flow-page ib-stage-papers", "aria-label": research ? "文献检索" : "补齐文献" },
@@ -131,14 +220,19 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 				h("div", { className: "ib-list-tools" },
 				button(original ? "显示中文标题" : "显示原始标题", () => showOriginal(!original), !rows.length),
 				button(selected.size && selected.size === ids.length ? "取消全选" : "全选", () => { anchor.current = null; select(selected.size === ids.length ? [] : ids); }, !ids.length),
-				button(`加入精读 (${selected.size})`, () => run(false), busy || !selected.size),
-				!research && active?.id === "missing" && review.stage === "proposal" && review.proposalState === "completed" && button("无法获取，跳过", skipSelected, busy || !selected.size),
+				!research && h("button", { type: "button", className: "ib-rw-btn", "data-primary": true,
+					onClick: () => void batchCapture(), disabled: busy || capturing || !rows.length },
+					capturing ? "准备捕获中…" : (selected.size ? `浏览器批量捕获 (${selected.size})` : "浏览器批量捕获")),
+				!research && button(selected.size ? `导出 DOI (${selected.size})` : "导出 DOI", exportDois, !rows.length),
+				button(`加入精读 (${selected.size})`, () => run(false), busy || capturing || !selected.size),
+				!research && active?.id === "missing" && (review.stage === "fulltext" || (review.stage === "proposal" && review.proposalState === "completed")) && button("无法获取，跳过", skipSelected, busy || capturing || !selected.size),
 				task && button("导出 RIS", () => run(true), busy || !selected.size),
 				button("刷新列表", refresh),
 				research && h("button", { type: "button", className: "ib-rw-btn ib-history-toggle",
 					"aria-haspopup": "dialog", disabled: loading, onClick: () => showHistory(true) }, "检索历史"),
 				h("span", null, (research ? "候选文献 " : "") + rows.length + " 篇"))),
 			h("div", { className: "ib-list-scroll" },
+			actionError && h("p", { role: "alert", className: "ib-rw-error" }, actionError),
 			error && h("p", { role: "alert", className: "ib-rw-error" }, "检索记录读取失败，显示可用的文献池数据。", error),
 			!rows.length && h("p", { className: "ib-st-empty" }, loading ? "正在读取检索记录…" : research ? "该方向暂无检索结果" : "当前范围暂无文献"),
 			rows.map((paper, index) => {

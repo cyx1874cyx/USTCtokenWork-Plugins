@@ -16,7 +16,7 @@ function toneFor(view) {
 }
 
 /** 分方向调研实时进度：展示当前阶段/活动/检索与入池计数/最近心跳，支持中断重试卡住方向。 */
-export function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDialog = false }) {
+export function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDialog = false, selectedId = null, onSelect = null }) {
 	const directions = useMemo(() => (packages ?? []).filter(row => row && !row.deleted && row.unit !== "read" && row.unit !== "write"), [packages]);
 	const [now, setNow] = useState(() => Date.now());
 	const [busy, setBusy] = useState("");
@@ -28,11 +28,19 @@ export function DirectionProgressPanel({ packages, review, api, notify, onRefres
 		return () => clearInterval(timer);
 	}, [live]);
 	useEffect(() => { setNow(Date.now()); }, [packages]);
-	if (!directions.length) return null;
 	const rows = [...summary.views].sort((a, b) =>
 		(STATUS_ORDER[a.view.status] ?? 5) - (STATUS_ORDER[b.view.status] ?? 5)
 		|| String(a.row.createdAt ?? "").localeCompare(String(b.row.createdAt ?? ""))
 		|| String(a.row.id).localeCompare(String(b.row.id)));
+	const firstRowId = rows[0]?.row?.id ?? null;
+	useEffect(() => {
+		if (!onSelect) return undefined;
+		if (selectedId && directions.some(row => row.id === selectedId)) return undefined;
+		onSelect(firstRowId);
+		return undefined;
+	}, [directions, firstRowId, onSelect, selectedId]);
+	useEffect(() => () => { onSelect?.(null); }, [onSelect]);
+	if (!directions.length) return null;
 	const pausedOrCancelled = ["paused", "cancelled"].includes(review.runStatus);
 	const act = async (id, fn) => {
 		if (busy) return;
@@ -73,11 +81,21 @@ export function DirectionProgressPanel({ packages, review, api, notify, onRefres
 			const title = row.title || row.id;
 			const interactive = view.status === "running" || view.status === "failed";
 			const busyKey = view.canForceRetry ? `force:${row.id}` : `retry:${row.id}`;
-			return h("article", { key: row.id, className: "ib-dir-progress-row", "data-status": view.status,
-				"data-stalled": view.stalled ? "true" : undefined },
+			const isSelected = Boolean(onSelect && selectedId === row.id);
+			return h("article", {
+				key: row.id,
+				className: "ib-dir-progress-row",
+				"data-status": view.status,
+				"data-stalled": view.stalled ? "true" : undefined,
+				"data-selected": isSelected ? "true" : undefined,
+				style: onSelect ? { cursor: "pointer", outline: isSelected ? "2px solid var(--ib-accent, #2f5d50)" : undefined } : undefined,
+				onClick: onSelect ? () => onSelect(row.id) : undefined
+			},
 				h("div", { className: "ib-dir-progress-row-head" },
 					h("b", { className: "ib-dir-progress-row-title", title }, title),
-					h("span", { className: "ib-rw-chip", "data-tone": toneFor(view) }, view.stalled ? "疑似卡死" : view.statusLabel)),
+					h("div", { style: { display: "flex", gap: 6, alignItems: "center", flexShrink: 0 } },
+						view.stageLabel && view.stageLabel !== view.statusLabel && h("span", { className: "ib-rw-chip", "data-tone": "muted" }, view.stageLabel),
+						h("span", { className: "ib-rw-chip", "data-tone": toneFor(view) }, view.stalled ? "疑似卡死" : view.statusLabel))),
 				h("p", { className: "ib-dir-progress-label" }, view.label || view.stageLabel),
 				view.activity && view.activity !== view.label && h("p", { className: "ib-dir-progress-activity" }, "活动：", view.activity),
 				view.detail && h("p", { className: "ib-dir-progress-detail" }, view.detail),

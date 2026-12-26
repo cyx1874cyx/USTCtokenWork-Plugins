@@ -7,13 +7,14 @@
  * 不迁移数据库；revision 乐观校验由领域服务在 mutate 内执行。
  */
 
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "../tasks/shared.js";
 import { createReviewEvent } from "./contracts.js";
 
 const STORE_VERSION = 1;
 const storeLocks = new Map();
+const storeCache = new Map();
 
 const COLLECTIONS = Object.freeze([
 	"reviews", "sections", "workPackages", "workerRuns", "steps",
@@ -24,6 +25,14 @@ const COLLECTIONS = Object.freeze([
 function emptyStore() {
 	const store = { version: STORE_VERSION, eventSeq: 0, events: [], updatedAt: null };
 	for (const name of COLLECTIONS) store[name] = {};
+	return store;
+}
+
+function normalizeStore(store) {
+	if (!store || typeof store !== "object") store = emptyStore();
+	if (!Number.isFinite(store.eventSeq)) store.eventSeq = 0;
+	if (!Array.isArray(store.events)) store.events = [];
+	for (const name of COLLECTIONS) if (!store[name] || typeof store[name] !== "object") store[name] = {};
 	return store;
 }
 
@@ -48,30 +57,47 @@ export class ReviewStore {
 
 	async readRaw(projectId) {
 		const path = await this.storePath(projectId);
+		let fileStat = null;
+		try { fileStat = await stat(path); } catch { /* file does not exist yet */ }
+		if (fileStat) {
+			const cached = storeCache.get(path);
+			if (cached && cached.mtimeMs === fileStat.mtimeMs && cached.size === fileStat.size) {
+				return cached.data;
+			}
+		} else {
+			storeCache.delete(path);
+			return emptyStore();
+		}
 		let store;
 		try { store = JSON.parse(await readFile(path, "utf8")); } catch { store = emptyStore(); }
-		if (!store || typeof store !== "object") store = emptyStore();
-		if (!Number.isFinite(store.eventSeq)) store.eventSeq = 0;
-		if (!Array.isArray(store.events)) store.events = [];
-		for (const name of COLLECTIONS) if (!store[name] || typeof store[name] !== "object") store[name] = {};
+		store = normalizeStore(store);
+		storeCache.set(path, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, data: store });
 		return store;
 	}
 
-	/** 只读快照（仍走锁，避免读到半写状态）。 */
+	/** 只读快照（仍走锁，避免读到半写状态；命中内存缓存时毫秒级返回）。 */
 	async snapshot(projectId) {
 		return withStoreLock(projectId, () => this.readRaw(projectId));
 	}
 
 	/**
-	 * 事务变更：锁 → 新读 → fn(store) → 原子写。fn 可原地修改 store，
-	 * 返回值透传。网络/模型调用必须放在 fn 之外，锁只覆盖快速磁盘提交。
+	 * 事务变更：锁 → 命中/读取 → 拷贝隔离副本 → fn(draft) → 紧凑 JSON 原子写 → 刷新缓存。
+	 * 对副本执行变更，确保已返回给调用方的历史 snapshot 引用不会被后续 mutate 原地修改。
 	 */
 	async mutate(projectId, fn) {
 		return withStoreLock(projectId, async () => {
-			const store = await this.readRaw(projectId);
-			const result = await fn(store);
-			store.updatedAt = new Date().toISOString();
-			await atomicWrite(await this.storePath(projectId), Buffer.from(JSON.stringify(store, null, 2), "utf8"));
+			const path = await this.storePath(projectId);
+			const draft = structuredClone(await this.readRaw(projectId));
+			const result = await fn(draft);
+			draft.updatedAt = new Date().toISOString();
+			const payload = Buffer.from(JSON.stringify(draft), "utf8");
+			await atomicWrite(path, payload);
+			try {
+				const st = await stat(path);
+				storeCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, data: draft });
+			} catch {
+				storeCache.delete(path);
+			}
 			this.core.projectUpdates?.publish?.(projectId);
 			return result;
 		});

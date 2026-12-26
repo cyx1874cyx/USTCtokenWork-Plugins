@@ -445,8 +445,8 @@ export const reviewPoolMethods = {
 		if (sessionRuns.length && !sessionRuns.some(r => r.id === active?.id)) throw new ReviewError("STALE_INPUT", "请使用本会话当前工作包");
 		if (active) {
 			page ??= 1;
-			if (!Number.isSafeInteger(page) || !Number.isSafeInteger(limit ?? 25)) throw new ReviewError("INVALID_ARGUMENT", "页码和每页数量必须为正整数");
-			limit = Math.min(limit ?? 25, 50);
+			if (!Number.isSafeInteger(page) || !Number.isSafeInteger(limit ?? 50)) throw new ReviewError("INVALID_ARGUMENT", "页码和每页数量必须为正整数");
+			limit = Math.min(limit ?? 50, 50);
 		}
 		if (active?.queued) throw new ReviewError("INVALID_ARGUMENT", "请先完成本章当前工作包");
 		const started = Date.now();
@@ -461,6 +461,7 @@ export const reviewPoolMethods = {
 		if (/[\u3400-\u4dbf\u4e00-\u9fff]/.test(trimmedQuery)) {
 			throw new ReviewError("INVALID_ARGUMENT", "检索式必须使用英文学术术语：请把中文关键词翻译为英文后再检索（章节 searchTopics 同样需要英文）。", { query: trimmedQuery });
 		}
+		const requirements = this.requireReview(preview, reviewId).requirements ?? {};
 		const search = this.reviewAdapters().search;
 		const gap = gapId ? preview.gaps?.[gapId] : null;
 		const taskTitle = searchTaskTitle({
@@ -485,7 +486,6 @@ export const reviewPoolMethods = {
 		// 轮次恒带幂等键：显式键复用任意历史轮次；自动键只回收中断的 running 轮次，
 		// succeeded 轮次按 AC04-04 允许重检（去重合并），failed 轮次重试产生新记录。
 		const roundKey = active && idempotencyKey ? active.id + ":" + idempotencyKey : idempotencyKey ?? `auto:${reviewId}:${task.id}:v${workPackage?.inputVersion ?? 1}:${source ?? "all"}:${limit ?? 0}:${page ?? 0}:${trimmedQuery}`;
-		const requirements = this.requireReview(preview, reviewId).requirements ?? {};
 		// 事务 #1：预写检索关联与 running 轮次（网络调用前落盘，中断可确认）；幂等键命中直接返回记录。
 		const currentReview = raw => {
 			const current = this.requireReview(raw, reviewId);
@@ -542,7 +542,7 @@ export const reviewPoolMethods = {
 		let failure = null;
 		const dispatched = Date.now();
 		try {
-			result = await search.search(projectId, { taskId: task.id, query: trimmedQuery, source, limit, page });
+			result = await search.search(projectId, { taskId: task.id, query: trimmedQuery, source, limit, page, timeRange: requirements.timeRange });
 		} catch (error) {
 			failure = error instanceof ReviewError ? error : classifySearchError(error);
 		}
