@@ -762,9 +762,9 @@ export async function saveWosKey(core, projectId, apiKey) {
 	const value = String(apiKey || "").trim();
 	await saveKeysConfig(core, (config) => ({ ...config, keys: { ...(config.keys || {}), wos: value }, wosApiKey: value, updatedAt: now() }));
 }
-function toWosQuery(raw) {
+export function toWosQuery(raw) {
 	const text = safeText(raw);
-	if (/^\s*(TS|TI|AU|DO|PY|SO)\s*=/i.test(text)) return text;
+	if (/^\s*\(*\s*(TS|TI|AB|AK|KP|AU|DO|PY|SO)\s*=/i.test(text)) return text;
 	const scopus = toScopusQuery(text);
 	const inner = scopus.match(/^TITLE-ABS-KEY\((.*)\)$/i)?.[1] || scopus;
 	return `TS=(${inner})`;

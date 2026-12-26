@@ -81,26 +81,20 @@ export class ReviewStore {
 	}
 
 	/**
-	 * 事务变更：锁 → 命中/读取 → fn(store) → 紧凑 JSON 原子写 → 刷新缓存。
-	 * 若 fn 抛出异常则失效缓存，确保内存态不残留半修改数据。
+	 * 事务变更：锁 → 命中/读取 → 拷贝隔离副本 → fn(draft) → 紧凑 JSON 原子写 → 刷新缓存。
+	 * 对副本执行变更，确保已返回给调用方的历史 snapshot 引用不会被后续 mutate 原地修改。
 	 */
 	async mutate(projectId, fn) {
 		return withStoreLock(projectId, async () => {
 			const path = await this.storePath(projectId);
-			const store = await this.readRaw(projectId);
-			let result;
-			try {
-				result = await fn(store);
-			} catch (error) {
-				storeCache.delete(path);
-				throw error;
-			}
-			store.updatedAt = new Date().toISOString();
-			const payload = Buffer.from(JSON.stringify(store), "utf8");
+			const draft = structuredClone(await this.readRaw(projectId));
+			const result = await fn(draft);
+			draft.updatedAt = new Date().toISOString();
+			const payload = Buffer.from(JSON.stringify(draft), "utf8");
 			await atomicWrite(path, payload);
 			try {
 				const st = await stat(path);
-				storeCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, data: store });
+				storeCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, data: draft });
 			} catch {
 				storeCache.delete(path);
 			}

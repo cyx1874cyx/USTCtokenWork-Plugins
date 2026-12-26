@@ -7,6 +7,7 @@ import { ReviewStore } from "../lib/review/store.js";
 import { DIRECTION_STALL_MS as BACKEND_STALL_MS } from "../lib/review/direction-progress.js";
 import { DIRECTION_STALL_MS as FRONTEND_STALL_MS, directionProgressView } from "../client/src/review/review-direction-progress-model.js";
 import { downloadListRows } from "../lib/review/materials.js";
+import { toWosQuery } from "../lib/search-tasks-core.js";
 
 test("ReviewStore caches parsed snapshot by mtime+size, writes compact JSON, and invalidates on error", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "tw-review-store-cache-"));
@@ -23,6 +24,14 @@ test("ReviewStore caches parsed snapshot by mtime+size, writes compact JSON, and
 		const snap2 = await store.snapshot("p1");
 		assert.equal(snap1, snap2, "repeated snapshots without disk changes should hit in-memory cache");
 		assert.equal(snap1.reviews.r1.title, "Cache Test");
+
+		// Snapshot isolation: subsequent mutate must NOT mutate previously acquired snapshot references
+		await store.mutate("p1", disk => {
+			disk.reviews.r1.restartVersion = 2;
+		});
+		assert.equal(snap1.reviews.r1.restartVersion, undefined, "prior snapshot must remain isolated from later mutations");
+		const snapAfterMutate = await store.snapshot("p1");
+		assert.equal(snapAfterMutate.reviews.r1.restartVersion, 2);
 
 		// Failed mutation must not pollute cache
 		await assert.rejects(
@@ -82,4 +91,16 @@ test("downloadListRows indexes paperLinks and sectionPaperLinks in O(N) while pr
 	assert.deepEqual(rows[0].sectionIds, ["s1", "s2"]);
 	assert.equal(rows[0].purpose, "机制检索");
 	assert.equal(rows[1].paperId, "pB");
+});
+
+test("toWosQuery preserves parenthesized structured WoS queries with pushed-down PY filter", () => {
+	assert.equal(
+		toWosQuery("(TS=(microneedle)) AND PY=(2020-2026)"),
+		"(TS=(microneedle)) AND PY=(2020-2026)"
+	);
+	assert.equal(
+		toWosQuery("(TS=(thrombus) OR TI=(clot)) AND PY=(2016-2026)"),
+		"(TS=(thrombus) OR TI=(clot)) AND PY=(2016-2026)"
+	);
+	assert.equal(toWosQuery("stroke thrombus impedance"), 'TS=("stroke" AND "thrombus" AND "impedance")');
 });
