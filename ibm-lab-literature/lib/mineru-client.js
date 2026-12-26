@@ -141,14 +141,75 @@ function extractResultFileId(task) {
 	return null;
 }
 
+function readBoundedZipEntry(entry, maxBytes) {
+	return new Promise((resolve, reject) => {
+		const stream = entry.nodeStream("nodebuffer");
+		const chunks = [];
+		let total = 0;
+		let settled = false;
+		const finish = (err, value) => {
+			if (settled) return;
+			settled = true;
+			if (err) reject(err);
+			else resolve(value);
+		};
+		stream.on("data", (chunk) => {
+			total += chunk.length;
+			if (total > maxBytes) {
+				stream.destroy();
+				finish(new Error(`MinerU 解压条目超过 ${Math.round(maxBytes / 1048576)} MB 安全上限`));
+				return;
+			}
+			chunks.push(chunk);
+		});
+		stream.on("error", (err) => finish(err));
+		stream.on("end", () => finish(null, Buffer.concat(chunks, total)));
+	});
+}
+
+async function readBoundedResponse(res, maxBytes) {
+	const headerLen = Number(res.headers?.get?.("content-length"));
+	if (Number.isFinite(headerLen) && headerLen > maxBytes) {
+		await res.body?.cancel?.().catch(() => {});
+		throw new Error(`MinerU 返回内容超过 ${Math.round(maxBytes / 1048576)} MB 安全上限`);
+	}
+	if (typeof res.body?.getReader === "function") {
+		const reader = res.body.getReader();
+		const chunks = [];
+		let total = 0;
+		try {
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				if (!value) continue;
+				total += value.byteLength;
+				if (total > maxBytes) {
+					await reader.cancel().catch(() => {});
+					throw new Error(`MinerU 返回内容超过 ${Math.round(maxBytes / 1048576)} MB 安全上限`);
+				}
+				chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+			}
+		} finally {
+			reader.releaseLock?.();
+		}
+		return Buffer.concat(chunks, total);
+	}
+	const buf = Buffer.from(await res.arrayBuffer());
+	if (buf.length > maxBytes) {
+		throw new Error(`MinerU 返回内容超过 ${Math.round(maxBytes / 1048576)} MB 安全上限`);
+	}
+	return buf;
+}
+
 /**
- * 从 MinerU 返回的 ZIP 缓冲中安全提取主 Markdown 正文（防路径穿越与超大条目）。
+ * 从 MinerU 返回的 ZIP 缓冲中安全提取主 Markdown 正文（防路径穿越与流式解压体积上限）。
  */
-export async function extractMarkdownFromMineruZip(buffer) {
+export async function extractMarkdownFromMineruZip(buffer, { maxZipBytes = MAX_ZIP_BYTES, maxMdBytes = MAX_MD_BYTES } = {}) {
 	if (!buffer || buffer.length === 0) throw new Error("MinerU 返回内容为空");
-	if (buffer.length > MAX_ZIP_BYTES) throw new Error("MinerU 返回 ZIP 超过 100 MB 安全上限");
+	if (buffer.length > maxZipBytes) throw new Error("MinerU 返回 ZIP 超过安全上限");
 	const isZip = buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
 	if (!isZip) {
+		if (buffer.length > maxMdBytes) throw new Error("MinerU 返回文本超过安全上限");
 		return buffer.toString("utf8").trim();
 	}
 	const zip = await JSZip.loadAsync(buffer);
@@ -163,12 +224,16 @@ export async function extractMarkdownFromMineruZip(buffer) {
 	if (!mdEntries.length) throw new Error("MinerU 返回的 ZIP 中未找到 Markdown 文件");
 	let bestText = "";
 	for (const { entry } of mdEntries) {
-		const raw = await entry.async("nodebuffer");
-		if (raw.length > MAX_MD_BYTES) continue;
+		let raw;
+		try {
+			raw = await readBoundedZipEntry(entry, maxMdBytes);
+		} catch {
+			continue;
+		}
 		const text = raw.toString("utf8").trim();
 		if (text.length > bestText.length) bestText = text;
 	}
-	if (!bestText) throw new Error("MinerU 返回的 Markdown 内容为空");
+	if (!bestText) throw new Error("MinerU 返回的 Markdown 内容为空或超出安全上限");
 	return bestText;
 }
 
@@ -207,14 +272,21 @@ export async function parsePdfWithMineru(pdfPath, config, { fetchImpl = fetch, s
 		if (!taskId || (!uploadFileId && !fileInfo?.upload_url)) {
 			throw new Error("MinerU 创建任务响应缺少 task_id 或 file_id");
 		}
-		const uploadUrl = fileInfo?.upload_url
-			? new URL(fileInfo.upload_url, `${config.baseUrl}/`).toString()
-			: `${config.baseUrl}/v1/tasks/${encodeURIComponent(taskId)}/uploads/${encodeURIComponent(uploadFileId)}`;
+		const parsedBaseOrigin = new URL(config.baseUrl).origin;
+		const parsedUploadUrl = fileInfo?.upload_url
+			? new URL(fileInfo.upload_url, `${config.baseUrl}/`)
+			: new URL(`${config.baseUrl}/v1/tasks/${encodeURIComponent(taskId)}/uploads/${encodeURIComponent(uploadFileId)}`);
+		if (parsedUploadUrl.protocol !== "http:" && parsedUploadUrl.protocol !== "https:") {
+			throw new Error("MinerU 返回的上传地址协议不受支持");
+		}
+		const sameOriginUpload = parsedUploadUrl.origin === parsedBaseOrigin;
 
-		// 2. 上传 PDF
-		const uploadRes = await fetchImpl(uploadUrl, {
+		// 2. 上传 PDF（仅当上传地址与 MinerU 同源时附带 Bearer Token，避免向外部对象存储泄露密钥）
+		const uploadRes = await fetchImpl(parsedUploadUrl.toString(), {
 			method: "PUT",
-			headers: authHeaders(config.apiKey, { "Content-Type": "application/pdf" }),
+			headers: sameOriginUpload
+				? authHeaders(config.apiKey, { "Content-Type": "application/pdf" })
+				: { "Content-Type": "application/pdf" },
 			body: pdfBuffer,
 			signal: activeSignal
 		});
@@ -259,7 +331,7 @@ export async function parsePdfWithMineru(pdfPath, config, { fetchImpl = fetch, s
 			await contentRes.body?.cancel?.().catch(() => {});
 			throw new Error(`MinerU 下载结果失败（HTTP ${contentRes.status}）`);
 		}
-		const buf = Buffer.from(await contentRes.arrayBuffer());
+		const buf = await readBoundedResponse(contentRes, MAX_ZIP_BYTES);
 		const text = await extractMarkdownFromMineruZip(buf);
 		return { available: true, text, source: "mineru" };
 	} finally {

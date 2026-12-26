@@ -138,11 +138,59 @@ test("convertDocumentWithMineruFallback falls back to local runtime.convert on M
 	}
 });
 
-test("extractMarkdownFromMineruZip rejects path traversal and selects valid markdown", async () => {
+test("extractMarkdownFromMineruZip rejects path traversal, enforces streaming entry size cap, and selects valid markdown", async () => {
 	const zip = new JSZip();
 	zip.file("../../etc/passwd.md", "malicious");
 	zip.file("paper/main.md", "# Clean Markdown\n\nContent");
 	const buf = await zip.generateAsync({ type: "nodebuffer" });
 	const text = await extractMarkdownFromMineruZip(buf);
 	assert.equal(text, "# Clean Markdown\n\nContent");
+
+	const bombZip = new JSZip();
+	bombZip.file("paper/huge.md", "A".repeat(4096));
+	const bombBuf = await bombZip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+	await assert.rejects(
+		extractMarkdownFromMineruZip(bombBuf, { maxMdBytes: 512 }),
+		/为空或超出安全上限/
+	);
+});
+
+test("parsePdfWithMineru omits Bearer token when upload_url points to a cross-origin host", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "tw-mineru-xorigin-"));
+	try {
+		const pdfPath = join(dir, "sample.pdf");
+		await writeFile(pdfPath, Buffer.from("%PDF-1.4 sample"));
+		let uploadAuthHeader = "NOT_CALLED";
+		const fakeFetch = async (url, init = {}) => {
+			if (url.endsWith("/v1/tasks")) {
+				return {
+					ok: true, status: 200,
+					json: async () => ({ task_id: "t-2", files: [{ file_id: "f-2", upload_url: "https://storage.example.com/presigned/f-2" }] })
+				};
+			}
+			if (url.startsWith("https://storage.example.com/")) {
+				uploadAuthHeader = init.headers?.Authorization ?? null;
+				return { ok: true, status: 200, body: { cancel: async () => {} } };
+			}
+			if (url.endsWith("/v1/tasks/t-2")) {
+				return { ok: true, status: 200, json: async () => ({ task_id: "t-2", status: "succeeded", result_file_id: "r-2" }) };
+			}
+			if (url.endsWith("/v1/files/r-2/content")) {
+				return { ok: true, status: 200, arrayBuffer: async () => Buffer.from("# OK") };
+			}
+			throw new Error(`unexpected ${url}`);
+		};
+		const res = await parsePdfWithMineru(pdfPath, {
+			baseUrl: "http://127.0.0.1:18000",
+			apiKey: "super-secret-key",
+			tier: "basic",
+			maxConcurrency: 1,
+			timeoutMs: 10_000,
+			pollIntervalMs: 10
+		}, { fetchImpl: fakeFetch });
+		assert.equal(res.text, "# OK");
+		assert.equal(uploadAuthHeader, null, "external upload_url must not receive MinerU Bearer token");
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 });
