@@ -31,7 +31,7 @@ export function normalizeV2EvidenceMarkers(text) {
 	out = out.replace(/[\[\u3010]\s*E(\d+)\s*[-–—]\s*E?(\d+)\s*[\]\u3011]/g, (full, a, b) => {
 		const start = Number(a);
 		const end = Number(b);
-		if (!Number.isInteger(start) || !Number.isInteger(end) || end < start || end - start > 15) return full;
+		if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end - start > 15) return full;
 		const expanded = [];
 		for (let i = start; i <= end; i++) expanded.push(`[E${i}]`);
 		return expanded.join("");

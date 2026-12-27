@@ -188,8 +188,9 @@ test("RealReadingAdapter hits sharedCard before PDF conversion and persists conv
 test("normalizeV2EvidenceMarkers expands grouped/range/fullwidth E-citations while preserving bare numeric rejection", () => {
 	assert.equal(normalizeV2EvidenceMarkers("多项研究证实[E1, E2; E3]与[E8, 9]一致。"), "多项研究证实[E1][E2][E3]与[E8][E9]一致。");
 	assert.equal(normalizeV2EvidenceMarkers("连续范围[E4-E6]与【E7】以及[E10–11]。"), "连续范围[E4][E5][E6]与[E7]以及[E10][E11]。");
-	// Oversized ranges are left untouched so verifyV2Text rejects them
+	// Oversized and unsafe-integer ranges are left untouched so verifyV2Text rejects them
 	assert.equal(normalizeV2EvidenceMarkers("过大范围[E1-E30]。"), "过大范围[E1-E30]。");
+	assert.equal(normalizeV2EvidenceMarkers("非安全整数[E9007199254740992-E9007199254740992]。"), "非安全整数[E9007199254740992-E9007199254740992]。");
 	// Bare numeric citations remain untouched so verifyV2Text rejects them
 	assert.equal(normalizeV2EvidenceMarkers("旧编号[1, 2]与[3]。"), "旧编号[1, 2]与[3]。");
 
