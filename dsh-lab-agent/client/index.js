@@ -2787,7 +2787,7 @@ function registerProjectTab(ctx) {
 }
 
 // client/src/hero-project.js
-var import_react_dom = __toESM(require("react-dom"), 1);
+var import_client = require("react-dom/client");
 var import_react9 = require("react");
 var runtime = null;
 function setHeroProjectRuntime(next) {
@@ -2945,15 +2945,20 @@ function installHeroProjectChip() {
   if (typeof document === "undefined" || typeof MutationObserver === "undefined") return () => {
   };
   let host2 = null;
+  let root = null;
   let scheduled = false;
   const unmount = () => {
+    const currentRoot = root;
+    root = null;
+    if (currentRoot) {
+      try {
+        currentRoot.unmount();
+      } catch {
+      }
+    }
     if (host2 === null) return;
     const node = host2;
     host2 = null;
-    try {
-      import_react_dom.default.unmountComponentAtNode(node);
-    } catch {
-    }
     node.remove();
   };
   const inject2 = () => {
@@ -2969,7 +2974,8 @@ function installHeroProjectChip() {
     host2.dataset.dshLabHeroProject = "1";
     row2.appendChild(host2);
     try {
-      import_react_dom.default.render(h(HeroProjectPicker), host2);
+      root = (0, import_client.createRoot)(host2);
+      root.render(h(HeroProjectPicker));
     } catch (reason) {
       console.warn("[dsh-lab-agent] hero 课题选择框渲染失败：", reason);
       unmount();
@@ -4297,7 +4303,7 @@ async function createProjectFile(call, name) {
 
 // client/src/project-overview.js
 var import_react13 = require("react");
-var import_react_dom3 = require("react-dom");
+var import_react_dom2 = require("react-dom");
 
 // client/src/overview-banner.js
 var BANNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="230" viewBox="0 0 1040 230">
@@ -4351,7 +4357,7 @@ var OVERVIEW_BANNER = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(BAN
 
 // client/src/components-diagnostics-updates.js
 var import_react12 = require("react");
-var import_react_dom2 = require("react-dom");
+var import_react_dom = require("react-dom");
 var FINAL_STAGES = /* @__PURE__ */ new Set(["done", "partial", "failed", "rolled-back"]);
 var FINAL_STATUSES = /* @__PURE__ */ new Set(["success", "partial", "failed", "rolled-back"]);
 var CHANNEL_KEY = "ib-mother-update-channel";
@@ -5029,7 +5035,7 @@ function DiagnosticsUpdatesModal({ call, onClose }) {
       ) : null
     )
   );
-  return typeof document !== "undefined" && document.body ? (0, import_react_dom2.createPortal)(modal, document.body) : modal;
+  return typeof document !== "undefined" && document.body ? (0, import_react_dom.createPortal)(modal, document.body) : modal;
 }
 
 // client/src/project-overview.js
@@ -5306,7 +5312,7 @@ function CreateProjectModal({ onClose, onCreate }) {
       )
     )
   );
-  return typeof document !== "undefined" && document.body ? (0, import_react_dom3.createPortal)(modal, document.body) : modal;
+  return typeof document !== "undefined" && document.body ? (0, import_react_dom2.createPortal)(modal, document.body) : modal;
 }
 
 // client/src/workbench-file-drop.js
@@ -5329,7 +5335,7 @@ function addConversationDrop(ctx, files) {
 
 // client/src/components-knowledge.js
 var import_react14 = require("react");
-var import_react_dom4 = require("react-dom");
+var import_react_dom3 = require("react-dom");
 
 // client/src/file-encoding.js
 function fileToBase64(file) {
@@ -5519,7 +5525,7 @@ function KnowledgePanel({ project, call, openChat, conversation, activeSessionId
         void upload(event.dataTransfer.files);
       }
     } },
-    headerTarget ? (0, import_react_dom4.createPortal)(controls, headerTarget) : controls,
+    headerTarget ? (0, import_react_dom3.createPortal)(controls, headerTarget) : controls,
     error ? h("div", { className: "ib-error", role: "alert" }, error) : null,
     notice ? h("div", { className: "ib-knowledge-notice", role: "status" }, notice, h("button", { "aria-label": "关闭提示", onClick: () => setNotice("") }, "×")) : null,
     settingsOpen ? h(
@@ -6397,6 +6403,25 @@ function NormalModeSwitch() {
     )
   );
 }
+function resolveNativeFolderOpener(ctx) {
+  let desktopFiles = null;
+  try {
+    desktopFiles = ctx?.get?.("remote.desktopFiles") ?? ctx?.remote?.desktopFiles ?? null;
+  } catch {
+  }
+  if (typeof desktopFiles?.open === "function") {
+    return (request, signal) => desktopFiles.open(request, signal);
+  }
+  let session = null;
+  try {
+    session = ctx?.get?.("remote.session") ?? ctx?.remote?.session ?? null;
+  } catch {
+  }
+  if (typeof session?.openWorkspacePath === "function") {
+    return (request, signal) => session.openWorkspacePath(request, signal);
+  }
+  return null;
+}
 function createWorkbenchController() {
   let project = null;
   const storageKey = "ib-workbench:last-project";
@@ -6947,13 +6972,9 @@ function Workbench({ renderSlot, usePanelInfo, runtime: runtime2, hostFallback =
     setError("");
     setNotice("");
     try {
-      let session = null;
-      try {
-        session = ctx.get?.("remote.session") ?? null;
-      } catch {
-      }
-      if (typeof session?.openWorkspacePath !== "function") throw new Error("当前宿主版本不支持打开本地文件夹");
-      const result = await session.openWorkspacePath({ path }, new AbortController().signal);
+      const opener = resolveNativeFolderOpener(ctx);
+      if (!opener) throw new Error("当前宿主版本不支持打开本地文件夹");
+      const result = await opener({ path }, new AbortController().signal);
       if (!result?.ok) throw new Error(result?.error?.message || "宿主未能打开课题文件夹");
       setNotice(`已在资源管理器中打开课题文件夹：${path}`);
     } catch (reason) {

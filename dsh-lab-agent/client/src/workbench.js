@@ -57,6 +57,21 @@ function NormalModeSwitch() {
    h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, '回到词元工坊普通界面')));
 }
 
+/** 解析宿主原生文件夹打开器：优先 DSH 0.3+ 的 desktopFiles.open，回退 0.2.x 的 session.openWorkspacePath。 */
+export function resolveNativeFolderOpener(ctx) {
+ let desktopFiles = null;
+ try { desktopFiles = ctx?.get?.('remote.desktopFiles') ?? ctx?.remote?.desktopFiles ?? null; } catch { /* 旧宿主没有该服务。 */ }
+ if (typeof desktopFiles?.open === 'function') {
+  return (request, signal) => desktopFiles.open(request, signal);
+ }
+ let session = null;
+ try { session = ctx?.get?.('remote.session') ?? ctx?.remote?.session ?? null; } catch { /* 旧宿主没有该服务。 */ }
+ if (typeof session?.openWorkspacePath === 'function') {
+  return (request, signal) => session.openWorkspacePath(request, signal);
+ }
+ return null;
+}
+
 // This controller is also the destination of existing project/desktop entry points.
 // UI state stays in React; the host's conversation and resource slots stay resident.
 export function createWorkbenchController() {
@@ -460,10 +475,9 @@ export function Workbench({ renderSlot, usePanelInfo, runtime, hostFallback = fa
   if (!path) return;
   setError(''); setNotice('');
   try {
-   let session = null;
-   try { session = ctx.get?.('remote.session') ?? null; } catch { /* 旧宿主没有该服务。 */ }
-   if (typeof session?.openWorkspacePath !== 'function') throw new Error('当前宿主版本不支持打开本地文件夹');
-   const result = await session.openWorkspacePath({ path }, new AbortController().signal);
+   const opener = resolveNativeFolderOpener(ctx);
+   if (!opener) throw new Error('当前宿主版本不支持打开本地文件夹');
+   const result = await opener({ path }, new AbortController().signal);
    if (!result?.ok) throw new Error(result?.error?.message || '宿主未能打开课题文件夹');
    setNotice(`已在资源管理器中打开课题文件夹：${path}`);
   } catch (reason) {

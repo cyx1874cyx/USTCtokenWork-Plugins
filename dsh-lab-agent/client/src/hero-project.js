@@ -19,7 +19,7 @@
 // 选课题 = 确保该课题有专属工作区（缺则创建并绑定）→ 在课题工作区里开/复用空白会话
 // 并切换过去（ctx.uiWorkspace.connectWorkspace + openSession），于是 projects_by_cwd
 // 立刻认出课题。装配面由 apply.js 注入，组件本身不依赖 ctx。
-import ReactDOM from "react-dom";
+import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
 import { h } from "./h.js";
 
@@ -179,12 +179,17 @@ function renderChip({ label, state, menuOpen, busy, others, setMenuOpen, pickPro
 export function installHeroProjectChip() {
 	if (typeof document === "undefined" || typeof MutationObserver === "undefined") return () => {};
 	let host = null;
+	let root = null;
 	let scheduled = false;
 	const unmount = () => {
+		const currentRoot = root;
+		root = null;
+		if (currentRoot) {
+			try { currentRoot.unmount(); } catch { /* 已被 React 摘掉时忽略 */ }
+		}
 		if (host === null) return;
 		const node = host;
 		host = null;
-		try { ReactDOM.unmountComponentAtNode(node); } catch { /* 已被 React 摘掉时忽略 */ }
 		node.remove();
 	};
 	const inject = () => {
@@ -196,7 +201,10 @@ export function installHeroProjectChip() {
 		host.className = "ib-hero-project-host";
 		host.dataset.dshLabHeroProject = "1";
 		row.appendChild(host);
-		try { ReactDOM.render(h(HeroProjectPicker), host); }
+		try {
+			root = createRoot(host);
+			root.render(h(HeroProjectPicker));
+		}
 		catch (reason) { console.warn("[dsh-lab-agent] hero 课题选择框渲染失败：", reason); unmount(); }
 	};
 	const schedule = () => {
