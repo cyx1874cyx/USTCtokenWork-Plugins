@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { h } from "dsh-lab-agent/client-sdk";
 import { JournalCover } from "./journal-cover.js";
 import { SEARCH_DRAG_TYPE } from "./reading-interactions.js";
+import { TaskProgressList, formatDuration } from "./progress/task-progress.js";
+import { isSearchTaskInProgress, searchTasksProgressFor } from "./progress/literature-attention.js";
 
 const emptyTask = () => ({ id: "", title: "", requirement: "", rounds: [], candidates: [], messages: [], createdAt: "", updatedAt: "", status: "draft" });
 function SearchMetrics({ journal, call }) {
@@ -37,15 +39,73 @@ function requirementSections(text) {
 		value: value.slice(match.index + match[0].length, matches[index + 1]?.index ?? value.length).trim().replace(/^[；;，,\s]+|[；;，,\s]+$/g, "")
 	})).filter((section) => section.value);
 }
-export function SearchTaskDetail({ task, lastRound }) {
+export function SearchTaskDetail({ task, lastRound, progressTasks = [], progressNow = Date.now(), onRetryProgress, onCancelProgress, onRefreshProgress, notify }) {
 	if (!task) return h("div", { className: "ib-st-empty big" }, "选择或新建检索任务");
 	const formulas = (task.rounds || []).filter((round) => round.query);
+	const list = Array.isArray(progressTasks) ? progressTasks : [];
 	return h("div", { className: "ib-st-task-detail" },
 		h("div", { className: "ib-st-task-stats" }, `第${task.rounds?.length || 0}轮 · 候选 ${task.candidates?.length || 0} 篇${lastRound ? ` · 本轮新增 ${lastRound.newCount || 0}` : ""}`),
+		list.length > 0 ? h("section", { className: "ib-st-detail-section", "aria-label": "任务进度" },
+			h(TaskProgressList, {
+				tasks: list,
+				now: progressNow,
+				variant: "detail",
+				title: "任务进度",
+				maxVisible: 4,
+				onRetry: onRetryProgress,
+				onCancel: onCancelProgress,
+				onRefresh: onRefreshProgress,
+				notify
+			})
+		) : null,
 		requirementSections(task.requirement).map((section) => h("section", { key: section.label, className: "ib-st-detail-section" }, h("h4", null, section.label), h("p", null, section.value))),
 		h("section", { className: "ib-st-detail-section" },
 			h("h4", null, "检索式"),
 			formulas.length ? formulas.map((round) => h("div", { key: round.id || round.query, className: "ib-st-formula" }, h("b", null, round.label || `第${round.index || ""}轮`), h("code", null, round.query))) : h("p", null, task.query || "尚未生成检索式。")
+		)
+	);
+}
+
+export function SearchLoadingState({ task, progressTask, now = Date.now() }) {
+	const stageLabel = progressTask?.stage?.label || task?.taskProgress?.stage?.label || "正在检索文献…";
+	const rawPercent = Number(progressTask?.progress?.percent ?? task?.taskProgress?.progress?.percent);
+	const percent = Number.isFinite(rawPercent) ? Math.max(0, Math.min(100, Math.round(rawPercent))) : undefined;
+	const startedRaw = progressTask?.startedAt ?? task?.taskProgress?.startedAt ?? task?.updatedAt;
+	const startedMs = startedRaw ? Date.parse(String(startedRaw)) : NaN;
+	const elapsed = Number.isFinite(startedMs) ? formatDuration(Math.max(0, now - startedMs)) : "";
+	const chain = Array.isArray(progressTask?.meta?.searchChain) ? progressTask.meta.searchChain : [];
+	const metaParts = [
+		elapsed ? `已执行 ${elapsed}` : "",
+		percent !== undefined ? `进度 ${percent}%` : "",
+		"检索结果将在获取后自动展示"
+	].filter(Boolean);
+	return h("div", { className: "ib-st-loading-center", role: "status", "aria-busy": "true", "data-search-loading": "true" },
+		h("div", { className: "ib-st-loading-card" },
+			h("div", { className: "ib-st-loading-title" }, stageLabel),
+			h("div", {
+				className: "ib-st-loading-bar",
+				role: "progressbar",
+				"aria-label": stageLabel,
+				"aria-valuemin": 0,
+				"aria-valuemax": 100,
+				"aria-valuenow": percent,
+				"data-indeterminate": percent === undefined ? "true" : "false"
+			}, h("i", { style: percent === undefined ? undefined : { width: `${percent}%` } })),
+			h("div", { className: "ib-st-loading-meta" }, metaParts.join(" · ")),
+			chain.length ? h("div", { className: "ib-st-loading-chain" },
+				h("div", { className: "ib-task-chain", role: "list", "aria-label": "检索来源进度" },
+					chain.map((row) => h("div", { key: row.id, className: "ib-task-chain-row", "data-status": row.status, role: "listitem" },
+						h("span", { className: "ib-task-chain-name" }, row.label),
+						h("span", { className: "ib-task-chain-status" },
+							row.status === "hit"
+								? `命中${Number.isFinite(Number(row.hits)) ? ` ${row.hits} 篇` : ""}`
+								: row.status === "active" ? "检索中"
+									: row.status === "skipped" ? `跳过：${row.reason ?? row.code ?? "未配置"}`
+										: row.status === "failed" ? `失败：${row.reason ?? row.code ?? ""}`
+											: "待检索")
+					))
+				)
+			) : null
 		)
 	);
 }const basisLabel = (value) => value === "fulltext" ? "全文方法" : value === "abstract" ? "摘要" : "标题";
@@ -100,7 +160,7 @@ export function SearchPaperContent({ paper, call, showOriginalTitle, detail, bad
 			));
 }
 
-export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChanged, onCount, onShowChat, onStartSearchChat, onOpenEntryConversation, onOpenReviewEntry, revision }) {
+export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChanged, onCount, onHideChat, onShowChat, onStartSearchChat, progressTasks = [], progressNow = Date.now(), onRetryProgress, onCancelProgress, onRefreshProgress, revision }) {
 	const [tasks, setTasks] = useState([]);
 	const [activeId, setActiveId] = useState("");
 	const [taskQuery, setTaskQuery] = useState("");
@@ -342,7 +402,7 @@ export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, o
 			"data-dragging-entry": draggingIds.includes(paper.id) ? "true" : undefined,
 			"aria-selected": selected.has(paper.id),
 			draggable: true,
-			onClick: (event) => { if (event.target.closest("input,label,a")) return; choose(event, paper.id); setSelectedPaperId(paper.id); },
+			onClick: (event) => { if (event.target.closest("input,label,a")) return; onHideChat?.(); choose(event, paper.id); setSelectedPaperId(paper.id); },
 			onKeyDown: (event) => { if (event.target !== event.currentTarget) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); choose(event, paper.id); setSelectedPaperId(paper.id); } else if (event.key === "Escape") { event.preventDefault(); clearSelection(); } },
 			onDragStart: (event) => {
 				if (event.target.closest("input,label,a")) { event.preventDefault(); return; }
@@ -382,18 +442,28 @@ export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, o
 		revealedActive.current = active.id;
 		setOpenGroupIds((old) => old.includes(group.reviewId) ? old : [...old, group.reviewId]);
 	}, [active?.id, taskGroupById]);
+	const activeProgressTasks = useMemo(() => searchTasksProgressFor(progressTasks, active), [progressTasks, active]);
+	const isSearching = useMemo(() => isSearchTaskInProgress(active, activeProgressTasks, busy), [active, activeProgressTasks, busy]);
+	const handleRetryProgress = useCallback(async (task) => {
+		if (task?.kind === "search-task" && active && task.refs?.searchTaskId === active.id) {
+			await runSearch(false);
+			await onRefreshProgress?.();
+			return;
+		}
+		await onRetryProgress?.(task);
+	}, [active, onRetryProgress, onRefreshProgress, runSearch]);
 	useEffect(() => {
-		if (revision !== undefined) return undefined;
-		const timer = setInterval(() => { const activeEl = document.activeElement; if (busy || (activeEl && activeEl.matches("input,textarea,select,[contenteditable=true]"))) return; void load(active?.id || "", true); }, 2000);
+		if (revision !== undefined && !isSearching) return undefined;
+		const timer = setInterval(() => { const activeEl = document.activeElement; if (busy || (activeEl && activeEl.matches("input,textarea,select,[contenteditable=true]"))) return; void load(active?.id || "", true); }, 2500);
 		return () => clearInterval(timer);
-	}, [active?.id, busy, load, revision]);
+	}, [active?.id, busy, load, revision, isSearching]);
 
 	const activeRoundCount = active?.rounds?.length || 0;
 
 	const taskNode = (task) => h("button", {
 		key: task.id, type: "button", className: "ib-st-task", "data-active": task.id === active?.id ? "true" : undefined,
-		// 综述派生的检索条目会话可能只是空的工作副本；条目归属于综述时切到综述对话。
-		onClick: () => { setActiveId(task.id); setExpanded(""); const group = taskGroupById.get(task.id); if (group) void onOpenReviewEntry?.(group.reviewId); else void onOpenEntryConversation?.(task); }, onContextMenu: async (event) => { event.preventDefault(); event.stopPropagation(); if (!window.confirm(`删除检索任务「${task.title || "未命名任务"}」？`)) return; try { await call("search_tasks_delete", { request: { projectId, taskId: task.id } }); notify?.("已删除检索任务"); await load(); void loadGroups(); } catch (error) { notify?.(error.message); } }
+		// 点击检索记录条目仅在前端切换任务并展示进度，不唤出科研助手对话界面。
+		onClick: () => { setActiveId(task.id); setExpanded(""); onHideChat?.(); }, onContextMenu: async (event) => { event.preventDefault(); event.stopPropagation(); if (!window.confirm(`删除检索任务「${task.title || "未命名任务"}」？`)) return; try { await call("search_tasks_delete", { request: { projectId, taskId: task.id } }); notify?.("已删除检索任务"); await load(); void loadGroups(); } catch (error) { notify?.(error.message); } }
 	}, h("span", { className: "ib-st-task-icon" }, "▤"), h("span", { className: "ib-st-task-copy" }, h("b", null, task.title || "未命名任务")));
 	// 同一综述的检索条目合并为一个可展开条目;搜索时平铺以保证命中可见。
 	const groupedTaskNodes = () => {
@@ -437,7 +507,26 @@ export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, o
 					h("span", { className: "ib-st-spacer" }),
 					h("button", { type: "button", className: "ib-st-chip", "data-active": !showOriginalTitle ? "true" : undefined, onClick: () => setShowOriginalTitle((value) => !value) }, showOriginalTitle ? "显示译文" : "翻译标题"),
 					h("label", { className: "ib-st-sort" }, h("svg", { className: "ib-st-sort-icon", width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, h("path", { d: "M22 3H2l8 9.46V19l4 2v-8.54L22 3z" })), h("select", { value: sortBy, onChange: (event) => setSortBy(event.target.value), title: "排序方式" }, h("option", { value: "relevance" }, "相关性排序"), h("option", { value: "year" }, "年份排序"), h("option", { value: "if" }, "IF 排序")))),
-				h("div", { className: "ib-st-candidates", "data-lit-guide": "search-candidates", role: "listbox", "aria-label": "检索候选文献", "aria-multiselectable": true }, visible.length === 0 ? h("div", { className: "ib-st-empty big" }, active.requirement ? "尚无候选文献，点击右侧「继续检索」。" : "先补充研究需求，再开始检索。") : visible.map(paperNode)),
+				h("div", { className: "ib-st-candidates", "data-lit-guide": "search-candidates", role: "listbox", "aria-label": "检索候选文献", "aria-multiselectable": true },
+					visible.length === 0
+						? (candidates.length === 0 && isSearching
+							? h(SearchLoadingState, { task: active, progressTask: activeProgressTasks[0] || null, now: progressNow })
+							: candidates.length > 0
+								? h("div", { className: "ib-st-empty big" }, "当前筛选条件下无匹配文献。")
+								: activeProgressTasks.some((row) => row.state === "failed")
+									? h("div", { className: "ib-st-loading-center" },
+										h("div", { className: "ib-st-loading-card" },
+											h(TaskProgressList, { tasks: activeProgressTasks, now: progressNow, variant: "detail", title: "检索任务状态", maxVisible: 2, onRetry: handleRetryProgress, onCancel: onCancelProgress, onRefresh: onRefreshProgress, notify })
+										)
+									)
+									: h("div", { className: "ib-st-empty big" }, active.requirement ? "尚无候选文献，发起检索后将在此显示加载进度与结果。" : "先补充研究需求，再开始检索。"))
+						: h(React.Fragment, null,
+							isSearching && activeProgressTasks.length > 0
+								? h("div", { className: "ib-st-inline-progress" },
+									h(TaskProgressList, { tasks: activeProgressTasks, now: progressNow, variant: "detail", title: null, maxVisible: 2, onRetry: handleRetryProgress, onCancel: onCancelProgress, onRefresh: onRefreshProgress, notify })
+								)
+								: null,
+							visible.map(paperNode))),
 				h("footer", { className: "ib-st-batch", "data-lit-guide": "search-batch" }, h("span", null, `已选 ${selected.size} 篇`), h("button", { type: "button", className: "ib-st-link", onClick: () => void clearSelection(), disabled: selected.size === 0 }, "清空"), h("span", { className: "ib-st-spacer" }), h("button", { type: "button", className: "ib-st-secondary", onClick: () => void exportRis() }, "导出 RIS"), h("label", { className: "ib-st-roundselect" }, h("span", null, "精读文件夹"), h("select", { value: readingFolderId, onChange: (event) => setReadingFolderId(event.target.value), title: "加入精读的目标文件夹" }, h("option", { value: "" }, "未分类"), readingFolders.map((folder) => h("option", { key: folder.id, value: folder.id }, folder.name)))), h("button", { type: "button", className: "ib-st-primary", onClick: () => void addToReading(), disabled: selected.size === 0 || busy === "reading" }, busy === "reading" ? "加入中…" : `加入精读 (${selected.size})`))
 			) : h("div", { className: "ib-st-empty big" }, "选择或新建检索任务"),
 			message ? h("div", { className: "ib-st-error" }, message) : null
@@ -451,7 +540,7 @@ export function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, o
 				h("section", { className: "ib-st-detail-section" }, h("h4", null, "摘要"), h("p", null, detailAbstract || "该记录未返回摘要。")),
 				h("section", { className: "ib-st-detail-section" }, h("h4", null, "作者"), h("p", null, selectedPaper.authors?.join(", ") || "作者未获取")),
 				h("section", { className: "ib-st-detail-section" }, h("h4", null, "来源"), h("p", null, selectedPaper.doi ? h("a", { href: `https://doi.org/${selectedPaper.doi}`, target: "_blank", rel: "noreferrer" }, `DOI: ${selectedPaper.doi}`) : "无 DOI"), selectedPaper.sourceUrl ? h("a", { href: selectedPaper.sourceUrl, target: "_blank", rel: "noreferrer" }, "打开来源链接") : null),
-			 ) : h(SearchTaskDetail, { task: active, lastRound })
+			 ) : h(SearchTaskDetail, { task: active, lastRound, progressTasks: activeProgressTasks, progressNow, onRetryProgress: handleRetryProgress, onCancelProgress, onRefreshProgress, notify })
 		),
 		newTask ? h("div", { className: "ib-st-modal", onClick: (event) => { if (event.target === event.currentTarget) setNewTask(null); } }, h("section", { className: "ib-st-dialog" }, h("h3", null, "新建检索任务"), h("label", null, "任务标题", h("input", { autoFocus: true, value: newTask.title, placeholder: "例如：不同成分血栓的体外制备", onChange: (event) => setNewTask({ ...newTask, title: event.target.value }) })), h("label", null, "研究需求", h("textarea", { value: newTask.requirement, placeholder: "描述研究对象、材料、方法、必须条件和排除条件…", onChange: (event) => setNewTask({ ...newTask, requirement: event.target.value }) })), h("div", { className: "ib-st-dialog-actions" }, h("button", { type: "button", className: "ib-st-link", onClick: () => setNewTask(null) }, "取消"), h("button", { type: "button", className: "ib-st-primary", onClick: () => void createTask() }, "创建任务")))) : null
 	);

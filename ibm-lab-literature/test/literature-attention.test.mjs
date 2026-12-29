@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { literatureAttentionFor, literatureTasksFor, unassociatedTasksFor } from "../client/src/progress/literature-attention.js";
+import { readFileSync } from "node:fs";
+import {
+	isSearchTaskInProgress,
+	literatureAttentionFor,
+	literatureTasksFor,
+	mergeImmediateProgressTasks,
+	searchTasksProgressFor,
+	unassociatedTasksFor
+} from "../client/src/progress/literature-attention.js";
 import { taskProgressCss } from "../client/src/progress/task-progress.css.js";
 
 test("literatureTasksFor matches tasks by reportId or bundleId", () => {
@@ -58,4 +66,48 @@ test("taskProgressCss does not misuse text token --ib-soft as card background", 
 	assert.equal(taskProgressCss.includes("var(--ib-soft"), false);
 	assert.match(taskProgressCss, /\.ib-lit-attention-badge/);
 	assert.match(taskProgressCss, /\[data-variant=detail\]/);
+	assert.match(taskProgressCss, /\.ib-st-loading-center/);
+	assert.match(taskProgressCss, /\.ib-st-loading-bar/);
+});
+
+test("searchTasksProgressFor matches search-task and search runs for active task", () => {
+	const tasks = [
+		{ id: "st1", kind: "search-task", state: "running", refs: { searchTaskId: "search-1" } },
+		{ id: "st2", kind: "search-task", state: "running", refs: { searchTaskId: "search-2" } },
+		{ id: "sr1", kind: "search", state: "running", refs: { searchRunId: "search-1" } },
+		{ id: "r1", kind: "reading-report", state: "running", refs: { reportId: "search-1" } }
+	];
+	assert.deepEqual(searchTasksProgressFor(tasks, { id: "search-1" }).map((t) => t.id), ["st1", "sr1"]);
+	assert.deepEqual(searchTasksProgressFor(tasks, null), []);
+});
+
+test("isSearchTaskInProgress detects active search without flagging idle draft", () => {
+	const draft = { id: "s1", status: "draft", candidates: [] };
+	assert.equal(isSearchTaskInProgress(draft, [{ id: "st1", kind: "search-task", state: "queued", stage: { key: "queued" }, refs: { searchTaskId: "s1" } }], ""), false);
+	assert.equal(isSearchTaskInProgress(draft, [], "search"), true);
+	assert.equal(isSearchTaskInProgress({ ...draft, taskProgress: { state: "running" } }, [], ""), true);
+	assert.equal(isSearchTaskInProgress(draft, [{ id: "st1", kind: "search-task", state: "running", refs: { searchTaskId: "s1" } }], ""), true);
+	assert.equal(isSearchTaskInProgress({ id: "s2", status: "ready" }, [{ id: "st2", kind: "search-task", state: "succeeded", refs: { searchTaskId: "s2" } }], ""), false);
+});
+
+test("mergeImmediateProgressTasks surfaces newly-started running tasks immediately without duplicates", () => {
+	const all = [
+		{ id: "t-new", kind: "search-task", state: "running" },
+		{ id: "t-draft", kind: "search-task", state: "queued" },
+		{ id: "t-old", kind: "translation", state: "running" }
+	];
+	const visible = [{ id: "t-old", kind: "translation", state: "running" }];
+	assert.deepEqual(mergeImmediateProgressTasks(all, visible).map((t) => t.id), ["t-new", "t-old"]);
+});
+
+test("clicking reading or search entries hides assistant chat and shows progress in frontend", () => {
+	const litPanelSrc = readFileSync(new URL("../client/src/lit-panel.js", import.meta.url), "utf8");
+	const searchPanelSrc = readFileSync(new URL("../client/src/search-tasks-panel.js", import.meta.url), "utf8");
+	assert.doesNotMatch(litPanelSrc, /onOpenEntryConversation:\s*task\s*=>/);
+	assert.doesNotMatch(litPanelSrc, /openEntryConversation\(\s*readingConversationId/);
+	assert.match(litPanelSrc, /progressTasks:\s*displayProgressTasks/);
+	assert.doesNotMatch(searchPanelSrc, /onOpenEntryConversation\?\.\(task\)/);
+	assert.doesNotMatch(searchPanelSrc, /onOpenReviewEntry\?\.\(group\.reviewId\)/);
+	assert.match(searchPanelSrc, /SearchLoadingState/);
+	assert.match(searchPanelSrc, /ib-st-loading-center/);
 });

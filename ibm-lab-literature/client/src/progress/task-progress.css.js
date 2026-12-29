@@ -68,5 +68,14 @@ export const taskProgressCss = String.raw`
 .ib-lit-card[data-attention],.ib-lit-item[data-attention]{position:relative}
 .ib-lit-attention-badge{position:absolute;top:5px;left:5px;z-index:2;width:16px;height:16px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;line-height:1;color:#fff;background:#d97706;box-shadow:0 1px 3px rgba(0,0,0,.22);pointer-events:auto;cursor:help}
 .ib-lit-attention-badge[data-tone=danger]{background:#dc2626}
+.ib-st-loading-center{flex:1;min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 20px;text-align:center}
+.ib-st-loading-card{width:min(440px,100%);display:flex;flex-direction:column;align-items:center;gap:12px;padding:22px 24px;border:1px solid var(--ib-line,#d8e1dc);border-radius:14px;background:var(--ib-bg,#ffffff);box-sizing:border-box}
+.ib-st-loading-title{font-size:15px;font-weight:600;color:var(--ib-text,#172b42);line-height:1.4}
+.ib-st-loading-bar{width:100%;height:6px;border-radius:999px;background:color-mix(in srgb,var(--ib-text,#172b42) 12%,transparent);overflow:hidden;position:relative}
+.ib-st-loading-bar>i{display:block;height:100%;background:var(--ib-accent,#1f7a4c);border-radius:999px;transition:width .3s ease}
+.ib-st-loading-bar[data-indeterminate=true]>i{width:38%;animation:ib-tp-indeterminate 1.2s ease-in-out infinite}
+.ib-st-loading-meta{font-size:12.5px;color:var(--ib-muted,#64748b);line-height:1.5}
+.ib-st-loading-chain{width:100%;text-align:left;padding-top:8px;border-top:1px solid var(--ib-hair,rgba(15,23,42,.08))}
+.ib-st-inline-progress{flex:none;margin:10px 0 2px}
 @media (max-width:700px){.ib-task-progress[data-variant=panel]{padding:10px}.ib-task-progress-title{white-space:normal}}
 `;
