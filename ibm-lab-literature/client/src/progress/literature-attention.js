@@ -62,3 +62,52 @@ export function literatureAttentionFor(tasks, report, bundle) {
 		title: `需要介入（${matched.length} 项）— ${summary}`
 	};
 }
+
+/** 匹配当前检索记录条目关联的任务进度项。 */
+export function searchTasksProgressFor(tasks, activeTask) {
+	const taskId = activeTask?.id ?? null;
+	if (!taskId) return [];
+	return (Array.isArray(tasks) ? tasks : []).filter((task) => {
+		if (!task || typeof task !== "object") return false;
+		const refs = task.refs ?? {};
+		if (task.kind === "search-task" && refs.searchTaskId === taskId) return true;
+		if (task.kind === "search" && refs.searchRunId === taskId) return true;
+		return false;
+	});
+}
+
+/** 判断当前检索任务是否正处于执行/加载过程中（排除尚未发起检索的草稿态）。 */
+export function isSearchTaskInProgress(activeTask, matchedTasks = [], busy = "") {
+	if (busy === "search") return true;
+	if (!activeTask) return false;
+	const isDraft = activeTask.status === "draft";
+	const rawState = activeTask.taskProgress?.state;
+	if (rawState === "running" || rawState === "waiting") return true;
+	if (rawState === "queued" && !isDraft) return true;
+	const list = Array.isArray(matchedTasks) ? matchedTasks : [];
+	return list.some((task) => {
+		if (!task || typeof task !== "object") return false;
+		if (task.state === "running" || task.state === "waiting") return true;
+		if (task.state === "queued" && !isDraft && task.stage?.key !== "queued") return true;
+		return false;
+	});
+}
+
+/** 合并进行中的即时任务与常规可见任务（按 id 去重，避免新建任务前 2 秒前端空白）。 */
+export function mergeImmediateProgressTasks(allTasks, visibleTasks) {
+	const result = [];
+	const seen = new Set();
+	for (const task of Array.isArray(visibleTasks) ? visibleTasks : []) {
+		if (!task?.id || seen.has(task.id)) continue;
+		seen.add(task.id);
+		result.push(task);
+	}
+	for (const task of Array.isArray(allTasks) ? allTasks : []) {
+		if (!task?.id || seen.has(task.id)) continue;
+		if (task.state === "running" || task.state === "waiting" || (task.state === "queued" && task.kind !== "search-task")) {
+			seen.add(task.id);
+			result.unshift(task);
+		}
+	}
+	return result;
+}

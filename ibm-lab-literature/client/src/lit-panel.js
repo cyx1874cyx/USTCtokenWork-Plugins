@@ -17,7 +17,7 @@ import { JournalCover } from './journal-cover.js';
 import { SEARCH_DRAG_TYPE } from './reading-interactions.js';
 import { ReviewPanel, ReviewTabCount } from './review/review-panel.js';
 import { TaskProgressList, useTaskProgress, taskProgressCss } from './progress/task-progress.js';
-import { literatureAttentionFor, literatureTasksFor, unassociatedTasksFor } from './progress/literature-attention.js';
+import { literatureAttentionFor, literatureTasksFor, mergeImmediateProgressTasks, unassociatedTasksFor } from './progress/literature-attention.js';
 import { LitOnboardingGuide } from './lit-onboarding-guide.js';
 import { markLitOnboardingStageDone, shouldAutoStartLitStage } from './lit-onboarding-state.js';
 import {
@@ -159,7 +159,8 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				if (!(item.reportId in presentationByReport)) presentationByReport[item.reportId] = item;
 			}
 			useEffect(()=>{const style=document.createElement('style');style.setAttribute('data-ib-task-progress','');style.textContent=taskProgressCss+BATCH_HINT_CSS;document.head.append(style);return()=>style.remove();},[]);
-			const { tasks: progressTasks, now: progressNow, refresh: refreshProgress } = useTaskProgress({ projectId, call, active });
+			const { tasks: progressTasks, allTasks: allProgressTasks, now: progressNow, refresh: refreshProgress } = useTaskProgress({ projectId, call, active });
+			const displayProgressTasks = mergeImmediateProgressTasks(allProgressTasks, progressTasks);
 			const [busy, setBusy] = useState({});
 			const [overview, setOverview] = useState({});
 			const [litGuideStage, setLitGuideStage] = useState(null);
@@ -1021,8 +1022,8 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 				notify?.('任务已取消');
 				void refreshProgress?.();
 			};
-			const selectedProgressTasks = showDetail ? literatureTasksFor(progressTasks, selectedReport, selectedBundle) : [];
-			const unassociatedProgressTasks = unassociatedTasksFor(progressTasks);
+			const selectedProgressTasks = showDetail ? literatureTasksFor(displayProgressTasks, selectedReport, selectedBundle) : [];
+			const unassociatedProgressTasks = unassociatedTasksFor(displayProgressTasks);
 			const detailNode = showDetail ? h('aside', { className: 'ib-lit-detail', 'aria-label': '文献详情', 'data-lit-guide': 'detail' },
 				h('div', { className: 'ib-lit-detail-head' }, h('h2', null, '文献详情')),
 				h('div', { className: 'ib-lit-detail-lead' },
@@ -1059,7 +1060,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 						h('i', { style: selectedTranslationPercent === undefined ? undefined : { width: `${selectedTranslationPercent}%` } })) : null),
 				selectedProgressTasks.length > 0 ? h('section', { className: 'ib-lit-detail-section', 'aria-label': '任务进度' },
 					h('div', { className: 'ib-lit-detail-section-head' }, h('h4', null, `任务进度（${selectedProgressTasks.length}）`)),
-					h(TaskProgressList, { tasks: selectedProgressTasks, now: progressNow, variant: 'detail', notify, onOpenSession: openProgressSession, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask })) : null,
+					h(TaskProgressList, { tasks: selectedProgressTasks, now: progressNow, variant: 'detail', notify, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask })) : null,
 				h('div', { className: 'ib-lit-detail-actions' },
 					h('button', { type: 'button', className: 'ib-lit-primary', disabled: !selectedPdfUrl, title: selectedPdfUrl ? '开始阅读' : '未获取正文，暂时无法阅读', onClick: openSelectedPdf }, h(BookSvg, null), selectedPdfUrl ? '开始阅读' : '在线浏览'),
 					h('button', { type: 'button', className: 'ib-lit-secondary', 'data-done': selectedReadingDone ? 'true' : 'false', disabled: !selectedPdfUrl, onClick: startReadingNote }, h(ReadingNoteSvg, null), selectedReadingDone ? '查看阅读笔记' : '阅读笔记'),
@@ -1110,7 +1111,7 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 					h('div', { className: 'ib-lit-tabs', 'data-lit-guide': 'tabs', 'data-drop-search': litTab === 'search' && searchDropActive ? 'true' : undefined },
 						h('button', { type: 'button', className: 'ib-lit-tab', 'data-active': litTab === 'reading' ? 'true' : undefined, 'data-drop-search': searchDropActive ? 'true' : undefined, title: '可将检索条目拖到此处加入精读', onClick: () => setActiveLitTab('reading'), onDragOver: (event) => { if (!isSearchDrag(event)) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; setSearchDropActive(true); }, onDragLeave: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchDropActive(false); }, onDrop: dropSearchCandidates }, '精读文献 ', h('span', null, readingReports.length)),
 						h('button', { type: 'button', className: 'ib-lit-tab', 'data-lit-guide': 'tab-search', 'data-active': litTab === 'search' ? 'true' : undefined, onClick: () => { onHideChat?.(); setActiveLitTab('search'); } }, '检索记录 ', h('span', null, searchTaskCount)), h('button', { type: 'button', className: 'ib-lit-tab', 'data-active': litTab === 'review' ? 'true' : undefined, onClick: () => { onHideChat?.(); setActiveLitTab('review'); } }, '文献综述 ', h(ReviewTabCount, { projectId, call }))),
-				h('div', { hidden: litTab !== 'search' }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onShowChat, onStartSearchChat, onOpenEntryConversation: task => openEntryConversation(null, { kind: 'search', taskId: task.id }), onOpenReviewEntry: reviewId => openEntryConversation(null, { kind: 'review', reviewId }) })),
+				h('div', { hidden: litTab !== 'search' }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onHideChat, onShowChat, onStartSearchChat, progressTasks: displayProgressTasks, progressNow, onRetryProgress: retryProgressTask, onCancelProgress: cancelProgressTask, onRefreshProgress: refreshProgress })),
 					litTab === 'review' ? h(ReviewPanel, { projectId, call, notify, sessionList, onStartReviewChat, onShowChat, onChanged, onOpenConversation, onOpenEntryConversation: reviewId => openEntryConversation(null, { kind: 'review', reviewId }), onOpenReadingFolder: (folderId) => { readingInteraction.clear(); setSelectedFolder(folderId); setActiveLitTab('reading'); } }) : litTab === 'reading' ? h(React.Fragment, null,
 						h('div', { className: 'ib-lit-folders', 'data-lit-guide': 'folders' }, folderStripNodes(), folderEditor ? h('input', { className: 'ib-lit-folder-input', autoFocus: true, value: folderEditor.name, maxLength: 80, placeholder: '分组名称', onChange: (event) => setFolderEditor({ ...folderEditor, name: event.target.value }), onKeyDown: (event) => { if (event.key === 'Escape') { event.preventDefault(); setFolderEditor(null); } else if (event.key === 'Enter') { event.preventDefault(); void saveFolderEditor(); } } }) : h('button', { type: 'button', className: 'ib-lit-folder ib-lit-folder-add', title: '新建分组', onClick: createFolder }, '+')),
 						batchHint ? h('div', { className: 'ib-capture-hint', 'data-tone': batchHint.completed >= batchHint.total ? 'complete' : 'waiting', role: 'status' },
@@ -1130,7 +1131,6 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 							variant: 'detail',
 							title: '下载与入库任务',
 							maxVisible: 3,
-							onOpenSession: openProgressSession,
 							onOpenTask: openProgressTask,
 							onRetry: retryProgressTask,
 							onCancel: cancelProgressTask,
@@ -1142,8 +1142,8 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 							const bundle = bundleById[report.bundleId] || {};
 							const selected = selectedReport?.id === report.id;
 							const metrics = metricsByJournal[metricsKeyOf(report, bundle)];
-							const attention = literatureAttentionFor(progressTasks, report, bundle);
-							return h('div', { key: report.id, ...readingInteraction.rowProps(report), className: 'ib-lit-card' + (selected ? ' ib-lit-card-detail' : ''), 'data-attention': attention?.tone, onClick: (event) => { if (event.target.closest('button')) return; readingInteraction.rowProps(report).onClick(event); const compact = (literatureRoot.current?.clientWidth || 0) < 900; if (compact && !document.querySelector('.ib-wb')?.hasAttribute('data-chat-hidden')) onHideChat?.(); setSelectedReportId(report.id); if (!event.ctrlKey && !event.metaKey && !event.shiftKey) openEntryConversation(readingConversationId(report, bundle), { kind: 'reading', reportId: report.id, bundleId: bundle.id }); } },
+							const attention = literatureAttentionFor(displayProgressTasks, report, bundle);
+							return h('div', { key: report.id, ...readingInteraction.rowProps(report), className: 'ib-lit-card' + (selected ? ' ib-lit-card-detail' : ''), 'data-attention': attention?.tone, onClick: (event) => { if (event.target.closest('button')) return; readingInteraction.rowProps(report).onClick(event); onHideChat?.(); setSelectedReportId(report.id); } },
 								attention ? h('span', { className: 'ib-lit-attention-badge', 'data-tone': attention.tone, title: attention.title, 'aria-label': attention.title }, '!') : null,
 								coverOf(bundle, report),
 								h('div', { className: 'ib-lit-card-copy' },
@@ -1319,9 +1319,9 @@ export function LitPanel({ projectId, searches, reports, bundles, presentations,
 						const paperName = report.titleZh || bundle.title || zhOf(report) || report.id;
 						const readingPrompt = `请精读文献「${paperName}」（bundleId: ${report.bundleId || bundle.id || "未登记"}，reportId: ${report.id}）。先读取本课题已归档的 PDF/SI 和当前阅读笔记模板，按模板完成精读报告，并调用 lab_tasks_register_report 登记到该 reportId。`+(noteTemplateId?`\n使用阅读笔记模板：${noteTemplateId}（调用 lab_tasks_get_reading_inputs 时传 noteTemplateId，登记报告时沿用该模板）。`:'');
 						const pptPrompt = `请为文献「${paperName}」（reportId: ${report.id}）制作汇报 PPT。先读取已归档 PDF/SI、已有精读报告和当前 PPT 模板，按模板生成 PPTX，并调用 lab_tasks_register_presentation 登记。`;
-						const attention = literatureAttentionFor(progressTasks, report, bundle);
+						const attention = literatureAttentionFor(displayProgressTasks, report, bundle);
 						return h("div", { className: "ib-lit-item", key: report.id, 'data-intake-state':intake?.status, 'data-bundle-id':bundle.id, 'data-attention': attention?.tone, ...readingInteraction.rowProps(report),
-							onClick:(event)=>{readingInteraction.rowProps(report).onClick(event);if(event.ctrlKey||event.metaKey||event.shiftKey||event.target.closest('button,input,select,textarea,a,[contenteditable=true]'))return;openEntryConversation(readingConversationId(report,bundle),{kind:'reading',reportId:report.id,bundleId:bundle.id});} },
+							onClick:(event)=>{readingInteraction.rowProps(report).onClick(event);if(event.ctrlKey||event.metaKey||event.shiftKey||event.target.closest('button,input,select,textarea,a,[contenteditable=true]'))return;onHideChat?.();} },
 							attention ? h('span', { className: 'ib-lit-attention-badge', 'data-tone': attention.tone, title: attention.title, 'aria-label': attention.title }, '!') : null,
 							// 同尺寸图标保持可见，窄容器将操作区移到标题下方。
 							h("div", { className: "ib-lit-row" },

@@ -44838,7 +44838,7 @@ var import_react33 = __toESM(require("react"), 1);
 var import_react_dom3 = require("react-dom");
 
 // client/src/search-tasks-panel.js
-var import_react14 = __toESM(require("react"), 1);
+var import_react15 = __toESM(require("react"), 1);
 
 // client/src/journal-cover.js
 var import_react13 = __toESM(require("react"), 1);
@@ -44891,6 +44891,547 @@ function JournalCover({ journal, call, fallback, large = false, projectId = "" }
   );
 }
 
+// client/src/progress/task-progress.js
+var import_react14 = require("react");
+
+// client/src/progress/task-progress.css.js
+var taskProgressCss = String.raw`
+.ib-task-progress{--ib-tp-line:var(--ib-line,#d8e1dc);--ib-tp-ink:var(--ib-text,#172b42);--ib-tp-muted:color-mix(in srgb,var(--ib-text,#172b42) 64%,transparent);--ib-tp-bg:var(--ib-panel,#f0f5f2);--ib-tp-card:var(--ib-bg,#ffffff);--ib-tp-chip-bg:var(--ib-panel2,#eaefec);--ib-tp-run:var(--ib-accent,#1f7a4c);--ib-tp-warn:#b45309;--ib-tp-danger:var(--ib-red,#ba1a1a);--ib-tp-queued:var(--ib-tp-muted);display:flex;flex-direction:column;gap:8px;font-size:12px;font-family:system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:var(--ib-tp-ink)}
+.ib-task-progress[data-variant=tray]{gap:6px;padding:10px 12px;border:1px solid var(--ib-tp-line);border-radius:16px;background:var(--ib-tp-bg)}
+.ib-task-progress[data-variant=panel]{padding:14px 16px;border:1px solid var(--ib-tp-line);border-radius:16px;background:var(--ib-tp-bg)}
+.ib-task-progress[data-variant=detail]{gap:6px;padding:0;border:0;background:transparent}
+.ib-task-progress-head{display:flex;align-items:center;gap:8px;font-weight:600;font-size:12px;color:var(--ib-tp-ink)}
+.ib-task-progress-head small{margin-left:auto;font-weight:400;color:var(--ib-tp-muted);font-size:11px}
+.ib-task-progress-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ib-task-progress-item{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--ib-tp-line);border-radius:12px;background:var(--ib-tp-card);color:var(--ib-tp-ink);min-width:0;transition:background .15s cubic-bezier(0.2,0,0,1)}
+.ib-task-progress-item[data-state=waiting]{border-color:color-mix(in srgb,var(--ib-tp-warn) 38%,var(--ib-tp-line));background:color-mix(in srgb,var(--ib-tp-warn) 5%,var(--ib-tp-bg))}
+.ib-task-progress-item[data-state=failed]{border-color:color-mix(in srgb,var(--ib-tp-danger) 40%,var(--ib-tp-line));background:color-mix(in srgb,var(--ib-tp-danger) 5%,var(--ib-tp-bg))}
+.ib-task-progress-item[data-liveness=stalled]{border-color:color-mix(in srgb,var(--ib-tp-warn) 45%,var(--ib-tp-line))}
+.ib-task-progress-row{display:flex;align-items:center;gap:6px;min-width:0}
+.ib-task-progress-title{font-weight:600;color:var(--ib-tp-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.ib-task-progress-kind{flex:0 0 auto;color:var(--ib-tp-muted);font-size:10.5px;border:1px solid var(--ib-tp-line);border-radius:999px;padding:1px 7px;background:var(--ib-tp-bg)}
+.ib-task-progress-chip{flex:0 0 auto;font-size:10.5px;font-weight:600;border-radius:999px;padding:2px 8px;background:var(--ib-tp-chip-bg);color:var(--ib-tp-muted)}
+.ib-task-progress-chip[data-tone=run]{background:color-mix(in srgb,var(--ib-tp-run) 12%,var(--ib-tp-bg));color:var(--ib-tp-run)}
+.ib-task-progress-chip[data-tone=warn]{background:color-mix(in srgb,var(--ib-tp-warn) 14%,var(--ib-tp-bg));color:var(--ib-tp-warn)}
+.ib-task-progress-chip[data-tone=danger]{background:color-mix(in srgb,var(--ib-tp-danger) 13%,var(--ib-tp-bg));color:var(--ib-tp-danger)}
+.ib-task-progress-chip[data-tone=ok]{background:color-mix(in srgb,var(--ib-tp-run) 12%,var(--ib-tp-bg));color:var(--ib-tp-run)}
+.ib-task-progress-meta{display:flex;align-items:center;gap:8px;color:var(--ib-tp-muted);font-size:11.5px;min-width:0}
+.ib-task-progress-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-task-progress-stage{flex:1;min-width:0;color:var(--ib-tp-ink)}
+.ib-task-progress-bar{height:4px;border-radius:999px;background:color-mix(in srgb,var(--ib-tp-ink) 12%,transparent);overflow:hidden;position:relative}
+.ib-task-progress-bar>i{display:block;height:100%;background:var(--ib-tp-run);border-radius:999px;transition:width .3s ease}
+.ib-task-progress-bar[data-indeterminate=true]>i{width:38%;animation:ib-tp-indeterminate 1.2s ease-in-out infinite}
+@keyframes ib-tp-indeterminate{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+.ib-task-progress-wait,.ib-task-progress-error{display:flex;gap:6px;align-items:flex-start;font-size:11.5px;line-height:1.45}
+.ib-task-progress-wait{color:var(--ib-tp-warn);font-weight:500}
+.ib-task-progress-error{color:var(--ib-tp-danger);font-weight:500;word-break:break-word}
+.ib-task-progress-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ib-task-progress-btn{appearance:none;border:0;background:color-mix(in srgb,var(--ib-tp-run) 11%,var(--ib-tp-card));color:var(--ib-tp-ink);border-radius:9999px;padding:4px 12px;font-size:11.5px;font-weight:500;line-height:18px;cursor:pointer;transition:background .15s cubic-bezier(0.2,0,0,1)}
+.ib-task-progress-btn:hover:not(:disabled){background:color-mix(in srgb,var(--ib-tp-ink) 8%,color-mix(in srgb,var(--ib-tp-run) 11%,var(--ib-tp-card)))}
+.ib-task-progress-btn:focus-visible{outline:3px solid var(--ib-tp-run);outline-offset:2px}
+.ib-task-progress-btn:disabled{background:color-mix(in srgb,var(--ib-tp-ink) 10%,transparent);color:color-mix(in srgb,var(--ib-tp-ink) 38%,transparent);opacity:1;cursor:not-allowed}
+.ib-task-progress-btn[data-primary=true]{background:var(--ib-tp-run);color:#fff}
+.ib-task-progress-btn[data-primary=true]:hover:not(:disabled){background:color-mix(in srgb,#fff 8%,var(--ib-tp-run))}
+.ib-task-progress-empty{padding:6px 2px;color:var(--ib-tp-muted);font-size:11.5px}
+.ib-task-progress-more{padding:2px 2px 0;color:var(--ib-tp-muted);font-size:11.5px}
+.ib-task-timeline{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:10.5px;color:var(--ib-tp-muted)}
+.ib-task-timeline-chip{display:inline-flex;align-items:center;gap:2px;border-radius:999px;padding:2px 7px;background:var(--ib-tp-chip-bg);color:var(--ib-tp-muted)}
+.ib-task-timeline-chip>i{font-style:normal;opacity:.6;margin-right:2px}
+.ib-task-timeline-chip[data-status=done]{color:var(--ib-tp-run);background:color-mix(in srgb,var(--ib-tp-run) 10%,var(--ib-tp-bg))}
+.ib-task-timeline-chip[data-status=active]{color:var(--ib-tp-run);background:color-mix(in srgb,var(--ib-tp-run) 16%,var(--ib-tp-bg));font-weight:600}
+.ib-task-timeline-chip[data-status=failed]{color:var(--ib-tp-danger);background:color-mix(in srgb,var(--ib-tp-danger) 12%,var(--ib-tp-bg));font-weight:600}
+.ib-task-timeline-chip[data-status=skipped]{text-decoration:line-through;opacity:.7}
+.ib-task-timeline-chip[data-status=pending]{opacity:.72}
+.ib-task-chain,.ib-task-subagents,.ib-task-queue{display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--ib-tp-muted)}
+.ib-task-chain-row{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-chain-name{flex:0 0 auto;color:var(--ib-tp-ink);font-weight:600}
+.ib-task-chain-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-task-chain-row[data-status=hit] .ib-task-chain-status{color:var(--ib-tp-run)}
+.ib-task-chain-row[data-status=failed] .ib-task-chain-status{color:var(--ib-tp-danger)}
+.ib-task-chain-row[data-status=active] .ib-task-chain-status{color:var(--ib-tp-run)}
+.ib-task-subagent{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-subagent-name{flex:0 1 auto;color:var(--ib-tp-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-task-subagent-step{flex:0 0 auto}
+.ib-task-subagent[data-status=failed] .ib-task-subagent-step{color:var(--ib-tp-danger)}
+.ib-task-subagent-error{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ib-tp-danger)}
+.ib-task-subagent-age{margin-left:auto;flex:0 0 auto}
+.ib-task-queue-row{display:flex;gap:8px;align-items:baseline;min-width:0}
+.ib-task-queue-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ib-tp-ink)}
+.ib-task-queue-expiry{flex:0 0 auto;font-variant-numeric:tabular-nums}
+.ib-task-queue-next{color:var(--ib-tp-warn)}
+.ib-task-queue-recent{display:flex;flex-wrap:wrap;gap:2px;line-height:1.5}
+.ib-task-queue-recent span[data-state=failed]{color:var(--ib-tp-danger)}
+.ib-lit-card[data-attention],.ib-lit-item[data-attention]{position:relative}
+.ib-lit-attention-badge{position:absolute;top:5px;left:5px;z-index:2;width:16px;height:16px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;line-height:1;color:#fff;background:#d97706;box-shadow:0 1px 3px rgba(0,0,0,.22);pointer-events:auto;cursor:help}
+.ib-lit-attention-badge[data-tone=danger]{background:#dc2626}
+.ib-st-loading-center{flex:1;min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 20px;text-align:center}
+.ib-st-loading-card{width:min(440px,100%);display:flex;flex-direction:column;align-items:center;gap:12px;padding:22px 24px;border:1px solid var(--ib-line,#d8e1dc);border-radius:14px;background:var(--ib-bg,#ffffff);box-sizing:border-box}
+.ib-st-loading-title{font-size:15px;font-weight:600;color:var(--ib-text,#172b42);line-height:1.4}
+.ib-st-loading-bar{width:100%;height:6px;border-radius:999px;background:color-mix(in srgb,var(--ib-text,#172b42) 12%,transparent);overflow:hidden;position:relative}
+.ib-st-loading-bar>i{display:block;height:100%;background:var(--ib-accent,#1f7a4c);border-radius:999px;transition:width .3s ease}
+.ib-st-loading-bar[data-indeterminate=true]>i{width:38%;animation:ib-tp-indeterminate 1.2s ease-in-out infinite}
+.ib-st-loading-meta{font-size:12.5px;color:var(--ib-muted,#64748b);line-height:1.5}
+.ib-st-loading-chain{width:100%;text-align:left;padding-top:8px;border-top:1px solid var(--ib-hair,rgba(15,23,42,.08))}
+.ib-st-inline-progress{flex:none;margin:10px 0 2px}
+@media (max-width:700px){.ib-task-progress[data-variant=panel]{padding:10px}.ib-task-progress-title{white-space:normal}}
+`;
+
+// client/src/progress/task-progress.js
+var DEFAULT_MIN_VISIBLE_MS = 2e3;
+var SUCCEEDED_VISIBLE_MS = 10 * 60 * 1e3;
+var CANCELLED_VISIBLE_MS = 5 * 60 * 1e3;
+var FAILED_VISIBLE_MS = 24 * 60 * 60 * 1e3;
+var TASK_STATE_LABELS = Object.freeze({
+  queued: "排队中",
+  running: "执行中",
+  waiting: "等待用户介入",
+  succeeded: "已完成",
+  failed: "失败",
+  cancelled: "已取消"
+});
+var STATE_TONES = Object.freeze({
+  queued: "muted",
+  running: "run",
+  waiting: "warn",
+  succeeded: "ok",
+  failed: "danger",
+  cancelled: "muted"
+});
+function taskStateLabel(state4) {
+  return TASK_STATE_LABELS[state4] ?? "处理中";
+}
+function taskStateTone(state4) {
+  return STATE_TONES[state4] ?? "muted";
+}
+function timeOf(value) {
+  if (!value) return void 0;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : void 0;
+}
+function formatDuration(ms) {
+  const seconds = Math.max(0, Math.round((Number(ms) || 0) / 1e3));
+  if (seconds < 60) return `${seconds} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return seconds % 60 ? `${minutes} 分 ${seconds % 60} 秒` : `${minutes} 分`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 ? `${hours} 小时 ${minutes % 60} 分` : `${hours} 小时`;
+}
+function formatBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  if (value < 1024) return `${value} B`;
+  if (value < 1048576) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1073741824) return `${(value / 1048576).toFixed(1)} MB`;
+  return `${(value / 1073741824).toFixed(2)} GB`;
+}
+function relativeAge(ms) {
+  const value = Math.max(0, Number(ms) || 0);
+  if (value < 5e3) return "刚刚";
+  if (value < 6e4) return `${Math.floor(value / 1e3)} 秒前`;
+  if (value < 36e5) return `${Math.floor(value / 6e4)} 分钟前`;
+  return `${Math.floor(value / 36e5)} 小时前`;
+}
+function taskIsVisible(task, now = Date.now(), minVisibleMs = DEFAULT_MIN_VISIBLE_MS) {
+  if (!task?.state) return false;
+  const started = timeOf(task.startedAt ?? task.updatedAt) ?? now;
+  const finished = timeOf(task.finishedAt ?? task.updatedAt) ?? now;
+  if (["queued", "running", "waiting"].includes(task.state)) return now - started >= minVisibleMs;
+  if (task.state === "succeeded") return now - started >= minVisibleMs && now - finished <= SUCCEEDED_VISIBLE_MS;
+  if (task.state === "failed") return now - finished <= FAILED_VISIBLE_MS;
+  if (task.state === "cancelled") return now - finished <= CANCELLED_VISIBLE_MS;
+  return false;
+}
+function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, minVisibleMs = DEFAULT_MIN_VISIBLE_MS } = {}) {
+  const [snapshot, setSnapshot] = (0, import_react14.useState)({ tasks: [], revision: null, error: "" });
+  const [now, setNow] = (0, import_react14.useState)(() => Date.now());
+  const alive = (0, import_react14.useRef)(true);
+  const sequence = (0, import_react14.useRef)(0);
+  const refresh = (0, import_react14.useCallback)(async () => {
+    if (!projectId || !call) return null;
+    const current = ++sequence.current;
+    try {
+      const result = await call("literature_task_progress", { projectId });
+      if (!alive.current || current !== sequence.current) return null;
+      const next = {
+        tasks: Array.isArray(result?.tasks) ? result.tasks : [],
+        revision: result?.revision ?? null,
+        error: ""
+      };
+      setSnapshot(next);
+      return next;
+    } catch (error) {
+      if (alive.current && current === sequence.current) setSnapshot((previous) => ({ ...previous, error: error?.message ?? String(error) }));
+      return null;
+    }
+  }, [projectId, call]);
+  (0, import_react14.useEffect)(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  (0, import_react14.useEffect)(() => {
+    sequence.current += 1;
+    setSnapshot({ tasks: [], revision: null, error: "" });
+  }, [projectId]);
+  (0, import_react14.useEffect)(() => {
+    if (!projectId || !call || !active) return void 0;
+    let cancelled = false;
+    let timer;
+    const run = async () => {
+      await refresh();
+      if (!cancelled) timer = setTimeout(run, intervalMs);
+    };
+    run();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [projectId, call, active, intervalMs, refresh]);
+  (0, import_react14.useEffect)(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1e3);
+    return () => clearInterval(timer);
+  }, []);
+  const tasks = (0, import_react14.useMemo)(() => snapshot.tasks.filter((task) => taskIsVisible(task, now, minVisibleMs)), [snapshot.tasks, now, minVisibleMs]);
+  return { tasks, allTasks: snapshot.tasks, revision: snapshot.revision, error: snapshot.error, now, refresh };
+}
+function elapsedText(task, now) {
+  const started = timeOf(task.startedAt ?? task.updatedAt);
+  if (!started) return "";
+  const terminal = ["succeeded", "failed", "cancelled"].includes(task.state);
+  const finished = terminal ? timeOf(task.finishedAt ?? task.updatedAt) : now;
+  const elapsed = Math.max(0, (finished ?? now) - started);
+  if (task.state === "queued") return `已排队 ${formatDuration(elapsed)}`;
+  if (task.state === "waiting") return `已等待 ${formatDuration(elapsed)}`;
+  if (task.state === "running") return `已执行 ${formatDuration(elapsed)}`;
+  return `耗时 ${formatDuration(elapsed)}`;
+}
+function progressSummary(task) {
+  const progress = task.progress ?? {};
+  if (Number.isFinite(Number(progress.percent))) return `进度 ${Math.round(Number(progress.percent))}%`;
+  if (progress.unit === "byte" && Number(progress.completed) > 0) {
+    return `${formatBytes(progress.completed)}${Number(progress.total) > 0 ? ` / ${formatBytes(progress.total)}` : ""}`;
+  }
+  if (Number(progress.total) > 0 && Number(progress.completed) >= 0) return `${progress.completed} / ${progress.total}`;
+  return "";
+}
+var TIMELINE_STATUS_LABELS = Object.freeze({
+  done: "已完成",
+  active: "进行中",
+  failed: "失败",
+  skipped: "已跳过",
+  cancelled: "已取消",
+  pending: "待执行"
+});
+function countdownText(expiresAt, now) {
+  const expires = timeOf(expiresAt);
+  if (!expires) return "";
+  const left = expires - now;
+  if (left <= 0) return "已过期";
+  const seconds = Math.floor(left / 1e3);
+  const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const ss = String(seconds % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+function TaskTimeline({ timeline }) {
+  const phases = Array.isArray(timeline) ? timeline : [];
+  if (!phases.length) return null;
+  return h(
+    "div",
+    { className: "ib-task-timeline", role: "list", "aria-label": "任务阶段" },
+    phases.map((phase, index) => h("span", {
+      key: phase.key,
+      className: "ib-task-timeline-chip",
+      "data-status": phase.status,
+      role: "listitem",
+      title: `${phase.label}：${TIMELINE_STATUS_LABELS[phase.status] ?? phase.status}`
+    }, index ? h("i", { "aria-hidden": true }, "›") : null, phase.label))
+  );
+}
+function SearchChain({ chain }) {
+  const rows = Array.isArray(chain) ? chain : [];
+  if (!rows.length) return null;
+  return h(
+    "div",
+    { className: "ib-task-chain", role: "list", "aria-label": "检索降级链" },
+    rows.map((row) => h(
+      "div",
+      { key: row.id, className: "ib-task-chain-row", "data-status": row.status, role: "listitem" },
+      h("span", { className: "ib-task-chain-name" }, row.label),
+      h(
+        "span",
+        { className: "ib-task-chain-status" },
+        row.status === "hit" ? `命中${Number.isFinite(Number(row.hits)) ? ` ${row.hits} 篇` : ""}${Number.isFinite(Number(row.total)) ? ` · 累计 ${row.total}` : ""}` : row.status === "active" ? "检索中" : row.status === "skipped" ? `跳过：${row.reason ?? row.code ?? "未配置"}` : row.status === "failed" ? `失败：${row.reason ?? row.code ?? ""}` : "待检索"
+      )
+    ))
+  );
+}
+function SubagentList({ agents, now }) {
+  const rows = Array.isArray(agents) ? agents : [];
+  if (!rows.length) return null;
+  return h(
+    "div",
+    { className: "ib-task-subagents", role: "list", "aria-label": "并发子智能体" },
+    rows.map((agent) => h(
+      "div",
+      { key: agent.id, className: "ib-task-subagent", "data-status": agent.status, role: "listitem" },
+      h("span", { className: "ib-task-subagent-name", title: agent.title }, agent.title),
+      h("span", { className: "ib-task-subagent-step" }, agent.stepLabel ? `${agent.stepLabel} · ${agent.stepStatus ?? ""}`.trim() : agent.status === "failed" ? "执行失败" : "执行中"),
+      agent.error ? h("span", { className: "ib-task-subagent-error", title: agent.error }, agent.error) : null,
+      agent.lastProgressAt ? h("span", { className: "ib-task-subagent-age" }, `${relativeAge(now - (timeOf(agent.lastProgressAt) ?? now))}进展`) : null
+    ))
+  );
+}
+function QueueDetail({ task, now }) {
+  const items = Array.isArray(task.meta?.items) ? task.meta.items : [];
+  const recent = Array.isArray(task.meta?.recent) ? task.meta.recent : [];
+  const next = task.meta?.nextExpiresAt;
+  return h(
+    "div",
+    { className: "ib-task-queue" },
+    items.length ? h(
+      "div",
+      { className: "ib-task-queue-items", role: "list", "aria-label": "队列中的捕获任务" },
+      items.map((item) => h(
+        "div",
+        { key: item.taskId, className: "ib-task-queue-row", role: "listitem" },
+        h("span", { className: "ib-task-queue-name", title: item.title }, item.title),
+        h("span", null, item.phase === "queued" ? "排队" : item.phase === "waiting-login" ? "待登录" : item.phase === "verification" ? "待人机验证" : item.phase),
+        item.expiresAt ? h("span", { className: "ib-task-queue-expiry" }, `监听 ${countdownText(item.expiresAt, now)}`) : null
+      ))
+    ) : null,
+    next ? h("div", { className: "ib-task-queue-next" }, `最近一次监听将在 ${countdownText(next, now)} 后过期`) : null,
+    recent.length ? h(
+      "div",
+      { className: "ib-task-queue-recent" },
+      h("span", null, "最近归档："),
+      recent.map((item) => h("span", { key: item.taskId, "data-state": item.state, title: item.error ?? "" }, item.title)).reduce((nodes, node) => nodes.length ? [...nodes, "、", node] : [node], [])
+    ) : null
+  );
+}
+function TaskRow({ task, now, actions }) {
+  const state4 = task.state;
+  const stage = task.stage?.label ?? task.stage?.key ?? "";
+  const percent = Number.isFinite(Number(task.progress?.percent)) ? Math.max(0, Math.min(100, Number(task.progress.percent))) : void 0;
+  const indeterminate = state4 === "running" && percent === void 0;
+  const liveness = task.liveness?.state;
+  const heartbeatAge = now - (timeOf(task.heartbeatAt ?? task.lastProgressAt ?? task.updatedAt) ?? now);
+  const progressAge = now - (timeOf(task.lastProgressAt ?? task.updatedAt) ?? now);
+  const waiting = task.waiting?.message;
+  const error = task.error?.message;
+  const summary = progressSummary(task);
+  const stalled = liveness === "stalled" && ["queued", "running"].includes(state4);
+  const metaText = stage || (state4 === "waiting" ? "等待后续处理" : "正在执行");
+  const batch = task.meta?.batch;
+  const batchText = batch?.total && Number.isInteger(Number(batch.index)) ? `批次 ${Number(batch.index) + 1}/${batch.total}` : "";
+  const roundText = Number.isInteger(Number(task.meta?.round)) ? `第 ${Number(task.meta.round)} 轮` : "";
+  const expiresAt = task.meta?.expiresAt;
+  const listening = expiresAt && !["succeeded", "failed", "cancelled"].includes(state4) ? countdownText(expiresAt, now) : "";
+  const transition = task.meta?.transition;
+  const transitionText = transition?.toStage === "fulltext" ? `全文转场：继承 ${transition.stats?.paperCount ?? 0} 篇文献 / ${transition.stats?.mappedReportCount ?? 0} 份方向报告，初始化 ${transition.stats?.workPackageCount ?? 0} 个工作包` : "";
+  return h(
+    "div",
+    { className: "ib-task-progress-item", "data-state": state4, "data-liveness": liveness ?? "unknown" },
+    h(
+      "div",
+      { className: "ib-task-progress-row" },
+      h("span", { className: "ib-task-progress-kind" }, task.subtitle ?? task.kind ?? "任务"),
+      h("span", { className: "ib-task-progress-title", title: task.title }, task.title || task.id),
+      h("span", { className: "ib-task-progress-chip", "data-tone": taskStateTone(state4) }, taskStateLabel(state4)),
+      stalled ? h("span", { className: "ib-task-progress-chip", "data-tone": "warn", title: `最近一次心跳/进展在 ${relativeAge(heartbeatAge)}` }, "疑似卡死") : null
+    ),
+    h(
+      "div",
+      { className: "ib-task-progress-meta" },
+      h("span", { className: "ib-task-progress-stage", title: metaText }, metaText),
+      h("span", null, elapsedText(task, now)),
+      summary ? h("span", null, summary) : null,
+      batchText ? h("span", null, batchText) : null,
+      roundText ? h("span", null, roundText) : null,
+      transitionText ? h("span", { title: "申请书定稿 → 全文写作转场" }, transitionText) : null,
+      listening ? h("span", { title: "文献浏览器监听剩余时间" }, `监听 ${listening}`) : null,
+      state4 === "running" && !stalled && progressAge > 5e3 ? h("span", { title: "最近一次真实进展" }, `${relativeAge(progressAge)}有进展`) : null
+    ),
+    h(TaskTimeline, { timeline: task.meta?.timeline }),
+    h(SearchChain, { chain: task.meta?.searchChain }),
+    h(SubagentList, { agents: task.meta?.subagents, now }),
+    task.meta?.queue ? h(QueueDetail, { task, now }) : null,
+    percent !== void 0 || indeterminate ? h(
+      "div",
+      { className: "ib-task-progress-bar", "data-indeterminate": indeterminate ? "true" : "false" },
+      h("i", { style: percent === void 0 ? void 0 : { width: `${percent}%` } })
+    ) : null,
+    waiting ? h("div", { className: "ib-task-progress-wait" }, h("span", null, "等待："), h("span", null, waiting)) : null,
+    task.meta?.previewError ? h("div", { className: "ib-task-progress-wait", title: task.meta.previewError }, h("span", null, "Office 预览失败："), h("span", null, task.meta.previewError)) : null,
+    error ? h("div", { className: "ib-task-progress-error", title: task.error?.code ?? "" }, h("span", null, "失败原因："), h("span", null, error)) : null,
+    actions ? h("div", { className: "ib-task-progress-actions" }, actions) : null
+  );
+}
+function TaskProgressList({
+  tasks = [],
+  now = Date.now(),
+  variant = "panel",
+  title = "任务进度",
+  emptyText = "暂无可显示的任务",
+  maxVisible = 6,
+  error = "",
+  onOpenSession,
+  onRetry,
+  onCancel,
+  onOpenTask,
+  onRefresh,
+  notify
+}) {
+  const [busy, setBusy] = (0, import_react14.useState)("");
+  const [expanded, setExpanded] = (0, import_react14.useState)(false);
+  const list = Array.isArray(tasks) ? tasks : [];
+  const visible = list.slice(0, expanded ? list.length : maxVisible);
+  const hidden = Math.max(0, list.length - visible.length);
+  const run = async (task, action, handler) => {
+    if (!handler || busy) return;
+    const key2 = `${task.id}:${action}`;
+    setBusy(key2);
+    try {
+      await handler(task);
+      await onRefresh?.();
+    } catch (failure) {
+      notify?.(failure?.message ?? String(failure));
+    } finally {
+      setBusy("");
+    }
+  };
+  if (!visible.length && !error) return null;
+  return h(
+    "div",
+    { className: "ib-task-progress", "data-variant": variant },
+    title !== null ? h(
+      "div",
+      { className: "ib-task-progress-head" },
+      h("span", null, title),
+      h("small", null, error ? "进度同步失败" : `${list.length} 个任务`)
+    ) : null,
+    error && !visible.length ? h("div", { className: "ib-task-progress-empty" }, error) : null,
+    h("div", { className: "ib-task-progress-list" }, visible.map((task) => {
+      const sessionId = task.actions?.openSession && task.session?.role !== "background" ? task.session?.id : null;
+      const disabled = Boolean(busy);
+      const actions = [
+        sessionId && onOpenSession ? h(EntryConversationButton2, {
+          key: "session",
+          sessionId,
+          onOpen: () => onOpenSession?.(task),
+          notify
+        }) : null,
+        task.actions?.openTask && onOpenTask ? h("button", { key: "open", type: "button", className: "ib-task-progress-btn", disabled, onClick: () => run(task, "open", onOpenTask) }, "查看") : null,
+        task.actions?.retry && onRetry ? h("button", { key: "retry", type: "button", className: "ib-task-progress-btn", "data-primary": "true", disabled, onClick: () => run(task, "retry", onRetry) }, busy === `${task.id}:retry` ? "重试中…" : "重试") : null,
+        task.actions?.cancel && onCancel ? h("button", { key: "cancel", type: "button", className: "ib-task-progress-btn", disabled, onClick: () => run(task, "cancel", onCancel) }, "取消") : null,
+        task.session?.role === "background" && task.refs?.bundleId ? h("span", { key: "background", className: "ib-task-progress-chip" }, "后台任务") : null
+      ];
+      return h(TaskRow, { key: task.id, task, now, actions });
+    })),
+    hidden > 0 || expanded && list.length > maxVisible ? h(
+      "div",
+      { className: "ib-task-progress-more" },
+      h("button", { type: "button", className: "ib-task-progress-btn", onClick: () => setExpanded((value) => !value) }, expanded ? "收起任务" : `展开全部（另有 ${hidden} 个）`)
+    ) : null
+  );
+}
+
+// client/src/progress/literature-attention.js
+var KIND_LABELS = Object.freeze({
+  "reading-report": "精读报告",
+  "presentation": "汇报 PPT",
+  "translation": "全文翻译",
+  "pdf-intake": "PDF 入库",
+  "prepare-paper": "文献解析",
+  "capture": "网页捕获",
+  "download": "文献下载"
+});
+function literatureTasksFor(tasks, report, bundle) {
+  const reportId = report?.id ?? null;
+  const bundleId = bundle?.id ?? report?.bundleId ?? null;
+  if (!reportId && !bundleId) return [];
+  return (Array.isArray(tasks) ? tasks : []).filter((task) => {
+    if (!task || typeof task !== "object") return false;
+    const refs = task.refs ?? {};
+    if (reportId && refs.reportId && refs.reportId === reportId) return true;
+    if (bundleId && refs.bundleId && refs.bundleId === bundleId) return true;
+    return false;
+  });
+}
+function isTaskNeedsAttention(task) {
+  if (!task || typeof task !== "object") return false;
+  const livenessState = typeof task.liveness === "string" ? task.liveness : task.liveness?.state;
+  return task.state === "waiting" || task.state === "failed" || livenessState === "stalled";
+}
+var NON_READING_KINDS = /* @__PURE__ */ new Set(["review", "search", "search-task"]);
+function unassociatedTasksFor(tasks) {
+  return (Array.isArray(tasks) ? tasks : []).filter((task) => {
+    if (!task || typeof task !== "object") return false;
+    if (NON_READING_KINDS.has(task.kind)) return false;
+    const refs = task.refs ?? {};
+    if (refs.reportId || refs.bundleId) return false;
+    return task.state !== "succeeded" && task.state !== "cancelled";
+  });
+}
+function literatureAttentionFor(tasks, report, bundle) {
+  const matched = literatureTasksFor(tasks, report, bundle).filter(isTaskNeedsAttention);
+  if (matched.length === 0) return null;
+  const hasFailure = matched.some((task) => task.state === "failed");
+  const summary = matched.map((task) => {
+    const kind = KIND_LABELS[task.kind] ?? task.kind ?? "任务";
+    const reason = task.error?.message || task.waiting?.reason || task.stage?.label || (task.state === "failed" ? "执行失败" : "等待用户介入");
+    return `${kind}：${reason}`;
+  }).join("；");
+  return {
+    tone: hasFailure ? "danger" : "warn",
+    count: matched.length,
+    title: `需要介入（${matched.length} 项）— ${summary}`
+  };
+}
+function searchTasksProgressFor(tasks, activeTask) {
+  const taskId = activeTask?.id ?? null;
+  if (!taskId) return [];
+  return (Array.isArray(tasks) ? tasks : []).filter((task) => {
+    if (!task || typeof task !== "object") return false;
+    const refs = task.refs ?? {};
+    if (task.kind === "search-task" && refs.searchTaskId === taskId) return true;
+    if (task.kind === "search" && refs.searchRunId === taskId) return true;
+    return false;
+  });
+}
+function isSearchTaskInProgress(activeTask, matchedTasks = [], busy = "") {
+  if (busy === "search") return true;
+  if (!activeTask) return false;
+  const isDraft = activeTask.status === "draft";
+  const rawState = activeTask.taskProgress?.state;
+  if (rawState === "running" || rawState === "waiting") return true;
+  if (rawState === "queued" && !isDraft) return true;
+  const list = Array.isArray(matchedTasks) ? matchedTasks : [];
+  return list.some((task) => {
+    if (!task || typeof task !== "object") return false;
+    if (task.state === "running" || task.state === "waiting") return true;
+    if (task.state === "queued" && !isDraft && task.stage?.key !== "queued") return true;
+    return false;
+  });
+}
+function mergeImmediateProgressTasks(allTasks, visibleTasks) {
+  const result = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const task of Array.isArray(visibleTasks) ? visibleTasks : []) {
+    if (!task?.id || seen.has(task.id)) continue;
+    seen.add(task.id);
+    result.push(task);
+  }
+  for (const task of Array.isArray(allTasks) ? allTasks : []) {
+    if (!task?.id || seen.has(task.id)) continue;
+    if (task.state === "running" || task.state === "waiting" || task.state === "queued" && task.kind !== "search-task") {
+      seen.add(task.id);
+      result.unshift(task);
+    }
+  }
+  return result;
+}
+
 // client/src/search-tasks-panel.js
 var emptyTask = () => ({ id: "", title: "", requirement: "", rounds: [], candidates: [], messages: [], createdAt: "", updatedAt: "", status: "draft" });
 function SearchMetrics({ journal, call }) {
@@ -44904,8 +45445,8 @@ function SearchMetrics({ journal, call }) {
       return void 0;
     }
   };
-  const [data, setData] = (0, import_react14.useState)(read2);
-  (0, import_react14.useEffect)(() => {
+  const [data, setData] = (0, import_react15.useState)(read2);
+  (0, import_react15.useEffect)(() => {
     if (!journal) return void 0;
     const cached = read2();
     if (cached) {
@@ -44946,19 +45487,86 @@ function requirementSections(text) {
     value: value.slice(match2.index + match2[0].length, matches[index + 1]?.index ?? value.length).trim().replace(/^[；;，,\s]+|[；;，,\s]+$/g, "")
   })).filter((section) => section.value);
 }
-function SearchTaskDetail({ task, lastRound }) {
+function SearchTaskDetail({ task, lastRound, progressTasks = [], progressNow = Date.now(), onRetryProgress, onCancelProgress, onRefreshProgress, notify }) {
   if (!task) return h("div", { className: "ib-st-empty big" }, "选择或新建检索任务");
   const formulas = (task.rounds || []).filter((round) => round.query);
+  const list = Array.isArray(progressTasks) ? progressTasks : [];
   return h(
     "div",
     { className: "ib-st-task-detail" },
     h("div", { className: "ib-st-task-stats" }, `第${task.rounds?.length || 0}轮 · 候选 ${task.candidates?.length || 0} 篇${lastRound ? ` · 本轮新增 ${lastRound.newCount || 0}` : ""}`),
+    list.length > 0 ? h(
+      "section",
+      { className: "ib-st-detail-section", "aria-label": "任务进度" },
+      h(TaskProgressList, {
+        tasks: list,
+        now: progressNow,
+        variant: "detail",
+        title: "任务进度",
+        maxVisible: 4,
+        onRetry: onRetryProgress,
+        onCancel: onCancelProgress,
+        onRefresh: onRefreshProgress,
+        notify
+      })
+    ) : null,
     requirementSections(task.requirement).map((section) => h("section", { key: section.label, className: "ib-st-detail-section" }, h("h4", null, section.label), h("p", null, section.value))),
     h(
       "section",
       { className: "ib-st-detail-section" },
       h("h4", null, "检索式"),
       formulas.length ? formulas.map((round) => h("div", { key: round.id || round.query, className: "ib-st-formula" }, h("b", null, round.label || `第${round.index || ""}轮`), h("code", null, round.query))) : h("p", null, task.query || "尚未生成检索式。")
+    )
+  );
+}
+function SearchLoadingState({ task, progressTask, now = Date.now() }) {
+  const stageLabel = progressTask?.stage?.label || task?.taskProgress?.stage?.label || "正在检索文献…";
+  const rawPercent = Number(progressTask?.progress?.percent ?? task?.taskProgress?.progress?.percent);
+  const percent = Number.isFinite(rawPercent) ? Math.max(0, Math.min(100, Math.round(rawPercent))) : void 0;
+  const startedRaw = progressTask?.startedAt ?? task?.taskProgress?.startedAt ?? task?.updatedAt;
+  const startedMs = startedRaw ? Date.parse(String(startedRaw)) : NaN;
+  const elapsed = Number.isFinite(startedMs) ? formatDuration(Math.max(0, now - startedMs)) : "";
+  const chain = Array.isArray(progressTask?.meta?.searchChain) ? progressTask.meta.searchChain : [];
+  const metaParts = [
+    elapsed ? `已执行 ${elapsed}` : "",
+    percent !== void 0 ? `进度 ${percent}%` : "",
+    "检索结果将在获取后自动展示"
+  ].filter(Boolean);
+  return h(
+    "div",
+    { className: "ib-st-loading-center", role: "status", "aria-busy": "true", "data-search-loading": "true" },
+    h(
+      "div",
+      { className: "ib-st-loading-card" },
+      h("div", { className: "ib-st-loading-title" }, stageLabel),
+      h("div", {
+        className: "ib-st-loading-bar",
+        role: "progressbar",
+        "aria-label": stageLabel,
+        "aria-valuemin": 0,
+        "aria-valuemax": 100,
+        "aria-valuenow": percent,
+        "data-indeterminate": percent === void 0 ? "true" : "false"
+      }, h("i", { style: percent === void 0 ? void 0 : { width: `${percent}%` } })),
+      h("div", { className: "ib-st-loading-meta" }, metaParts.join(" · ")),
+      chain.length ? h(
+        "div",
+        { className: "ib-st-loading-chain" },
+        h(
+          "div",
+          { className: "ib-task-chain", role: "list", "aria-label": "检索来源进度" },
+          chain.map((row) => h(
+            "div",
+            { key: row.id, className: "ib-task-chain-row", "data-status": row.status, role: "listitem" },
+            h("span", { className: "ib-task-chain-name" }, row.label),
+            h(
+              "span",
+              { className: "ib-task-chain-status" },
+              row.status === "hit" ? `命中${Number.isFinite(Number(row.hits)) ? ` ${row.hits} 篇` : ""}` : row.status === "active" ? "检索中" : row.status === "skipped" ? `跳过：${row.reason ?? row.code ?? "未配置"}` : row.status === "failed" ? `失败：${row.reason ?? row.code ?? ""}` : "待检索"
+            )
+          ))
+        )
+      ) : null
     )
   );
 }
@@ -44989,7 +45597,7 @@ function downloadSearchRis(result) {
 }
 function SearchPaperContent({ paper, call, showOriginalTitle, detail, badge, onTitle }) {
   return h(
-    import_react14.default.Fragment,
+    import_react15.default.Fragment,
     null,
     h(JournalCover, { journal: paper.journal, call, fallback: String((paper.journal || "PREPRINT").split(/\s+/)[0] || "PREPRINT").slice(0, 6) }),
     h(
@@ -45008,35 +45616,35 @@ function SearchPaperContent({ paper, call, showOriginalTitle, detail, badge, onT
     )
   );
 }
-function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChanged, onCount, onShowChat, onStartSearchChat, onOpenEntryConversation, onOpenReviewEntry, revision }) {
-  const [tasks, setTasks] = (0, import_react14.useState)([]);
-  const [activeId, setActiveId] = (0, import_react14.useState)("");
-  const [taskQuery, setTaskQuery] = (0, import_react14.useState)("");
-  const [loading2, setLoading] = (0, import_react14.useState)(true);
-  const [busy, setBusy] = (0, import_react14.useState)("");
-  const [roundFilter, setRoundFilter] = (0, import_react14.useState)("");
-  const [onlyPriority, setOnlyPriority] = (0, import_react14.useState)(false);
-  const [sortBy, setSortBy] = (0, import_react14.useState)("relevance");
-  const [metricsTick, setMetricsTick] = (0, import_react14.useState)(0);
-  const [readingFolders, setReadingFolders] = (0, import_react14.useState)([]);
-  const [readingFolderId, setReadingFolderId] = (0, import_react14.useState)("");
-  const selectAllRef = (0, import_react14.useRef)(null);
-  const [expanded, setExpanded] = (0, import_react14.useState)("");
-  const [selectedPaperId, setSelectedPaperId] = (0, import_react14.useState)("");
-  const [showOriginalTitle, setShowOriginalTitle] = (0, import_react14.useState)(false);
-  const [detailLang, setDetailLang] = (0, import_react14.useState)("zh");
-  const [composer, setComposer] = (0, import_react14.useState)("");
-  const [newTask, setNewTask] = (0, import_react14.useState)(null);
-  const [message, setMessage] = (0, import_react14.useState)("");
-  const [taskGroups, setTaskGroups] = (0, import_react14.useState)([]);
-  const [openGroupIds, setOpenGroupIds] = (0, import_react14.useState)([]);
+function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChanged, onCount, onHideChat, onShowChat, onStartSearchChat, progressTasks = [], progressNow = Date.now(), onRetryProgress, onCancelProgress, onRefreshProgress, revision }) {
+  const [tasks, setTasks] = (0, import_react15.useState)([]);
+  const [activeId, setActiveId] = (0, import_react15.useState)("");
+  const [taskQuery, setTaskQuery] = (0, import_react15.useState)("");
+  const [loading2, setLoading] = (0, import_react15.useState)(true);
+  const [busy, setBusy] = (0, import_react15.useState)("");
+  const [roundFilter, setRoundFilter] = (0, import_react15.useState)("");
+  const [onlyPriority, setOnlyPriority] = (0, import_react15.useState)(false);
+  const [sortBy, setSortBy] = (0, import_react15.useState)("relevance");
+  const [metricsTick, setMetricsTick] = (0, import_react15.useState)(0);
+  const [readingFolders, setReadingFolders] = (0, import_react15.useState)([]);
+  const [readingFolderId, setReadingFolderId] = (0, import_react15.useState)("");
+  const selectAllRef = (0, import_react15.useRef)(null);
+  const [expanded, setExpanded] = (0, import_react15.useState)("");
+  const [selectedPaperId, setSelectedPaperId] = (0, import_react15.useState)("");
+  const [showOriginalTitle, setShowOriginalTitle] = (0, import_react15.useState)(false);
+  const [detailLang, setDetailLang] = (0, import_react15.useState)("zh");
+  const [composer, setComposer] = (0, import_react15.useState)("");
+  const [newTask, setNewTask] = (0, import_react15.useState)(null);
+  const [message, setMessage] = (0, import_react15.useState)("");
+  const [taskGroups, setTaskGroups] = (0, import_react15.useState)([]);
+  const [openGroupIds, setOpenGroupIds] = (0, import_react15.useState)([]);
   const active = tasks.find((task) => task.id === activeId) || tasks[0] || null;
   const candidates = active?.candidates || [];
-  const [selectedIds, setSelectedIds] = (0, import_react14.useState)([]);
-  const [draggingIds, setDraggingIds] = (0, import_react14.useState)([]);
-  const selectAnchor = (0, import_react14.useRef)(null);
-  const selected = (0, import_react14.useMemo)(() => new Set(selectedIds), [selectedIds]);
-  (0, import_react14.useEffect)(() => {
+  const [selectedIds, setSelectedIds] = (0, import_react15.useState)([]);
+  const [draggingIds, setDraggingIds] = (0, import_react15.useState)([]);
+  const selectAnchor = (0, import_react15.useRef)(null);
+  const selected = (0, import_react15.useMemo)(() => new Set(selectedIds), [selectedIds]);
+  (0, import_react15.useEffect)(() => {
     const ids = new Set(candidates.map((row) => row.id));
     setSelectedIds((old) => old.every((id) => ids.has(id)) ? old : old.filter((id) => ids.has(id)));
   }, [candidates]);
@@ -45057,7 +45665,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
     }
   };
   const lastRound = active?.rounds?.at(-1);
-  const visible = (0, import_react14.useMemo)(() => {
+  const visible = (0, import_react15.useMemo)(() => {
     const round = roundFilter ? (active?.rounds || []).find((row) => row.id === roundFilter) : null;
     const filtered = candidates.filter((paper) => {
       if (round && !round.candidateIds?.includes(paper.id)) return false;
@@ -45073,10 +45681,10 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
   }, [candidates, roundFilter, onlyPriority, sortBy, metricsTick, active?.rounds]);
   const allVisibleSelected = visible.length > 0 && visible.every((paper) => selected.has(paper.id));
   const someVisibleSelected = visible.some((paper) => selected.has(paper.id));
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = someVisibleSelected && !allVisibleSelected;
   }, [someVisibleSelected, allVisibleSelected]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     if (sortBy !== "if" || !candidates.length) return void 0;
     const journals = [...new Set(candidates.map((paper) => paper.journal).filter(Boolean))];
     const missing = journals.filter((journal) => journalIF(journal) <= 0);
@@ -45097,11 +45705,11 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
       alive = false;
     };
   }, [sortBy, active?.id, candidates.length, call]);
-  const syncedCovers = (0, import_react14.useRef)("");
+  const syncedCovers = (0, import_react15.useRef)("");
   const selectedPaper = candidates.find((paper) => paper.id === selectedPaperId) || null;
   const detailTitle = selectedPaper ? detailLang === "en" ? selectedPaper.title : selectedPaper.titleZh || selectedPaper.title : "";
   const detailAbstract = selectedPaper ? detailLang === "en" ? selectedPaper.abstract : selectedPaper.summaryZh || selectedPaper.abstract : "";
-  const load2 = (0, import_react14.useCallback)(async (preserve = "", quiet = false) => {
+  const load2 = (0, import_react15.useCallback)(async (preserve = "", quiet = false) => {
     if (!quiet) setLoading(true);
     try {
       const result = await call("search_tasks_list", { request: { projectId } });
@@ -45115,10 +45723,10 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
       setLoading(false);
     }
   }, [call, projectId, notify]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     void load2("", true);
   }, [load2, revision]);
-  const loadFolders = (0, import_react14.useCallback)(async () => {
+  const loadFolders = (0, import_react15.useCallback)(async () => {
     try {
       const result = await call("tasks_reading_folders", { request: { projectId } });
       setReadingFolders(result?.folders || []);
@@ -45126,10 +45734,10 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
       notify?.(error.message);
     }
   }, [call, projectId, notify]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     void loadFolders();
   }, [loadFolders, revision]);
-  const loadGroups = (0, import_react14.useCallback)(async () => {
+  const loadGroups = (0, import_react15.useCallback)(async () => {
     try {
       const result = await call("review_grouping", { request: { projectId } });
       setTaskGroups(result?.groups || []);
@@ -45137,10 +45745,10 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
       setTaskGroups([]);
     }
   }, [call, projectId]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     void loadGroups();
   }, [loadGroups, revision]);
-  (0, import_react14.useEffect)(() => {
+  (0, import_react15.useEffect)(() => {
     if (active) setComposer(active.requirement || "");
     setSelectedPaperId("");
     setSelectedIds([]);
@@ -45282,6 +45890,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
         draggable: true,
         onClick: (event) => {
           if (event.target.closest("input,label,a")) return;
+          onHideChat?.();
           choose(event, paper.id);
           setSelectedPaperId(paper.id);
         },
@@ -45320,7 +45929,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
       } }), h("span", null, String(index + 1).padStart(2, "0"))),
       h(SearchPaperContent, { paper, call, showOriginalTitle, detail, onTitle: () => setSelectedPaperId(paper.id) })
     );
-    (0, import_react14.useEffect)(() => {
+    (0, import_react15.useEffect)(() => {
       if (!active || !candidates.length) return;
       const journals = [...new Set(candidates.map((paper2) => paper2.journal).filter(Boolean))];
       if (!journals.length) return;
@@ -45332,41 +45941,49 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
     }, [active?.id, candidates.length, call]);
   };
   const filteredTasks = tasks.filter((task) => !taskQuery || task.title.toLowerCase().includes(taskQuery.toLowerCase()));
-  const taskGroupById = (0, import_react14.useMemo)(() => {
+  const taskGroupById = (0, import_react15.useMemo)(() => {
     const map = /* @__PURE__ */ new Map();
     for (const group of taskGroups) for (const id of group.searchTaskIds || []) if (!map.has(id)) map.set(id, group);
     return map;
   }, [taskGroups]);
-  const revealedActive = (0, import_react14.useRef)("");
-  (0, import_react14.useEffect)(() => {
+  const revealedActive = (0, import_react15.useRef)("");
+  (0, import_react15.useEffect)(() => {
     if (!active || revealedActive.current === active.id) return;
     const group = taskGroupById.get(active.id);
     if (!group) return;
     revealedActive.current = active.id;
     setOpenGroupIds((old) => old.includes(group.reviewId) ? old : [...old, group.reviewId]);
   }, [active?.id, taskGroupById]);
-  (0, import_react14.useEffect)(() => {
-    if (revision !== void 0) return void 0;
+  const activeProgressTasks = (0, import_react15.useMemo)(() => searchTasksProgressFor(progressTasks, active), [progressTasks, active]);
+  const isSearching = (0, import_react15.useMemo)(() => isSearchTaskInProgress(active, activeProgressTasks, busy), [active, activeProgressTasks, busy]);
+  const handleRetryProgress = (0, import_react15.useCallback)(async (task) => {
+    if (task?.kind === "search-task" && active && task.refs?.searchTaskId === active.id) {
+      await runSearch(false);
+      await onRefreshProgress?.();
+      return;
+    }
+    await onRetryProgress?.(task);
+  }, [active, onRetryProgress, onRefreshProgress, runSearch]);
+  (0, import_react15.useEffect)(() => {
+    if (revision !== void 0 && !isSearching) return void 0;
     const timer = setInterval(() => {
       const activeEl = document.activeElement;
       if (busy || activeEl && activeEl.matches("input,textarea,select,[contenteditable=true]")) return;
       void load2(active?.id || "", true);
-    }, 2e3);
+    }, 2500);
     return () => clearInterval(timer);
-  }, [active?.id, busy, load2, revision]);
+  }, [active?.id, busy, load2, revision, isSearching]);
   const activeRoundCount = active?.rounds?.length || 0;
   const taskNode = (task) => h("button", {
     key: task.id,
     type: "button",
     className: "ib-st-task",
     "data-active": task.id === active?.id ? "true" : void 0,
-    // 综述派生的检索条目会话可能只是空的工作副本；条目归属于综述时切到综述对话。
+    // 点击检索记录条目仅在前端切换任务并展示进度，不唤出科研助手对话界面。
     onClick: () => {
       setActiveId(task.id);
       setExpanded("");
-      const group = taskGroupById.get(task.id);
-      if (group) void onOpenReviewEntry?.(group.reviewId);
-      else void onOpenEntryConversation?.(task);
+      onHideChat?.();
     },
     onContextMenu: async (event) => {
       event.preventDefault();
@@ -45424,7 +46041,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
       "main",
       { className: "ib-st-main", "data-lit-guide": "search-main" },
       active ? h(
-        import_react14.default.Fragment,
+        import_react15.default.Fragment,
         null,
         h(
           "header",
@@ -45448,7 +46065,28 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
           h("button", { type: "button", className: "ib-st-chip", "data-active": !showOriginalTitle ? "true" : void 0, onClick: () => setShowOriginalTitle((value) => !value) }, showOriginalTitle ? "显示译文" : "翻译标题"),
           h("label", { className: "ib-st-sort" }, h("svg", { className: "ib-st-sort-icon", width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, h("path", { d: "M22 3H2l8 9.46V19l4 2v-8.54L22 3z" })), h("select", { value: sortBy, onChange: (event) => setSortBy(event.target.value), title: "排序方式" }, h("option", { value: "relevance" }, "相关性排序"), h("option", { value: "year" }, "年份排序"), h("option", { value: "if" }, "IF 排序")))
         ),
-        h("div", { className: "ib-st-candidates", "data-lit-guide": "search-candidates", role: "listbox", "aria-label": "检索候选文献", "aria-multiselectable": true }, visible.length === 0 ? h("div", { className: "ib-st-empty big" }, active.requirement ? "尚无候选文献，点击右侧「继续检索」。" : "先补充研究需求，再开始检索。") : visible.map(paperNode)),
+        h(
+          "div",
+          { className: "ib-st-candidates", "data-lit-guide": "search-candidates", role: "listbox", "aria-label": "检索候选文献", "aria-multiselectable": true },
+          visible.length === 0 ? candidates.length === 0 && isSearching ? h(SearchLoadingState, { task: active, progressTask: activeProgressTasks[0] || null, now: progressNow }) : candidates.length > 0 ? h("div", { className: "ib-st-empty big" }, "当前筛选条件下无匹配文献。") : activeProgressTasks.some((row) => row.state === "failed") ? h(
+            "div",
+            { className: "ib-st-loading-center" },
+            h(
+              "div",
+              { className: "ib-st-loading-card" },
+              h(TaskProgressList, { tasks: activeProgressTasks, now: progressNow, variant: "detail", title: "检索任务状态", maxVisible: 2, onRetry: handleRetryProgress, onCancel: onCancelProgress, onRefresh: onRefreshProgress, notify })
+            )
+          ) : h("div", { className: "ib-st-empty big" }, active.requirement ? "尚无候选文献，发起检索后将在此显示加载进度与结果。" : "先补充研究需求，再开始检索。") : h(
+            import_react15.default.Fragment,
+            null,
+            isSearching && activeProgressTasks.length > 0 ? h(
+              "div",
+              { className: "ib-st-inline-progress" },
+              h(TaskProgressList, { tasks: activeProgressTasks, now: progressNow, variant: "detail", title: null, maxVisible: 2, onRetry: handleRetryProgress, onCancel: onCancelProgress, onRefresh: onRefreshProgress, notify })
+            ) : null,
+            visible.map(paperNode)
+          )
+        ),
         h("footer", { className: "ib-st-batch", "data-lit-guide": "search-batch" }, h("span", null, `已选 ${selected.size} 篇`), h("button", { type: "button", className: "ib-st-link", onClick: () => void clearSelection(), disabled: selected.size === 0 }, "清空"), h("span", { className: "ib-st-spacer" }), h("button", { type: "button", className: "ib-st-secondary", onClick: () => void exportRis() }, "导出 RIS"), h("label", { className: "ib-st-roundselect" }, h("span", null, "精读文件夹"), h("select", { value: readingFolderId, onChange: (event) => setReadingFolderId(event.target.value), title: "加入精读的目标文件夹" }, h("option", { value: "" }, "未分类"), readingFolders.map((folder) => h("option", { key: folder.id, value: folder.id }, folder.name)))), h("button", { type: "button", className: "ib-st-primary", onClick: () => void addToReading(), disabled: selected.size === 0 || busy === "reading" }, busy === "reading" ? "加入中…" : `加入精读 (${selected.size})`))
       ) : h("div", { className: "ib-st-empty big" }, "选择或新建检索任务"),
       message ? h("div", { className: "ib-st-error" }, message) : null
@@ -45457,7 +46095,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
       "aside",
       { className: "ib-st-detail-pane" },
       selectedPaper ? h(
-        import_react14.default.Fragment,
+        import_react15.default.Fragment,
         null,
         h(
           "div",
@@ -45468,7 +46106,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
         h("section", { className: "ib-st-detail-section" }, h("h4", null, "摘要"), h("p", null, detailAbstract || "该记录未返回摘要。")),
         h("section", { className: "ib-st-detail-section" }, h("h4", null, "作者"), h("p", null, selectedPaper.authors?.join(", ") || "作者未获取")),
         h("section", { className: "ib-st-detail-section" }, h("h4", null, "来源"), h("p", null, selectedPaper.doi ? h("a", { href: `https://doi.org/${selectedPaper.doi}`, target: "_blank", rel: "noreferrer" }, `DOI: ${selectedPaper.doi}`) : "无 DOI"), selectedPaper.sourceUrl ? h("a", { href: selectedPaper.sourceUrl, target: "_blank", rel: "noreferrer" }, "打开来源链接") : null)
-      ) : h(SearchTaskDetail, { task: active, lastRound })
+      ) : h(SearchTaskDetail, { task: active, lastRound, progressTasks: activeProgressTasks, progressNow, onRetryProgress: handleRetryProgress, onCancelProgress, onRefreshProgress, notify })
     ),
     newTask ? h("div", { className: "ib-st-modal", onClick: (event) => {
       if (event.target === event.currentTarget) setNewTask(null);
@@ -45477,7 +46115,7 @@ function SearchTasksPanel({ projectId, call, notify, onRequestArtifact, onChange
 }
 
 // client/src/review/review-panel.js
-var import_react30 = require("react");
+var import_react31 = require("react");
 
 // client/src/review/review-api.js
 var RUN_STATUS_LABELS = Object.freeze({
@@ -46983,7 +47621,7 @@ var litMd3Css = `
 `;
 
 // client/src/review/review-workbench.js
-var import_react27 = require("react");
+var import_react28 = require("react");
 
 // client/src/review/review-paper-parse.js
 function expandCitationNumbers(inner) {
@@ -47477,7 +48115,7 @@ function outlineMarkdown(sections) {
 }
 
 // client/src/review/review-reader.js
-var import_react15 = require("react");
+var import_react16 = require("react");
 
 // client/src/review/review-flow.js
 function researchPlanReady(sections, packages) {
@@ -47591,14 +48229,14 @@ function ReviewReader({ target, children }) {
 }
 function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhase, restart }) {
   const busy = phase === "saving";
-  const [error, setError] = (0, import_react15.useState)("");
-  const [stepIndex, setStepIndex] = (0, import_react15.useState)(0);
-  const [fullMode, setFullMode] = (0, import_react15.useState)(Boolean(restart));
-  const [refining, setRefining] = (0, import_react15.useState)(false);
-  const [refineHint, setRefineHint] = (0, import_react15.useState)("");
+  const [error, setError] = (0, import_react16.useState)("");
+  const [stepIndex, setStepIndex] = (0, import_react16.useState)(0);
+  const [fullMode, setFullMode] = (0, import_react16.useState)(Boolean(restart));
+  const [refining, setRefining] = (0, import_react16.useState)(false);
+  const [refineHint, setRefineHint] = (0, import_react16.useState)("");
   const req = withRequirementDefaults(review.requirements);
   const initialTopic = req.topic === DEFAULT_TOPIC_PLACEHOLDER ? "" : req.topic;
-  const [draft, setDraft] = (0, import_react15.useState)(() => ({
+  const [draft, setDraft] = (0, import_react16.useState)(() => ({
     topic: initialTopic,
     purpose: req.purpose ?? "",
     targetJournal: req.targetJournal ?? "",
@@ -47821,7 +48459,7 @@ function RequirementsForm({ review, api, onRefresh, send, formId, phase, setPhas
 }
 
 // client/src/review/review-paper.js
-var import_react16 = require("react");
+var import_react17 = require("react");
 var PAPER_WIDTH = 794;
 var PAPER_HEIGHT = 1123;
 var PAPER_PAD_X = 76;
@@ -48136,10 +48774,10 @@ function summarizeFulltextIntegration({ revisions = [], chapters = [], submitted
 }
 
 // client/src/review/review-modal.js
-var import_react17 = require("react");
+var import_react18 = require("react");
 function ReviewModal({ close, children, ...props }) {
-  const ref = (0, import_react17.useRef)(null);
-  (0, import_react17.useLayoutEffect)(() => {
+  const ref = (0, import_react18.useRef)(null);
+  (0, import_react18.useLayoutEffect)(() => {
     const dialog = ref.current;
     dialog.showModal();
     return () => dialog.close();
@@ -48156,7 +48794,7 @@ function ReviewModal({ close, children, ...props }) {
 }
 
 // client/src/review/review-layout.js
-var import_react23 = require("react");
+var import_react24 = require("react");
 
 // client/src/review/review-generation.js
 var labels = { outline: "分节大纲", proposal: "申请书", writing: "全文" };
@@ -48218,7 +48856,7 @@ function watchDocumentTurn(list, sessionId, finish) {
 }
 
 // client/src/review/review-node-actions.js
-var import_react19 = require("react");
+var import_react20 = require("react");
 
 // client/src/review/review-documents.js
 function reviewDocument(kind, title, requirements, sections) {
@@ -48262,15 +48900,15 @@ function mindMap(title, sections) {
 }
 
 // client/src/review/proposal-export-dialog.js
-var import_react18 = require("react");
+var import_react19 = require("react");
 function ProposalExportDialog({ review, proposal, api, notify, onClose }) {
-  const [formats, setFormats] = (0, import_react18.useState)(/* @__PURE__ */ new Set(["docx", "markdown"]));
-  const [busy, setBusy] = (0, import_react18.useState)(false);
-  const [error, setError] = (0, import_react18.useState)("");
-  const [results, setResults] = (0, import_react18.useState)([]);
-  const [attachBusy, setAttachBusy] = (0, import_react18.useState)(false);
-  const [attachError, setAttachError] = (0, import_react18.useState)("");
-  const [attachedId, setAttachedId] = (0, import_react18.useState)(proposal?.attachedDocxExportId ?? null);
+  const [formats, setFormats] = (0, import_react19.useState)(/* @__PURE__ */ new Set(["docx", "markdown"]));
+  const [busy, setBusy] = (0, import_react19.useState)(false);
+  const [error, setError] = (0, import_react19.useState)("");
+  const [results, setResults] = (0, import_react19.useState)([]);
+  const [attachBusy, setAttachBusy] = (0, import_react19.useState)(false);
+  const [attachError, setAttachError] = (0, import_react19.useState)("");
+  const [attachedId, setAttachedId] = (0, import_react19.useState)(proposal?.attachedDocxExportId ?? null);
   const toggle = (format) => setFormats((old) => {
     const next = new Set(old);
     if (next.has(format)) next.delete(format);
@@ -48407,10 +49045,10 @@ var impact = {
 function useNodeActions({ direction, view, step, snapshot, api, notify, send, onRefresh, formId }) {
   const { review, outline, proposalData } = snapshot;
   const proposal = proposalData?.proposal;
-  const [dialogState, setDialogState] = (0, import_react19.useState)(null);
+  const [dialogState, setDialogState] = (0, import_react20.useState)(null);
   const modal = dialogState?.name;
   const open = (name) => setDialogState(name ? { name, revision: review.revision } : null);
-  const [busy, setBusy] = (0, import_react19.useState)(false);
+  const [busy, setBusy] = (0, import_react20.useState)(false);
   const close = () => open(null);
   const fulltext = review.stage === "fulltext";
   const button = (label, onClick, primary = false) => h("button", {
@@ -48526,10 +49164,10 @@ function useNodeActions({ direction, view, step, snapshot, api, notify, send, on
   return { actions, dialog, annotate };
 }
 function History({ review, api, close }) {
-  const [version3, choose] = (0, import_react19.useState)(review.history.at(-1).version);
-  const [past, show] = (0, import_react19.useState)(null);
-  const [error, fail] = (0, import_react19.useState)("");
-  (0, import_react19.useEffect)(() => {
+  const [version3, choose] = (0, import_react20.useState)(review.history.at(-1).version);
+  const [past, show] = (0, import_react20.useState)(null);
+  const [error, fail] = (0, import_react20.useState)("");
+  (0, import_react20.useEffect)(() => {
     let active = true;
     show(null);
     fail("");
@@ -48582,19 +49220,19 @@ function templateDetails(contract) {
   ];
 }
 function RestartDialog({ direction, node, review, proposal, api, send, onRefresh, restart, close, busy }) {
-  const formId = (0, import_react19.useId)();
-  const [phase, setPhase] = (0, import_react19.useState)("editing");
-  const [onlyCurrent, setOnlyCurrent] = (0, import_react19.useState)(!!direction);
-  const [note, setNote] = (0, import_react19.useState)("");
-  const [templates, setTemplates] = (0, import_react19.useState)([]);
-  const [choice, setChoice] = (0, import_react19.useState)("current");
-  const [selected, select] = (0, import_react19.useState)(null);
-  const [error, setError] = (0, import_react19.useState)("");
+  const formId = (0, import_react20.useId)();
+  const [phase, setPhase] = (0, import_react20.useState)("editing");
+  const [onlyCurrent, setOnlyCurrent] = (0, import_react20.useState)(!!direction);
+  const [note, setNote] = (0, import_react20.useState)("");
+  const [templates, setTemplates] = (0, import_react20.useState)([]);
+  const [choice, setChoice] = (0, import_react20.useState)("current");
+  const [selected, select] = (0, import_react20.useState)(null);
+  const [error, setError] = (0, import_react20.useState)("");
   const outline = node === "outline";
   const template = outline || node === "proposal";
   const title = { requirements: "修改需求", outline: "大纲参考模板", proposal: "申请书模板", research: "重新检索" }[node];
   const action = { requirements: "保存并生成大纲", outline: "重新生成大纲", proposal: "重新生成申请书", research: "重新检索" }[node];
-  (0, import_react19.useEffect)(() => {
+  (0, import_react20.useEffect)(() => {
     if (!template) return;
     let alive = true;
     (outline ? api.listSkeletons() : api.listProposalTemplates()).then((result) => {
@@ -48607,7 +49245,7 @@ function RestartDialog({ direction, node, review, proposal, api, send, onRefresh
     };
   }, [api, outline, template]);
   const row = templates[Number(choice)];
-  (0, import_react19.useEffect)(() => {
+  (0, import_react20.useEffect)(() => {
     if (!row) return;
     let alive = true;
     (outline ? api.getSkeleton(review.id, row).then((result) => result.skeleton) : api.resolveNoteTemplate(row.id, row.version)).then((value) => {
@@ -48719,16 +49357,16 @@ function saveDrafts(key2, batches) {
 }
 
 // client/src/review/review-annotations.js
-var import_react20 = require("react");
-var Batches = (0, import_react20.createContext)(null);
+var import_react21 = require("react");
+var Batches = (0, import_react21.createContext)(null);
 var empty = [];
 var selector = "article[data-review-target]";
 function RevisionProvider({ reviewId, projectId, children }) {
   const key2 = draftKey(projectId, reviewId);
-  const [batches, setBatches] = (0, import_react20.useState)(() => loadDrafts(key2));
-  const [submitting, setSubmitting] = (0, import_react20.useState)(false);
-  const [stored, setStored] = (0, import_react20.useState)(true);
-  (0, import_react20.useEffect)(() => {
+  const [batches, setBatches] = (0, import_react21.useState)(() => loadDrafts(key2));
+  const [submitting, setSubmitting] = (0, import_react21.useState)(false);
+  const [stored, setStored] = (0, import_react21.useState)(true);
+  (0, import_react21.useEffect)(() => {
     setStored(saveDrafts(key2, batches));
   }, [key2, batches]);
   return h(Batches.Provider, { value: { batches, setBatches, submitting, setSubmitting, stored } }, children);
@@ -48781,9 +49419,9 @@ function locate(page, item) {
   return null;
 }
 function NoteDialog({ item, save: save2, close }) {
-  const dialog = (0, import_react20.useRef)(null);
-  const [text, change] = (0, import_react20.useState)(item.note);
-  (0, import_react20.useLayoutEffect)(() => {
+  const dialog = (0, import_react21.useRef)(null);
+  const [text, change] = (0, import_react21.useState)(item.note);
+  (0, import_react21.useLayoutEffect)(() => {
     const el = dialog.current;
     el.showModal();
     el.querySelector("textarea").focus();
@@ -48819,15 +49457,15 @@ function NoteDialog({ item, save: save2, close }) {
   );
 }
 function RevisionTools({ documentId, page, review, send, notify, checkRestart, children }) {
-  const { batches, setBatches, submitting, setSubmitting, stored } = (0, import_react20.useContext)(Batches);
+  const { batches, setBatches, submitting, setSubmitting, stored } = (0, import_react21.useContext)(Batches);
   const items = batches[documentId] ?? empty;
   const update = (rows) => setBatches((old) => ({ ...old, [documentId]: rows }));
-  const [active, toggle] = (0, import_react20.useState)(false);
-  const [draft, edit] = (0, import_react20.useState)(null);
-  const [error, report] = (0, import_react20.useState)("");
-  const [available, setAvailable] = (0, import_react20.useState)(false);
-  const [serviceError, setServiceError] = (0, import_react20.useState)("");
-  (0, import_react20.useEffect)(() => {
+  const [active, toggle] = (0, import_react21.useState)(false);
+  const [draft, edit] = (0, import_react21.useState)(null);
+  const [error, report] = (0, import_react21.useState)("");
+  const [available, setAvailable] = (0, import_react21.useState)(false);
+  const [serviceError, setServiceError] = (0, import_react21.useState)("");
+  (0, import_react21.useEffect)(() => {
     if (!active || !checkRestart) {
       setServiceError("");
       return;
@@ -48842,7 +49480,7 @@ function RevisionTools({ documentId, page, review, send, notify, checkRestart, c
       alive = false;
     };
   }, [active, checkRestart]);
-  (0, import_react20.useLayoutEffect)(() => {
+  (0, import_react21.useLayoutEffect)(() => {
     const el = page.current;
     const refresh = () => {
       setAvailable(!!el.querySelector(selector));
@@ -48858,7 +49496,7 @@ function RevisionTools({ documentId, page, review, send, notify, checkRestart, c
       if (active) window.CSS?.highlights?.delete("ib-review-notes");
     };
   }, [page, active, items]);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     if (!active || submitting || draft) return;
     const el = page.current;
     const up = (event) => {
@@ -48947,7 +49585,7 @@ function RevisionTools({ documentId, page, review, send, notify, checkRestart, c
 }
 
 // client/src/review/review-paper-stage.js
-var import_react21 = __toESM(require("react"), 1);
+var import_react22 = __toESM(require("react"), 1);
 
 // client/src/review/review-paper-groups.js
 function researchDirections(snapshot, tasks, taskIds) {
@@ -49062,16 +49700,16 @@ function searchHistory(task) {
 function PaperStage({ view, snapshot, api, notify, onRefresh, actions, onDirection }) {
   const research = view === "research";
   const { review } = snapshot;
-  const [data, setData] = (0, import_react21.useState)(null);
-  const [error, setError] = (0, import_react21.useState)("");
-  const [choice, setChoice] = (0, import_react21.useState)("");
-  const [version3, reload] = (0, import_react21.useState)(0);
+  const [data, setData] = (0, import_react22.useState)(null);
+  const [error, setError] = (0, import_react22.useState)("");
+  const [choice, setChoice] = (0, import_react22.useState)("");
+  const [version3, reload] = (0, import_react22.useState)(0);
   const refresh = () => {
     reload((n) => n + 1);
     void onRefresh();
   };
   const live = review.stage === "proposal" && (snapshot.proposalData?.proposalState ?? review.proposalState) !== "completed";
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!research) return;
     let disposed = false, timer;
     async function load2() {
@@ -49097,7 +49735,7 @@ function PaperStage({ view, snapshot, api, notify, onRefresh, actions, onDirecti
   const groups = research && !data && !error ? [] : research ? researchDirections(snapshot, data?.tasks ?? [], data?.ids ?? []) : materialGroups(snapshot);
   const active = groups.find((group) => group.id === choice) ?? groups.find((group) => group.rows.length) ?? groups[0];
   const directionId = active?.task ? data?.directions?.[active.task.id] : active?.id.startsWith("work:") ? active.id.slice(5) : null;
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     onDirection(directionId || null);
     return () => onDirection(null);
   }, [directionId, onDirection]);
@@ -49142,8 +49780,8 @@ function PaperStage({ view, snapshot, api, notify, onRefresh, actions, onDirecti
   });
 }
 function DirectionHistory({ task, title, close }) {
-  const dialog = (0, import_react21.useRef)(null);
-  (0, import_react21.useEffect)(() => {
+  const dialog = (0, import_react22.useRef)(null);
+  (0, import_react22.useEffect)(() => {
     const node = dialog.current;
     node.showModal();
     return () => node.close();
@@ -49190,19 +49828,19 @@ function DirectionHistory({ task, title, close }) {
   );
 }
 function PaperList({ active, directions, research, actions, api, notify, refresh, review, error, loading: loading2 }) {
-  const [picked, select] = (0, import_react21.useState)([]);
-  const [original, showOriginal] = (0, import_react21.useState)(false);
-  const [history, showHistory] = (0, import_react21.useState)(false);
-  const [busy, setBusy] = (0, import_react21.useState)(false);
-  const [capturing, setCapturing] = (0, import_react21.useState)(false);
-  const [actionError, setActionError] = (0, import_react21.useState)("");
+  const [picked, select] = (0, import_react22.useState)([]);
+  const [original, showOriginal] = (0, import_react22.useState)(false);
+  const [history, showHistory] = (0, import_react22.useState)(false);
+  const [busy, setBusy] = (0, import_react22.useState)(false);
+  const [capturing, setCapturing] = (0, import_react22.useState)(false);
+  const [actionError, setActionError] = (0, import_react22.useState)("");
   const task = active?.task;
   const rows = active?.rows ?? [];
   const keyOf = (paper) => task ? paper.id : paper.paperId;
   const ids = rows.map(keyOf);
   const visible = new Set(ids);
   const selected = new Set(picked.filter((id) => visible.has(id)));
-  const anchor = (0, import_react21.useRef)(null);
+  const anchor = (0, import_react22.useRef)(null);
   const toggle = (id, shift) => {
     const start = ids.indexOf(anchor.current), end = ids.indexOf(id);
     if (shift && start >= 0) {
@@ -49339,7 +49977,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
   }
   const title = active?.title ?? (research ? "文献检索" : "补齐文献");
   return h(
-    import_react21.default.Fragment,
+    import_react22.default.Fragment,
     null,
     h(
       "main",
@@ -49431,7 +50069,7 @@ function PaperList({ active, directions, research, actions, api, notify, refresh
 }
 
 // client/src/review/review-direction-progress.js
-var import_react22 = __toESM(require("react"), 1);
+var import_react23 = __toESM(require("react"), 1);
 
 // client/src/review/review-direction-progress-model.js
 var DIRECTION_STALL_MS = 24e4;
@@ -49548,28 +50186,28 @@ function toneFor(view) {
   return "muted";
 }
 function DirectionProgressPanel({ packages, review, api, notify, onRefresh, inDialog = false, selectedId = null, onSelect = null }) {
-  const directions = (0, import_react22.useMemo)(() => (packages ?? []).filter((row) => row && !row.deleted && row.unit !== "read" && row.unit !== "write"), [packages]);
-  const [now, setNow] = (0, import_react22.useState)(() => Date.now());
-  const [busy, setBusy] = (0, import_react22.useState)("");
+  const directions = (0, import_react23.useMemo)(() => (packages ?? []).filter((row) => row && !row.deleted && row.unit !== "read" && row.unit !== "write"), [packages]);
+  const [now, setNow] = (0, import_react23.useState)(() => Date.now());
+  const [busy, setBusy] = (0, import_react23.useState)("");
   const summary = summarizeDirections(directions, { now });
   const live = summary.counts.running > 0 || summary.counts.queued > 0;
-  (0, import_react22.useEffect)(() => {
+  (0, import_react23.useEffect)(() => {
     if (!live) return void 0;
     const timer = setInterval(() => setNow(Date.now()), 1e3);
     return () => clearInterval(timer);
   }, [live]);
-  (0, import_react22.useEffect)(() => {
+  (0, import_react23.useEffect)(() => {
     setNow(Date.now());
   }, [packages]);
   const rows = [...summary.views].sort((a, b) => (STATUS_ORDER[a.view.status] ?? 5) - (STATUS_ORDER[b.view.status] ?? 5) || String(a.row.createdAt ?? "").localeCompare(String(b.row.createdAt ?? "")) || String(a.row.id).localeCompare(String(b.row.id)));
   const firstRowId = rows[0]?.row?.id ?? null;
-  (0, import_react22.useEffect)(() => {
+  (0, import_react23.useEffect)(() => {
     if (!onSelect) return void 0;
     if (selectedId && directions.some((row) => row.id === selectedId)) return void 0;
     onSelect(firstRowId);
     return void 0;
   }, [directions, firstRowId, onSelect, selectedId]);
-  (0, import_react22.useEffect)(() => () => {
+  (0, import_react23.useEffect)(() => () => {
     onSelect?.(null);
   }, [onSelect]);
   if (!directions.length) return null;
@@ -49716,10 +50354,10 @@ function ReviewLayout({
   writingProgress,
   runningActions
 }) {
-  const page = (0, import_react23.useRef)(null);
-  const [selection, choose] = (0, import_react23.useState)(null);
+  const page = (0, import_react24.useRef)(null);
+  const [selection, choose] = (0, import_react24.useState)(null);
   const job = snapshot.generation;
-  (0, import_react23.useLayoutEffect)(() => {
+  (0, import_react24.useLayoutEffect)(() => {
     if (job?.label) choose(null);
   }, [job?.label]);
   if (job) {
@@ -49735,7 +50373,7 @@ function ReviewLayout({
   const waiting = showsGeneration(job, view) ? job.label : snapshot.loadingBodies && !preview && snapshot.review.stage === "fulltext" ? "正在加载最新全文" : "";
   const list = view === "materials";
   const researchBoard = view === "research";
-  const [direction, setDirection] = (0, import_react23.useState)(null);
+  const [direction, setDirection] = (0, import_react24.useState)(null);
   const node = useNodeActions({ direction, view, step, snapshot, api, notify, send, onRefresh, formId });
   const tools = !waiting && h("div", { className: "ib-flow-tools" }, actions(view, go), node.actions);
   const showDocument = view === "outline" || view === "proposal" && snapshot.proposalData?.proposal;
@@ -49824,11 +50462,11 @@ function ReviewLayout({
   );
 }
 function HeadingRail({ page }) {
-  const [entries, setEntries] = (0, import_react23.useState)([]);
-  const [current, setCurrent] = (0, import_react23.useState)(0);
-  const [tip, setTip] = (0, import_react23.useState)(null);
-  const list = (0, import_react23.useRef)(null);
-  (0, import_react23.useLayoutEffect)(() => {
+  const [entries, setEntries] = (0, import_react24.useState)([]);
+  const [current, setCurrent] = (0, import_react24.useState)(0);
+  const [tip, setTip] = (0, import_react24.useState)(null);
+  const list = (0, import_react24.useRef)(null);
+  (0, import_react24.useLayoutEffect)(() => {
     const reader = page.current;
     const sheet = reader.firstElementChild;
     const read2 = () => {
@@ -49840,7 +50478,7 @@ function HeadingRail({ page }) {
     observer.observe(sheet, { subtree: true, childList: true, characterData: true });
     return () => observer.disconnect();
   }, [page]);
-  (0, import_react23.useLayoutEffect)(() => {
+  (0, import_react24.useLayoutEffect)(() => {
     if (!entries.length) return;
     const reader = page.current;
     let offsets;
@@ -49863,7 +50501,7 @@ function HeadingRail({ page }) {
       reader.removeEventListener("scroll", track);
     };
   }, [entries, page]);
-  (0, import_react23.useLayoutEffect)(() => {
+  (0, import_react24.useLayoutEffect)(() => {
     const rail = list.current;
     const tick = rail?.children[current];
     if (!tick || rail.matches(":hover, :focus-within")) return;
@@ -49924,7 +50562,7 @@ function ReviewDialog({ title, close, children }) {
 }
 
 // client/src/review/material-backlog.js
-var import_react24 = require("react");
+var import_react25 = require("react");
 function fileToBase642(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -49934,13 +50572,13 @@ function fileToBase642(file) {
   });
 }
 function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
-  const [busy, setBusy] = (0, import_react24.useState)(false);
-  const [attachingIdx, setAttachingIdx] = (0, import_react24.useState)(-1);
-  const [error, setError] = (0, import_react24.useState)("");
-  const [results, setResults] = (0, import_react24.useState)([]);
-  const [dropActive, setDropActive] = (0, import_react24.useState)(false);
-  const fileInput = (0, import_react24.useRef)(null);
-  const uploadFiles = (0, import_react24.useCallback)(async (files) => {
+  const [busy, setBusy] = (0, import_react25.useState)(false);
+  const [attachingIdx, setAttachingIdx] = (0, import_react25.useState)(-1);
+  const [error, setError] = (0, import_react25.useState)("");
+  const [results, setResults] = (0, import_react25.useState)([]);
+  const [dropActive, setDropActive] = (0, import_react25.useState)(false);
+  const fileInput = (0, import_react25.useRef)(null);
+  const uploadFiles = (0, import_react25.useCallback)(async (files) => {
     const list = [...files ?? []].filter((file) => /\.pdf$/i.test(file.name));
     if (busy) return;
     if (list.length === 0) {
@@ -49993,7 +50631,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setBusy(false);
     }
   }, [api, busy, notify, onRefresh, review.id]);
-  const confirmAttach = (0, import_react24.useCallback)(async (idx) => {
+  const confirmAttach = (0, import_react25.useCallback)(async (idx) => {
     const row = results[idx];
     if (!row?.bundleId || !row.selectedPaperId || attachingIdx >= 0) return;
     setAttachingIdx(idx);
@@ -50011,7 +50649,7 @@ function MaterialBacklogDialog({ review, api, notify, onClose, onRefresh }) {
       setAttachingIdx(-1);
     }
   }, [api, attachingIdx, notify, onRefresh, results, review.id]);
-  const onDrop = (0, import_react24.useCallback)((event) => {
+  const onDrop = (0, import_react25.useCallback)((event) => {
     event.preventDefault();
     setDropActive(false);
     void uploadFiles(event.dataTransfer?.files);
@@ -50220,10 +50858,10 @@ function buildChapterProgress({ chapters = [], workPackages = [], revisions = /*
 }
 
 // client/src/review/fulltext-integrate.js
-var import_react26 = require("react");
+var import_react27 = require("react");
 
 // client/src/review/review-model-config.js
-var import_react25 = require("react");
+var import_react26 = require("react");
 
 // client/src/review/review-model-config-model.js
 function formatSelectionLabel(sel) {
@@ -50255,10 +50893,10 @@ function selectionKey(sel) {
 function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSelection, disabled, onChange }) {
   const knownKey = selectionKey(selection);
   const isKnown = knownKey === DEFAULT_VALUE || options.some((opt) => opt.key === knownKey);
-  const [customMode, setCustomMode] = (0, import_react25.useState)(!isKnown);
-  const [providerInput, setProviderInput] = (0, import_react25.useState)(selection?.provider ?? "");
-  const [modelInput, setModelInput] = (0, import_react25.useState)(selection?.model ?? "");
-  (0, import_react25.useEffect)(() => {
+  const [customMode, setCustomMode] = (0, import_react26.useState)(!isKnown);
+  const [providerInput, setProviderInput] = (0, import_react26.useState)(selection?.provider ?? "");
+  const [modelInput, setModelInput] = (0, import_react26.useState)(selection?.model ?? "");
+  (0, import_react26.useEffect)(() => {
     if (selection?.incomplete) {
       setCustomMode(true);
       return;
@@ -50354,13 +50992,13 @@ function RoleModelPicker({ title, desc, roleKey, selection, options, defaultSele
 }
 function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
   const initialRouting = review?.config?.modelRouting ?? { architect: null, worker: null };
-  const [architect, setArchitect] = (0, import_react25.useState)(initialRouting.architect ?? null);
-  const [worker, setWorker] = (0, import_react25.useState)(initialRouting.worker ?? null);
-  const [catalog, setCatalog] = (0, import_react25.useState)({ defaultSelection: null, flat: [] });
-  const [loading2, setLoading] = (0, import_react25.useState)(true);
-  const [saving, setSaving] = (0, import_react25.useState)(false);
-  const [error, setError] = (0, import_react25.useState)("");
-  const loadModels = (0, import_react25.useCallback)(async () => {
+  const [architect, setArchitect] = (0, import_react26.useState)(initialRouting.architect ?? null);
+  const [worker, setWorker] = (0, import_react26.useState)(initialRouting.worker ?? null);
+  const [catalog, setCatalog] = (0, import_react26.useState)({ defaultSelection: null, flat: [] });
+  const [loading2, setLoading] = (0, import_react26.useState)(true);
+  const [saving, setSaving] = (0, import_react26.useState)(false);
+  const [error, setError] = (0, import_react26.useState)("");
+  const loadModels = (0, import_react26.useCallback)(async () => {
     setLoading(true);
     setError("");
     try {
@@ -50375,7 +51013,7 @@ function ModelConfigDialog({ review, api, notify, onRefresh, onClose }) {
       setLoading(false);
     }
   }, [api]);
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     void loadModels();
   }, [loadModels]);
   const resetDefaults = () => {
@@ -50485,16 +51123,16 @@ var SUGGESTION_SECTIONS = Object.freeze([
   { key: "unwritten", label: "待写作章节", tone: "muted" }
 ]);
 function SectionReviewCard({ review, chapter, revisions, workPackage, api, notify, onRefresh }) {
-  const [rejectOpen, setRejectOpen] = (0, import_react26.useState)(false);
-  const [feedback, setFeedback] = (0, import_react26.useState)("");
-  const [busy, setBusy] = (0, import_react26.useState)(false);
-  const [showAll, setShowAll] = (0, import_react26.useState)(false);
-  const history = (0, import_react26.useMemo)(() => sectionRevisionsFor(revisions, chapter?.id), [revisions, chapter?.id]);
+  const [rejectOpen, setRejectOpen] = (0, import_react27.useState)(false);
+  const [feedback, setFeedback] = (0, import_react27.useState)("");
+  const [busy, setBusy] = (0, import_react27.useState)(false);
+  const [showAll, setShowAll] = (0, import_react27.useState)(false);
+  const history = (0, import_react27.useMemo)(() => sectionRevisionsFor(revisions, chapter?.id), [revisions, chapter?.id]);
   const rejections = Array.isArray(chapter?.rejectionHistory) ? [...chapter.rejectionHistory].reverse() : [];
   const visibleHistory = showAll ? history : history.slice(0, 3);
   const isRunning = workPackage?.status === "running";
   const canReject = Boolean(review && chapter && workPackage && !isRunning);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     setRejectOpen(false);
     setFeedback("");
     setShowAll(false);
@@ -50588,15 +51226,15 @@ function SectionReviewCard({ review, chapter, revisions, workPackage, api, notif
   );
 }
 function IntegrationExportDialog({ review, revisions, chapters, submitted, outlineVersion, api, notify, onRefresh, onOpenModelConfig, onClose }) {
-  const [formats, setFormats] = (0, import_react26.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
-  const [integrating, setIntegrating] = (0, import_react26.useState)(false);
-  const [exporting, setExporting] = (0, import_react26.useState)(false);
-  const [retryingFormat, setRetryingFormat] = (0, import_react26.useState)("");
-  const [error, setError] = (0, import_react26.useState)("");
-  const [latestOutcome, setLatestOutcome] = (0, import_react26.useState)(null);
-  const [exportRows, setExportRows] = (0, import_react26.useState)([]);
-  const [template, setTemplate] = (0, import_react26.useState)(null);
-  const [loadingTemplate, setLoadingTemplate] = (0, import_react26.useState)(false);
+  const [formats, setFormats] = (0, import_react27.useState)(() => /* @__PURE__ */ new Set(["markdown", "docx", "ris", "bibtex"]));
+  const [integrating, setIntegrating] = (0, import_react27.useState)(false);
+  const [exporting, setExporting] = (0, import_react27.useState)(false);
+  const [retryingFormat, setRetryingFormat] = (0, import_react27.useState)("");
+  const [error, setError] = (0, import_react27.useState)("");
+  const [latestOutcome, setLatestOutcome] = (0, import_react27.useState)(null);
+  const [exportRows, setExportRows] = (0, import_react27.useState)([]);
+  const [template, setTemplate] = (0, import_react27.useState)(null);
+  const [loadingTemplate, setLoadingTemplate] = (0, import_react27.useState)(false);
   const importTemplate = (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -50614,9 +51252,9 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
     setLoadingTemplate(true);
     reader.readAsDataURL(file);
   };
-  const [historyExports, setHistoryExports] = (0, import_react26.useState)([]);
-  const [downloadingId, setDownloadingId] = (0, import_react26.useState)("");
-  const summary = (0, import_react26.useMemo)(() => {
+  const [historyExports, setHistoryExports] = (0, import_react27.useState)([]);
+  const [downloadingId, setDownloadingId] = (0, import_react27.useState)("");
+  const summary = (0, import_react27.useMemo)(() => {
     const mergedRevisions = latestOutcome?.revisionRow ? [latestOutcome.revisionRow, ...Array.isArray(revisions) ? revisions.filter((row) => row.id !== latestOutcome.revisionRow.id) : []] : revisions;
     const effectiveReviewRevision = Number.isFinite(review?.revision) && Number.isFinite(latestOutcome?.revision) ? Math.max(review.revision, latestOutcome.revision) : review?.revision ?? latestOutcome?.revision ?? null;
     return summarizeFulltextIntegration({
@@ -50627,14 +51265,14 @@ function IntegrationExportDialog({ review, revisions, chapters, submitted, outli
       reviewRevision: effectiveReviewRevision
     });
   }, [latestOutcome, revisions, chapters, submitted, outlineVersion, review?.outlineVersion, review?.revision]);
-  const loadHistory = (0, import_react26.useCallback)(async () => {
+  const loadHistory = (0, import_react27.useCallback)(async () => {
     try {
       const res = await api.listExports(review.id);
       setHistoryExports((res.exports ?? []).slice(0, 8));
     } catch {
     }
   }, [api, review.id]);
-  (0, import_react26.useEffect)(() => {
+  (0, import_react27.useEffect)(() => {
     void loadHistory();
   }, [loadHistory]);
   const toggleFormat = (format) => setFormats((old) => {
@@ -51022,10 +51660,10 @@ function ReviewWorkbench({
   onRefresh,
   taskError
 }) {
-  const [modal, setModal] = (0, import_react27.useState)(null);
-  const [busyPaper, setBusyPaper] = (0, import_react27.useState)("");
-  const [retryBusy, setRetryBusy] = (0, import_react27.useState)("");
-  const [showChapters, setShowChapters] = (0, import_react27.useState)(false);
+  const [modal, setModal] = (0, import_react28.useState)(null);
+  const [busyPaper, setBusyPaper] = (0, import_react28.useState)("");
+  const [retryBusy, setRetryBusy] = (0, import_react28.useState)("");
+  const [showChapters, setShowChapters] = (0, import_react28.useState)(false);
   const chapters = review.fulltextTransition && snapshot.outline.workPackages.some((w) => w.unit === "write") ? sections.filter((s) => s.writingMode !== "merged_into_parent") : snapshot.outline.sections;
   const integration = summarizeFulltextIntegration({ chapters, submitted, revisions: snapshot.revisions, outlineVersion: snapshot.outline.outlineVersion });
   const integrated = !integration.stale && integration.hasIntegrated && bodies._integrated;
@@ -51049,7 +51687,7 @@ function ReviewWorkbench({
   const metric = (name, row) => name + " " + row.cited + "/" + row.total + (row.total ? "（" + (100 * row.cited / row.total).toFixed(1) + "%）" : "");
   const globalNumbers = useIntegrated ? globalNumberByPaperId(snapshot.revisions) : null;
   const close = () => setModal(null);
-  const openOriginal = (0, import_react27.useCallback)(async (paper) => {
+  const openOriginal = (0, import_react28.useCallback)(async (paper) => {
     const bundleId = paper.bundleId ?? paper.material?.bundleId;
     setBusyPaper(paper.paperId);
     try {
@@ -51085,7 +51723,7 @@ function ReviewWorkbench({
       setRetryBusy("");
     }
   };
-  const retryChapter = (0, import_react27.useCallback)(async (row) => {
+  const retryChapter = (0, import_react28.useCallback)(async (row) => {
     const workPackageId = row?.workPackage?.id;
     if (!review || !workPackageId || retryBusy) return;
     setRetryBusy(row.id);
@@ -51100,7 +51738,7 @@ function ReviewWorkbench({
     }
   }, [api, notify, onRefresh, review, retryBusy]);
   const button = (text, onClick, disabled = false) => h("button", { type: "button", className: "ib-rw-btn", disabled, onClick }, text);
-  const [readerLimit, setReaderLimit] = (0, import_react27.useState)(review.config?.readerConcurrency ?? 8);
+  const [readerLimit, setReaderLimit] = (0, import_react28.useState)(review.config?.readerConcurrency ?? 8);
   const readers = snapshot.outline.workPackages.filter((w) => w.unit === "read");
   const count = (status2) => readers.filter((w) => w.status === status2).length;
   const paused = review.runStatus === "paused";
@@ -51301,7 +51939,7 @@ function ReviewWorkbench({
 }
 
 // client/src/review/use-review-generation.js
-var import_react28 = require("react");
+var import_react29 = require("react");
 function read(key2) {
   try {
     return JSON.parse(sessionStorage.getItem(key2));
@@ -51318,13 +51956,13 @@ function save(key2, job) {
 }
 function useReviewGeneration(projectId, reviewId, sessionList, refreshRef, notify) {
   const key2 = "ib-review-job:" + JSON.stringify([projectId, reviewId]);
-  const [current, set] = (0, import_react28.useState)(null);
+  const [current, set] = (0, import_react29.useState)(null);
   const job = current?.key === key2 ? current : null;
-  (0, import_react28.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     const saved = read(key2);
     set(saved?.sessionId && sessionList ? saved : null);
   }, [key2, sessionList]);
-  (0, import_react28.useEffect)(() => {
+  (0, import_react29.useEffect)(() => {
     if (!job?.sessionId || !sessionList) return;
     return watchDocumentTurn(sessionList, job.sessionId, async () => {
       await refreshRef.current?.();
@@ -51332,7 +51970,7 @@ function useReviewGeneration(projectId, reviewId, sessionList, refreshRef, notif
       set((old) => old?.id === job.id ? null : old);
     });
   }, [key2, job, sessionList, refreshRef]);
-  const track = (0, import_react28.useCallback)(async (document2, action, run, chat = false) => {
+  const track = (0, import_react29.useCallback)(async (document2, action, run, chat = false) => {
     const next = { ...documentJob(document2, action), key: key2, id: crypto.randomUUID() };
     set(next);
     let watching = false;
@@ -51359,7 +51997,7 @@ function useReviewGeneration(projectId, reviewId, sessionList, refreshRef, notif
 }
 
 // client/src/review/review-proposal-workbench.js
-var import_react29 = require("react");
+var import_react30 = require("react");
 var BUSY_STATES = /* @__PURE__ */ new Set(["synthesizing", "supplementing", "generating", "exporting"]);
 var ICON_PATHS2 = {
   back: ["M19 12H5", "M12 19l-7-7 7-7"],
@@ -51392,10 +52030,10 @@ function Chip({ tone, children }) {
   return h("span", { className: "ib-rw-chip", "data-tone": tone }, children);
 }
 function SupplementApprovalBanner({ review, proposal, api, notify, onRefresh }) {
-  const [budget, setBudget] = (0, import_react29.useState)(null);
-  const [busy, setBusy] = (0, import_react29.useState)("");
+  const [budget, setBudget] = (0, import_react30.useState)(null);
+  const [busy, setBusy] = (0, import_react30.useState)("");
   const requests = proposal?.supplementRequests ?? [];
-  (0, import_react29.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     let cancelled = false;
     api.overview(review.id).then((result) => {
       if (!cancelled) setBudget(result?.supplementBudget ?? null);
@@ -51440,9 +52078,9 @@ function SupplementApprovalBanner({ review, proposal, api, notify, onRefresh }) 
   );
 }
 function SkeletonPickerDialog({ review, api, notify, onClose, onRefresh }) {
-  const [state4, setState] = (0, import_react29.useState)({ loading: true, list: [], error: "" });
-  const [busy, setBusy] = (0, import_react29.useState)("");
-  (0, import_react29.useEffect)(() => {
+  const [state4, setState] = (0, import_react30.useState)({ loading: true, list: [], error: "" });
+  const [busy, setBusy] = (0, import_react30.useState)("");
+  (0, import_react30.useEffect)(() => {
     let alive = true;
     api.listSkeletons().then((result) => {
       if (alive) setState({ loading: false, list: result.skeletons ?? [], error: "" });
@@ -51524,14 +52162,14 @@ function SkeletonPickerDialog({ review, api, notify, onClose, onRefresh }) {
 function SkeletonCompareDialog({ review, sections, api, notify, onClose, onRefresh }) {
   const skeleton = review.skeletonSnapshot ?? null;
   const nodes = skeleton?.nodes ?? [];
-  const [rows, setRows] = (0, import_react29.useState)(() => nodes.map((node, index) => ({
+  const [rows, setRows] = (0, import_react30.useState)(() => nodes.map((node, index) => ({
     nodeIndex: index,
     adopt: index < sections.length,
     sectionId: sections[index]?.id ?? "",
     note: node.organizationNote ?? ""
   })));
-  const [busy, setBusy] = (0, import_react29.useState)(false);
-  const [error, setError] = (0, import_react29.useState)("");
+  const [busy, setBusy] = (0, import_react30.useState)(false);
+  const [error, setError] = (0, import_react30.useState)("");
   const setRow = (index, patch) => setRows((old) => old.map((row, i) => i === index ? { ...row, ...patch } : row));
   const confirm = async () => {
     if (busy) return;
@@ -51608,15 +52246,15 @@ function SkeletonCompareDialog({ review, sections, api, notify, onClose, onRefre
   );
 }
 function ProposalWorkbench({ review, snapshot, proposalData, reports, sections, api, notify, onBack, send, onRefresh, taskError }) {
-  const [modal, setModal] = (0, import_react29.useState)(null);
-  const [pending, setPending] = (0, import_react29.useState)(false);
-  const [phase, setPhase] = (0, import_react29.useState)("editing");
-  const formId = (0, import_react29.useId)();
+  const [modal, setModal] = (0, import_react30.useState)(null);
+  const [pending, setPending] = (0, import_react30.useState)(false);
+  const [phase, setPhase] = (0, import_react30.useState)("editing");
+  const formId = (0, import_react30.useId)();
   const proposal = proposalData?.proposal;
   const state4 = proposalData?.proposalState ?? review.proposalState;
   const packages = snapshot.outline.workPackages.filter((row) => !row.deleted);
   const planning = !proposal && !reports.length && ["draft", "queued"].includes(review.runStatus);
-  (0, import_react29.useEffect)(() => {
+  (0, import_react30.useEffect)(() => {
     if (!snapshot.generation && planning && !sections.length && phase === "sent") setPhase("editing");
   }, [snapshot.generation, planning, sections.length, phase]);
   const stage = proposal ? "申请书全文" : !planning ? "分节检索进度" : sections.length ? "分节大纲" : "综述需求";
@@ -51734,8 +52372,8 @@ function announceCount() {
   window.dispatchEvent(new CustomEvent("ib-review-count-changed"));
 }
 function ReviewTabCount({ projectId, call }) {
-  const [count, setCount] = (0, import_react30.useState)(null);
-  (0, import_react30.useEffect)(() => {
+  const [count, setCount] = (0, import_react31.useState)(null);
+  (0, import_react31.useEffect)(() => {
     let active = true;
     const load2 = () => void call("review_list", { request: { projectId } }).then((result) => {
       if (active) setCount((Array.isArray(result) ? result : result?.reviews ?? result?.tasks ?? []).length);
@@ -51752,25 +52390,25 @@ function ReviewTabCount({ projectId, call }) {
   return count === null ? null : h("span", null, count);
 }
 function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, onShowChat, onChanged, onOpenEntryConversation }) {
-  const api = (0, import_react30.useMemo)(() => createReviewApi(call, projectId), [call, projectId]);
-  const [tasks, setTasks] = (0, import_react30.useState)([]);
-  const [listError, setListError] = (0, import_react30.useState)("");
-  const [listLoading, setListLoading] = (0, import_react30.useState)(true);
-  const [activeId, setActiveId] = (0, import_react30.useState)("");
-  const [snapshot, setSnapshot] = (0, import_react30.useState)(null);
-  const [taskError, setTaskError] = (0, import_react30.useState)("");
-  const [loaded, setLoaded] = (0, import_react30.useState)(null);
-  const [bodyError, setBodyError] = (0, import_react30.useState)("");
-  const [createBusy, setCreateBusy] = (0, import_react30.useState)(false);
-  const [cardMenu, setCardMenu] = (0, import_react30.useState)(null);
-  const creationId = (0, import_react30.useRef)(null);
-  const loadGeneration = (0, import_react30.useRef)(0);
-  const refreshRef = (0, import_react30.useRef)(null);
-  const entryRestored = (0, import_react30.useRef)("");
-  (0, import_react30.useEffect)(() => injectStyle("ib-review-styles", reviewCss), []);
-  (0, import_react30.useEffect)(() => injectStyle("ib-review-workbench-styles", reviewWorkbenchCss), []);
-  (0, import_react30.useEffect)(() => injectStyle("ib-review-md3-styles", litMd3Css), []);
-  (0, import_react30.useEffect)(() => {
+  const api = (0, import_react31.useMemo)(() => createReviewApi(call, projectId), [call, projectId]);
+  const [tasks, setTasks] = (0, import_react31.useState)([]);
+  const [listError, setListError] = (0, import_react31.useState)("");
+  const [listLoading, setListLoading] = (0, import_react31.useState)(true);
+  const [activeId, setActiveId] = (0, import_react31.useState)("");
+  const [snapshot, setSnapshot] = (0, import_react31.useState)(null);
+  const [taskError, setTaskError] = (0, import_react31.useState)("");
+  const [loaded, setLoaded] = (0, import_react31.useState)(null);
+  const [bodyError, setBodyError] = (0, import_react31.useState)("");
+  const [createBusy, setCreateBusy] = (0, import_react31.useState)(false);
+  const [cardMenu, setCardMenu] = (0, import_react31.useState)(null);
+  const creationId = (0, import_react31.useRef)(null);
+  const loadGeneration = (0, import_react31.useRef)(0);
+  const refreshRef = (0, import_react31.useRef)(null);
+  const entryRestored = (0, import_react31.useRef)("");
+  (0, import_react31.useEffect)(() => injectStyle("ib-review-styles", reviewCss), []);
+  (0, import_react31.useEffect)(() => injectStyle("ib-review-workbench-styles", reviewWorkbenchCss), []);
+  (0, import_react31.useEffect)(() => injectStyle("ib-review-md3-styles", litMd3Css), []);
+  (0, import_react31.useEffect)(() => {
     let disposed = false;
     api.list().then((rows) => {
       if (disposed) return;
@@ -51787,7 +52425,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
       disposed = true;
     };
   }, [api, projectId]);
-  const reloadList = (0, import_react30.useCallback)(async () => {
+  const reloadList = (0, import_react31.useCallback)(async () => {
     setListLoading(true);
     try {
       setTasks(await api.list());
@@ -51798,7 +52436,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
       setListLoading(false);
     }
   }, [api]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const generation2 = ++loadGeneration.current;
     let disposed = false, timer, inFlight;
     setSnapshot(null);
@@ -51848,7 +52486,7 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
       if (refreshRef.current === refresh2) refreshRef.current = null;
     };
   }, [api, activeId, projectId]);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     const review = snapshot?.review;
     if (!review?.sessionId || entryRestored.current === review.id) return;
     entryRestored.current = review.id;
@@ -51904,19 +52542,19 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
       notify(reviewErrorMessage(error));
     }
   };
-  const submitted = (0, import_react30.useMemo)(() => activeSectionRevisions(snapshot?.revisions ?? []), [snapshot?.revisions]);
-  const sections = (0, import_react30.useMemo)(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
+  const submitted = (0, import_react31.useMemo)(() => activeSectionRevisions(snapshot?.revisions ?? []), [snapshot?.revisions]);
+  const sections = (0, import_react31.useMemo)(() => flattenSections(snapshot?.outline.sections ?? []), [snapshot?.outline]);
   const refresh = () => refreshRef.current?.();
   const { job, track } = useReviewGeneration(projectId, activeId, sessionList, refreshRef, notify);
   const send = (prompt, document2 = "outline", action = "生成") => document2 === "requirements" ? openConversation(activeId, prompt) : track(document2, action, () => openConversation(activeId, prompt), true);
-  const workbenchApi = (0, import_react30.useMemo)(() => ({
+  const workbenchApi = (0, import_react31.useMemo)(() => ({
     ...api,
     synthesizeProposal: (...args) => track("proposal", "生成", () => api.synthesizeProposal(...args)),
     startFulltext: (...args) => track("writing", "生成", () => api.startFulltext(...args)),
     integrate: (...args) => track("writing", "整合", () => api.integrate(...args))
   }), [api, track]);
   const bodyKeys = JSON.stringify(snapshot?.review.id === activeId && snapshot.review.stage === "fulltext" ? [...sections.filter((row) => !row.parentId || submitted.has(row.id)).map((row) => [row.id, submitted.get(row.id)?.id]), ...snapshot.revisions.filter((row) => row.sectionId === null).slice(0, 1).map((row) => [null, row.id])] : []);
-  (0, import_react30.useEffect)(() => {
+  (0, import_react31.useEffect)(() => {
     if (!activeId) return;
     let disposed = false, timer;
     const load2 = async () => {
@@ -52012,495 +52650,6 @@ function ReviewPanel({ projectId, call, sessionList, notify, onStartReviewChat, 
       taskError: taskError || (snapshot.review.stage === "fulltext" ? bodyError : "")
     })
   );
-}
-
-// client/src/progress/task-progress.js
-var import_react31 = require("react");
-
-// client/src/progress/task-progress.css.js
-var taskProgressCss = String.raw`
-.ib-task-progress{--ib-tp-line:var(--ib-line,#d8e1dc);--ib-tp-ink:var(--ib-text,#172b42);--ib-tp-muted:color-mix(in srgb,var(--ib-text,#172b42) 64%,transparent);--ib-tp-bg:var(--ib-panel,#f0f5f2);--ib-tp-card:var(--ib-bg,#ffffff);--ib-tp-chip-bg:var(--ib-panel2,#eaefec);--ib-tp-run:var(--ib-accent,#1f7a4c);--ib-tp-warn:#b45309;--ib-tp-danger:var(--ib-red,#ba1a1a);--ib-tp-queued:var(--ib-tp-muted);display:flex;flex-direction:column;gap:8px;font-size:12px;font-family:system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:var(--ib-tp-ink)}
-.ib-task-progress[data-variant=tray]{gap:6px;padding:10px 12px;border:1px solid var(--ib-tp-line);border-radius:16px;background:var(--ib-tp-bg)}
-.ib-task-progress[data-variant=panel]{padding:14px 16px;border:1px solid var(--ib-tp-line);border-radius:16px;background:var(--ib-tp-bg)}
-.ib-task-progress[data-variant=detail]{gap:6px;padding:0;border:0;background:transparent}
-.ib-task-progress-head{display:flex;align-items:center;gap:8px;font-weight:600;font-size:12px;color:var(--ib-tp-ink)}
-.ib-task-progress-head small{margin-left:auto;font-weight:400;color:var(--ib-tp-muted);font-size:11px}
-.ib-task-progress-list{display:flex;flex-direction:column;gap:8px;min-width:0}
-.ib-task-progress-item{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--ib-tp-line);border-radius:12px;background:var(--ib-tp-card);color:var(--ib-tp-ink);min-width:0;transition:background .15s cubic-bezier(0.2,0,0,1)}
-.ib-task-progress-item[data-state=waiting]{border-color:color-mix(in srgb,var(--ib-tp-warn) 38%,var(--ib-tp-line));background:color-mix(in srgb,var(--ib-tp-warn) 5%,var(--ib-tp-bg))}
-.ib-task-progress-item[data-state=failed]{border-color:color-mix(in srgb,var(--ib-tp-danger) 40%,var(--ib-tp-line));background:color-mix(in srgb,var(--ib-tp-danger) 5%,var(--ib-tp-bg))}
-.ib-task-progress-item[data-liveness=stalled]{border-color:color-mix(in srgb,var(--ib-tp-warn) 45%,var(--ib-tp-line))}
-.ib-task-progress-row{display:flex;align-items:center;gap:6px;min-width:0}
-.ib-task-progress-title{font-weight:600;color:var(--ib-tp-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
-.ib-task-progress-kind{flex:0 0 auto;color:var(--ib-tp-muted);font-size:10.5px;border:1px solid var(--ib-tp-line);border-radius:999px;padding:1px 7px;background:var(--ib-tp-bg)}
-.ib-task-progress-chip{flex:0 0 auto;font-size:10.5px;font-weight:600;border-radius:999px;padding:2px 8px;background:var(--ib-tp-chip-bg);color:var(--ib-tp-muted)}
-.ib-task-progress-chip[data-tone=run]{background:color-mix(in srgb,var(--ib-tp-run) 12%,var(--ib-tp-bg));color:var(--ib-tp-run)}
-.ib-task-progress-chip[data-tone=warn]{background:color-mix(in srgb,var(--ib-tp-warn) 14%,var(--ib-tp-bg));color:var(--ib-tp-warn)}
-.ib-task-progress-chip[data-tone=danger]{background:color-mix(in srgb,var(--ib-tp-danger) 13%,var(--ib-tp-bg));color:var(--ib-tp-danger)}
-.ib-task-progress-chip[data-tone=ok]{background:color-mix(in srgb,var(--ib-tp-run) 12%,var(--ib-tp-bg));color:var(--ib-tp-run)}
-.ib-task-progress-meta{display:flex;align-items:center;gap:8px;color:var(--ib-tp-muted);font-size:11.5px;min-width:0}
-.ib-task-progress-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ib-task-progress-stage{flex:1;min-width:0;color:var(--ib-tp-ink)}
-.ib-task-progress-bar{height:4px;border-radius:999px;background:color-mix(in srgb,var(--ib-tp-ink) 12%,transparent);overflow:hidden;position:relative}
-.ib-task-progress-bar>i{display:block;height:100%;background:var(--ib-tp-run);border-radius:999px;transition:width .3s ease}
-.ib-task-progress-bar[data-indeterminate=true]>i{width:38%;animation:ib-tp-indeterminate 1.2s ease-in-out infinite}
-@keyframes ib-tp-indeterminate{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
-.ib-task-progress-wait,.ib-task-progress-error{display:flex;gap:6px;align-items:flex-start;font-size:11.5px;line-height:1.45}
-.ib-task-progress-wait{color:var(--ib-tp-warn);font-weight:500}
-.ib-task-progress-error{color:var(--ib-tp-danger);font-weight:500;word-break:break-word}
-.ib-task-progress-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.ib-task-progress-btn{appearance:none;border:0;background:color-mix(in srgb,var(--ib-tp-run) 11%,var(--ib-tp-card));color:var(--ib-tp-ink);border-radius:9999px;padding:4px 12px;font-size:11.5px;font-weight:500;line-height:18px;cursor:pointer;transition:background .15s cubic-bezier(0.2,0,0,1)}
-.ib-task-progress-btn:hover:not(:disabled){background:color-mix(in srgb,var(--ib-tp-ink) 8%,color-mix(in srgb,var(--ib-tp-run) 11%,var(--ib-tp-card)))}
-.ib-task-progress-btn:focus-visible{outline:3px solid var(--ib-tp-run);outline-offset:2px}
-.ib-task-progress-btn:disabled{background:color-mix(in srgb,var(--ib-tp-ink) 10%,transparent);color:color-mix(in srgb,var(--ib-tp-ink) 38%,transparent);opacity:1;cursor:not-allowed}
-.ib-task-progress-btn[data-primary=true]{background:var(--ib-tp-run);color:#fff}
-.ib-task-progress-btn[data-primary=true]:hover:not(:disabled){background:color-mix(in srgb,#fff 8%,var(--ib-tp-run))}
-.ib-task-progress-empty{padding:6px 2px;color:var(--ib-tp-muted);font-size:11.5px}
-.ib-task-progress-more{padding:2px 2px 0;color:var(--ib-tp-muted);font-size:11.5px}
-.ib-task-timeline{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:10.5px;color:var(--ib-tp-muted)}
-.ib-task-timeline-chip{display:inline-flex;align-items:center;gap:2px;border-radius:999px;padding:2px 7px;background:var(--ib-tp-chip-bg);color:var(--ib-tp-muted)}
-.ib-task-timeline-chip>i{font-style:normal;opacity:.6;margin-right:2px}
-.ib-task-timeline-chip[data-status=done]{color:var(--ib-tp-run);background:color-mix(in srgb,var(--ib-tp-run) 10%,var(--ib-tp-bg))}
-.ib-task-timeline-chip[data-status=active]{color:var(--ib-tp-run);background:color-mix(in srgb,var(--ib-tp-run) 16%,var(--ib-tp-bg));font-weight:600}
-.ib-task-timeline-chip[data-status=failed]{color:var(--ib-tp-danger);background:color-mix(in srgb,var(--ib-tp-danger) 12%,var(--ib-tp-bg));font-weight:600}
-.ib-task-timeline-chip[data-status=skipped]{text-decoration:line-through;opacity:.7}
-.ib-task-timeline-chip[data-status=pending]{opacity:.72}
-.ib-task-chain,.ib-task-subagents,.ib-task-queue{display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--ib-tp-muted)}
-.ib-task-chain-row{display:flex;gap:8px;align-items:baseline;min-width:0}
-.ib-task-chain-name{flex:0 0 auto;color:var(--ib-tp-ink);font-weight:600}
-.ib-task-chain-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ib-task-chain-row[data-status=hit] .ib-task-chain-status{color:var(--ib-tp-run)}
-.ib-task-chain-row[data-status=failed] .ib-task-chain-status{color:var(--ib-tp-danger)}
-.ib-task-chain-row[data-status=active] .ib-task-chain-status{color:var(--ib-tp-run)}
-.ib-task-subagent{display:flex;gap:8px;align-items:baseline;min-width:0}
-.ib-task-subagent-name{flex:0 1 auto;color:var(--ib-tp-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ib-task-subagent-step{flex:0 0 auto}
-.ib-task-subagent[data-status=failed] .ib-task-subagent-step{color:var(--ib-tp-danger)}
-.ib-task-subagent-error{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ib-tp-danger)}
-.ib-task-subagent-age{margin-left:auto;flex:0 0 auto}
-.ib-task-queue-row{display:flex;gap:8px;align-items:baseline;min-width:0}
-.ib-task-queue-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ib-tp-ink)}
-.ib-task-queue-expiry{flex:0 0 auto;font-variant-numeric:tabular-nums}
-.ib-task-queue-next{color:var(--ib-tp-warn)}
-.ib-task-queue-recent{display:flex;flex-wrap:wrap;gap:2px;line-height:1.5}
-.ib-task-queue-recent span[data-state=failed]{color:var(--ib-tp-danger)}
-.ib-lit-card[data-attention],.ib-lit-item[data-attention]{position:relative}
-.ib-lit-attention-badge{position:absolute;top:5px;left:5px;z-index:2;width:16px;height:16px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;line-height:1;color:#fff;background:#d97706;box-shadow:0 1px 3px rgba(0,0,0,.22);pointer-events:auto;cursor:help}
-.ib-lit-attention-badge[data-tone=danger]{background:#dc2626}
-@media (max-width:700px){.ib-task-progress[data-variant=panel]{padding:10px}.ib-task-progress-title{white-space:normal}}
-`;
-
-// client/src/progress/task-progress.js
-var DEFAULT_MIN_VISIBLE_MS = 2e3;
-var SUCCEEDED_VISIBLE_MS = 10 * 60 * 1e3;
-var CANCELLED_VISIBLE_MS = 5 * 60 * 1e3;
-var FAILED_VISIBLE_MS = 24 * 60 * 60 * 1e3;
-var TASK_STATE_LABELS = Object.freeze({
-  queued: "排队中",
-  running: "执行中",
-  waiting: "等待用户介入",
-  succeeded: "已完成",
-  failed: "失败",
-  cancelled: "已取消"
-});
-var STATE_TONES = Object.freeze({
-  queued: "muted",
-  running: "run",
-  waiting: "warn",
-  succeeded: "ok",
-  failed: "danger",
-  cancelled: "muted"
-});
-function taskStateLabel(state4) {
-  return TASK_STATE_LABELS[state4] ?? "处理中";
-}
-function taskStateTone(state4) {
-  return STATE_TONES[state4] ?? "muted";
-}
-function timeOf(value) {
-  if (!value) return void 0;
-  const parsed = Date.parse(String(value));
-  return Number.isFinite(parsed) ? parsed : void 0;
-}
-function formatDuration(ms) {
-  const seconds = Math.max(0, Math.round((Number(ms) || 0) / 1e3));
-  if (seconds < 60) return `${seconds} 秒`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return seconds % 60 ? `${minutes} 分 ${seconds % 60} 秒` : `${minutes} 分`;
-  const hours = Math.floor(minutes / 60);
-  return minutes % 60 ? `${hours} 小时 ${minutes % 60} 分` : `${hours} 小时`;
-}
-function formatBytes(bytes) {
-  const value = Number(bytes);
-  if (!Number.isFinite(value) || value <= 0) return "";
-  if (value < 1024) return `${value} B`;
-  if (value < 1048576) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1073741824) return `${(value / 1048576).toFixed(1)} MB`;
-  return `${(value / 1073741824).toFixed(2)} GB`;
-}
-function relativeAge(ms) {
-  const value = Math.max(0, Number(ms) || 0);
-  if (value < 5e3) return "刚刚";
-  if (value < 6e4) return `${Math.floor(value / 1e3)} 秒前`;
-  if (value < 36e5) return `${Math.floor(value / 6e4)} 分钟前`;
-  return `${Math.floor(value / 36e5)} 小时前`;
-}
-function taskIsVisible(task, now = Date.now(), minVisibleMs = DEFAULT_MIN_VISIBLE_MS) {
-  if (!task?.state) return false;
-  const started = timeOf(task.startedAt ?? task.updatedAt) ?? now;
-  const finished = timeOf(task.finishedAt ?? task.updatedAt) ?? now;
-  if (["queued", "running", "waiting"].includes(task.state)) return now - started >= minVisibleMs;
-  if (task.state === "succeeded") return now - started >= minVisibleMs && now - finished <= SUCCEEDED_VISIBLE_MS;
-  if (task.state === "failed") return now - finished <= FAILED_VISIBLE_MS;
-  if (task.state === "cancelled") return now - finished <= CANCELLED_VISIBLE_MS;
-  return false;
-}
-function useTaskProgress({ projectId, call, active = true, intervalMs = 2500, minVisibleMs = DEFAULT_MIN_VISIBLE_MS } = {}) {
-  const [snapshot, setSnapshot] = (0, import_react31.useState)({ tasks: [], revision: null, error: "" });
-  const [now, setNow] = (0, import_react31.useState)(() => Date.now());
-  const alive = (0, import_react31.useRef)(true);
-  const sequence = (0, import_react31.useRef)(0);
-  const refresh = (0, import_react31.useCallback)(async () => {
-    if (!projectId || !call) return null;
-    const current = ++sequence.current;
-    try {
-      const result = await call("literature_task_progress", { projectId });
-      if (!alive.current || current !== sequence.current) return null;
-      const next = {
-        tasks: Array.isArray(result?.tasks) ? result.tasks : [],
-        revision: result?.revision ?? null,
-        error: ""
-      };
-      setSnapshot(next);
-      return next;
-    } catch (error) {
-      if (alive.current && current === sequence.current) setSnapshot((previous) => ({ ...previous, error: error?.message ?? String(error) }));
-      return null;
-    }
-  }, [projectId, call]);
-  (0, import_react31.useEffect)(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  (0, import_react31.useEffect)(() => {
-    sequence.current += 1;
-    setSnapshot({ tasks: [], revision: null, error: "" });
-  }, [projectId]);
-  (0, import_react31.useEffect)(() => {
-    if (!projectId || !call || !active) return void 0;
-    let cancelled = false;
-    let timer;
-    const run = async () => {
-      await refresh();
-      if (!cancelled) timer = setTimeout(run, intervalMs);
-    };
-    run();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [projectId, call, active, intervalMs, refresh]);
-  (0, import_react31.useEffect)(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1e3);
-    return () => clearInterval(timer);
-  }, []);
-  const tasks = (0, import_react31.useMemo)(() => snapshot.tasks.filter((task) => taskIsVisible(task, now, minVisibleMs)), [snapshot.tasks, now, minVisibleMs]);
-  return { tasks, allTasks: snapshot.tasks, revision: snapshot.revision, error: snapshot.error, now, refresh };
-}
-function elapsedText(task, now) {
-  const started = timeOf(task.startedAt ?? task.updatedAt);
-  if (!started) return "";
-  const terminal = ["succeeded", "failed", "cancelled"].includes(task.state);
-  const finished = terminal ? timeOf(task.finishedAt ?? task.updatedAt) : now;
-  const elapsed = Math.max(0, (finished ?? now) - started);
-  if (task.state === "queued") return `已排队 ${formatDuration(elapsed)}`;
-  if (task.state === "waiting") return `已等待 ${formatDuration(elapsed)}`;
-  if (task.state === "running") return `已执行 ${formatDuration(elapsed)}`;
-  return `耗时 ${formatDuration(elapsed)}`;
-}
-function progressSummary(task) {
-  const progress = task.progress ?? {};
-  if (Number.isFinite(Number(progress.percent))) return `进度 ${Math.round(Number(progress.percent))}%`;
-  if (progress.unit === "byte" && Number(progress.completed) > 0) {
-    return `${formatBytes(progress.completed)}${Number(progress.total) > 0 ? ` / ${formatBytes(progress.total)}` : ""}`;
-  }
-  if (Number(progress.total) > 0 && Number(progress.completed) >= 0) return `${progress.completed} / ${progress.total}`;
-  return "";
-}
-var TIMELINE_STATUS_LABELS = Object.freeze({
-  done: "已完成",
-  active: "进行中",
-  failed: "失败",
-  skipped: "已跳过",
-  cancelled: "已取消",
-  pending: "待执行"
-});
-function countdownText(expiresAt, now) {
-  const expires = timeOf(expiresAt);
-  if (!expires) return "";
-  const left = expires - now;
-  if (left <= 0) return "已过期";
-  const seconds = Math.floor(left / 1e3);
-  const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
-  const ss = String(seconds % 60).padStart(2, "0");
-  return `${mm}:${ss}`;
-}
-function TaskTimeline({ timeline }) {
-  const phases = Array.isArray(timeline) ? timeline : [];
-  if (!phases.length) return null;
-  return h(
-    "div",
-    { className: "ib-task-timeline", role: "list", "aria-label": "任务阶段" },
-    phases.map((phase, index) => h("span", {
-      key: phase.key,
-      className: "ib-task-timeline-chip",
-      "data-status": phase.status,
-      role: "listitem",
-      title: `${phase.label}：${TIMELINE_STATUS_LABELS[phase.status] ?? phase.status}`
-    }, index ? h("i", { "aria-hidden": true }, "›") : null, phase.label))
-  );
-}
-function SearchChain({ chain }) {
-  const rows = Array.isArray(chain) ? chain : [];
-  if (!rows.length) return null;
-  return h(
-    "div",
-    { className: "ib-task-chain", role: "list", "aria-label": "检索降级链" },
-    rows.map((row) => h(
-      "div",
-      { key: row.id, className: "ib-task-chain-row", "data-status": row.status, role: "listitem" },
-      h("span", { className: "ib-task-chain-name" }, row.label),
-      h(
-        "span",
-        { className: "ib-task-chain-status" },
-        row.status === "hit" ? `命中${Number.isFinite(Number(row.hits)) ? ` ${row.hits} 篇` : ""}${Number.isFinite(Number(row.total)) ? ` · 累计 ${row.total}` : ""}` : row.status === "active" ? "检索中" : row.status === "skipped" ? `跳过：${row.reason ?? row.code ?? "未配置"}` : row.status === "failed" ? `失败：${row.reason ?? row.code ?? ""}` : "待检索"
-      )
-    ))
-  );
-}
-function SubagentList({ agents, now }) {
-  const rows = Array.isArray(agents) ? agents : [];
-  if (!rows.length) return null;
-  return h(
-    "div",
-    { className: "ib-task-subagents", role: "list", "aria-label": "并发子智能体" },
-    rows.map((agent) => h(
-      "div",
-      { key: agent.id, className: "ib-task-subagent", "data-status": agent.status, role: "listitem" },
-      h("span", { className: "ib-task-subagent-name", title: agent.title }, agent.title),
-      h("span", { className: "ib-task-subagent-step" }, agent.stepLabel ? `${agent.stepLabel} · ${agent.stepStatus ?? ""}`.trim() : agent.status === "failed" ? "执行失败" : "执行中"),
-      agent.error ? h("span", { className: "ib-task-subagent-error", title: agent.error }, agent.error) : null,
-      agent.lastProgressAt ? h("span", { className: "ib-task-subagent-age" }, `${relativeAge(now - (timeOf(agent.lastProgressAt) ?? now))}进展`) : null
-    ))
-  );
-}
-function QueueDetail({ task, now }) {
-  const items = Array.isArray(task.meta?.items) ? task.meta.items : [];
-  const recent = Array.isArray(task.meta?.recent) ? task.meta.recent : [];
-  const next = task.meta?.nextExpiresAt;
-  return h(
-    "div",
-    { className: "ib-task-queue" },
-    items.length ? h(
-      "div",
-      { className: "ib-task-queue-items", role: "list", "aria-label": "队列中的捕获任务" },
-      items.map((item) => h(
-        "div",
-        { key: item.taskId, className: "ib-task-queue-row", role: "listitem" },
-        h("span", { className: "ib-task-queue-name", title: item.title }, item.title),
-        h("span", null, item.phase === "queued" ? "排队" : item.phase === "waiting-login" ? "待登录" : item.phase === "verification" ? "待人机验证" : item.phase),
-        item.expiresAt ? h("span", { className: "ib-task-queue-expiry" }, `监听 ${countdownText(item.expiresAt, now)}`) : null
-      ))
-    ) : null,
-    next ? h("div", { className: "ib-task-queue-next" }, `最近一次监听将在 ${countdownText(next, now)} 后过期`) : null,
-    recent.length ? h(
-      "div",
-      { className: "ib-task-queue-recent" },
-      h("span", null, "最近归档："),
-      recent.map((item) => h("span", { key: item.taskId, "data-state": item.state, title: item.error ?? "" }, item.title)).reduce((nodes, node) => nodes.length ? [...nodes, "、", node] : [node], [])
-    ) : null
-  );
-}
-function TaskRow({ task, now, actions }) {
-  const state4 = task.state;
-  const stage = task.stage?.label ?? task.stage?.key ?? "";
-  const percent = Number.isFinite(Number(task.progress?.percent)) ? Math.max(0, Math.min(100, Number(task.progress.percent))) : void 0;
-  const indeterminate = state4 === "running" && percent === void 0;
-  const liveness = task.liveness?.state;
-  const heartbeatAge = now - (timeOf(task.heartbeatAt ?? task.lastProgressAt ?? task.updatedAt) ?? now);
-  const progressAge = now - (timeOf(task.lastProgressAt ?? task.updatedAt) ?? now);
-  const waiting = task.waiting?.message;
-  const error = task.error?.message;
-  const summary = progressSummary(task);
-  const stalled = liveness === "stalled" && ["queued", "running"].includes(state4);
-  const metaText = stage || (state4 === "waiting" ? "等待后续处理" : "正在执行");
-  const batch = task.meta?.batch;
-  const batchText = batch?.total && Number.isInteger(Number(batch.index)) ? `批次 ${Number(batch.index) + 1}/${batch.total}` : "";
-  const roundText = Number.isInteger(Number(task.meta?.round)) ? `第 ${Number(task.meta.round)} 轮` : "";
-  const expiresAt = task.meta?.expiresAt;
-  const listening = expiresAt && !["succeeded", "failed", "cancelled"].includes(state4) ? countdownText(expiresAt, now) : "";
-  const transition = task.meta?.transition;
-  const transitionText = transition?.toStage === "fulltext" ? `全文转场：继承 ${transition.stats?.paperCount ?? 0} 篇文献 / ${transition.stats?.mappedReportCount ?? 0} 份方向报告，初始化 ${transition.stats?.workPackageCount ?? 0} 个工作包` : "";
-  return h(
-    "div",
-    { className: "ib-task-progress-item", "data-state": state4, "data-liveness": liveness ?? "unknown" },
-    h(
-      "div",
-      { className: "ib-task-progress-row" },
-      h("span", { className: "ib-task-progress-kind" }, task.subtitle ?? task.kind ?? "任务"),
-      h("span", { className: "ib-task-progress-title", title: task.title }, task.title || task.id),
-      h("span", { className: "ib-task-progress-chip", "data-tone": taskStateTone(state4) }, taskStateLabel(state4)),
-      stalled ? h("span", { className: "ib-task-progress-chip", "data-tone": "warn", title: `最近一次心跳/进展在 ${relativeAge(heartbeatAge)}` }, "疑似卡死") : null
-    ),
-    h(
-      "div",
-      { className: "ib-task-progress-meta" },
-      h("span", { className: "ib-task-progress-stage", title: metaText }, metaText),
-      h("span", null, elapsedText(task, now)),
-      summary ? h("span", null, summary) : null,
-      batchText ? h("span", null, batchText) : null,
-      roundText ? h("span", null, roundText) : null,
-      transitionText ? h("span", { title: "申请书定稿 → 全文写作转场" }, transitionText) : null,
-      listening ? h("span", { title: "文献浏览器监听剩余时间" }, `监听 ${listening}`) : null,
-      state4 === "running" && !stalled && progressAge > 5e3 ? h("span", { title: "最近一次真实进展" }, `${relativeAge(progressAge)}有进展`) : null
-    ),
-    h(TaskTimeline, { timeline: task.meta?.timeline }),
-    h(SearchChain, { chain: task.meta?.searchChain }),
-    h(SubagentList, { agents: task.meta?.subagents, now }),
-    task.meta?.queue ? h(QueueDetail, { task, now }) : null,
-    percent !== void 0 || indeterminate ? h(
-      "div",
-      { className: "ib-task-progress-bar", "data-indeterminate": indeterminate ? "true" : "false" },
-      h("i", { style: percent === void 0 ? void 0 : { width: `${percent}%` } })
-    ) : null,
-    waiting ? h("div", { className: "ib-task-progress-wait" }, h("span", null, "等待："), h("span", null, waiting)) : null,
-    task.meta?.previewError ? h("div", { className: "ib-task-progress-wait", title: task.meta.previewError }, h("span", null, "Office 预览失败："), h("span", null, task.meta.previewError)) : null,
-    error ? h("div", { className: "ib-task-progress-error", title: task.error?.code ?? "" }, h("span", null, "失败原因："), h("span", null, error)) : null,
-    actions ? h("div", { className: "ib-task-progress-actions" }, actions) : null
-  );
-}
-function TaskProgressList({
-  tasks = [],
-  now = Date.now(),
-  variant = "panel",
-  title = "任务进度",
-  emptyText = "暂无可显示的任务",
-  maxVisible = 6,
-  error = "",
-  onOpenSession,
-  onRetry,
-  onCancel,
-  onOpenTask,
-  onRefresh,
-  notify
-}) {
-  const [busy, setBusy] = (0, import_react31.useState)("");
-  const [expanded, setExpanded] = (0, import_react31.useState)(false);
-  const list = Array.isArray(tasks) ? tasks : [];
-  const visible = list.slice(0, expanded ? list.length : maxVisible);
-  const hidden = Math.max(0, list.length - visible.length);
-  const run = async (task, action, handler) => {
-    if (!handler || busy) return;
-    const key2 = `${task.id}:${action}`;
-    setBusy(key2);
-    try {
-      await handler(task);
-      await onRefresh?.();
-    } catch (failure) {
-      notify?.(failure?.message ?? String(failure));
-    } finally {
-      setBusy("");
-    }
-  };
-  if (!visible.length && !error) return null;
-  return h(
-    "div",
-    { className: "ib-task-progress", "data-variant": variant },
-    title !== null ? h(
-      "div",
-      { className: "ib-task-progress-head" },
-      h("span", null, title),
-      h("small", null, error ? "进度同步失败" : `${list.length} 个任务`)
-    ) : null,
-    error && !visible.length ? h("div", { className: "ib-task-progress-empty" }, error) : null,
-    h("div", { className: "ib-task-progress-list" }, visible.map((task) => {
-      const sessionId = task.actions?.openSession && task.session?.role !== "background" ? task.session?.id : null;
-      const disabled = Boolean(busy);
-      const actions = [
-        sessionId && onOpenSession ? h(EntryConversationButton2, {
-          key: "session",
-          sessionId,
-          onOpen: () => onOpenSession?.(task),
-          notify
-        }) : null,
-        task.actions?.openTask && onOpenTask ? h("button", { key: "open", type: "button", className: "ib-task-progress-btn", disabled, onClick: () => run(task, "open", onOpenTask) }, "查看") : null,
-        task.actions?.retry && onRetry ? h("button", { key: "retry", type: "button", className: "ib-task-progress-btn", "data-primary": "true", disabled, onClick: () => run(task, "retry", onRetry) }, busy === `${task.id}:retry` ? "重试中…" : "重试") : null,
-        task.actions?.cancel && onCancel ? h("button", { key: "cancel", type: "button", className: "ib-task-progress-btn", disabled, onClick: () => run(task, "cancel", onCancel) }, "取消") : null,
-        task.session?.role === "background" && task.refs?.bundleId ? h("span", { key: "background", className: "ib-task-progress-chip" }, "后台任务") : null
-      ];
-      return h(TaskRow, { key: task.id, task, now, actions });
-    })),
-    hidden > 0 || expanded && list.length > maxVisible ? h(
-      "div",
-      { className: "ib-task-progress-more" },
-      h("button", { type: "button", className: "ib-task-progress-btn", onClick: () => setExpanded((value) => !value) }, expanded ? "收起任务" : `展开全部（另有 ${hidden} 个）`)
-    ) : null
-  );
-}
-
-// client/src/progress/literature-attention.js
-var KIND_LABELS = Object.freeze({
-  "reading-report": "精读报告",
-  "presentation": "汇报 PPT",
-  "translation": "全文翻译",
-  "pdf-intake": "PDF 入库",
-  "prepare-paper": "文献解析",
-  "capture": "网页捕获",
-  "download": "文献下载"
-});
-function literatureTasksFor(tasks, report, bundle) {
-  const reportId = report?.id ?? null;
-  const bundleId = bundle?.id ?? report?.bundleId ?? null;
-  if (!reportId && !bundleId) return [];
-  return (Array.isArray(tasks) ? tasks : []).filter((task) => {
-    if (!task || typeof task !== "object") return false;
-    const refs = task.refs ?? {};
-    if (reportId && refs.reportId && refs.reportId === reportId) return true;
-    if (bundleId && refs.bundleId && refs.bundleId === bundleId) return true;
-    return false;
-  });
-}
-function isTaskNeedsAttention(task) {
-  if (!task || typeof task !== "object") return false;
-  const livenessState = typeof task.liveness === "string" ? task.liveness : task.liveness?.state;
-  return task.state === "waiting" || task.state === "failed" || livenessState === "stalled";
-}
-var NON_READING_KINDS = /* @__PURE__ */ new Set(["review", "search", "search-task"]);
-function unassociatedTasksFor(tasks) {
-  return (Array.isArray(tasks) ? tasks : []).filter((task) => {
-    if (!task || typeof task !== "object") return false;
-    if (NON_READING_KINDS.has(task.kind)) return false;
-    const refs = task.refs ?? {};
-    if (refs.reportId || refs.bundleId) return false;
-    return task.state !== "succeeded" && task.state !== "cancelled";
-  });
-}
-function literatureAttentionFor(tasks, report, bundle) {
-  const matched = literatureTasksFor(tasks, report, bundle).filter(isTaskNeedsAttention);
-  if (matched.length === 0) return null;
-  const hasFailure = matched.some((task) => task.state === "failed");
-  const summary = matched.map((task) => {
-    const kind = KIND_LABELS[task.kind] ?? task.kind ?? "任务";
-    const reason = task.error?.message || task.waiting?.reason || task.stage?.label || (task.state === "failed" ? "执行失败" : "等待用户介入");
-    return `${kind}：${reason}`;
-  }).join("；");
-  return {
-    tone: hasFailure ? "danger" : "warn",
-    count: matched.length,
-    title: `需要介入（${matched.length} 项）— ${summary}`
-  };
 }
 
 // client/src/lit-onboarding-guide.js
@@ -53175,7 +53324,8 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     document.head.append(style);
     return () => style.remove();
   }, []);
-  const { tasks: progressTasks, now: progressNow, refresh: refreshProgress } = useTaskProgress({ projectId, call, active });
+  const { tasks: progressTasks, allTasks: allProgressTasks, now: progressNow, refresh: refreshProgress } = useTaskProgress({ projectId, call, active });
+  const displayProgressTasks = mergeImmediateProgressTasks(allProgressTasks, progressTasks);
   const [busy, setBusy] = (0, import_react33.useState)({});
   const [overview, setOverview] = (0, import_react33.useState)({});
   const [litGuideStage, setLitGuideStage] = (0, import_react33.useState)(null);
@@ -54362,8 +54512,8 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
     notify?.("任务已取消");
     void refreshProgress?.();
   };
-  const selectedProgressTasks = showDetail ? literatureTasksFor(progressTasks, selectedReport, selectedBundle) : [];
-  const unassociatedProgressTasks = unassociatedTasksFor(progressTasks);
+  const selectedProgressTasks = showDetail ? literatureTasksFor(displayProgressTasks, selectedReport, selectedBundle) : [];
+  const unassociatedProgressTasks = unassociatedTasksFor(displayProgressTasks);
   const detailNode = showDetail ? h(
     "aside",
     { className: "ib-lit-detail", "aria-label": "文献详情", "data-lit-guide": "detail" },
@@ -54460,7 +54610,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
       "section",
       { className: "ib-lit-detail-section", "aria-label": "任务进度" },
       h("div", { className: "ib-lit-detail-section-head" }, h("h4", null, `任务进度（${selectedProgressTasks.length}）`)),
-      h(TaskProgressList, { tasks: selectedProgressTasks, now: progressNow, variant: "detail", notify, onOpenSession: openProgressSession, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask })
+      h(TaskProgressList, { tasks: selectedProgressTasks, now: progressNow, variant: "detail", notify, onRetry: retryProgressTask, onCancel: cancelProgressTask, onOpenTask: openProgressTask })
     ) : null,
     h(
       "div",
@@ -54631,7 +54781,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
             setActiveLitTab("review");
           } }, "文献综述 ", h(ReviewTabCount, { projectId, call }))
         ),
-        h("div", { hidden: litTab !== "search" }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onShowChat, onStartSearchChat, onOpenEntryConversation: (task) => openEntryConversation(null, { kind: "search", taskId: task.id }), onOpenReviewEntry: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }) })),
+        h("div", { hidden: litTab !== "search" }, h(SearchTasksPanel, { projectId, call, notify, onRequestArtifact, onChanged, onCount: setSearchTaskCount, revision: searchRevision, onHideChat, onShowChat, onStartSearchChat, progressTasks: displayProgressTasks, progressNow, onRetryProgress: retryProgressTask, onCancelProgress: cancelProgressTask, onRefreshProgress: refreshProgress })),
         litTab === "review" ? h(ReviewPanel, { projectId, call, notify, sessionList, onStartReviewChat, onShowChat, onChanged, onOpenConversation, onOpenEntryConversation: (reviewId) => openEntryConversation(null, { kind: "review", reviewId }), onOpenReadingFolder: (folderId) => {
           readingInteraction.clear();
           setSelectedFolder(folderId);
@@ -54677,7 +54827,6 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
             variant: "detail",
             title: "下载与入库任务",
             maxVisible: 3,
-            onOpenSession: openProgressSession,
             onOpenTask: openProgressTask,
             onRetry: retryProgressTask,
             onCancel: cancelProgressTask,
@@ -54692,16 +54841,14 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
             const bundle = bundleById[report.bundleId] || {};
             const selected = selectedReport?.id === report.id;
             const metrics = metricsByJournal[metricsKeyOf(report, bundle)];
-            const attention = literatureAttentionFor(progressTasks, report, bundle);
+            const attention = literatureAttentionFor(displayProgressTasks, report, bundle);
             return h(
               "div",
               { key: report.id, ...readingInteraction.rowProps(report), className: "ib-lit-card" + (selected ? " ib-lit-card-detail" : ""), "data-attention": attention?.tone, onClick: (event) => {
                 if (event.target.closest("button")) return;
                 readingInteraction.rowProps(report).onClick(event);
-                const compact = (literatureRoot.current?.clientWidth || 0) < 900;
-                if (compact && !document.querySelector(".ib-wb")?.hasAttribute("data-chat-hidden")) onHideChat?.();
+                onHideChat?.();
                 setSelectedReportId(report.id);
-                if (!event.ctrlKey && !event.metaKey && !event.shiftKey) openEntryConversation(readingConversationId2(report, bundle), { kind: "reading", reportId: report.id, bundleId: bundle.id });
               } },
               attention ? h("span", { className: "ib-lit-attention-badge", "data-tone": attention.tone, title: attention.title, "aria-label": attention.title }, "!") : null,
               coverOf(bundle, report),
@@ -55053,7 +55200,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
         const readingPrompt = `请精读文献「${paperName}」（bundleId: ${report.bundleId || bundle.id || "未登记"}，reportId: ${report.id}）。先读取本课题已归档的 PDF/SI 和当前阅读笔记模板，按模板完成精读报告，并调用 lab_tasks_register_report 登记到该 reportId。` + (noteTemplateId ? `
 使用阅读笔记模板：${noteTemplateId}（调用 lab_tasks_get_reading_inputs 时传 noteTemplateId，登记报告时沿用该模板）。` : "");
         const pptPrompt = `请为文献「${paperName}」（reportId: ${report.id}）制作汇报 PPT。先读取已归档 PDF/SI、已有精读报告和当前 PPT 模板，按模板生成 PPTX，并调用 lab_tasks_register_presentation 登记。`;
-        const attention = literatureAttentionFor(progressTasks, report, bundle);
+        const attention = literatureAttentionFor(displayProgressTasks, report, bundle);
         return h(
           "div",
           {
@@ -55066,7 +55213,7 @@ function LitPanel({ projectId, searches, reports, bundles, presentations, call, 
             onClick: (event) => {
               readingInteraction.rowProps(report).onClick(event);
               if (event.ctrlKey || event.metaKey || event.shiftKey || event.target.closest("button,input,select,textarea,a,[contenteditable=true]")) return;
-              openEntryConversation(readingConversationId2(report, bundle), { kind: "reading", reportId: report.id, bundleId: bundle.id });
+              onHideChat?.();
             }
           },
           attention ? h("span", { className: "ib-lit-attention-badge", "data-tone": attention.tone, title: attention.title, "aria-label": attention.title }, "!") : null,
