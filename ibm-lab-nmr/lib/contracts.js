@@ -37,7 +37,7 @@ export const LEGACY_EXPORTS_CLEANUP_TARGET = "0.10.0-preview.6";
 export const MOTHER_PEER_RANGE = ">=0.10.0-preview.1 <0.11.0";
 
 /** 宿主提供 dsh-typert-protocol；排除不导出 RemoteError 的 0.0.1-rc.5。 */
-export const TYPERT_PEER_RANGE = ">=0.1.5-rc.1 <0.3.0";
+export const TYPERT_PEER_RANGE = ">=0.1.5-rc.1 <0.4.0";
 
 /** preview.6 前必须继续可用的母包公开导出（不得改为内部深引用）。 */
 export const LEGACY_MOTHER_EXPORTS = Object.freeze([

@@ -45,7 +45,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DSH_VERSION: '0.2.2-rc.5'
+  DSH_VERSION: '0.3.0-rc.5'
   GITLAB_PROJECT_ID: '10060'
   GITLAB_PACKAGE: ibm-lab-tokenworks-plugins
   RELEASE_REPO: cyx1874cyx/ibm-lab-tokenworks-plugins

@@ -50,7 +50,7 @@ const built = await esbuild.build({
   bundle: true,
   format: "cjs",
   platform: "browser",
-  external: ["react", "react-dom", "@deepseek-ai/dsh-client-ui-primitives"],
+  external: ["react", "react-dom", "react-dom/client", "@deepseek-ai/dsh-client-ui-primitives"],
   write: false,
   minify: false,
   charset: "utf8",
