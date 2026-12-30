@@ -76,7 +76,7 @@ def quality(fig, ax, objects, groups, spec, columns, prefix="", frame=None):
     return issues
 
 
-def draw_sheet(layout, columns, fmt, populate, position, fonts):
+def draw_sheet(layout, columns, fmt, populate, position, fonts, capture=None):
     width,height=layout["width"],layout["height"]
     dpi=min(1400*25.4/width,1600*25.4/height)
     fig=Figure(figsize=(width/25.4,height/25.4),dpi=dpi)
@@ -135,6 +135,8 @@ def draw_sheet(layout, columns, fmt, populate, position, fonts):
         fig.canvas.draw()
     for i,(ax,frame,spec,table,groups,objects) in enumerate(panels,1):
         issues.extend(quality(fig,ax,objects,groups,spec,table,f"p{i} · ",frame))
+    if capture:
+        capture(fig, [(ax, spec, objects) for ax, _, spec, _, _, objects in panels])
     if fmt!="preview":
         options={"pil_kwargs":{"compression":"tiff_lzw"}} if fmt=="tiff" else {}
         fig.savefig(buf,format=fmt,dpi=300,**options)

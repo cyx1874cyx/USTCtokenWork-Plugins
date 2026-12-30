@@ -83,7 +83,7 @@ function summary(data, state) {
 const conflict = () => Error('REVISION_CONFLICT · 图稿已变化，请重新打开后修改');
 const previewHash = (spec, preview) => digest([spec, preview.base64, preview.analysis]);
 const expired = () => Error('预览已失效，请重新生成后确认');
-export function studio({ workspace, worker, ask }) {
+export function studio({ workspace, worker, ask, origin }) {
   // Retain only validated settings, never raw model messages or image buffers.
   const proposals = new Map();
   const inflight = new Map();
@@ -256,6 +256,27 @@ export function studio({ workspace, worker, ask }) {
         }
       }
       throw Error('REVISION_CONFLICT · 图稿已变化，请重新打开后修改');
+    }
+    if (req.op === 'originCheck' || req.op === 'origin') {
+      const input = group ? await sheetInput(spec, 'pdf', true) : null;
+      const tables = input?.columns ?? [data.columns];
+      const headers = input?.sources.map((s) => s.header) ?? [data.header];
+      const { analysis, capabilities, layout, base64 } = await worker.execute({
+        op: 'originPlan',
+        spec: input?.spec ?? renderSpec(spec, data.rows, 'pdf'),
+        columns: input?.columns ?? data.columns,
+        headers,
+      });
+      if (state.analysisHash && state.analysisHash !== digest(analysis))
+        throw Error('计算结果与已保存版本不一致，无法导出工程');
+      if (req.op === 'originCheck') {
+        const { problem } = await origin.execute({ op: 'probe' });
+        return { revision: current, ...capabilities, problem };
+      }
+      if (capabilities.unsupported.length) throw Error(capabilities.unsupported.join('；'));
+      if (capabilities.snapshot.length && !req.allowSnapshot) throw Error('请确认接受静态快照');
+      const file = await origin.execute({ op: 'build', layout, tables, headers, base64 });
+      return { revision: current, format: 'opju', ...file, capabilities };
     }
     if (req.op === 'bundle') {
       const result = await worker.execute({

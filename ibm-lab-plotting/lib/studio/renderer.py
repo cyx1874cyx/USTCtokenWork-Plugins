@@ -191,9 +191,9 @@ def position(fig,ax,spec,objects):
         return [lx,ly]
 
 
-def draw(spec, columns, fmt):
+def draw(spec, columns, fmt, capture=None):
     if spec.get("kind")=="sheet":
-        return panels["draw_sheet"](spec,columns,fmt,populate,position,fonts)
+        return panels["draw_sheet"](spec,columns,fmt,populate,position,fonts,capture)
     if fmt not in ("preview", "png", "svg", "pdf", "tiff"):
         raise ValueError("不支持该格式")
     size = np.asarray(spec.get("mm", [203.2, 127]))/25.4
@@ -206,6 +206,9 @@ def draw(spec, columns, fmt):
     fig.canvas.draw()
     fig.set_layout_engine("none")
     anchor=position(fig,ax,spec,objects)
+    if capture:
+        fig.canvas.draw()
+        capture(fig, [(ax, spec, objects)])
     left, bottom, width, height = ax.get_position().bounds
     box = [left, 1-bottom-height, width, height]
     if fmt == "preview":
@@ -232,6 +235,8 @@ def draw(spec, columns, fmt):
 
 
 def execute(request):
+    if request["op"] == "originPlan":
+        return runpy.run_path(str(root / "origin_plan.py"))["plan"](request, draw, fonts)
     if request["op"] == "parse":
         return parse(request["text"])
     if request["op"] == "bundle":

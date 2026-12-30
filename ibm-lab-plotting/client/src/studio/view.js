@@ -12,6 +12,7 @@ import {
   applyTemplate,
   errorColumns,
 } from '../../../src/studio/catalog.js';
+import { OriginExport } from './origin.js';
 import { PlotCanvas } from './canvas.js';
 import { names } from './geometry.js';
 import { h } from 'dsh-lab-agent/client-sdk';
@@ -410,9 +411,14 @@ export function Studio({ projectId, call }) {
               format(e.target.value);
             },
           },
-          options([...formats.map((v) => [v, v.toUpperCase()]), ['zip', '可复现工程 ZIP']]),
+          options([
+            ...formats.map((v) => [v, v.toUpperCase()]),
+            ['zip', '可复现工程 ZIP'],
+            ['opju', 'Origin 工程 OPJU'],
+          ]),
         ),
       doc &&
+        fmt !== 'opju' &&
         btn(
           '导出 v' + doc.revision,
           () =>
@@ -429,6 +435,20 @@ export function Studio({ projectId, call }) {
           true,
         ),
     ),
+    doc &&
+      fmt === 'opju' &&
+      !blocked &&
+      h(OriginExport, {
+        key: doc.id + ':' + doc.revision,
+        current,
+        name: doc.name,
+        rpc,
+        run,
+        btn,
+        download,
+        busy,
+      }),
+    doc && fmt === 'opju' && blocked && h('small', null, '请先完成编辑并返回已保存图稿'),
     doc &&
       fmt === 'zip' &&
       !blocked &&
