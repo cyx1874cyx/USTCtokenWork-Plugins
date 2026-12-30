@@ -267,7 +267,11 @@ test("后端暴露进度查询与 E4 启动诊断方法，Cordis 已挂载绘图
 	assert.doesNotMatch(patch, /origin-mcp/);
 });
 
-test("绘图面板 characterization_list 失败时降级为空列表", () => {
-	const text = source("client/src/components-plotting.js");
-	assert.match(text, /characterization_list[\s\S]{0,80}\.catch\(\(\)\s*=>\s*\(\{\s*tasks:\s*\[\]\s*\}\)\)/);
+test("工作台直接读取项目图稿，读取失败显示错误并释放操作锁", () => {
+	const text = source("client/src/studio/view.js");
+	assert.match(text, /call\('plot_studio'/);
+	assert.match(text, /setList\(\(await rpc\(\{ op: 'list' \}\)\).figures\)/);
+	assert.match(text, /catch \(e\) \{\s*warn\(String\(e.message \|\| e\)/);
+	assert.match(text, /finally \{\s*locked.current = false/);
+	assert.doesNotMatch(text, /characterization_list|plot_records_list/);
 });

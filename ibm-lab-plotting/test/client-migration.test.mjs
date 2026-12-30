@@ -14,7 +14,7 @@ const normalize = (value) => value.replaceAll("\r\n", "\n");
 
 test("7 个前端模块可加载并保留原导出", async () => {
 	const components = await import("../client/src/components-plotting.js");
-	assert.equal(typeof components.PlottingPanel, "function");
+	assert.equal(typeof (await import("../client/src/studio/view.js")).PlottingPanel, "function");
 	assert.equal(typeof components.ChartGlyph, "function");
 	assert.equal(typeof components.OriginConnection, "function");
 
@@ -86,7 +86,7 @@ test("客户端入口注册工作台、课题面板与样式", async () => {
 	calls.projectPanels.length = 0;
 
 	const entry = await import("../client/src/entry.js");
-	const components = await import("../client/src/components-plotting.js");
+	const components = await import("../client/src/studio/view.js");
 	assert.deepEqual(entry.inject, []);
 	assert.equal(typeof entry.apply, "function");
 
@@ -99,15 +99,13 @@ test("客户端入口注册工作台、课题面板与样式", async () => {
 	});
 	for (const effect of effects) effect.fn();
 
-	assert.equal(calls.styles.length, 4);
+	assert.equal(calls.styles.length, 1);
 	assert.equal(calls.styles[0].id, "ib-plotting-plugin-styles");
-	assert.ok(calls.styles[0].css.includes(".ib-plotting"));
-	assert.equal(calls.styles[1].id, "ib-plotting-progress-styles");
-	assert.ok(calls.styles[1].css.includes(".ib-plot-progress-card"));
-	assert.equal(calls.styles[2].id, "ib-plotting-output-styles");
-	assert.ok(calls.styles[2].css.includes(".ib-plot-preset"));
-	assert.equal(calls.styles[3].id, "ib-plotting-guide-styles");
-	assert.ok(calls.styles[3].css.includes(".ib-plot-guide-layer"));
+	assert.equal(calls.styles[0].css, (await import("../client/src/studio/style.js")).css);
+	assert.match(calls.styles[0].css, /\.pym1/);
+	const bundle = source("client/index.js");
+	assert.match(bundle, /plot_studio/);
+	assert.doesNotMatch(bundle, /历史 Origin 图稿|返回 Python 绘图|LegacyPanel|plot_records_list|plot_origin_connection|ib-plot-guide-layer/);
 
 	assert.equal(calls.projectPanels.length, 1);
 	assert.equal(calls.projectPanels[0].id, "plotting");
@@ -122,7 +120,7 @@ test("客户端入口注册工作台、课题面板与样式", async () => {
 	assert.equal(module.override, true);
 	assert.equal(module.label, "科研绘图");
 	assert.equal(module.icon, "chart");
-	assert.equal(module.caption, "科研数据可视化、Origin 绘图与产物归档");
+	assert.equal(module.caption, "Python 科研绘图、AI 局部修改与导出");
 	assert.equal(module.order, 50);
 	assert.equal(typeof module.render, "function");
 	assert.equal(module.render(), null);
@@ -176,9 +174,10 @@ test("绘图向导采用三步 M3 引导流程，成图与退出微调自动保�
 	assert.match(text, /plotNeedsAttention/);
 	assert.match(text, /className:'ib-m3-segmented'/);
 	assert.match(text, /embeddedAutoSave:true/);
-	assert.match(text, /autoSave:true/);
+	const studio = source("client/src/studio/view.js");
+	assert.match(studio, /show\(await rpc\(\{ \.\.\.current, op: 'edit', patch, requestId: crypto.randomUUID\(\)/);
 	assert.match(text, /detailAction\('adjust',ready\?'框选与微调':'继续引导'/);
-	assert.match(text, /onPreview:setPreviewId/);
+	assert.match(studio, /show\(await rpc\(\{ op: 'read', id \}\), true\)/);
 	assert.match(text, /下载 PNG/);
 	assert.match(text, /下载 PDF/);
 	assert.doesNotMatch(text, /保存 Origin 工程/);

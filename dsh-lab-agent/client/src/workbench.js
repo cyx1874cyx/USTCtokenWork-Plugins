@@ -22,7 +22,7 @@ export const WORKBENCH_MODULES = [
  { id: 'knowledge', label: 'RAG 知识库', icon: 'layers', caption: '基于知识库资料回答，支持连续追问与来源核对' },
  { id: 'reagents', label: '试剂管理', icon: 'flask', caption: '化学试剂、生物试剂与细胞清单检索' },
  { id: 'characterization', label: '核磁解析', icon: 'wave', caption: '核磁数据、结构与谱图解析' },
- { id: 'plotting', label: '科研绘图', icon: 'chart', caption: '科研数据可视化、Origin 绘图与产物归档' },
+ { id: 'plotting', label: '科研绘图', icon: 'chart', caption: 'Python 科研绘图、AI 局部修改与导出' },
  { id: 'polishing', label: '论文润色', icon: 'pen', caption: '功能规划中' },
 ];
 const paths = {

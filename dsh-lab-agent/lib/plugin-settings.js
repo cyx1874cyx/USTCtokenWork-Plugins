@@ -16,7 +16,7 @@ export const PLUGINS = [
 	{ id: "knowledge", name: "RAG 知识库", package: "@ibm-lab/knowledge", detail: "项目内索引与带来源的问答" },
 	{ id: "reagents", name: "试剂管理", package: "@ibm-lab/reagents", detail: "Excel 试剂清单检索与选择" },
 	{ id: "nmr", name: "核磁解析", package: "@ibm-lab/nmr", detail: "Mnova 处理、标峰与模拟谱" },
-	{ id: "plotting", name: "科研绘图", package: "@ibm-lab/plotting", detail: "Origin 图稿生成与编辑" },
+	{ id: "plotting", name: "科研绘图", package: "@ibm-lab/plotting", detail: "Python 科研绘图、AI 局部修改与导出" },
 	{ id: "polishing", name: "论文润色", package: "@ibm-lab/polishing", detail: "润色工作台（占位，未实现）" }
 ];
 const PLUGIN_IDS = new Set(PLUGINS.map(plugin => plugin.id));
