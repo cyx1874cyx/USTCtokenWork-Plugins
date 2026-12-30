@@ -35,7 +35,8 @@ export const name = "lab-plotting";
 
 export const inject = [];
 
-/** 挂载点等 A4/A5 定稿；当前入口不注册服务、工具或客户端模块。 */
-export function apply() {
-	return undefined;
+import { mount } from './studio/host.js';
+
+export function apply(ctx) {
+	mount(ctx);
 }
