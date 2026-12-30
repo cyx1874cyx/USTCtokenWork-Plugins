@@ -1,5 +1,15 @@
 import { useEffect, useState, useRef } from 'react';
 import { Review, Versions } from './review.js';
+import {
+  charts,
+  strokes,
+  palettes,
+  templates,
+  formats,
+  applyPalette,
+  applyTemplate,
+  errorColumns,
+} from '../../../src/studio/catalog.js';
 import { PlotCanvas } from './canvas.js';
 import { names } from './geometry.js';
 import { h } from 'dsh-lab-agent/client-sdk';
@@ -49,6 +59,9 @@ export function Studio({ projectId, call }) {
   }
   const current = { id: doc?.id, revision: doc?.revision };
   const selected = draft?.series.find((s) => s.id === target);
+  const errors = errorColumns(draft?.series ?? []);
+  const chart = selected && charts[selected.kind];
+  const usedFor = selected ? draft.series.filter((s) => s.errorY === selected.y) : [];
   async function run(label, work) {
     if (locked.current) return;
     locked.current = true;
@@ -153,9 +166,11 @@ export function Studio({ projectId, call }) {
     );
   const options = (items) => items.map(([value, label]) => h('option', { key: value, value }, label));
   function field(name, key, kind = 'text', extra = {}) {
-    const local = ['label', 'kind', 'color', 'width', 'size'].includes(key);
+    const local = ['label', 'kind', 'color', 'width', 'size', 'stroke'].includes(key);
     const value =
-      (local ? selected : draft)[key] ?? (key.endsWith('Size') ? (key === 'titleSize' ? 12 : 10) : 0);
+      (local ? selected : draft)[key] ??
+      (key === 'stroke' ? 'solid' : undefined) ??
+      (key.endsWith('Size') ? (key === 'titleSize' ? 12 : 10) : 0);
     const attrs = {
       ...extra,
       ...(kind === 'checkbox' ? { checked: value } : { value }),
@@ -184,16 +199,75 @@ export function Studio({ projectId, call }) {
         ? h(
             'select',
             attrs,
-            options([
-              ['line', '折线'],
-              ['scatter', '散点'],
-              ['linePoints', '点线'],
-            ]),
+            options(
+              key === 'stroke'
+                ? Object.entries(strokes)
+                : Object.entries(charts)
+                    .filter(([, v]) => selected.errorY == null || v.errorY)
+                    .map(([id, v]) => [id, v.label]),
+            ),
           )
         : h('input', { type: kind, ...attrs }),
     );
   }
   const objectName = names.get(target) || selected?.label;
+  function errorField() {
+    const choices = doc.header
+      .map((name, i) => [i, name])
+      .filter(
+        ([i]) =>
+          i !== draft.x && i !== selected.y && !draft.series.some((s) => s.y === i && s.errorY != null),
+      );
+    if (!choices.length) return null;
+    return h(
+      'label',
+      null,
+      '± Y 误差',
+      h(
+        'select',
+        {
+          value: selected.errorY ?? '',
+          onChange: (e) => {
+            const errorY = e.target.value === '' ? null : Number(e.target.value);
+            setDraft({
+              ...draft,
+              series: draft.series.map((s) => (s === selected ? { ...s, errorY } : s)),
+            });
+          },
+        },
+        options([['', '无'], ...choices]),
+      ),
+    );
+  }
+  function themes() {
+    const id = draft.template ?? 'standard',
+      paper = templates[id];
+    return h(
+      'div',
+      { className: 'themes' },
+      h(
+        'label',
+        null,
+        '版式',
+        h(
+          'select',
+          { value: id, onChange: (e) => setDraft(applyTemplate(draft, e.target.value)) },
+          options(Object.entries(templates).map(([id, t]) => [id, t.name])),
+        ),
+      ),
+      h('small', null, paper.mm.join(' × ') + ' mm · 切换会调整字号、线宽与点径'),
+      h('strong', null, '系列配色'),
+      ...Object.entries(palettes).map(([id, p]) =>
+        h(
+          'button',
+          { key: id, type: 'button', onClick: () => setDraft(applyPalette(draft, id)) },
+          p.name,
+          h('span', null, ...p.colors.map((c) => h('i', { key: c, style: { background: c } }))),
+        ),
+      ),
+      h('small', null, '按系列顺序应用，颜色不足时循环。'),
+    );
+  }
   function objectFields() {
     const size = field('字号 pt', target + 'Size', 'number', { min: 6, max: 36 });
     if (target === 'legend')
@@ -273,7 +347,7 @@ export function Studio({ projectId, call }) {
             value: fmt,
             onChange: (e) => format(e.target.value),
           },
-          options(['png', 'pdf', 'svg', 'tiff'].map((v) => [v, v.toUpperCase()])),
+          options(formats.map((v) => [v, v.toUpperCase()])),
         ),
       doc &&
         btn(
@@ -353,7 +427,7 @@ export function Studio({ projectId, call }) {
                       title: 'Y · ' + doc.header[s.y],
                     },
                     h('i', { style: { background: s.color } }),
-                    s.label,
+                    errors.has(s.y) ? s.label + ' · 误差列' : s.label,
                   ),
                 ),
               ),
@@ -397,7 +471,7 @@ export function Studio({ projectId, call }) {
                     btn(
                       target ? 'AI 局部修改' : doc.canPlan ? 'AI 绘图' : 'AI 修改',
                       ai,
-                      dirty || !prompt.trim(),
+                      dirty || !!usedFor.length || !prompt.trim(),
                       true,
                     ),
                   ),
@@ -412,24 +486,40 @@ export function Studio({ projectId, call }) {
                   : !target && h('small', null, 'X · ' + doc.header[draft.x]),
                 ...(names.has(target)
                   ? objectFields()
-                  : selected
+                  : usedFor.length
                     ? [
-                        field('系列名', 'label'),
-                        field('图型', 'kind', 'select'),
-                        field('颜色', 'color', 'color'),
-                        selected.kind !== 'scatter' &&
-                          field('线宽 pt', 'width', 'number', { min: 0.25, max: 8, step: 0.25 }),
-                        selected.kind !== 'line' && field('点径 pt', 'size', 'number', { min: 1, max: 18 }),
+                        h(
+                          'small',
+                          null,
+                          '该列用作 ' +
+                            usedFor.map((s) => s.label).join('、') +
+                            ' 的对称误差，不单独绘制。请在对应系列中解除绑定。',
+                        ),
                       ]
-                    : [
-                        field('标题', 'title'),
-                        field('X 轴', 'xlabel'),
-                        field('Y 轴', 'ylabel'),
-                        field('显示网格', 'grid', 'checkbox'),
-                        field('反转 X 轴', 'reverse', 'checkbox'),
-                        field('显示图例', 'legend', 'checkbox'),
-                        draft.legend && h('small', null, '拖动画布中的图例或文字，应用后更新。'),
-                      ]),
+                    : selected
+                      ? [
+                          field('系列名', 'label'),
+                          field('图型', 'kind', 'select'),
+                          field('颜色', 'color', 'color'),
+                          chart.line && field('线型', 'stroke', 'select'),
+                          chart.line &&
+                            field('线宽 pt', 'width', 'number', { min: 0.25, max: 8, step: 0.25 }),
+                          chart.errorY && errorField(),
+                          chart.errorY && h('small', null, '误差列按非负数读取，绑定后不再单独绘制。'),
+                          selected.kind === 'bar' &&
+                            h('small', null, '相同 X 的多个柱系列自动分组，每系列最多 500 行。'),
+                          chart.points && field('点径 pt', 'size', 'number', { min: 1, max: 18 }),
+                        ]
+                      : [
+                          themes(),
+                          field('标题', 'title'),
+                          field('X 轴', 'xlabel'),
+                          field('Y 轴', 'ylabel'),
+                          field('显示网格', 'grid', 'checkbox'),
+                          field('反转 X 轴', 'reverse', 'checkbox'),
+                          field('显示图例', 'legend', 'checkbox'),
+                          draft.legend && h('small', null, '拖动画布中的图例或文字，应用后更新。'),
+                        ]),
                 h(
                   'div',
                   { className: 'bar' },

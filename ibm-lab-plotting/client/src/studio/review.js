@@ -1,3 +1,4 @@
+import { charts, templates, strokes } from '../../../src/studio/catalog.js';
 import { h } from 'dsh-lab-agent/client-sdk';
 
 const operations = new Map(
@@ -12,6 +13,9 @@ const operations = new Map(
   }),
 );
 const attributes = {
+  template: '版式',
+  stroke: '线型',
+  errorY: '± Y 误差列',
   title: '标题',
   xlabel: 'X 轴',
   ylabel: 'Y 轴',
@@ -42,9 +46,17 @@ function format(value) {
 }
 export function differences(before, after, header) {
   const lines = [];
+  function display(key, value) {
+    if (key === 'errorY') return value == null ? '无' : header[value];
+    if (key === 'template') return templates[value ?? 'standard'].name;
+    if (key === 'kind') return charts[value].label;
+    if (key === 'stroke') return strokes[value ?? 'solid'];
+    return format(value);
+  }
   function compare(a, b, prefix = '') {
     for (const [key, name] of Object.entries(attributes)) {
-      if (a[key] !== b[key]) lines.push(prefix + name + ' · ' + format(a[key]) + ' → ' + format(b[key]));
+      if (a[key] !== b[key])
+        lines.push(prefix + name + ' · ' + display(key, a[key]) + ' → ' + display(key, b[key]));
     }
   }
   compare(before, after);
@@ -55,7 +67,10 @@ export function differences(before, after, header) {
   for (const s of after.series) {
     const old = before.series.find((row) => row.id === s.id);
     if (old) compare(old, s, header[s.y] + ' / ');
-    else lines.push('新增系列 · ' + s.label);
+    else {
+      lines.push('新增系列 · ' + s.label);
+      if (s.errorY != null) lines.push(s.label + ' / ± Y 误差列 · ' + header[s.errorY]);
+    }
   }
   for (const s of before.series)
     if (!after.series.some((row) => s.id === row.id)) lines.push('移除系列 · ' + s.label);

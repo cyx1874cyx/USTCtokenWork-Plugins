@@ -52,37 +52,84 @@ def parse(text):
     return {"header": header, "columns": columns}
 
 
-def picking(fig, ax, objects):
+def picking(fig, groups, objects):
     # One binary coverage plane per series. No source data or paths sent to the UI.
     width, height = fig.canvas.get_width_height()
     masks = {}
     renderer = RendererAgg(width, height, fig.dpi)
-    for line in ax.lines:
+    for key, artists in groups.items():
         renderer.clear()
-        line.draw(renderer)
+        for artist in artists:
+            artist.draw(renderer)
         coverage = np.asarray(renderer.buffer_rgba())[:, :, 3] > 0
-        masks[line.get_gid()] = base64.b64encode(np.packbits(coverage)).decode()
+        masks[key] = base64.b64encode(np.packbits(coverage)).decode()
     boxes = {}
     for key, artist in objects.items():
         b = artist.get_window_extent(fig.canvas.get_renderer())
         if b.width and b.height:
             boxes[key] = [b.x0/width, 1-b.y1/height, b.width/width, b.height/height]
-    return {"width": width, "height": height, "boxes": boxes, "masks": masks}
+    return {"width": width, "height": height, "boxes": boxes, "masks": masks,
+            "points": (fig.get_size_inches()*72).tolist()}
+
+
+def series_artists(ax, spec, columns):
+    x = np.asarray(columns[spec["x"]], dtype=float)
+    bars = sum(s["kind"] == "bar" for s in spec["series"])
+    if bars:
+        spacing = np.diff(np.sort(x))
+        if np.min(spacing) <= 0:
+            raise ValueError("柱状图要求 X 值唯一，不能自动合并重复测量")
+        width = 0.8 * np.min(spacing) / bars
+    groups, handles = {}, []
+    bar_index = 0
+    for index, s in enumerate(spec["series"]):
+        y, kind, color = columns[s["y"]], s["kind"], s["color"]
+        artists = groups[s["id"]] = []
+        options = dict(color=color, label=s["label"], zorder=2+index/100)
+        position = x
+        if kind == "bar":
+            position = x + (bar_index - (bars-1)/2)*width
+            bar_index += 1
+            handle = ax.bar(position, y, width=width, **options)
+            artists.extend(handle.patches)
+        else:
+            if kind in ("area", "step") and not (np.all(np.diff(x)>0) or np.all(np.diff(x)<0)):
+                raise ValueError("面积图和阶梯图要求 X 严格递增或递减，请检查行序与重复值")
+            if kind == "area":
+                artists.append(ax.fill_between(x, y, 0, color=color, alpha=.24, linewidth=0,
+                                               zorder=options["zorder"]))
+            handle, = ax.plot(x, y, **options,
+                              marker="o" if kind in ("linePoints", "scatter") else "",
+                              markersize=s["size"], markeredgewidth=0, linewidth=s["width"],
+                              drawstyle="steps-post" if kind=="step" else "default",
+                              linestyle="none" if kind=="scatter" else s.get("stroke", "solid"))
+            artists.append(handle)
+        if s.get("errorY") is not None:
+            errors = columns[s["errorY"]]
+            if min(errors) < 0:
+                raise ValueError("对称 Y 误差列不能含负数，请检查误差列绑定")
+            err = ax.errorbar(position, y, yerr=errors, fmt="none", capsize=3,
+                              ecolor="#242b36" if kind == "bar" else color,
+                              elinewidth=1, zorder=options["zorder"]+.001)
+            artists.extend(err.lines[1])
+            artists.extend(err.lines[2])
+        for j, artist in enumerate(artists):
+            artist.set_gid(s["id"] if j == 0 else f'{s["id"]}-{j}')
+        handles.append(handle)
+    return groups, handles
 
 
 def draw(spec, columns, fmt):
     if fmt not in ("preview", "png", "svg", "pdf", "tiff"):
         raise ValueError("不支持该格式")
-    fig = Figure(figsize=(8, 5), dpi=110, layout="constrained")
+    size = np.asarray(spec.get("mm", [203.2, 127]))/25.4
+    # Keep the interactive canvas sharp even for narrow print columns.
+    preview_dpi = 880 / size[0]
+    fig = Figure(figsize=size, dpi=preview_dpi, layout="constrained")
     FigureCanvasAgg(fig)
     ax = fig.subplots()
-    for s in spec["series"]:
-        points = s["kind"] != "line"
-        line, = ax.plot(columns[spec["x"]], columns[s["y"]], color=s["color"],
-                        marker="o" if points else "", markersize=s["size"],
-                        markeredgewidth=0, label=s["label"], linewidth=s["width"],
-                        linestyle="none" if s["kind"] == "scatter" else "-")
-        line.set_gid(s["id"])
+    ax.tick_params(labelsize=spec.get("tickSize", 10))
+    groups, handles = series_artists(ax, spec, columns)
     ax.set(xlabel=spec["xlabel"], ylabel=spec["ylabel"], title=spec["title"])
     objects = {"title": ax.title, "xlabel": ax.xaxis.label, "ylabel": ax.yaxis.label}
     for key, artist in objects.items():
@@ -92,7 +139,7 @@ def draw(spec, columns, fmt):
         ax.invert_xaxis()
     ax.grid(spec["grid"])
     if spec["legend"]:
-        legend = ax.legend(handles=ax.lines, labels=[s["label"] for s in spec["series"]],
+        legend = ax.legend(handles=handles, labels=[s["label"] for s in spec["series"]],
                            frameon=False, loc="upper right", fontsize=spec.get("legendSize", 10),
                            bbox_to_anchor=(spec["lx"], 1-spec["ly"]), borderaxespad=0)
         legend.set_in_layout(False)
@@ -119,8 +166,8 @@ def draw(spec, columns, fmt):
     box = [left, 1-bottom-height, width, height]
     if fmt == "preview":
         data = io.BytesIO()
-        fig.savefig(data, format="png", dpi=110)
-        hits = picking(fig, ax, objects)
+        fig.savefig(data, format="png", dpi=preview_dpi)
+        hits = picking(fig, groups, objects)
     else:
         data = io.BytesIO()
         options = {"pil_kwargs": {"compression": "tiff_lzw"}} if fmt == "tiff" else {}

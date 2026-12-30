@@ -39,7 +39,7 @@ export function pick([u, v], rect, hits, masks) {
   return chosen;
 }
 
-// Labels use physical points on the 8 by 5 inch figure. Legend uses axes ratios.
+// Labels use physical points on the rendered figure. Legend uses axes ratios.
 export function shift(id, preview, draft, saved) {
   const [x, y, w, h] = preview.hits.boxes[id];
   if (id === 'legend') {
@@ -49,8 +49,8 @@ export function shift(id, preview, draft, saved) {
     return [left, top, w, h];
   }
   return [
-    x + ((draft[id + 'X'] ?? 0) - (saved[id + 'X'] ?? 0)) / 576,
-    y + ((draft[id + 'Y'] ?? 0) - (saved[id + 'Y'] ?? 0)) / 360,
+    x + ((draft[id + 'X'] ?? 0) - (saved[id + 'X'] ?? 0)) / (preview.hits.points?.[0] ?? 576),
+    y + ((draft[id + 'Y'] ?? 0) - (saved[id + 'Y'] ?? 0)) / (preview.hits.points?.[1] ?? 360),
     w,
     h,
   ];
@@ -66,7 +66,7 @@ export function drag(id, preview, draft, saved, dx, dy) {
   }
   const pt = (key, n) => clamp(Math.round(((draft[id + key] ?? 0) + n) * 10) / 10, -576, 576);
   return {
-    [id + 'X']: pt('X', (clamp(x + dx, 0.003, 0.997 - w) - x) * 576),
-    [id + 'Y']: pt('Y', (clamp(y + dy, 0.003, 0.997 - h) - y) * 360),
+    [id + 'X']: pt('X', (clamp(x + dx, 0.003, 0.997 - w) - x) * (preview.hits.points?.[0] ?? 576)),
+    [id + 'Y']: pt('Y', (clamp(y + dy, 0.003, 0.997 - h) - y) * (preview.hits.points?.[1] ?? 360)),
   };
 }

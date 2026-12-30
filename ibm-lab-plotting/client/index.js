@@ -162,6 +162,59 @@ function injectStyle(id, css2) {
 // client/src/studio/view.js
 var import_react10 = require("react");
 
+// src/studio/catalog.js
+var formats = ["png", "pdf", "svg", "tiff"];
+function chart(label, line, points, errorY, limit = 5e4) {
+  return { label, line, points, errorY, limit, exports: formats };
+}
+var charts = {
+  line: chart("折线", true, false, true),
+  scatter: chart("散点", false, true, true),
+  linePoints: chart("点线", true, true, true),
+  step: chart("阶梯", true, false, false),
+  area: chart("面积", true, false, false),
+  bar: chart("分组柱状", false, false, true, 500)
+};
+var strokes = { solid: "实线", dashed: "虚线", dotted: "点线", dashdot: "点划线" };
+var palettes = {
+  classic: { name: "经典", colors: ["#176b8a", "#dc6330", "#258368", "#7952b3", "#c44574", "#8d700f"] },
+  accessible: {
+    name: "蓝橙对比",
+    colors: ["#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#222222"]
+  },
+  cool: { name: "蓝绿渐变", colors: ["#183653", "#145580", "#11768c", "#198876", "#59a367", "#85b45c"] },
+  gray: { name: "灰阶", colors: ["#181818", "#565656", "#939393", "#303030", "#737373", "#adadad"] }
+};
+var templates = {
+  standard: { name: "常规", mm: [203.2, 127], title: 12, font: 10, tick: 10, line: 1.6, point: 4 },
+  single: { name: "期刊单栏", mm: [85, 60], title: 9, font: 8, tick: 7, line: 1, point: 3 },
+  double: { name: "期刊双栏", mm: [180, 110], title: 11, font: 9, tick: 8, line: 1.3, point: 4 }
+};
+function errorColumns(series) {
+  return new Set(series.map((s) => s.errorY).filter((n) => n != null));
+}
+function applyTemplate(spec, template) {
+  const t = templates[template];
+  return {
+    ...spec,
+    template,
+    titleSize: t.title,
+    xlabelSize: t.font,
+    ylabelSize: t.font,
+    legendSize: t.font,
+    series: spec.series.map((s) => ({ ...s, width: t.line, size: t.point }))
+  };
+}
+function applyPalette(spec, palette) {
+  const { colors } = palettes[palette];
+  const errors = errorColumns(spec.series);
+  let i = 0;
+  return {
+    ...spec,
+    series: spec.series.map((s) => errors.has(s.y) ? s : { ...s, color: colors[i++ % colors.length] })
+  };
+}
+
 // client/src/studio/review.js
 var operations = new Map(
   Object.entries({
@@ -175,6 +228,9 @@ var operations = new Map(
   })
 );
 var attributes = {
+  template: "版式",
+  stroke: "线型",
+  errorY: "± Y 误差列",
   title: "标题",
   xlabel: "X 轴",
   ylabel: "Y 轴",
@@ -205,9 +261,17 @@ function format(value) {
 }
 function differences(before, after, header) {
   const lines = [];
+  function display(key2, value) {
+    if (key2 === "errorY") return value == null ? "无" : header[value];
+    if (key2 === "template") return templates[value ?? "standard"].name;
+    if (key2 === "kind") return charts[value].label;
+    if (key2 === "stroke") return strokes[value ?? "solid"];
+    return format(value);
+  }
   function compare(a, b, prefix = "") {
     for (const [key2, name] of Object.entries(attributes)) {
-      if (a[key2] !== b[key2]) lines.push(prefix + name + " · " + format(a[key2]) + " → " + format(b[key2]));
+      if (a[key2] !== b[key2])
+        lines.push(prefix + name + " · " + display(key2, a[key2]) + " → " + display(key2, b[key2]));
     }
   }
   compare(before, after);
@@ -218,7 +282,10 @@ function differences(before, after, header) {
   for (const s of after.series) {
     const old = before.series.find((row) => row.id === s.id);
     if (old) compare(old, s, header[s.y] + " / ");
-    else lines.push("新增系列 · " + s.label);
+    else {
+      lines.push("新增系列 · " + s.label);
+      if (s.errorY != null) lines.push(s.label + " / ± Y 误差列 · " + header[s.errorY]);
+    }
   }
   for (const s of before.series)
     if (!after.series.some((row) => s.id === row.id)) lines.push("移除系列 · " + s.label);
@@ -323,8 +390,8 @@ function shift(id, preview, draft, saved) {
     return [left, top, w, h2];
   }
   return [
-    x + ((draft[id + "X"] ?? 0) - (saved[id + "X"] ?? 0)) / 576,
-    y + ((draft[id + "Y"] ?? 0) - (saved[id + "Y"] ?? 0)) / 360,
+    x + ((draft[id + "X"] ?? 0) - (saved[id + "X"] ?? 0)) / (preview.hits.points?.[0] ?? 576),
+    y + ((draft[id + "Y"] ?? 0) - (saved[id + "Y"] ?? 0)) / (preview.hits.points?.[1] ?? 360),
     w,
     h2
   ];
@@ -340,8 +407,8 @@ function drag(id, preview, draft, saved, dx, dy) {
   }
   const pt = (key2, n) => clamp(Math.round(((draft[id + key2] ?? 0) + n) * 10) / 10, -576, 576);
   return {
-    [id + "X"]: pt("X", (clamp(x + dx, 3e-3, 0.997 - w) - x) * 576),
-    [id + "Y"]: pt("Y", (clamp(y + dy, 3e-3, 0.997 - h2) - y) * 360)
+    [id + "X"]: pt("X", (clamp(x + dx, 3e-3, 0.997 - w) - x) * (preview.hits.points?.[0] ?? 576)),
+    [id + "Y"]: pt("Y", (clamp(y + dy, 3e-3, 0.997 - h2) - y) * (preview.hits.points?.[1] ?? 360))
   };
 }
 
@@ -472,6 +539,9 @@ function Studio({ projectId, call }) {
   }
   const current = { id: doc?.id, revision: doc?.revision };
   const selected = draft?.series.find((s) => s.id === target);
+  const errors = errorColumns(draft?.series ?? []);
+  const chart2 = selected && charts[selected.kind];
+  const usedFor = selected ? draft.series.filter((s) => s.errorY === selected.y) : [];
   async function run(label, work) {
     if (locked.current) return;
     locked.current = true;
@@ -522,9 +592,9 @@ function Studio({ projectId, call }) {
     });
   }
   function save() {
-    const { schemaVersion, x, series, ...chart } = draft;
+    const { schemaVersion, x, series, ...chart3 } = draft;
     const patch = {
-      chart,
+      chart: chart3,
       series: series.map(({ y, ...s }) => ({ ...s, width: Number(s.width), size: Number(s.size) }))
     };
     run("应用精修", async () => show(await command({ ...current, op: "edit", patch })));
@@ -575,8 +645,8 @@ function Studio({ projectId, call }) {
   );
   const options = (items) => items.map(([value, label]) => h("option", { key: value, value }, label));
   function field(name, key2, kind = "text", extra = {}) {
-    const local = ["label", "kind", "color", "width", "size"].includes(key2);
-    const value = (local ? selected : draft)[key2] ?? (key2.endsWith("Size") ? key2 === "titleSize" ? 12 : 10 : 0);
+    const local = ["label", "kind", "color", "width", "size", "stroke"].includes(key2);
+    const value = (local ? selected : draft)[key2] ?? (key2 === "stroke" ? "solid" : void 0) ?? (key2.endsWith("Size") ? key2 === "titleSize" ? 12 : 10 : 0);
     const attrs = {
       ...extra,
       ...kind === "checkbox" ? { checked: value } : { value },
@@ -597,15 +667,66 @@ function Studio({ projectId, call }) {
       kind === "select" ? h(
         "select",
         attrs,
-        options([
-          ["line", "折线"],
-          ["scatter", "散点"],
-          ["linePoints", "点线"]
-        ])
+        options(
+          key2 === "stroke" ? Object.entries(strokes) : Object.entries(charts).filter(([, v]) => selected.errorY == null || v.errorY).map(([id, v]) => [id, v.label])
+        )
       ) : h("input", { type: kind, ...attrs })
     );
   }
   const objectName = names.get(target) || selected?.label;
+  function errorField() {
+    const choices = doc.header.map((name, i) => [i, name]).filter(
+      ([i]) => i !== draft.x && i !== selected.y && !draft.series.some((s) => s.y === i && s.errorY != null)
+    );
+    if (!choices.length) return null;
+    return h(
+      "label",
+      null,
+      "± Y 误差",
+      h(
+        "select",
+        {
+          value: selected.errorY ?? "",
+          onChange: (e) => {
+            const errorY = e.target.value === "" ? null : Number(e.target.value);
+            setDraft({
+              ...draft,
+              series: draft.series.map((s) => s === selected ? { ...s, errorY } : s)
+            });
+          }
+        },
+        options([["", "无"], ...choices])
+      )
+    );
+  }
+  function themes() {
+    const id = draft.template ?? "standard", paper = templates[id];
+    return h(
+      "div",
+      { className: "themes" },
+      h(
+        "label",
+        null,
+        "版式",
+        h(
+          "select",
+          { value: id, onChange: (e) => setDraft(applyTemplate(draft, e.target.value)) },
+          options(Object.entries(templates).map(([id2, t]) => [id2, t.name]))
+        )
+      ),
+      h("small", null, paper.mm.join(" × ") + " mm · 切换会调整字号、线宽与点径"),
+      h("strong", null, "系列配色"),
+      ...Object.entries(palettes).map(
+        ([id2, p]) => h(
+          "button",
+          { key: id2, type: "button", onClick: () => setDraft(applyPalette(draft, id2)) },
+          p.name,
+          h("span", null, ...p.colors.map((c) => h("i", { key: c, style: { background: c } })))
+        )
+      ),
+      h("small", null, "按系列顺序应用，颜色不足时循环。")
+    );
+  }
   function objectFields() {
     const size = field("字号 pt", target + "Size", "number", { min: 6, max: 36 });
     if (target === "legend")
@@ -683,7 +804,7 @@ function Studio({ projectId, call }) {
           value: fmt,
           onChange: (e) => format2(e.target.value)
         },
-        options(["png", "pdf", "svg", "tiff"].map((v) => [v, v.toUpperCase()]))
+        options(formats.map((v) => [v, v.toUpperCase()]))
       ),
       doc && btn(
         "导出 v" + doc.revision,
@@ -755,7 +876,7 @@ function Studio({ projectId, call }) {
               title: "Y · " + doc.header[s.y]
             },
             h("i", { style: { background: s.color } }),
-            s.label
+            errors.has(s.y) ? s.label + " · 误差列" : s.label
           )
         )
       ),
@@ -789,7 +910,7 @@ function Studio({ projectId, call }) {
             btn(
               target ? "AI 局部修改" : doc.canPlan ? "AI 绘图" : "AI 修改",
               ai,
-              dirty || !prompt.trim(),
+              dirty || !!usedFor.length || !prompt.trim(),
               true
             )
           )
@@ -800,13 +921,24 @@ function Studio({ projectId, call }) {
         { disabled: !!busy },
         h("strong", null, "精修 · " + (objectName || "整张图")),
         selected ? h("small", null, "Y · " + doc.header[selected.y]) : !target && h("small", null, "X · " + doc.header[draft.x]),
-        ...names.has(target) ? objectFields() : selected ? [
+        ...names.has(target) ? objectFields() : usedFor.length ? [
+          h(
+            "small",
+            null,
+            "该列用作 " + usedFor.map((s) => s.label).join("、") + " 的对称误差，不单独绘制。请在对应系列中解除绑定。"
+          )
+        ] : selected ? [
           field("系列名", "label"),
           field("图型", "kind", "select"),
           field("颜色", "color", "color"),
-          selected.kind !== "scatter" && field("线宽 pt", "width", "number", { min: 0.25, max: 8, step: 0.25 }),
-          selected.kind !== "line" && field("点径 pt", "size", "number", { min: 1, max: 18 })
+          chart2.line && field("线型", "stroke", "select"),
+          chart2.line && field("线宽 pt", "width", "number", { min: 0.25, max: 8, step: 0.25 }),
+          chart2.errorY && errorField(),
+          chart2.errorY && h("small", null, "误差列按非负数读取，绑定后不再单独绘制。"),
+          selected.kind === "bar" && h("small", null, "相同 X 的多个柱系列自动分组，每系列最多 500 行。"),
+          chart2.points && field("点径 pt", "size", "number", { min: 1, max: 18 })
         ] : [
+          themes(),
           field("标题", "title"),
           field("X 轴", "xlabel"),
           field("Y 轴", "ylabel"),
@@ -867,6 +999,9 @@ var css = `
 .pym1 .paper .object{position:absolute;cursor:move;touch-action:none;background:transparent;border:1px solid transparent;border-radius:3px;padding:0;min-height:0;min-width:0}
 .pym1 .paper .object:is(:hover,:focus-visible,.picked){outline:2px solid #008578;outline-offset:2px;background:#00bbaa14}
 @container(max-width:960px){.pym1 .layout{grid-template-columns:minmax(0,1fr) 230px}.pym1 .objects{grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap}.pym1 .objects small{margin:0 0 0 6px}}
+.pym1 .themes{display:grid;gap:7px;padding-bottom:10px;border-bottom:1px solid #dae4e7}
+.pym1 .themes button{display:flex;align-items:center;justify-content:space-between;font-size:12px}
+.pym1 .themes i{height:14px;width:14px;margin:0;border:0;border-radius:0}
 .pym1 .review{background:white;padding:16px;border:1px solid #dae4e7;border-radius:12px;overflow-wrap:anywhere}
 .pym1 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:14px}
 .pym1 .pair img{margin-top:8px;border:1px solid #e4edef}
