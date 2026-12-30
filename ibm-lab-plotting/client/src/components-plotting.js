@@ -127,7 +127,16 @@ export function OriginConnection({projectId,call,guideTarget=null}){
     summary.originInstalled!==false&&!status?.connected&&guide.visible?button('安装指引 ↗',()=>{if(typeof openExternalUrl==='function')void openExternalUrl(guide.url);else window.open(guide.url,'_blank','noopener,noreferrer');},false,false):null)):null);
 }
 
-export function PlottingPanel({projectId,call,onRefineConversation,headerTarget=null,progressAdapter=null,active=true}){
+import { Studio } from './studio/view.js';
+
+export function PlottingPanel(props){
+ const [legacy,setLegacy]=useState(false);
+ return legacy?h('div',{style:{height:'100%',overflow:'auto'}},
+ h('button',{onClick:()=>setLegacy(false)},'返回 Python 绘图'),h(LegacyPanel,props)):
+ h(Studio,{...props,key:props.projectId,onLegacy:()=>setLegacy(true)});
+}
+
+function LegacyPanel({projectId,call,onRefineConversation,headerTarget=null,progressAdapter=null,active=true}){
  const [rows,setRows]=useState([]),[legacy,setLegacy]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[snackbar,setSnackbar]=useState('');
  const [layoutPicker,setLayoutPicker]=useState(false),[openId,setOpenId]=useState(null),[openMode,setOpenMode]=useState('annotate'),[editId,setEditId]=useState(null),[previewId,setPreviewId]=useState(null),[newPlot,setNewPlot]=useState(false),[uploading,setUploading]=useState(false),[drag,setDrag]=useState(false);
  const [picked,setPicked]=useState([]);
