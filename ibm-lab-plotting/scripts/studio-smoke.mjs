@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { pick, planes, covered } from '../client/src/studio/geometry.js';
 import { apply } from '../lib/index.js';
 
 const root = await mkdtemp(join(tmpdir(), 'studio-'));
@@ -78,7 +79,77 @@ try {
     if (format === 'svg') assert.match(bytes.toString(), /#ee6633/);
     console.log(format, bytes.length);
   }
-  console.log('OK · 4 revisions ·', first.preview.warning || 'CJK font detected');
+  const { hits } = local.preview;
+  const masks = planes(hits);
+  for (const [id, mask] of masks) {
+    let index = 0;
+    while (index < hits.width * hits.height && !covered(mask, index)) index++;
+    assert.ok(index < hits.width * hits.height, id);
+    const uv = [
+      ((index % hits.width) + 0.5) / hits.width,
+      (Math.floor(index / hits.width) + 0.5) / hits.height,
+    ];
+    for (const scale of [0.5, 1, 2]) {
+      assert.equal(pick(uv, { width: hits.width * scale, height: hits.height * scale }, hits, masks), id);
+    }
+  }
+  const patch = {
+    titleX: 24,
+    titleY: 16,
+    xlabelX: 12,
+    xlabelY: -16,
+    ylabel: '吸光度',
+    ylabelX: 18,
+    ylabelY: 12,
+    legendSize: 12,
+    lx: 0.6,
+    ly: 0.4,
+  };
+  const shifted = await call({ op: 'edit', requestId: randomUUID(), revision: 4, patch: { chart: patch } });
+  const moved = shifted.preview.hits.boxes;
+  const [left, top, width, height] = shifted.preview.box;
+  assert.ok(Math.abs((moved.legend[0] + moved.legend[2] - left) / width - 0.6) < 0.001);
+  assert.ok(Math.abs((moved.legend[1] - top) / height - 0.4) < 0.001);
+  async function svgPosition(revision) {
+    const svg = Buffer.from(
+      (await call({ op: 'export', revision, format: 'svg' })).base64,
+      'base64',
+    ).toString();
+    const pos = {};
+    for (const id of ['title', 'xlabel', 'ylabel']) {
+      const group = svg.split('<g id="' + id + '">')[1]?.split('</g>')[0];
+      const match = group?.match(/translate\(([-\d.]+) ([-\d.]+)\)/);
+      assert.ok(match, id);
+      pos[id] = match.slice(1).map(Number);
+    }
+    return pos;
+  }
+  const svgMoved = await svgPosition(5);
+  const reset = await call({
+    op: 'edit',
+    requestId: randomUUID(),
+    revision: 5,
+    patch: { chart: { titleX: 0, titleY: 0, xlabelX: 0, xlabelY: 0, ylabelX: 0, ylabelY: 0 } },
+  });
+  const svgReset = await svgPosition(6);
+  for (const id of ['title', 'xlabel', 'ylabel']) {
+    const original = reset.preview.hits.boxes[id];
+    const delta = [(moved[id][0] - original[0]) * 576, (moved[id][1] - original[1]) * 360];
+    const svgDelta = svgMoved[id].map((n, i) => n - svgReset[id][i]);
+    console.log(id, { delta, svgDelta });
+    assert.ok(svgDelta.every((n, i) => Math.abs(n - delta[i]) < 0.1));
+    assert.ok(Math.abs(delta[0] - patch[id + 'X']) < 0.1 && Math.abs(delta[1] - patch[id + 'Y']) < 0.1);
+  }
+  answer = { chart: { titleSize: 14 } };
+  const title = await call({
+    ...ai,
+    requestId: randomUUID(),
+    instruction: '标题 14 pt',
+    target: 'title',
+    revision: 6,
+  });
+  assert.deepEqual(title.spec, { ...reset.spec, titleSize: 14 });
+  console.log('OK · 7 revisions ·', first.preview.warning || 'CJK font detected');
 } finally {
   dispose();
   await rm(root, { recursive: true, force: true });

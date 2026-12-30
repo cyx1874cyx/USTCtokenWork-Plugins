@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
+import { PlotCanvas } from './canvas.js';
+import { names } from './geometry.js';
 import { h } from 'dsh-lab-agent/client-sdk';
 
 function download(file, name) {
@@ -29,7 +31,6 @@ export function Studio({ projectId, call }) {
   const [busy, status] = useState(''),
     [error, warn] = useState('');
   const locked = useRef(false),
-    image = useRef(null),
     picker = useRef(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(doc.spec);
   const rpc = (request) => call('plot_studio', { request: { ...request, projectId } });
@@ -53,6 +54,8 @@ export function Studio({ projectId, call }) {
     if (projectId) run('读取图稿', async () => setList((await rpc({ op: 'list' })).figures));
   }, [projectId]);
   function show(next, reset = false) {
+    if (!reset && target && !names.has(target) && !next.spec.series.some((s) => s.id === target))
+      select('');
     update({ doc: next, draft: next.spec });
     if (reset) {
       select('');
@@ -112,7 +115,8 @@ export function Studio({ projectId, call }) {
   const options = (items) => items.map(([value, label]) => h('option', { key: value, value }, label));
   function field(name, key, kind = 'text', extra = {}) {
     const local = ['label', 'kind', 'color', 'width', 'size'].includes(key);
-    const value = (local ? selected : draft)[key];
+    const value =
+      (local ? selected : draft)[key] ?? (key.endsWith('Size') ? (key === 'titleSize' ? 12 : 10) : 0);
     const attrs = {
       ...extra,
       ...(kind === 'checkbox' ? { checked: value } : { value }),
@@ -150,22 +154,28 @@ export function Studio({ projectId, call }) {
         : h('input', { type: kind, ...attrs }),
     );
   }
-  function move(e) {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    const rect = image.current.getBoundingClientRect(),
-      [x, y, w, height] = doc.preview.box;
-    const clamp = (n) => Math.min(1, Math.max(0, n));
-    setDraft({
-      ...draft,
-      lx: clamp(((e.clientX - rect.left) / rect.width - x) / w),
-      ly: clamp(((e.clientY - rect.top) / rect.height - y) / height),
-    });
+  const objectName = names.get(target) || selected?.label;
+  function objectFields() {
+    const size = field('字号 pt', target + 'Size', 'number', { min: 6, max: 36 });
+    if (target === 'legend')
+      return [
+        field('显示图例', 'legend', 'checkbox'),
+        size,
+        field('右端 X', 'lx', 'number', { min: 0, max: 1, step: 0.01 }),
+        field('上端 Y', 'ly', 'number', { min: 0, max: 1, step: 0.01 }),
+        btn('重置位置', () => setDraft({ ...draft, lx: 0.98, ly: 0.04 })),
+        h('small', null, '拖动图例框定位。坐标为轴框比例，左上角为零。'),
+      ];
+    return [
+      field('文字', target),
+      size,
+      field('右移 pt', target + 'X', 'number', { min: -576, max: 576, step: 0.5 }),
+      field('下移 pt', target + 'Y', 'number', { min: -360, max: 360, step: 0.5 }),
+      target === 'xlabel' && field('反转 X 轴', 'reverse', 'checkbox'),
+      btn('重置位置', () => setDraft({ ...draft, [target + 'X']: 0, [target + 'Y']: 0 })),
+      h('small', null, '拖动文字框调整位置，负数向左或向上。'),
+    ];
   }
-  const box = doc?.preview.box;
-  const anchor = (doc && draft.lx === doc.spec.lx && draft.ly === doc.spec.ly && doc.preview.anchor) || [
-    draft?.lx,
-    draft?.ly,
-  ];
   return h(
     'div',
     { className: 'pym1' },
@@ -254,72 +264,70 @@ export function Studio({ projectId, call }) {
           'div',
           { className: 'layout' },
           h(
+            'nav',
+            { className: 'objects', 'aria-label': '图形对象' },
+            h('strong', null, '图形对象'),
+            btn('整张图', () => select(''), false, !target),
+            h('small', null, '文字与图例'),
+            ...Array.from(names, ([key, label]) =>
+              h(
+                'button',
+                {
+                  key,
+                  type: 'button',
+                  disabled: !!busy,
+                  'aria-pressed': target === key,
+                  className: target === key ? 'accent' : '',
+                  onClick: () => select(key),
+                },
+                label,
+              ),
+            ),
+            h('small', null, '数据系列 · ' + draft.series.length),
+            ...draft.series.map((s) =>
+              h(
+                'button',
+                {
+                  key: s.id,
+                  type: 'button',
+                  disabled: !!busy,
+                  'aria-pressed': target === s.id,
+                  onClick: () => select(s.id),
+                  className: target === s.id ? 'accent' : '',
+                  title: 'Y · ' + doc.header[s.y],
+                },
+                h('i', { style: { background: s.color } }),
+                s.label,
+              ),
+            ),
+          ),
+          h(
             'section',
             null,
-            h(
-              'div',
-              { className: 'canvas' },
-              h(
-                'div',
-                { className: 'paper' },
-                h('img', {
-                  ref: image,
-                  src: 'data:image/png;base64,' + doc.preview.base64,
-                  alt: doc.spec.title || '科研绘图预览',
-                }),
-                draft.legend &&
-                  h('button', {
-                    className: 'anchor',
-                    title: '拖动定位图例右上角，应用后更新',
-                    disabled: !!busy,
-                    onPointerDown: (e) => e.currentTarget.setPointerCapture(e.pointerId),
-                    onPointerMove: move,
-                    style: {
-                      left: 100 * (box[0] + box[2] * anchor[0]) + '%',
-                      top: 100 * (box[1] + box[3] * anchor[1]) + '%',
-                    },
-                  }),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'bar' },
-              btn('整张图', () => select(''), false, !target),
-              ...draft.series.map((s) =>
-                h(
-                  'button',
-                  {
-                    key: s.id,
-                    disabled: !!busy,
-                    onClick: () => select(s.id),
-                    className: s.id === target ? 'accent' : '',
-                  },
-                  h('i', { style: { background: s.color } }),
-                  s.label,
-                ),
-              ),
-            ),
+            h(PlotCanvas, { key: doc.id + ':' + doc.revision, doc, draft, setDraft, target, select, busy }),
             h(
               'div',
               { className: 'ai', 'data-plot-guide': 'panel-ai' },
-              h('strong', null, selected ? '仅修改 · ' + selected.label : 'AI · 整张图'),
+              h('strong', null, target ? '仅修改 · ' + objectName : 'AI · 整张图'),
               h('textarea', {
                 value: prompt,
                 disabled: !!busy,
                 maxLength: 1200,
                 onChange: (e) => type(e.target.value),
-                placeholder: selected
-                  ? '例如，改成橙色散点，点径 5 pt'
-                  : doc.revision === 1
-                    ? '例如，以 ' + doc.header[0] + ' 为 X，仅画 ' + doc.header[1] + '，使用蓝色点线图'
-                    : '例如，反转 X 轴并隐藏网格',
+                placeholder: names.has(target)
+                  ? '例如，字号改为 12 pt'
+                  : selected
+                    ? '例如，改成橙色散点，点径 5 pt'
+                    : doc.revision === 1
+                      ? '例如，以 ' + doc.header[0] + ' 为 X，仅画 ' + doc.header[1] + '，使用蓝色点线图'
+                      : '例如，反转 X 轴并隐藏网格',
               }),
               h(
                 'div',
                 { className: 'bar' },
                 h('small', null, '默认模型接收指令、列名与图表设置，不上传数据行。'),
                 btn(
-                  selected ? 'AI 局部修改' : doc.revision === 1 ? 'AI 绘图' : 'AI 修改',
+                  target ? 'AI 局部修改' : doc.revision === 1 ? 'AI 绘图' : 'AI 修改',
                   ai,
                   dirty || !prompt.trim(),
                   true,
@@ -330,28 +338,30 @@ export function Studio({ projectId, call }) {
           h(
             'fieldset',
             { disabled: !!busy },
-            h('strong', null, '人工精修'),
+            h('strong', null, '精修 · ' + (objectName || '整张图')),
             selected
               ? h('small', null, 'Y · ' + doc.header[selected.y])
-              : h('small', null, 'X · ' + doc.header[draft.x]),
-            ...(selected
-              ? [
-                  field('系列名', 'label'),
-                  field('图型', 'kind', 'select'),
-                  field('颜色', 'color', 'color'),
-                  selected.kind !== 'scatter' &&
-                    field('线宽 pt', 'width', 'number', { min: 0.25, max: 8, step: 0.25 }),
-                  selected.kind !== 'line' && field('点径 pt', 'size', 'number', { min: 1, max: 18 }),
-                ]
-              : [
-                  field('标题', 'title'),
-                  field('X 轴', 'xlabel'),
-                  field('Y 轴', 'ylabel'),
-                  field('显示网格', 'grid', 'checkbox'),
-                  field('反转 X 轴', 'reverse', 'checkbox'),
-                  field('显示图例', 'legend', 'checkbox'),
-                  draft.legend && h('small', null, '拖动画布圆点可调整图例位置。'),
-                ]),
+              : !target && h('small', null, 'X · ' + doc.header[draft.x]),
+            ...(names.has(target)
+              ? objectFields()
+              : selected
+                ? [
+                    field('系列名', 'label'),
+                    field('图型', 'kind', 'select'),
+                    field('颜色', 'color', 'color'),
+                    selected.kind !== 'scatter' &&
+                      field('线宽 pt', 'width', 'number', { min: 0.25, max: 8, step: 0.25 }),
+                    selected.kind !== 'line' && field('点径 pt', 'size', 'number', { min: 1, max: 18 }),
+                  ]
+                : [
+                    field('标题', 'title'),
+                    field('X 轴', 'xlabel'),
+                    field('Y 轴', 'ylabel'),
+                    field('显示网格', 'grid', 'checkbox'),
+                    field('反转 X 轴', 'reverse', 'checkbox'),
+                    field('显示图例', 'legend', 'checkbox'),
+                    draft.legend && h('small', null, '拖动画布中的图例或文字，应用后更新。'),
+                  ]),
             h(
               'div',
               { className: 'bar' },
@@ -365,7 +375,7 @@ export function Studio({ projectId, call }) {
               ),
               btn('应用精修', save, !dirty, true),
             ),
-            h('small', null, '点击画布下方的系列名，可单独编辑该曲线。'),
+            h('small', null, '点击画布或对象列表选择。重叠时可按系列名选取。'),
           ),
         ),
   );

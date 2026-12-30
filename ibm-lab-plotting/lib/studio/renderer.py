@@ -7,10 +7,12 @@ import json
 import math
 import sys
 
+import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 from matplotlib import font_manager
-from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
+from matplotlib.transforms import ScaledTranslation
 from matplotlib.figure import Figure
 
 available = {f.name for f in font_manager.fontManager.ttflist}
@@ -50,6 +52,24 @@ def parse(text):
     return {"header": header, "columns": columns}
 
 
+def picking(fig, ax, objects):
+    # One binary coverage plane per series. No source data or paths sent to the UI.
+    width, height = fig.canvas.get_width_height()
+    masks = {}
+    renderer = RendererAgg(width, height, fig.dpi)
+    for line in ax.lines:
+        renderer.clear()
+        line.draw(renderer)
+        coverage = np.asarray(renderer.buffer_rgba())[:, :, 3] > 0
+        masks[line.get_gid()] = base64.b64encode(np.packbits(coverage)).decode()
+    boxes = {}
+    for key, artist in objects.items():
+        b = artist.get_window_extent(fig.canvas.get_renderer())
+        if b.width and b.height:
+            boxes[key] = [b.x0/width, 1-b.y1/height, b.width/width, b.height/height]
+    return {"width": width, "height": height, "boxes": boxes, "masks": masks}
+
+
 def draw(spec, columns, fmt):
     if fmt not in ("preview", "png", "svg", "pdf", "tiff"):
         raise ValueError("不支持该格式")
@@ -64,18 +84,29 @@ def draw(spec, columns, fmt):
                         linestyle="none" if s["kind"] == "scatter" else "-")
         line.set_gid(s["id"])
     ax.set(xlabel=spec["xlabel"], ylabel=spec["ylabel"], title=spec["title"])
+    objects = {"title": ax.title, "xlabel": ax.xaxis.label, "ylabel": ax.yaxis.label}
+    for key, artist in objects.items():
+        artist.set_fontsize(spec.get(key+"Size", 12 if key == "title" else 10))
+        artist.set_gid(key)
     if spec["reverse"]:
         ax.invert_xaxis()
     ax.grid(spec["grid"])
     if spec["legend"]:
         legend = ax.legend(handles=ax.lines, labels=[s["label"] for s in spec["series"]],
-                           frameon=False, loc="upper right",
+                           frameon=False, loc="upper right", fontsize=spec.get("legendSize", 10),
                            bbox_to_anchor=(spec["lx"], 1-spec["ly"]), borderaxespad=0)
         legend.set_in_layout(False)
         legend.set_gid("legend")
     fig.canvas.draw()
     # Freeze the same axes rectangle for raster and vector backends.
     fig.set_layout_engine("none")
+    # Explicit y prevents Matplotlib from lifting a manually moved title above the axes.
+    ax.set_title(spec["title"], y=ax.title.get_position()[1], fontsize=spec.get("titleSize", 12))
+    for key, artist in objects.items():
+        dx, dy = spec.get(key+"X", 0), spec.get(key+"Y", 0)
+        if dx or dy:
+            offset = ScaledTranslation(dx/72, -dy/72, fig.dpi_scale_trans)
+            artist.set_transform(artist.get_transform() + offset)
     if spec["legend"]:
         bounds = legend.get_window_extent(fig.canvas.get_renderer())
         if bounds.width > ax.bbox.width or bounds.height > ax.bbox.height:
@@ -83,11 +114,13 @@ def draw(spec, columns, fmt):
         lx = max(spec["lx"], bounds.width / ax.bbox.width)
         ly = min(spec["ly"], 1 - bounds.height / ax.bbox.height)
         legend.set_bbox_to_anchor((lx, 1-ly))
+        objects["legend"] = legend
     left, bottom, width, height = ax.get_position().bounds
     box = [left, 1-bottom-height, width, height]
     if fmt == "preview":
         data = io.BytesIO()
         fig.savefig(data, format="png", dpi=110)
+        hits = picking(fig, ax, objects)
     else:
         data = io.BytesIO()
         options = {"pil_kwargs": {"compression": "tiff_lzw"}} if fmt == "tiff" else {}
@@ -96,6 +129,11 @@ def draw(spec, columns, fmt):
         raise ValueError("输出超过 16 MiB，请减少数据点或改用 PNG")
     result = {"base64": base64.b64encode(data.getvalue()).decode(), "box": box, "anchor": [lx, ly] if spec["legend"] else None,
               "warning": "" if fonts or not any("\u3400" <= c <= "\u9fff" for c in json.dumps(spec, ensure_ascii=False)) else "未检测到中文字体，请检查文字显示"}
+    if fmt == "preview":
+        result["hits"] = hits
+        for x, y, w, h in hits["boxes"].values():
+            if min(x, y, 1-x-w, 1-y-h) < -0.001:
+                result["warning"] = "文字可能超出画布，请调小字号或重置位置。"
     fig.clear()
     return result
 

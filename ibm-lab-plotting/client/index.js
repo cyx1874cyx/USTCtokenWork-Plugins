@@ -160,7 +160,169 @@ function injectStyle(id, css2) {
 }
 
 // client/src/studio/view.js
+var import_react10 = require("react");
+
+// client/src/studio/canvas.js
 var import_react9 = require("react");
+
+// client/src/studio/geometry.js
+var names = /* @__PURE__ */ new Map([
+  ["title", "标题"],
+  ["xlabel", "X 轴"],
+  ["ylabel", "Y 轴"],
+  ["legend", "图例"]
+]);
+var clamp = (x, lo, hi) => Math.min(Math.max(lo, x), Math.max(lo, hi));
+function point(e, rect) {
+  return [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height];
+}
+function planes(hits) {
+  return Object.entries(hits.masks).map(([id, encoded]) => [id, atob(encoded)]);
+}
+function covered(mask, index) {
+  return mask.charCodeAt(index >> 3) & 128 >> (index & 7);
+}
+function pick([u, v], rect, hits, masks) {
+  const { width: w, height: h2 } = hits;
+  const sx = rect.width / w, sy = rect.height / h2;
+  let best = 36, chosen = "";
+  const left = Math.max(0, Math.floor(u * w - 6 / sx)), right = Math.min(w - 1, Math.ceil(u * w + 6 / sx));
+  const top = Math.max(0, Math.floor(v * h2 - 6 / sy)), bottom = Math.min(h2 - 1, Math.ceil(v * h2 + 6 / sy));
+  for (const [id, mask] of masks) {
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        const dist = ((x + 0.5 - u * w) * sx) ** 2 + ((y + 0.5 - v * h2) * sy) ** 2;
+        if (dist <= best && covered(mask, y * w + x)) {
+          best = dist;
+          chosen = id;
+        }
+      }
+    }
+  }
+  return chosen;
+}
+function shift(id, preview, draft, saved) {
+  const [x, y, w, h2] = preview.hits.boxes[id];
+  if (id === "legend") {
+    const [ax, ay, aw, ah] = preview.box;
+    const left = draft.lx === saved.lx ? x : clamp(ax + draft.lx * aw - w, ax, ax + aw - w);
+    const top = draft.ly === saved.ly ? y : clamp(ay + draft.ly * ah, ay, ay + ah - h2);
+    return [left, top, w, h2];
+  }
+  return [
+    x + ((draft[id + "X"] ?? 0) - (saved[id + "X"] ?? 0)) / 576,
+    y + ((draft[id + "Y"] ?? 0) - (saved[id + "Y"] ?? 0)) / 360,
+    w,
+    h2
+  ];
+}
+function drag(id, preview, draft, saved, dx, dy) {
+  const [x, y, w, h2] = shift(id, preview, draft, saved);
+  if (id === "legend") {
+    const [ax, ay, aw, ah] = preview.box;
+    return {
+      lx: clamp((x + dx + w - ax) / aw, Math.min(w / aw, 1), 1),
+      ly: clamp((y + dy - ay) / ah, 0, 1 - h2 / ah)
+    };
+  }
+  const pt = (key2, n) => clamp(Math.round(((draft[id + key2] ?? 0) + n) * 10) / 10, -576, 576);
+  return {
+    [id + "X"]: pt("X", (clamp(x + dx, 3e-3, 0.997 - w) - x) * 576),
+    [id + "Y"]: pt("Y", (clamp(y + dy, 3e-3, 0.997 - h2) - y) * 360)
+  };
+}
+
+// client/src/studio/canvas.js
+function Highlight({ hits, mask }) {
+  const canvas = (0, import_react9.useRef)(null);
+  (0, import_react9.useEffect)(() => {
+    const ctx = canvas.current?.getContext("2d");
+    if (!ctx) return;
+    const pixels = ctx.createImageData(hits.width, hits.height);
+    const tint = [0, 210, 180, 150];
+    for (let i = 0; i < hits.width * hits.height; i++) {
+      if (covered(mask, i)) pixels.data.set(tint, i * 4);
+    }
+    ctx.putImageData(pixels, 0, 0);
+  }, [hits, mask]);
+  return h("canvas", { ref: canvas, width: hits.width, height: hits.height, "aria-hidden": true });
+}
+function PlotCanvas({ doc, draft, setDraft, target, select, busy }) {
+  const { preview, spec } = doc;
+  const { hits } = preview;
+  const cache = (0, import_react9.useRef)(null), paper = (0, import_react9.useRef)(null), gesture = (0, import_react9.useRef)(null);
+  function getMasks() {
+    if (cache.current?.hits !== hits) cache.current = { hits, masks: planes(hits) };
+    return cache.current.masks;
+  }
+  const highlight = hits?.masks[target] && getMasks().find(([id]) => id === target)?.[1];
+  function down(e, id) {
+    if (busy || e.button !== 0 || !e.isPrimary) return;
+    const rect = paper.current.getBoundingClientRect();
+    const start = point(e, rect);
+    if (!id) {
+      select(hits ? pick(start, rect, hits, getMasks()) : "");
+      return;
+    }
+    select(id);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesture.current = { id, start, rect, draft, pointer: e.pointerId };
+  }
+  function finish(e) {
+    const g = gesture.current;
+    if (!g || g.pointer !== e.pointerId) return;
+    gesture.current = null;
+    if (!busy && ["pointercancel", "lostpointercapture"].includes(e.type)) setDraft(g.draft);
+  }
+  function move(e) {
+    const g = gesture.current;
+    if (!g || busy || g.pointer !== e.pointerId || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const [x, y] = point(e, g.rect), dx = x - g.start[0], dy = y - g.start[1];
+    if (!g.active && Math.hypot(dx * g.rect.width, dy * g.rect.height) < 3) return;
+    g.active = true;
+    setDraft({ ...g.draft, ...drag(g.id, preview, g.draft, spec, dx, dy) });
+  }
+  return h(
+    "div",
+    { className: "canvas" },
+    h(
+      "div",
+      { className: "paper", ref: paper },
+      h("img", {
+        draggable: false,
+        onPointerDown: (e) => down(e),
+        src: "data:image/png;base64," + preview.base64,
+        alt: spec.title || "科研绘图预览"
+      }),
+      highlight && h(Highlight, { hits, mask: highlight }),
+      ...Object.keys(hits?.boxes ?? {}).filter((id) => id !== "legend" || draft.legend).map((id) => {
+        const [x, y, w, height] = shift(id, preview, draft, spec);
+        return h("button", {
+          key: id,
+          type: "button",
+          disabled: !!busy,
+          className: "object" + (target === id ? " picked" : ""),
+          title: "选择或拖动" + names.get(id),
+          "aria-pressed": target === id,
+          onClick: () => select(id),
+          onPointerDown: (e) => down(e, id),
+          onPointerMove: move,
+          onPointerUp: finish,
+          onLostPointerCapture: finish,
+          onPointerCancel: finish,
+          style: {
+            left: x * 100 + "%",
+            top: y * 100 + "%",
+            width: w * 100 + "%",
+            height: height * 100 + "%"
+          }
+        });
+      })
+    )
+  );
+}
+
+// client/src/studio/view.js
 function download(file, name) {
   const url = URL.createObjectURL(
     new Blob([Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0))], {
@@ -177,12 +339,12 @@ function PlottingPanel({ projectId, call }) {
   return h(Studio, { key: projectId, projectId, call });
 }
 function Studio({ projectId, call }) {
-  const [list, setList] = (0, import_react9.useState)([]);
-  const [{ doc, draft }, update] = (0, import_react9.useState)({ doc: null, draft: null });
+  const [list, setList] = (0, import_react10.useState)([]);
+  const [{ doc, draft }, update] = (0, import_react10.useState)({ doc: null, draft: null });
   const setDraft = (draft2) => update({ doc, draft: draft2 });
-  const [target, select] = (0, import_react9.useState)(""), [prompt, type] = (0, import_react9.useState)(""), [fmt, format] = (0, import_react9.useState)("png");
-  const [busy, status] = (0, import_react9.useState)(""), [error, warn] = (0, import_react9.useState)("");
-  const locked = (0, import_react9.useRef)(false), image = (0, import_react9.useRef)(null), picker = (0, import_react9.useRef)(null);
+  const [target, select] = (0, import_react10.useState)(""), [prompt, type] = (0, import_react10.useState)(""), [fmt, format] = (0, import_react10.useState)("png");
+  const [busy, status] = (0, import_react10.useState)(""), [error, warn] = (0, import_react10.useState)("");
+  const locked = (0, import_react10.useRef)(false), picker = (0, import_react10.useRef)(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(doc.spec);
   const rpc = (request) => call("plot_studio", { request: { ...request, projectId } });
   const current = { id: doc?.id, revision: doc?.revision };
@@ -201,10 +363,12 @@ function Studio({ projectId, call }) {
       status("");
     }
   }
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (projectId) run("读取图稿", async () => setList((await rpc({ op: "list" })).figures));
   }, [projectId]);
   function show(next, reset = false) {
+    if (!reset && target && !names.has(target) && !next.spec.series.some((s) => s.id === target))
+      select("");
     update({ doc: next, draft: next.spec });
     if (reset) {
       select("");
@@ -264,7 +428,7 @@ function Studio({ projectId, call }) {
   const options = (items) => items.map(([value, label]) => h("option", { key: value, value }, label));
   function field(name, key2, kind = "text", extra = {}) {
     const local = ["label", "kind", "color", "width", "size"].includes(key2);
-    const value = (local ? selected : draft)[key2];
+    const value = (local ? selected : draft)[key2] ?? (key2.endsWith("Size") ? key2 === "titleSize" ? 12 : 10 : 0);
     const attrs = {
       ...extra,
       ...kind === "checkbox" ? { checked: value } : { value },
@@ -293,21 +457,28 @@ function Studio({ projectId, call }) {
       ) : h("input", { type: kind, ...attrs })
     );
   }
-  function move(e) {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    const rect = image.current.getBoundingClientRect(), [x, y, w, height] = doc.preview.box;
-    const clamp = (n) => Math.min(1, Math.max(0, n));
-    setDraft({
-      ...draft,
-      lx: clamp(((e.clientX - rect.left) / rect.width - x) / w),
-      ly: clamp(((e.clientY - rect.top) / rect.height - y) / height)
-    });
+  const objectName = names.get(target) || selected?.label;
+  function objectFields() {
+    const size = field("字号 pt", target + "Size", "number", { min: 6, max: 36 });
+    if (target === "legend")
+      return [
+        field("显示图例", "legend", "checkbox"),
+        size,
+        field("右端 X", "lx", "number", { min: 0, max: 1, step: 0.01 }),
+        field("上端 Y", "ly", "number", { min: 0, max: 1, step: 0.01 }),
+        btn("重置位置", () => setDraft({ ...draft, lx: 0.98, ly: 0.04 })),
+        h("small", null, "拖动图例框定位。坐标为轴框比例，左上角为零。")
+      ];
+    return [
+      field("文字", target),
+      size,
+      field("右移 pt", target + "X", "number", { min: -576, max: 576, step: 0.5 }),
+      field("下移 pt", target + "Y", "number", { min: -360, max: 360, step: 0.5 }),
+      target === "xlabel" && field("反转 X 轴", "reverse", "checkbox"),
+      btn("重置位置", () => setDraft({ ...draft, [target + "X"]: 0, [target + "Y"]: 0 })),
+      h("small", null, "拖动文字框调整位置，负数向左或向上。")
+    ];
   }
-  const box = doc?.preview.box;
-  const anchor = doc && draft.lx === doc.spec.lx && draft.ly === doc.spec.ly && doc.preview.anchor || [
-    draft?.lx,
-    draft?.ly
-  ];
   return h(
     "div",
     { className: "pym1" },
@@ -389,67 +560,65 @@ function Studio({ projectId, call }) {
       "div",
       { className: "layout" },
       h(
+        "nav",
+        { className: "objects", "aria-label": "图形对象" },
+        h("strong", null, "图形对象"),
+        btn("整张图", () => select(""), false, !target),
+        h("small", null, "文字与图例"),
+        ...Array.from(
+          names,
+          ([key2, label]) => h(
+            "button",
+            {
+              key: key2,
+              type: "button",
+              disabled: !!busy,
+              "aria-pressed": target === key2,
+              className: target === key2 ? "accent" : "",
+              onClick: () => select(key2)
+            },
+            label
+          )
+        ),
+        h("small", null, "数据系列 · " + draft.series.length),
+        ...draft.series.map(
+          (s) => h(
+            "button",
+            {
+              key: s.id,
+              type: "button",
+              disabled: !!busy,
+              "aria-pressed": target === s.id,
+              onClick: () => select(s.id),
+              className: target === s.id ? "accent" : "",
+              title: "Y · " + doc.header[s.y]
+            },
+            h("i", { style: { background: s.color } }),
+            s.label
+          )
+        )
+      ),
+      h(
         "section",
         null,
-        h(
-          "div",
-          { className: "canvas" },
-          h(
-            "div",
-            { className: "paper" },
-            h("img", {
-              ref: image,
-              src: "data:image/png;base64," + doc.preview.base64,
-              alt: doc.spec.title || "科研绘图预览"
-            }),
-            draft.legend && h("button", {
-              className: "anchor",
-              title: "拖动定位图例右上角，应用后更新",
-              disabled: !!busy,
-              onPointerDown: (e) => e.currentTarget.setPointerCapture(e.pointerId),
-              onPointerMove: move,
-              style: {
-                left: 100 * (box[0] + box[2] * anchor[0]) + "%",
-                top: 100 * (box[1] + box[3] * anchor[1]) + "%"
-              }
-            })
-          )
-        ),
-        h(
-          "div",
-          { className: "bar" },
-          btn("整张图", () => select(""), false, !target),
-          ...draft.series.map(
-            (s) => h(
-              "button",
-              {
-                key: s.id,
-                disabled: !!busy,
-                onClick: () => select(s.id),
-                className: s.id === target ? "accent" : ""
-              },
-              h("i", { style: { background: s.color } }),
-              s.label
-            )
-          )
-        ),
+        h(PlotCanvas, { key: doc.id + ":" + doc.revision, doc, draft, setDraft, target, select, busy }),
         h(
           "div",
           { className: "ai", "data-plot-guide": "panel-ai" },
-          h("strong", null, selected ? "仅修改 · " + selected.label : "AI · 整张图"),
+          h("strong", null, target ? "仅修改 · " + objectName : "AI · 整张图"),
           h("textarea", {
             value: prompt,
             disabled: !!busy,
             maxLength: 1200,
             onChange: (e) => type(e.target.value),
-            placeholder: selected ? "例如，改成橙色散点，点径 5 pt" : doc.revision === 1 ? "例如，以 " + doc.header[0] + " 为 X，仅画 " + doc.header[1] + "，使用蓝色点线图" : "例如，反转 X 轴并隐藏网格"
+            placeholder: names.has(target) ? "例如，字号改为 12 pt" : selected ? "例如，改成橙色散点，点径 5 pt" : doc.revision === 1 ? "例如，以 " + doc.header[0] + " 为 X，仅画 " + doc.header[1] + "，使用蓝色点线图" : "例如，反转 X 轴并隐藏网格"
           }),
           h(
             "div",
             { className: "bar" },
             h("small", null, "默认模型接收指令、列名与图表设置，不上传数据行。"),
             btn(
-              selected ? "AI 局部修改" : doc.revision === 1 ? "AI 绘图" : "AI 修改",
+              target ? "AI 局部修改" : doc.revision === 1 ? "AI 绘图" : "AI 修改",
               ai,
               dirty || !prompt.trim(),
               true
@@ -460,9 +629,9 @@ function Studio({ projectId, call }) {
       h(
         "fieldset",
         { disabled: !!busy },
-        h("strong", null, "人工精修"),
-        selected ? h("small", null, "Y · " + doc.header[selected.y]) : h("small", null, "X · " + doc.header[draft.x]),
-        ...selected ? [
+        h("strong", null, "精修 · " + (objectName || "整张图")),
+        selected ? h("small", null, "Y · " + doc.header[selected.y]) : !target && h("small", null, "X · " + doc.header[draft.x]),
+        ...names.has(target) ? objectFields() : selected ? [
           field("系列名", "label"),
           field("图型", "kind", "select"),
           field("颜色", "color", "color"),
@@ -475,7 +644,7 @@ function Studio({ projectId, call }) {
           field("显示网格", "grid", "checkbox"),
           field("反转 X 轴", "reverse", "checkbox"),
           field("显示图例", "legend", "checkbox"),
-          draft.legend && h("small", null, "拖动画布圆点可调整图例位置。")
+          draft.legend && h("small", null, "拖动画布中的图例或文字，应用后更新。")
         ],
         h(
           "div",
@@ -490,7 +659,7 @@ function Studio({ projectId, call }) {
           ),
           btn("应用精修", save, !dirty, true)
         ),
-        h("small", null, "点击画布下方的系列名，可单独编辑该曲线。")
+        h("small", null, "点击画布或对象列表选择。重叠时可按系列名选取。")
       )
     )
   );
@@ -509,7 +678,7 @@ var css = `
 .pym1 button:hover:enabled{border-color:#0a9281}
 .pym1 small,.pym1 .note{color:#516a76;overflow-wrap:anywhere}
 .pym1 .err{color:#a33113;background:#fff1e8;padding:8px;overflow-wrap:anywhere}
-.pym1 .layout{display:grid;grid-template-columns:minmax(0,1fr) 236px;gap:14px;margin-top:10px}
+.pym1 .layout{display:grid;grid-template-columns:154px minmax(0,1fr) 236px;gap:14px;margin-top:10px}
 .pym1 .empty,.pym1 fieldset,.pym1 .ai,.pym1 .canvas{border:1px solid #dae4e7;background:white;border-radius:12px;padding:14px;margin:0 0 12px;min-width:0}
 .pym1 .empty{text-align:center;padding:12% 10px}
 .pym1 fieldset{display:flex;flex-direction:column;gap:12px;align-self:start}
@@ -521,7 +690,14 @@ var css = `
 .pym1 .paper{position:relative;max-width:880px;margin:auto}
 .pym1 img{display:block;width:100%}
 .pym1 i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;border:1px solid white}
-.pym1 button.anchor{position:absolute;transform:translate(-50%,-50%);padding:0;width:14px;height:14px;background:#16a195;border:2px solid white;box-shadow:0 0 0 1px #00645a;touch-action:none;cursor:move}
+.pym1 .objects{align-self:start;background:white;border:1px solid #dae4e7;border-radius:12px;display:flex;flex-direction:column;gap:5px;padding:10px;min-width:0}
+.pym1 .objects button{text-align:left;border-color:transparent}
+.pym1 .objects small{margin-top:8px}
+.pym1 .paper img{cursor:crosshair;user-select:none}
+.pym1 .paper canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;filter:drop-shadow(0 0 3px #00a99d)}
+.pym1 .paper .object{position:absolute;cursor:move;touch-action:none;background:transparent;border:1px solid transparent;border-radius:3px;padding:0;min-height:0;min-width:0}
+.pym1 .paper .object:is(:hover,:focus-visible,.picked){outline:2px solid #008578;outline-offset:2px;background:#00bbaa14}
+@container(max-width:960px){.pym1 .layout{grid-template-columns:minmax(0,1fr) 230px}.pym1 .objects{grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap}.pym1 .objects small{margin:0 0 0 6px}}
 @container(max-width:720px){.pym1 .layout{grid-template-columns:minmax(0,1fr)}}
 `;
 
