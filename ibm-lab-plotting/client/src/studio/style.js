@@ -30,6 +30,9 @@ export const css = `
 .pym1 .paper .object{position:absolute;cursor:move;touch-action:none;background:transparent;border:1px solid transparent;border-radius:3px;padding:0;min-height:0;min-width:0}
 .pym1 .paper .object:is(:hover,:focus-visible,.picked){outline:2px solid #008578;outline-offset:2px;background:#00bbaa14}
 @container(max-width:960px){.pym1 .layout{grid-template-columns:minmax(0,1fr) 230px}.pym1 .objects{grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap}.pym1 .objects small{margin:0 0 0 6px}}
+.pym1 .themes{display:grid;gap:7px;padding-bottom:10px;border-bottom:1px solid #dae4e7}
+.pym1 .themes button{display:flex;align-items:center;justify-content:space-between;font-size:12px}
+.pym1 .themes i{height:14px;width:14px;margin:0;border:0;border-radius:0}
 .pym1 .review{background:white;padding:16px;border:1px solid #dae4e7;border-radius:12px;overflow-wrap:anywhere}
 .pym1 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:14px}
 .pym1 .pair img{margin-top:8px;border:1px solid #e4edef}

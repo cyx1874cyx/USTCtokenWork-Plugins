@@ -1,7 +1,8 @@
 import { link, lstat, mkdir, readFile, readdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
-import { change, createSpec, id, promptFor, requestSchema, validate } from './domain.js';
+import { renderSpec } from '../../src/studio/catalog.js';
+import { change, changeAI, createSpec, id, promptFor, requestSchema, validate } from './domain.js';
 
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 async function directory(base, name) {
@@ -94,7 +95,12 @@ export function studio({ workspace, worker, ask }) {
     }
     const sub = join(dir, req.id);
     function render(spec, columns, format = 'preview') {
-      return worker.execute({ op: 'draw', spec, columns, format });
+      return worker.execute({
+        op: 'draw',
+        spec: renderSpec(spec, columns[0].length, format),
+        columns,
+        format,
+      });
     }
     if (req.op === 'upload') {
       if (Buffer.byteLength(req.text) > 2 * 1024 ** 2) throw Error('CSV 上限 2 MiB');
@@ -210,7 +216,7 @@ export function studio({ workspace, worker, ask }) {
           try {
             next = first
               ? createSpec(data.header, data.name, suggestion)
-              : change(spec, suggestion, req.target, data.header);
+              : changeAI(spec, suggestion, req.target, data.header);
           } catch {
             throw Error('AI 返回的修改不符合图表约束，未改变原图。请明确列名、目标和样式。');
           }
