@@ -6,6 +6,13 @@ import io
 import json
 import math
 import sys
+import runpy
+from pathlib import Path
+
+# The host invokes Python in isolated mode, without importing from the current directory.
+root = Path(__file__).resolve().parent
+evaluate = runpy.run_path(str(root / "calculations.py"))["evaluate"]
+package = runpy.run_path(str(root / "package.py"))
 
 import numpy as np
 import matplotlib
@@ -46,7 +53,7 @@ def parse(text):
                     raise ValueError()
             except ValueError:
                 raise ValueError(f"第 {reader.line_num} 行、第 {index+1} 列需要有限数值") from None
-            columns[index].append(number)
+            columns[index].append(number if number != 0 else 0.0)  # Match JSON round trips through JS.
     if len(columns[0]) < 2:
         raise ValueError("至少需要两行数据")
     return {"header": header, "columns": columns}
@@ -130,6 +137,30 @@ def draw(spec, columns, fmt):
     ax = fig.subplots()
     ax.tick_params(labelsize=spec.get("tickSize", 10))
     groups, handles = series_artists(ax, spec, columns)
+    reports, outputs = evaluate(spec, columns)
+    labels = [s["label"] for s in spec["series"]]
+    for s in spec["series"]:
+        key, config = s["id"], s.get("analysis")
+        if not config:
+            continue
+        results = outputs[key]
+        color = config.get("color", s["color"])
+        if "smooth" in results:
+            curve, = ax.plot(*results["smooth"], color=color, ls=":", lw=1.6, zorder=3)
+            curve.set_gid(key+"-mean")
+            groups[key].append(curve)
+            handles.append(curve)
+            labels.append(s["label"]+" MA")
+        if "fit" in results:
+            x, y, low, high = results["fit"]
+            if config.get("band", True):
+                band = ax.fill_between(x, low, high, color=color, alpha=.14, lw=0, zorder=1.1)
+                band.set_gid(key+"-ci95")
+            curve, = ax.plot(x, y, color=color, ls="--", lw=1.5, zorder=3.2)
+            curve.set_gid(key+"-fit")
+            groups[key].append(curve)
+            handles.append(curve)
+            labels.append(s["label"]+" OLS"+str(config["degree"]))
     ax.set(xlabel=spec["xlabel"], ylabel=spec["ylabel"], title=spec["title"])
     objects = {"title": ax.title, "xlabel": ax.xaxis.label, "ylabel": ax.yaxis.label}
     for key, artist in objects.items():
@@ -139,7 +170,7 @@ def draw(spec, columns, fmt):
         ax.invert_xaxis()
     ax.grid(spec["grid"])
     if spec["legend"]:
-        legend = ax.legend(handles=handles, labels=[s["label"] for s in spec["series"]],
+        legend = ax.legend(handles=handles, labels=labels,
                            frameon=False, loc="upper right", fontsize=spec.get("legendSize", 10),
                            bbox_to_anchor=(spec["lx"], 1-spec["ly"]), borderaxespad=0)
         legend.set_in_layout(False)
@@ -176,6 +207,7 @@ def draw(spec, columns, fmt):
         raise ValueError("输出超过 16 MiB，请减少数据点或改用 PNG")
     result = {"base64": base64.b64encode(data.getvalue()).decode(), "box": box, "anchor": [lx, ly] if spec["legend"] else None,
               "warning": "" if fonts or not any("\u3400" <= c <= "\u9fff" for c in json.dumps(spec, ensure_ascii=False)) else "未检测到中文字体，请检查文字显示"}
+    result["analysis"] = reports
     if fmt == "preview":
         result["hits"] = hits
         for x, y, w, h in hits["boxes"].values():
@@ -185,15 +217,29 @@ def draw(spec, columns, fmt):
     return result
 
 
-for raw in sys.stdin:
-    try:
-        request = json.loads(raw)
-        result = parse(request["text"]) if request["op"] == "parse" else draw(
-            request["spec"], request["columns"], request["format"])
-        payload = {"value": result}
-    except (ValueError, csv.Error) as exc:
-        payload = {"error": str(exc)[:200]}
-    except Exception:
-        payload = {"error": "Python 渲染失败，请检查数据、依赖与字体"}
-    print(json.dumps(payload, allow_nan=False), flush=True)
-    gc.collect()
+def execute(request):
+    if request["op"] == "parse":
+        return parse(request["text"])
+    if request["op"] == "bundle":
+        return package["bundle"](request, parse, draw, evaluate, ["DejaVu Sans", *fonts])
+    return draw(request["spec"], request["columns"], request["format"])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--replay"]:
+        package["replay"](parse, draw, evaluate)
+    else:
+        for raw in sys.stdin:
+            try:
+                with np.errstate(over="raise", invalid="raise", divide="raise"):
+                    output = json.dumps({"value": execute(json.loads(raw))}, allow_nan=False)
+            except (ValueError, csv.Error) as exc:
+                output = json.dumps({"error": str(exc)[:200]})
+            except (ArithmeticError, np.linalg.LinAlgError):
+                output = json.dumps({"error": "数值计算失败，请检查数据范围、单位和拟合条件"})
+            except ModuleNotFoundError:
+                output = json.dumps({"error": "分析依赖缺失，请检查母插件 Python 环境中的 SciPy"})
+            except Exception:
+                output = json.dumps({"error": "Python 渲染失败，请检查数据、依赖与字体"})
+            print(output, flush=True)
+            gc.collect()

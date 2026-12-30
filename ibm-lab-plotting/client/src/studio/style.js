@@ -33,6 +33,11 @@ export const css = `
 .pym1 .themes{display:grid;gap:7px;padding-bottom:10px;border-bottom:1px solid #dae4e7}
 .pym1 .themes button{display:flex;align-items:center;justify-content:space-between;font-size:12px}
 .pym1 .themes i{height:14px;width:14px;margin:0;border:0;border-radius:0}
+.pym1 .analysis-fields{display:grid;gap:9px;border-top:1px solid #dae4e7;padding-top:10px}
+.pym1 .results,.pym1 .bundle{border:1px solid #c6dedb;background:#f1fbfa;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere}
+.pym1 .series-result{border-top:1px solid #c6dedb;margin-top:8px;padding-top:8px}
+.pym1 .series-result code{color:#08554c;white-space:normal}
+.pym1 label.bundle{justify-content:flex-start;cursor:pointer}
 .pym1 .review{background:white;padding:16px;border:1px solid #dae4e7;border-radius:12px;overflow-wrap:anywhere}
 .pym1 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:14px}
 .pym1 .pair img{margin-top:8px;border:1px solid #e4edef}

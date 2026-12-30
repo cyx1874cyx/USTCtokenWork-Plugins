@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { AnalysisEditor, Results, prepareSeries } from './analysis.js';
 import { Review, Versions } from './review.js';
 import {
   charts,
@@ -43,6 +44,7 @@ export function Studio({ projectId, call }) {
     [error, warn] = useState('');
   const [candidate, review] = useState(null),
     [page, versions] = useState(null);
+  const [includeSource, authorize] = useState(false);
   const retry = useRef(null);
   const locked = useRef(false),
     picker = useRef(null);
@@ -80,6 +82,7 @@ export function Studio({ projectId, call }) {
     if (projectId) run('读取图稿', async () => setList((await rpc({ op: 'list' })).figures));
   }, [projectId]);
   function show(next, reset = false) {
+    authorize(false);
     if (!reset && target && !names.has(target) && !next.spec.series.some((s) => s.id === target))
       select('');
     review(null);
@@ -115,8 +118,24 @@ export function Studio({ projectId, call }) {
     const { schemaVersion, x, series, ...chart } = draft;
     const patch = {
       chart,
-      series: series.map(({ y, ...s }) => ({ ...s, width: Number(s.width), size: Number(s.size) })),
+      series: series.map(prepareSeries),
     };
+    for (const { analysis: a } of patch.series) {
+      if (
+        a?.exclude?.length &&
+        (!a.reason?.trim() ||
+          a.exclude.some((i) => i < 1 || i > doc.rows) ||
+          a.exclude.length > 100 ||
+          new Set(a.exclude).size !== a.exclude.length)
+      ) {
+        warn('请填写排除理由和有效数据行号，以逗号分隔，最多 100 条且不能重复。');
+        return;
+      }
+      if (a?.window && (!(a.window % 2 === 1) || a.window < 3 || a.window > 501)) {
+        warn('平滑窗口应为 0 或 3–501 的奇数');
+        return;
+      }
+    }
     run('应用精修', async () => show(await command({ ...current, op: 'edit', patch })));
   }
   function ai() {
@@ -203,7 +222,11 @@ export function Studio({ projectId, call }) {
               key === 'stroke'
                 ? Object.entries(strokes)
                 : Object.entries(charts)
-                    .filter(([, v]) => selected.errorY == null || v.errorY)
+                    .filter(
+                      ([kind, v]) =>
+                        (selected.errorY == null || v.errorY) &&
+                        !(kind === 'bar' && (selected.analysis?.degree || selected.analysis?.window)),
+                    )
                     .map(([id, v]) => [id, v.label]),
             ),
           )
@@ -345,21 +368,47 @@ export function Studio({ projectId, call }) {
             'aria-label': '导出格式',
             'data-plot-guide': 'panel-export',
             value: fmt,
-            onChange: (e) => format(e.target.value),
+            disabled: !!busy,
+            onChange: (e) => {
+              authorize(false);
+              format(e.target.value);
+            },
           },
-          options(formats.map((v) => [v, v.toUpperCase()])),
+          options([...formats.map((v) => [v, v.toUpperCase()]), ['zip', '可复现工程 ZIP']]),
         ),
       doc &&
         btn(
           '导出 v' + doc.revision,
           () =>
-            run('生成导出文件', async () =>
-              download(await rpc({ ...current, op: 'export', format: fmt }), doc.name),
-            ),
-          blocked,
+            run('生成导出文件', async () => {
+              const file = await rpc(
+                fmt === 'zip'
+                  ? { ...current, op: 'bundle', includeSource }
+                  : { ...current, op: 'export', format: fmt },
+              );
+              download(file, doc.name);
+              authorize(false);
+            }),
+          blocked || (fmt === 'zip' && !includeSource),
           true,
         ),
     ),
+    doc &&
+      fmt === 'zip' &&
+      !blocked &&
+      h(
+        'label',
+        { className: 'bundle' },
+        h('input', {
+          type: 'checkbox',
+          disabled: !!busy,
+          checked: includeSource,
+          onChange: (e) => authorize(e.target.checked),
+        }),
+        '确认导出 v' +
+          doc.revision +
+          ' 的完整 CSV（含隐藏列和排除行）、排除理由、分析表、图稿、环境清单及复现脚本。外发前请核对分享范围。',
+      ),
     h(
       'div',
       { 'aria-live': 'polite', className: error ? 'err' : 'note' },
@@ -443,6 +492,7 @@ export function Studio({ projectId, call }) {
                   select,
                   busy,
                 }),
+                h(Results, { spec: doc.spec, preview: doc.preview }),
                 h(
                   'div',
                   { className: 'ai', 'data-plot-guide': 'panel-ai' },
@@ -509,6 +559,14 @@ export function Studio({ projectId, call }) {
                           selected.kind === 'bar' &&
                             h('small', null, '相同 X 的多个柱系列自动分组，每系列最多 500 行。'),
                           chart.points && field('点径 pt', 'size', 'number', { min: 1, max: 18 }),
+                          h(AnalysisEditor, {
+                            series: selected,
+                            update: (analysis) =>
+                              setDraft({
+                                ...draft,
+                                series: draft.series.map((s) => (s === selected ? { ...s, analysis } : s)),
+                              }),
+                          }),
                         ]
                       : [
                           themes(),

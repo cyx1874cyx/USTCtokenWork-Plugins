@@ -162,6 +162,149 @@ function injectStyle(id, css2) {
 // client/src/studio/view.js
 var import_react10 = require("react");
 
+// client/src/studio/analysis.js
+var methods = ["描述统计", "线性拟合", "二次拟合"];
+var number = (v) => v == null ? "未定义" : String(Number(v.toPrecision(6)));
+function analysisText(a) {
+  if (!a) return "未启用";
+  return [
+    methods[a.degree],
+    a.window ? "移动平均 " + a.window : "",
+    a.degree && a.band !== false ? "95% 均值区间" : "",
+    a.exclude?.length ? "排除行 " + a.exclude.join(",") + " · " + a.reason : "",
+    a.color
+  ].filter(Boolean).join(" / ");
+}
+function prepareSeries({ y, ...series }) {
+  const a = series.analysis;
+  if (a && typeof a.exclude === "string") {
+    const text = a.exclude.trim();
+    const exclude = text ? text.split(/[,，]/).map((n) => /^\d+$/.test(n.trim()) ? Number(n) : 0) : [];
+    series.analysis = { ...a, exclude, reason: exclude.length ? a.reason ?? "" : "" };
+  }
+  return { ...series, width: Number(series.width), size: Number(series.size) };
+}
+function AnalysisEditor({ series, update }) {
+  const a = series.analysis;
+  const edit = (patch) => update({ ...a, ...patch });
+  const bar = series.kind === "bar";
+  return h(
+    "div",
+    { className: "analysis-fields" },
+    h("strong", null, "数据分析"),
+    h(
+      "label",
+      null,
+      "方法",
+      h(
+        "select",
+        {
+          value: a?.degree ?? "",
+          onChange: (e) => {
+            const value = e.target.value;
+            update(value === "" ? null : { version: 1, ...a, degree: Number(value) });
+          }
+        },
+        h("option", { value: "" }, "不分析"),
+        ...methods.slice(0, bar ? 1 : 3).map((name, i) => h("option", { key: i, value: i }, name))
+      )
+    ),
+    a && !bar && h(
+      "label",
+      null,
+      "平滑窗口",
+      h("input", {
+        type: "number",
+        min: 0,
+        max: 501,
+        value: a.window ?? 0,
+        onChange: (e) => edit({ window: Number(e.target.value) })
+      })
+    ),
+    a && !bar && h("small", null, "0 关闭，或填 3–501 的奇数。居中移动平均仅用于对照。"),
+    !!a?.degree && h(
+      "label",
+      null,
+      "95% 均值区间",
+      h("input", {
+        type: "checkbox",
+        checked: a.band !== false,
+        onChange: (e) => edit({ band: e.target.checked })
+      })
+    ),
+    !!(a?.degree || a?.window) && h(
+      "label",
+      null,
+      "分析线色",
+      h("input", {
+        type: "color",
+        value: a.color ?? series.color,
+        onChange: (e) => edit({ color: e.target.value })
+      })
+    ),
+    a && h(
+      "label",
+      null,
+      "排除行",
+      h("input", {
+        type: "text",
+        placeholder: "如 2,5",
+        value: Array.isArray(a.exclude) ? a.exclude.join(",") : a.exclude ?? "",
+        onChange: (e) => edit({ exclude: e.target.value })
+      })
+    ),
+    !!a?.exclude?.length && h(
+      "label",
+      null,
+      "理由",
+      h("input", {
+        type: "text",
+        maxLength: 100,
+        required: true,
+        value: a.reason ?? "",
+        onChange: (e) => edit({ reason: e.target.value })
+      })
+    ),
+    a && h("small", null, "首条数据为 1，不计表头和空行。排除仅影响分析，原始点仍会绘制。"),
+    !!a?.degree && h("small", null, "拟合使用未平滑的保留点，误差棒不参与加权。")
+  );
+}
+function Results({ spec, preview }) {
+  const reports = preview.analysis ?? {};
+  if (!Object.keys(reports).length) return null;
+  return h(
+    "div",
+    { className: "results" },
+    h("strong", null, "分析结果"),
+    ...spec.series.filter((s) => reports[s.id]).map((s) => {
+      const { stats, fit } = reports[s.id];
+      const a = s.analysis;
+      const [c, b, q] = fit?.coefficients ?? [];
+      return h(
+        "div",
+        { className: "series-result", key: s.id },
+        h("strong", null, s.label + " · " + analysisText(a)),
+        h(
+          "div",
+          null,
+          "n = " + stats.n + "　均值 " + number(stats.mean) + "　样本标准差 " + number(stats.sd) + "　范围 " + number(stats.minimum) + " 至 " + number(stats.maximum)
+        ),
+        fit && h(
+          "code",
+          null,
+          "y = " + number(c) + " + (" + number(b) + ")x" + (q != null ? " + (" + number(q) + ")x²" : "")
+        ),
+        fit && h(
+          "div",
+          null,
+          "R² = " + number(fit.r2) + "　RMSE = " + number(fit.rmse) + "　残差自由度 " + fit.df
+        ),
+        fit && h("small", null, "未加权最小二乘法 · 系数保留 6 位有效数字，完整结果见工程包。")
+      );
+    })
+  );
+}
+
 // src/studio/catalog.js
 var formats = ["png", "pdf", "svg", "tiff"];
 function chart(label, line, points, errorY, limit = 5e4) {
@@ -281,6 +424,10 @@ function differences(before, after, header) {
     lines.push("Y 数据 · " + after.series.map((s) => header[s.y]).join("、"));
   for (const s of after.series) {
     const old = before.series.find((row) => row.id === s.id);
+    if (analysisText(old?.analysis) !== analysisText(s.analysis))
+      lines.push(
+        header[s.y] + " / 分析 · " + analysisText(old?.analysis) + " → " + analysisText(s.analysis)
+      );
     if (old) compare(old, s, header[s.y] + " / ");
     else {
       lines.push("新增系列 · " + s.label);
@@ -311,6 +458,7 @@ function Review({ doc, candidate, btn, accept, cancel }) {
       picture("当前 · v" + doc.revision, doc.preview),
       picture(ai ? "AI 预览 · 未保存" : "历史版本 · v" + candidate.source, candidate.preview)
     ),
+    h(Results, { spec: candidate.spec, preview: candidate.preview }),
     candidate.preview.warning && h("p", { className: "err" }, candidate.preview.warning),
     h("strong", null, changes.length ? "改动明细" : "图表设置相同"),
     h("ul", null, ...changes.map((line, i) => h("li", { key: i }, line))),
@@ -525,6 +673,7 @@ function Studio({ projectId, call }) {
   const [target, select] = (0, import_react10.useState)(""), [prompt, type] = (0, import_react10.useState)(""), [fmt, format2] = (0, import_react10.useState)("png");
   const [busy, status] = (0, import_react10.useState)(""), [error, warn] = (0, import_react10.useState)("");
   const [candidate, review] = (0, import_react10.useState)(null), [page, versions] = (0, import_react10.useState)(null);
+  const [includeSource, authorize] = (0, import_react10.useState)(false);
   const retry = (0, import_react10.useRef)(null);
   const locked = (0, import_react10.useRef)(false), picker = (0, import_react10.useRef)(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(doc.spec);
@@ -560,6 +709,7 @@ function Studio({ projectId, call }) {
     if (projectId) run("读取图稿", async () => setList((await rpc({ op: "list" })).figures));
   }, [projectId]);
   function show(next, reset = false) {
+    authorize(false);
     if (!reset && target && !names.has(target) && !next.spec.series.some((s) => s.id === target))
       select("");
     review(null);
@@ -595,8 +745,18 @@ function Studio({ projectId, call }) {
     const { schemaVersion, x, series, ...chart3 } = draft;
     const patch = {
       chart: chart3,
-      series: series.map(({ y, ...s }) => ({ ...s, width: Number(s.width), size: Number(s.size) }))
+      series: series.map(prepareSeries)
     };
+    for (const { analysis: a } of patch.series) {
+      if (a?.exclude?.length && (!a.reason?.trim() || a.exclude.some((i) => i < 1 || i > doc.rows) || a.exclude.length > 100 || new Set(a.exclude).size !== a.exclude.length)) {
+        warn("请填写排除理由和有效数据行号，以逗号分隔，最多 100 条且不能重复。");
+        return;
+      }
+      if (a?.window && (!(a.window % 2 === 1) || a.window < 3 || a.window > 501)) {
+        warn("平滑窗口应为 0 或 3–501 的奇数");
+        return;
+      }
+    }
     run("应用精修", async () => show(await command({ ...current, op: "edit", patch })));
   }
   function ai() {
@@ -668,7 +828,9 @@ function Studio({ projectId, call }) {
         "select",
         attrs,
         options(
-          key2 === "stroke" ? Object.entries(strokes) : Object.entries(charts).filter(([, v]) => selected.errorY == null || v.errorY).map(([id, v]) => [id, v.label])
+          key2 === "stroke" ? Object.entries(strokes) : Object.entries(charts).filter(
+            ([kind2, v]) => (selected.errorY == null || v.errorY) && !(kind2 === "bar" && (selected.analysis?.degree || selected.analysis?.window))
+          ).map(([id, v]) => [id, v.label])
         )
       ) : h("input", { type: kind, ...attrs })
     );
@@ -802,19 +964,37 @@ function Studio({ projectId, call }) {
           "aria-label": "导出格式",
           "data-plot-guide": "panel-export",
           value: fmt,
-          onChange: (e) => format2(e.target.value)
+          disabled: !!busy,
+          onChange: (e) => {
+            authorize(false);
+            format2(e.target.value);
+          }
         },
-        options(formats.map((v) => [v, v.toUpperCase()]))
+        options([...formats.map((v) => [v, v.toUpperCase()]), ["zip", "可复现工程 ZIP"]])
       ),
       doc && btn(
         "导出 v" + doc.revision,
-        () => run(
-          "生成导出文件",
-          async () => download(await rpc({ ...current, op: "export", format: fmt }), doc.name)
-        ),
-        blocked,
+        () => run("生成导出文件", async () => {
+          const file = await rpc(
+            fmt === "zip" ? { ...current, op: "bundle", includeSource } : { ...current, op: "export", format: fmt }
+          );
+          download(file, doc.name);
+          authorize(false);
+        }),
+        blocked || fmt === "zip" && !includeSource,
         true
       )
+    ),
+    doc && fmt === "zip" && !blocked && h(
+      "label",
+      { className: "bundle" },
+      h("input", {
+        type: "checkbox",
+        disabled: !!busy,
+        checked: includeSource,
+        onChange: (e) => authorize(e.target.checked)
+      }),
+      "确认导出 v" + doc.revision + " 的完整 CSV（含隐藏列和排除行）、排除理由、分析表、图稿、环境清单及复现脚本。外发前请核对分享范围。"
     ),
     h(
       "div",
@@ -892,6 +1072,7 @@ function Studio({ projectId, call }) {
           select,
           busy
         }),
+        h(Results, { spec: doc.spec, preview: doc.preview }),
         h(
           "div",
           { className: "ai", "data-plot-guide": "panel-ai" },
@@ -936,7 +1117,14 @@ function Studio({ projectId, call }) {
           chart2.errorY && errorField(),
           chart2.errorY && h("small", null, "误差列按非负数读取，绑定后不再单独绘制。"),
           selected.kind === "bar" && h("small", null, "相同 X 的多个柱系列自动分组，每系列最多 500 行。"),
-          chart2.points && field("点径 pt", "size", "number", { min: 1, max: 18 })
+          chart2.points && field("点径 pt", "size", "number", { min: 1, max: 18 }),
+          h(AnalysisEditor, {
+            series: selected,
+            update: (analysis) => setDraft({
+              ...draft,
+              series: draft.series.map((s) => s === selected ? { ...s, analysis } : s)
+            })
+          })
         ] : [
           themes(),
           field("标题", "title"),
@@ -1002,6 +1190,11 @@ var css = `
 .pym1 .themes{display:grid;gap:7px;padding-bottom:10px;border-bottom:1px solid #dae4e7}
 .pym1 .themes button{display:flex;align-items:center;justify-content:space-between;font-size:12px}
 .pym1 .themes i{height:14px;width:14px;margin:0;border:0;border-radius:0}
+.pym1 .analysis-fields{display:grid;gap:9px;border-top:1px solid #dae4e7;padding-top:10px}
+.pym1 .results,.pym1 .bundle{border:1px solid #c6dedb;background:#f1fbfa;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere}
+.pym1 .series-result{border-top:1px solid #c6dedb;margin-top:8px;padding-top:8px}
+.pym1 .series-result code{color:#08554c;white-space:normal}
+.pym1 label.bundle{justify-content:flex-start;cursor:pointer}
 .pym1 .review{background:white;padding:16px;border:1px solid #dae4e7;border-radius:12px;overflow-wrap:anywhere}
 .pym1 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:14px}
 .pym1 .pair img{margin-top:8px;border:1px solid #e4edef}
