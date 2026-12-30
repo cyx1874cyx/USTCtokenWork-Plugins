@@ -62,7 +62,7 @@ function summary(data, state) {
 }
 
 const conflict = () => Error('REVISION_CONFLICT · 图稿已变化，请重新打开后修改');
-const previewHash = (spec, preview) => digest([spec, preview.base64]);
+const previewHash = (spec, preview) => digest([spec, preview.base64, preview.analysis]);
 const expired = () => Error('预览已失效，请重新生成后确认');
 export function studio({ workspace, worker, ask }) {
   // Retain only validated settings, never raw model messages or image buffers.
@@ -153,7 +153,14 @@ export function studio({ workspace, worker, ask }) {
     const state = current === 1 ? data.first : await version(sub, current);
     if (state.revision !== current) throw Error('工程版本无效');
     const spec = validate(state.spec, data.header);
-    if (req.op === 'read') return { ...summary(data, state), preview: await render(spec, data.columns) };
+    async function currentView() {
+      const preview = await render(spec, data.columns);
+      if (state.analysisHash && state.analysisHash !== digest(preview.analysis)) {
+        preview.warning = '重算结果与已保存版本不同，请核对分析环境。当前图稿暂不可导出。';
+      }
+      return { ...summary(data, state), preview };
+    }
+    if (req.op === 'read') return currentView();
     const fingerprint = digest(req);
     const scoped = (token) => digest([sub, req.revision, token]);
     // The user approves an individual rendering, not a reusable generation request.
@@ -173,13 +180,29 @@ export function studio({ workspace, worker, ask }) {
       if (req.requestId && req.revision < current) {
         const saved = await version(sub, req.revision + 1);
         if (saved.requestId === req.requestId && saved.fingerprint === fingerprint) {
-          return { ...summary(data, state), preview: await render(spec, data.columns), replayed: true };
+          return { ...(await currentView()), replayed: true };
         }
       }
       throw Error('REVISION_CONFLICT · 图稿已变化，请重新打开后修改');
     }
+    if (req.op === 'bundle') {
+      const result = await worker.execute({
+        op: 'bundle',
+        spec: renderSpec(spec, data.rows, 'png'),
+        document: spec,
+        revision: current,
+        columns: data.columns,
+        header: data.header,
+        text: data.text,
+      });
+      if (state.analysisHash && state.analysisHash !== digest(result.analysis))
+        throw Error('计算结果与已保存版本不一致，无法导出工程');
+      return { revision: current, format: 'zip', base64: result.base64 };
+    }
     if (req.op === 'export') {
       const result = await render(spec, data.columns, req.format);
+      if (state.analysisHash && state.analysisHash !== digest(result.analysis))
+        throw Error('计算结果与已保存版本不一致，请核对分析环境');
       return { revision: current, base64: result.base64, format: req.format };
     }
     if (req.op === 'history') {
@@ -292,6 +315,8 @@ export function studio({ workspace, worker, ask }) {
     if (expected && expected !== previewHash(next, preview)) throw expired();
     if (req.op === 'confirm' && proposals.get(proposalKey)?.proposalId !== req.proposalId) throw expired();
     const saved = { ...meta, spec: next, revision: current + 1, requestId: req.requestId, fingerprint };
+    if (preview.analysis && Object.keys(preview.analysis).length)
+      saved.analysisHash = digest(preview.analysis);
     await commit(sub, versionFile(saved.revision), saved);
     if (req.op === 'confirm') proposals.delete(proposalKey);
     return { ...summary(data, saved), preview };

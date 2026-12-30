@@ -1,4 +1,5 @@
 import { charts, templates, strokes } from '../../../src/studio/catalog.js';
+import { analysisText, Results } from './analysis.js';
 import { h } from 'dsh-lab-agent/client-sdk';
 
 const operations = new Map(
@@ -66,6 +67,10 @@ export function differences(before, after, header) {
     lines.push('Y 数据 · ' + after.series.map((s) => header[s.y]).join('、'));
   for (const s of after.series) {
     const old = before.series.find((row) => row.id === s.id);
+    if (analysisText(old?.analysis) !== analysisText(s.analysis))
+      lines.push(
+        header[s.y] + ' / 分析 · ' + analysisText(old?.analysis) + ' → ' + analysisText(s.analysis),
+      );
     if (old) compare(old, s, header[s.y] + ' / ');
     else {
       lines.push('新增系列 · ' + s.label);
@@ -96,6 +101,7 @@ export function Review({ doc, candidate, btn, accept, cancel }) {
       picture('当前 · v' + doc.revision, doc.preview),
       picture(ai ? 'AI 预览 · 未保存' : '历史版本 · v' + candidate.source, candidate.preview),
     ),
+    h(Results, { spec: candidate.spec, preview: candidate.preview }),
     candidate.preview.warning && h('p', { className: 'err' }, candidate.preview.warning),
     h('strong', null, changes.length ? '改动明细' : '图表设置相同'),
     h('ul', null, ...changes.map((line, i) => h('li', { key: i }, line))),
