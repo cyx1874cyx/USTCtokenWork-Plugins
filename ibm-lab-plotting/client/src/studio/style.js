@@ -10,7 +10,7 @@ export const css = `
 .pym1 button:hover:enabled{border-color:#0a9281}
 .pym1 small,.pym1 .note{color:#516a76;overflow-wrap:anywhere}
 .pym1 .err{color:#a33113;background:#fff1e8;padding:8px;overflow-wrap:anywhere}
-.pym1 .layout{display:grid;grid-template-columns:minmax(0,1fr) 236px;gap:14px;margin-top:10px}
+.pym1 .layout{display:grid;grid-template-columns:154px minmax(0,1fr) 236px;gap:14px;margin-top:10px}
 .pym1 .empty,.pym1 fieldset,.pym1 .ai,.pym1 .canvas{border:1px solid #dae4e7;background:white;border-radius:12px;padding:14px;margin:0 0 12px;min-width:0}
 .pym1 .empty{text-align:center;padding:12% 10px}
 .pym1 fieldset{display:flex;flex-direction:column;gap:12px;align-self:start}
@@ -22,6 +22,13 @@ export const css = `
 .pym1 .paper{position:relative;max-width:880px;margin:auto}
 .pym1 img{display:block;width:100%}
 .pym1 i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;border:1px solid white}
-.pym1 button.anchor{position:absolute;transform:translate(-50%,-50%);padding:0;width:14px;height:14px;background:#16a195;border:2px solid white;box-shadow:0 0 0 1px #00645a;touch-action:none;cursor:move}
+.pym1 .objects{align-self:start;background:white;border:1px solid #dae4e7;border-radius:12px;display:flex;flex-direction:column;gap:5px;padding:10px;min-width:0}
+.pym1 .objects button{text-align:left;border-color:transparent}
+.pym1 .objects small{margin-top:8px}
+.pym1 .paper img{cursor:crosshair;user-select:none}
+.pym1 .paper canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;filter:drop-shadow(0 0 3px #00a99d)}
+.pym1 .paper .object{position:absolute;cursor:move;touch-action:none;background:transparent;border:1px solid transparent;border-radius:3px;padding:0;min-height:0;min-width:0}
+.pym1 .paper .object:is(:hover,:focus-visible,.picked){outline:2px solid #008578;outline-offset:2px;background:#00bbaa14}
+@container(max-width:960px){.pym1 .layout{grid-template-columns:minmax(0,1fr) 230px}.pym1 .objects{grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap}.pym1 .objects small{margin:0 0 0 6px}}
 @container(max-width:720px){.pym1 .layout{grid-template-columns:minmax(0,1fr)}}
 `;
