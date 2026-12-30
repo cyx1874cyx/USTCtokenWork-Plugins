@@ -1,0 +1,115 @@
+import { h } from 'dsh-lab-agent/client-sdk';
+
+const operations = new Map(
+  Object.entries({
+    upload: '导入数据',
+    edit: '人工精修',
+    ai: 'AI 绘图',
+    undo: '撤销',
+    redo: '重做',
+    restore: '恢复',
+    legacy: '早期版本',
+  }),
+);
+const attributes = {
+  title: '标题',
+  xlabel: 'X 轴',
+  ylabel: 'Y 轴',
+  legend: '图例',
+  grid: '网格',
+  reverse: '反转 X 轴',
+  lx: '图例 X',
+  ly: '图例 Y',
+  color: '颜色',
+  kind: '图型',
+  size: '点径',
+  width: '线宽',
+  label: '系列名',
+};
+for (const key of ['title', 'xlabel', 'ylabel', 'legend']) {
+  for (const [suffix, label] of [
+    ['Size', '字号'],
+    ['X', '右移'],
+    ['Y', '下移'],
+  ])
+    attributes[key + suffix] = attributes[key] + ' ' + label + ' (pt)';
+}
+function format(value) {
+  if (typeof value === 'number') return String(+value.toFixed(4));
+  if (typeof value === 'boolean') return value ? '开' : '关';
+  if (value === undefined) return '默认';
+  return value || '空';
+}
+export function differences(before, after, header) {
+  const lines = [];
+  function compare(a, b, prefix = '') {
+    for (const [key, name] of Object.entries(attributes)) {
+      if (a[key] !== b[key]) lines.push(prefix + name + ' · ' + format(a[key]) + ' → ' + format(b[key]));
+    }
+  }
+  compare(before, after);
+  if (before.x !== after.x) lines.push('X 数据 · ' + header[before.x] + ' → ' + header[after.x]);
+  const order = (s) => s.series.map((row) => row.id).join(',');
+  if (order(before) !== order(after))
+    lines.push('Y 数据 · ' + after.series.map((s) => header[s.y]).join('、'));
+  for (const s of after.series) {
+    const old = before.series.find((row) => row.id === s.id);
+    if (old) compare(old, s, header[s.y] + ' / ');
+    else lines.push('新增系列 · ' + s.label);
+  }
+  for (const s of before.series)
+    if (!after.series.some((row) => s.id === row.id)) lines.push('移除系列 · ' + s.label);
+  return lines;
+}
+export function Review({ doc, candidate, btn, accept, cancel }) {
+  const ai = !!candidate.proposalId;
+  const changes = differences(doc.spec, candidate.spec, doc.header);
+  function picture(title, img) {
+    return h(
+      'div',
+      null,
+      h('strong', null, title),
+      h('img', { alt: title, src: 'data:image/png;base64,' + img.base64 }),
+    );
+  }
+  return h(
+    'section',
+    { className: 'review' },
+    h(
+      'div',
+      { className: 'pair' },
+      picture('当前 · v' + doc.revision, doc.preview),
+      picture(ai ? 'AI 预览 · 未保存' : '历史版本 · v' + candidate.source, candidate.preview),
+    ),
+    candidate.preview.warning && h('p', { className: 'err' }, candidate.preview.warning),
+    h('strong', null, changes.length ? '改动明细' : '图表设置相同'),
+    h('ul', null, ...changes.map((line, i) => h('li', { key: i }, line))),
+    h(
+      'div',
+      { className: 'bar' },
+      btn(ai ? '放弃预览' : '返回历史', cancel),
+      btn(ai ? '确认应用' : '恢复为新版本', accept, false, true),
+      h('small', null, '将保存为 v' + (doc.revision + 1) + '，保留已有版本。'),
+    ),
+  );
+}
+export function Versions({ doc, page, btn, inspect, more, close }) {
+  return h(
+    'section',
+    { className: 'review' },
+    h('div', { className: 'bar' }, h('strong', null, '版本历史'), btn('返回画布', close)),
+    ...page.entries.map((e) =>
+      h(
+        'div',
+        { className: 'revision', key: e.revision },
+        h('strong', null, 'v' + e.revision),
+        h('span', null, (operations.get(e.kind) || '图稿') + (e.source ? ' · v' + e.source : '')),
+        h('small', null, e.time ? new Date(e.time).toLocaleString() : ''),
+        e.revision === doc.revision
+          ? h('small', null, '当前版本')
+          : btn('查看 v' + e.revision, () => inspect(e.revision)),
+      ),
+    ),
+    page.more && btn('加载更早版本', more),
+  );
+}

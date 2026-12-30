@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { Review, Versions } from './review.js';
 import { PlotCanvas } from './canvas.js';
 import { names } from './geometry.js';
 import { h } from 'dsh-lab-agent/client-sdk';
@@ -30,10 +31,22 @@ export function Studio({ projectId, call }) {
     [fmt, format] = useState('png');
   const [busy, status] = useState(''),
     [error, warn] = useState('');
+  const [candidate, review] = useState(null),
+    [page, versions] = useState(null);
+  const retry = useRef(null);
   const locked = useRef(false),
     picker = useRef(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(doc.spec);
   const rpc = (request) => call('plot_studio', { request: { ...request, projectId } });
+  const blocked = dirty || !!candidate || !!page;
+  // Reuse the same command ID on a retry after an interrupted response.
+  async function command(request) {
+    const key = JSON.stringify(request);
+    if (retry.current?.key !== key) retry.current = { key, id: crypto.randomUUID() };
+    const result = await rpc({ ...request, requestId: retry.current.id });
+    retry.current = null;
+    return result;
+  }
   const current = { id: doc?.id, revision: doc?.revision };
   const selected = draft?.series.find((s) => s.id === target);
   async function run(label, work) {
@@ -56,6 +69,9 @@ export function Studio({ projectId, call }) {
   function show(next, reset = false) {
     if (!reset && target && !names.has(target) && !next.spec.series.some((s) => s.id === target))
       select('');
+    review(null);
+    versions(null);
+    retry.current = null;
     update({ doc: next, draft: next.spec });
     if (reset) {
       select('');
@@ -88,23 +104,46 @@ export function Studio({ projectId, call }) {
       chart,
       series: series.map(({ y, ...s }) => ({ ...s, width: Number(s.width), size: Number(s.size) })),
     };
-    run('应用精修', async () =>
-      show(await rpc({ ...current, op: 'edit', patch, requestId: crypto.randomUUID() })),
-    );
+    run('应用精修', async () => show(await command({ ...current, op: 'edit', patch })));
   }
   function ai() {
-    run('AI 正在绘图', async () => {
-      show(
-        await rpc({
-          ...current,
-          op: 'ai',
-          instruction: prompt,
-          ...(target ? { target } : {}),
-          requestId: crypto.randomUUID(),
-        }),
-      );
+    run('AI 正在生成预览', async () =>
+      review(
+        await command({ ...current, op: 'propose', instruction: prompt, ...(target ? { target } : {}) }),
+      ),
+    );
+  }
+  function accept() {
+    const request = candidate.proposalId
+      ? { op: 'confirm', proposalId: candidate.proposalId }
+      : { op: 'restore', source: candidate.source, previewHash: candidate.previewHash };
+    run('正在保存', async () => {
+      show(await command({ ...current, ...request }));
       type('');
     });
+  }
+  function cancel() {
+    if (candidate.proposalId) {
+      rpc({ ...current, op: 'discard', proposalId: candidate.proposalId }).catch(() => {});
+    }
+    review(null);
+    warn('');
+  }
+  function navigate(op) {
+    run(op === 'undo' ? '正在撤销' : '正在重做', async () => show(await command({ ...current, op })));
+  }
+  function history() {
+    run('读取版本历史', async () => {
+      const result = await rpc({
+        ...current,
+        op: 'history',
+        ...(page ? { before: page.entries.at(-1).revision } : {}),
+      });
+      versions({ ...result, entries: [...(page?.entries ?? []), ...result.entries] });
+    });
+  }
+  function inspect(source) {
+    run('正在读取历史图稿', async () => review(await rpc({ ...current, op: 'inspect', source })));
   }
   const btn = (label, onClick, disabled = false, active = false) =>
     h(
@@ -195,7 +234,7 @@ export function Studio({ projectId, call }) {
           e.target.value = '';
         },
       }),
-      btn('＋ 上传 CSV', () => picker.current.click(), dirty || !projectId, true),
+      btn('＋ 上传 CSV', () => picker.current.click(), blocked || !projectId, true),
     ),
     h(
       'div',
@@ -205,7 +244,7 @@ export function Studio({ projectId, call }) {
         {
           'aria-label': '打开图稿',
           value: doc?.id || '',
-          disabled: dirty || !!busy,
+          disabled: blocked || !!busy,
           onChange: (e) => {
             const id = e.target.value;
             run('打开图稿', async () => show(await rpc({ op: 'read', id }), true));
@@ -220,6 +259,9 @@ export function Studio({ projectId, call }) {
           () => run('打开图稿', async () => show(await rpc({ op: 'read', id: doc.id }), true)),
           dirty,
         ),
+      doc && !page && !candidate && btn('撤销', () => navigate('undo'), dirty || !doc.canUndo),
+      doc && !page && !candidate && btn('重做', () => navigate('redo'), dirty || !doc.canRedo),
+      doc && !page && !candidate && btn('版本历史', history, dirty),
       doc && h('small', null, doc.rows + ' 行 · ' + doc.header.length + ' 列'),
       h('span', { style: { flex: 1 } }),
       doc &&
@@ -240,7 +282,7 @@ export function Studio({ projectId, call }) {
             run('生成导出文件', async () =>
               download(await rpc({ ...current, op: 'export', format: fmt }), doc.name),
             ),
-          dirty,
+          blocked,
           true,
         ),
     ),
@@ -251,132 +293,158 @@ export function Studio({ projectId, call }) {
         busy ||
         (dirty ? '精修尚未应用，画布显示已保存版本。请应用或取消后再继续。' : doc?.preview.warning),
     ),
-    !doc
-      ? h(
-          'div',
-          { className: 'empty', 'data-plot-guide': 'panel-empty' },
-          h('strong', null, projectId ? '从实验数据开始' : '请先选择项目'),
-          h('p', null, 'UTF-8 CSV · 首行为列名 · 2–13 列纯数字 · 最大 2 MiB'),
-          h('p', null, '默认用首列作 X，其余列作 Y。上传后可让 AI 重新选列、设定图型与配色。'),
-          btn('选择数据文件', () => picker.current.click(), !projectId, true),
-        )
-      : h(
-          'div',
-          { className: 'layout' },
-          h(
-            'nav',
-            { className: 'objects', 'aria-label': '图形对象' },
-            h('strong', null, '图形对象'),
-            btn('整张图', () => select(''), false, !target),
-            h('small', null, '文字与图例'),
-            ...Array.from(names, ([key, label]) =>
-              h(
-                'button',
-                {
-                  key,
-                  type: 'button',
-                  disabled: !!busy,
-                  'aria-pressed': target === key,
-                  className: target === key ? 'accent' : '',
-                  onClick: () => select(key),
-                },
-                label,
-              ),
-            ),
-            h('small', null, '数据系列 · ' + draft.series.length),
-            ...draft.series.map((s) =>
-              h(
-                'button',
-                {
-                  key: s.id,
-                  type: 'button',
-                  disabled: !!busy,
-                  'aria-pressed': target === s.id,
-                  onClick: () => select(s.id),
-                  className: target === s.id ? 'accent' : '',
-                  title: 'Y · ' + doc.header[s.y],
-                },
-                h('i', { style: { background: s.color } }),
-                s.label,
-              ),
-            ),
-          ),
-          h(
-            'section',
-            null,
-            h(PlotCanvas, { key: doc.id + ':' + doc.revision, doc, draft, setDraft, target, select, busy }),
-            h(
+    candidate
+      ? h(Review, { doc, candidate, btn, accept, cancel })
+      : page
+        ? h(Versions, {
+            doc,
+            page,
+            btn,
+            inspect,
+            more: history,
+            close: () => {
+              warn('');
+              versions(null);
+            },
+          })
+        : !doc
+          ? h(
               'div',
-              { className: 'ai', 'data-plot-guide': 'panel-ai' },
-              h('strong', null, target ? '仅修改 · ' + objectName : 'AI · 整张图'),
-              h('textarea', {
-                value: prompt,
-                disabled: !!busy,
-                maxLength: 1200,
-                onChange: (e) => type(e.target.value),
-                placeholder: names.has(target)
-                  ? '例如，字号改为 12 pt'
-                  : selected
-                    ? '例如，改成橙色散点，点径 5 pt'
-                    : doc.revision === 1
-                      ? '例如，以 ' + doc.header[0] + ' 为 X，仅画 ' + doc.header[1] + '，使用蓝色点线图'
-                      : '例如，反转 X 轴并隐藏网格',
-              }),
+              { className: 'empty', 'data-plot-guide': 'panel-empty' },
+              h('strong', null, projectId ? '从实验数据开始' : '请先选择项目'),
+              h('p', null, 'UTF-8 CSV · 首行为列名 · 2–13 列纯数字 · 最大 2 MiB'),
+              h('p', null, '默认用首列作 X，其余列作 Y。上传后可让 AI 重新选列、设定图型与配色。'),
+              btn('选择数据文件', () => picker.current.click(), !projectId, true),
+            )
+          : h(
+              'div',
+              { className: 'layout' },
               h(
-                'div',
-                { className: 'bar' },
-                h('small', null, '默认模型接收指令、列名与图表设置，不上传数据行。'),
-                btn(
-                  target ? 'AI 局部修改' : doc.revision === 1 ? 'AI 绘图' : 'AI 修改',
-                  ai,
-                  dirty || !prompt.trim(),
-                  true,
+                'nav',
+                { className: 'objects', 'aria-label': '图形对象' },
+                h('strong', null, '图形对象'),
+                btn('整张图', () => select(''), false, !target),
+                h('small', null, '文字与图例'),
+                ...Array.from(names, ([key, label]) =>
+                  h(
+                    'button',
+                    {
+                      key,
+                      type: 'button',
+                      disabled: !!busy,
+                      'aria-pressed': target === key,
+                      className: target === key ? 'accent' : '',
+                      onClick: () => select(key),
+                    },
+                    label,
+                  ),
+                ),
+                h('small', null, '数据系列 · ' + draft.series.length),
+                ...draft.series.map((s) =>
+                  h(
+                    'button',
+                    {
+                      key: s.id,
+                      type: 'button',
+                      disabled: !!busy,
+                      'aria-pressed': target === s.id,
+                      onClick: () => select(s.id),
+                      className: target === s.id ? 'accent' : '',
+                      title: 'Y · ' + doc.header[s.y],
+                    },
+                    h('i', { style: { background: s.color } }),
+                    s.label,
+                  ),
                 ),
               ),
-            ),
-          ),
-          h(
-            'fieldset',
-            { disabled: !!busy },
-            h('strong', null, '精修 · ' + (objectName || '整张图')),
-            selected
-              ? h('small', null, 'Y · ' + doc.header[selected.y])
-              : !target && h('small', null, 'X · ' + doc.header[draft.x]),
-            ...(names.has(target)
-              ? objectFields()
-              : selected
-                ? [
-                    field('系列名', 'label'),
-                    field('图型', 'kind', 'select'),
-                    field('颜色', 'color', 'color'),
-                    selected.kind !== 'scatter' &&
-                      field('线宽 pt', 'width', 'number', { min: 0.25, max: 8, step: 0.25 }),
-                    selected.kind !== 'line' && field('点径 pt', 'size', 'number', { min: 1, max: 18 }),
-                  ]
-                : [
-                    field('标题', 'title'),
-                    field('X 轴', 'xlabel'),
-                    field('Y 轴', 'ylabel'),
-                    field('显示网格', 'grid', 'checkbox'),
-                    field('反转 X 轴', 'reverse', 'checkbox'),
-                    field('显示图例', 'legend', 'checkbox'),
-                    draft.legend && h('small', null, '拖动画布中的图例或文字，应用后更新。'),
-                  ]),
-            h(
-              'div',
-              { className: 'bar' },
-              btn(
-                '取消',
-                () => {
-                  setDraft(doc.spec);
-                  warn('');
-                },
-                !dirty,
+              h(
+                'section',
+                null,
+                h(PlotCanvas, {
+                  key: doc.id + ':' + doc.revision,
+                  doc,
+                  draft,
+                  setDraft,
+                  target,
+                  select,
+                  busy,
+                }),
+                h(
+                  'div',
+                  { className: 'ai', 'data-plot-guide': 'panel-ai' },
+                  h('strong', null, target ? '仅修改 · ' + objectName : 'AI · 整张图'),
+                  h('textarea', {
+                    value: prompt,
+                    disabled: !!busy,
+                    maxLength: 1200,
+                    onChange: (e) => type(e.target.value),
+                    placeholder: names.has(target)
+                      ? '例如，字号改为 12 pt'
+                      : selected
+                        ? '例如，改成橙色散点，点径 5 pt'
+                        : doc.canPlan
+                          ? '例如，以 ' +
+                            doc.header[0] +
+                            ' 为 X，仅画 ' +
+                            doc.header[1] +
+                            '，使用蓝色点线图'
+                          : '例如，反转 X 轴并隐藏网格',
+                  }),
+                  h(
+                    'div',
+                    { className: 'bar' },
+                    h('small', null, '先预览，确认后保存。模型接收指令、列名与图表设置，不上传数据行。'),
+                    btn(
+                      target ? 'AI 局部修改' : doc.canPlan ? 'AI 绘图' : 'AI 修改',
+                      ai,
+                      dirty || !prompt.trim(),
+                      true,
+                    ),
+                  ),
+                ),
               ),
-              btn('应用精修', save, !dirty, true),
+              h(
+                'fieldset',
+                { disabled: !!busy },
+                h('strong', null, '精修 · ' + (objectName || '整张图')),
+                selected
+                  ? h('small', null, 'Y · ' + doc.header[selected.y])
+                  : !target && h('small', null, 'X · ' + doc.header[draft.x]),
+                ...(names.has(target)
+                  ? objectFields()
+                  : selected
+                    ? [
+                        field('系列名', 'label'),
+                        field('图型', 'kind', 'select'),
+                        field('颜色', 'color', 'color'),
+                        selected.kind !== 'scatter' &&
+                          field('线宽 pt', 'width', 'number', { min: 0.25, max: 8, step: 0.25 }),
+                        selected.kind !== 'line' && field('点径 pt', 'size', 'number', { min: 1, max: 18 }),
+                      ]
+                    : [
+                        field('标题', 'title'),
+                        field('X 轴', 'xlabel'),
+                        field('Y 轴', 'ylabel'),
+                        field('显示网格', 'grid', 'checkbox'),
+                        field('反转 X 轴', 'reverse', 'checkbox'),
+                        field('显示图例', 'legend', 'checkbox'),
+                        draft.legend && h('small', null, '拖动画布中的图例或文字，应用后更新。'),
+                      ]),
+                h(
+                  'div',
+                  { className: 'bar' },
+                  btn(
+                    '取消',
+                    () => {
+                      setDraft(doc.spec);
+                      warn('');
+                    },
+                    !dirty,
+                  ),
+                  btn('应用精修', save, !dirty, true),
+                ),
+                h('small', null, '点击画布或对象列表选择。重叠时可按系列名选取。'),
+              ),
             ),
-            h('small', null, '点击画布或对象列表选择。重叠时可按系列名选取。'),
-          ),
-        ),
   );
 }

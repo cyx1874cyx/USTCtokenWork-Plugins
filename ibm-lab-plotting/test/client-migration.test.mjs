@@ -175,7 +175,8 @@ test("绘图向导采用三步 M3 引导流程，成图与退出微调自动保�
 	assert.match(text, /className:'ib-m3-segmented'/);
 	assert.match(text, /embeddedAutoSave:true/);
 	const studio = source("client/src/studio/view.js");
-	assert.match(studio, /show\(await rpc\(\{ \.\.\.current, op: 'edit', patch, requestId: crypto.randomUUID\(\)/);
+	assert.match(studio, /show\(await command\(\{ \.\.\.current, op: 'edit', patch \}\)\)/);
+	assert.match(studio, /requestId: retry.current.id/);
 	assert.match(text, /detailAction\('adjust',ready\?'框选与微调':'继续引导'/);
 	assert.match(studio, /show\(await rpc\(\{ op: 'read', id \}\), true\)/);
 	assert.match(text, /下载 PNG/);
@@ -362,4 +363,18 @@ test("详情工具按钮保留可访问名称与独立的图标尺寸", () => {
 	assert.match(client, /className:'ib-lit-mini-btn ib-plot-detail-tool'[^}]*'aria-label':label/);
 	assert.match(css, /\.ib-plot-detail-tool\{[^}]*width:42px;height:42px;padding:0/);
 	assert.match(css, /\.ib-plot-detail-tool svg\{[^}]*width:24px;height:24px/);
+});
+
+test("对比页同时列出绑定、增减系列、样式和位置变化", async () => {
+	const { differences } = await import("../client/src/studio/review.js");
+	const before = { x: 0, series: [{id:"s1",y:1,label:"样品A"},{id:"s2",y:2,label:"样品B",width:1}] };
+	const after = { x: 1, titleX: 10, series: [{id:"s2",y:2,label:"样品B",width:3},{id:"s0",y:0,label:"时间"}] };
+	const lines = differences(before,after,["时间","A","B"]);
+	assert.ok(lines.includes("X 数据 · 时间 → A"));
+	assert.ok(lines.includes("Y 数据 · B、时间"));
+	assert.ok(lines.includes("移除系列 · 样品A"));
+	assert.ok(lines.includes("新增系列 · 时间"));
+	assert.ok(lines.includes("B / 线宽 · 1 → 3"));
+	assert.ok(lines.includes("标题 右移 (pt) · 默认 → 10"));
+	assert.deepEqual(differences(before,before,[]),[]);
 });

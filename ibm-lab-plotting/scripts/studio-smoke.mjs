@@ -46,9 +46,23 @@ try {
   const first = await call({ ...upload, text: '波长,A,B,C\n400,2,4,45678\n450,3,6,2\n500,5,1,6' });
   assert.equal(first.rows, 3);
   assert.equal(first.preview.box.length, 4);
-  const ai = { op: 'ai', instruction: '画前两条曲线', revision: 1, requestId: randomUUID() };
+  const ai = { op: 'propose', instruction: '画前两条曲线', revision: 1, requestId: randomUUID() };
   answer = { x: 0, series: [{ y: 1 }, { y: 2, kind: 'scatter' }] };
-  const initial = await call(ai);
+  async function accept(request) {
+    const proposal = await call(request);
+    const read = await call({ op: 'read' });
+    assert.equal(read.revision, request.revision);
+    const saved = await call({
+      op: 'confirm',
+      proposalId: proposal.proposalId,
+      revision: request.revision,
+      requestId: randomUUID(),
+    });
+    assert.deepEqual(saved.spec, proposal.spec);
+    assert.ok(saved.preview.base64 === proposal.preview.base64);
+    return saved;
+  }
+  const initial = await accept(ai);
   assert.equal(initial.spec.series.length, 2);
   const manual = await call({
     op: 'edit',
@@ -57,7 +71,7 @@ try {
     patch: { chart: { reverse: true, title: '光谱对比' }, series: [{ id: 's1', width: 3 }] },
   });
   answer = { series: [{ id: 's2', color: '#ee6633' }] };
-  const local = await call({
+  const local = await accept({
     ...ai,
     instruction: '只改为橙色',
     revision: 3,
@@ -141,7 +155,7 @@ try {
     assert.ok(Math.abs(delta[0] - patch[id + 'X']) < 0.1 && Math.abs(delta[1] - patch[id + 'Y']) < 0.1);
   }
   answer = { chart: { titleSize: 14 } };
-  const title = await call({
+  const title = await accept({
     ...ai,
     requestId: randomUUID(),
     instruction: '标题 14 pt',
@@ -149,7 +163,21 @@ try {
     revision: 6,
   });
   assert.deepEqual(title.spec, { ...reset.spec, titleSize: 14 });
-  console.log('OK · 7 revisions ·', first.preview.warning || 'CJK font detected');
+  const undo = await call({ op: 'undo', revision: 7, requestId: randomUUID() });
+  assert.deepEqual(undo.spec, reset.spec);
+  const redo = await call({ op: 'redo', revision: 8, requestId: randomUUID() });
+  assert.deepEqual(redo.spec, title.spec);
+  const old = await call({ op: 'inspect', source: 3, revision: 9 });
+  const restore = await call({
+    op: 'restore',
+    revision: 9,
+    source: 3,
+    previewHash: old.previewHash,
+    requestId: randomUUID(),
+  });
+  assert.deepEqual(restore.spec, manual.spec);
+  assert.ok(restore.preview.base64 === manual.preview.base64);
+  console.log('OK · 10 revisions ·', first.preview.warning || 'CJK font detected');
 } finally {
   dispose();
   await rm(root, { recursive: true, force: true });

@@ -162,6 +162,119 @@ function injectStyle(id, css2) {
 // client/src/studio/view.js
 var import_react10 = require("react");
 
+// client/src/studio/review.js
+var operations = new Map(
+  Object.entries({
+    upload: "导入数据",
+    edit: "人工精修",
+    ai: "AI 绘图",
+    undo: "撤销",
+    redo: "重做",
+    restore: "恢复",
+    legacy: "早期版本"
+  })
+);
+var attributes = {
+  title: "标题",
+  xlabel: "X 轴",
+  ylabel: "Y 轴",
+  legend: "图例",
+  grid: "网格",
+  reverse: "反转 X 轴",
+  lx: "图例 X",
+  ly: "图例 Y",
+  color: "颜色",
+  kind: "图型",
+  size: "点径",
+  width: "线宽",
+  label: "系列名"
+};
+for (const key2 of ["title", "xlabel", "ylabel", "legend"]) {
+  for (const [suffix, label] of [
+    ["Size", "字号"],
+    ["X", "右移"],
+    ["Y", "下移"]
+  ])
+    attributes[key2 + suffix] = attributes[key2] + " " + label + " (pt)";
+}
+function format(value) {
+  if (typeof value === "number") return String(+value.toFixed(4));
+  if (typeof value === "boolean") return value ? "开" : "关";
+  if (value === void 0) return "默认";
+  return value || "空";
+}
+function differences(before, after, header) {
+  const lines = [];
+  function compare(a, b, prefix = "") {
+    for (const [key2, name] of Object.entries(attributes)) {
+      if (a[key2] !== b[key2]) lines.push(prefix + name + " · " + format(a[key2]) + " → " + format(b[key2]));
+    }
+  }
+  compare(before, after);
+  if (before.x !== after.x) lines.push("X 数据 · " + header[before.x] + " → " + header[after.x]);
+  const order = (s) => s.series.map((row) => row.id).join(",");
+  if (order(before) !== order(after))
+    lines.push("Y 数据 · " + after.series.map((s) => header[s.y]).join("、"));
+  for (const s of after.series) {
+    const old = before.series.find((row) => row.id === s.id);
+    if (old) compare(old, s, header[s.y] + " / ");
+    else lines.push("新增系列 · " + s.label);
+  }
+  for (const s of before.series)
+    if (!after.series.some((row) => s.id === row.id)) lines.push("移除系列 · " + s.label);
+  return lines;
+}
+function Review({ doc, candidate, btn, accept, cancel }) {
+  const ai = !!candidate.proposalId;
+  const changes = differences(doc.spec, candidate.spec, doc.header);
+  function picture(title, img) {
+    return h(
+      "div",
+      null,
+      h("strong", null, title),
+      h("img", { alt: title, src: "data:image/png;base64," + img.base64 })
+    );
+  }
+  return h(
+    "section",
+    { className: "review" },
+    h(
+      "div",
+      { className: "pair" },
+      picture("当前 · v" + doc.revision, doc.preview),
+      picture(ai ? "AI 预览 · 未保存" : "历史版本 · v" + candidate.source, candidate.preview)
+    ),
+    candidate.preview.warning && h("p", { className: "err" }, candidate.preview.warning),
+    h("strong", null, changes.length ? "改动明细" : "图表设置相同"),
+    h("ul", null, ...changes.map((line, i) => h("li", { key: i }, line))),
+    h(
+      "div",
+      { className: "bar" },
+      btn(ai ? "放弃预览" : "返回历史", cancel),
+      btn(ai ? "确认应用" : "恢复为新版本", accept, false, true),
+      h("small", null, "将保存为 v" + (doc.revision + 1) + "，保留已有版本。")
+    )
+  );
+}
+function Versions({ doc, page, btn, inspect, more, close }) {
+  return h(
+    "section",
+    { className: "review" },
+    h("div", { className: "bar" }, h("strong", null, "版本历史"), btn("返回画布", close)),
+    ...page.entries.map(
+      (e) => h(
+        "div",
+        { className: "revision", key: e.revision },
+        h("strong", null, "v" + e.revision),
+        h("span", null, (operations.get(e.kind) || "图稿") + (e.source ? " · v" + e.source : "")),
+        h("small", null, e.time ? new Date(e.time).toLocaleString() : ""),
+        e.revision === doc.revision ? h("small", null, "当前版本") : btn("查看 v" + e.revision, () => inspect(e.revision))
+      )
+    ),
+    page.more && btn("加载更早版本", more)
+  );
+}
+
 // client/src/studio/canvas.js
 var import_react9 = require("react");
 
@@ -342,11 +455,21 @@ function Studio({ projectId, call }) {
   const [list, setList] = (0, import_react10.useState)([]);
   const [{ doc, draft }, update] = (0, import_react10.useState)({ doc: null, draft: null });
   const setDraft = (draft2) => update({ doc, draft: draft2 });
-  const [target, select] = (0, import_react10.useState)(""), [prompt, type] = (0, import_react10.useState)(""), [fmt, format] = (0, import_react10.useState)("png");
+  const [target, select] = (0, import_react10.useState)(""), [prompt, type] = (0, import_react10.useState)(""), [fmt, format2] = (0, import_react10.useState)("png");
   const [busy, status] = (0, import_react10.useState)(""), [error, warn] = (0, import_react10.useState)("");
+  const [candidate, review] = (0, import_react10.useState)(null), [page, versions] = (0, import_react10.useState)(null);
+  const retry = (0, import_react10.useRef)(null);
   const locked = (0, import_react10.useRef)(false), picker = (0, import_react10.useRef)(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(doc.spec);
   const rpc = (request) => call("plot_studio", { request: { ...request, projectId } });
+  const blocked = dirty || !!candidate || !!page;
+  async function command(request) {
+    const key2 = JSON.stringify(request);
+    if (retry.current?.key !== key2) retry.current = { key: key2, id: crypto.randomUUID() };
+    const result = await rpc({ ...request, requestId: retry.current.id });
+    retry.current = null;
+    return result;
+  }
   const current = { id: doc?.id, revision: doc?.revision };
   const selected = draft?.series.find((s) => s.id === target);
   async function run(label, work) {
@@ -369,6 +492,9 @@ function Studio({ projectId, call }) {
   function show(next, reset = false) {
     if (!reset && target && !names.has(target) && !next.spec.series.some((s) => s.id === target))
       select("");
+    review(null);
+    versions(null);
+    retry.current = null;
     update({ doc: next, draft: next.spec });
     if (reset) {
       select("");
@@ -401,24 +527,46 @@ function Studio({ projectId, call }) {
       chart,
       series: series.map(({ y, ...s }) => ({ ...s, width: Number(s.width), size: Number(s.size) }))
     };
-    run(
-      "应用精修",
-      async () => show(await rpc({ ...current, op: "edit", patch, requestId: crypto.randomUUID() }))
-    );
+    run("应用精修", async () => show(await command({ ...current, op: "edit", patch })));
   }
   function ai() {
-    run("AI 正在绘图", async () => {
-      show(
-        await rpc({
-          ...current,
-          op: "ai",
-          instruction: prompt,
-          ...target ? { target } : {},
-          requestId: crypto.randomUUID()
-        })
-      );
+    run(
+      "AI 正在生成预览",
+      async () => review(
+        await command({ ...current, op: "propose", instruction: prompt, ...target ? { target } : {} })
+      )
+    );
+  }
+  function accept() {
+    const request = candidate.proposalId ? { op: "confirm", proposalId: candidate.proposalId } : { op: "restore", source: candidate.source, previewHash: candidate.previewHash };
+    run("正在保存", async () => {
+      show(await command({ ...current, ...request }));
       type("");
     });
+  }
+  function cancel() {
+    if (candidate.proposalId) {
+      rpc({ ...current, op: "discard", proposalId: candidate.proposalId }).catch(() => {
+      });
+    }
+    review(null);
+    warn("");
+  }
+  function navigate(op) {
+    run(op === "undo" ? "正在撤销" : "正在重做", async () => show(await command({ ...current, op })));
+  }
+  function history() {
+    run("读取版本历史", async () => {
+      const result = await rpc({
+        ...current,
+        op: "history",
+        ...page ? { before: page.entries.at(-1).revision } : {}
+      });
+      versions({ ...result, entries: [...page?.entries ?? [], ...result.entries] });
+    });
+  }
+  function inspect(source) {
+    run("正在读取历史图稿", async () => review(await rpc({ ...current, op: "inspect", source })));
   }
   const btn = (label, onClick, disabled = false, active = false) => h(
     "button",
@@ -498,7 +646,7 @@ function Studio({ projectId, call }) {
           e.target.value = "";
         }
       }),
-      btn("＋ 上传 CSV", () => picker.current.click(), dirty || !projectId, true)
+      btn("＋ 上传 CSV", () => picker.current.click(), blocked || !projectId, true)
     ),
     h(
       "div",
@@ -508,7 +656,7 @@ function Studio({ projectId, call }) {
         {
           "aria-label": "打开图稿",
           value: doc?.id || "",
-          disabled: dirty || !!busy,
+          disabled: blocked || !!busy,
           onChange: (e) => {
             const id = e.target.value;
             run("打开图稿", async () => show(await rpc({ op: "read", id }), true));
@@ -522,6 +670,9 @@ function Studio({ projectId, call }) {
         () => run("打开图稿", async () => show(await rpc({ op: "read", id: doc.id }), true)),
         dirty
       ),
+      doc && !page && !candidate && btn("撤销", () => navigate("undo"), dirty || !doc.canUndo),
+      doc && !page && !candidate && btn("重做", () => navigate("redo"), dirty || !doc.canRedo),
+      doc && !page && !candidate && btn("版本历史", history, dirty),
       doc && h("small", null, doc.rows + " 行 · " + doc.header.length + " 列"),
       h("span", { style: { flex: 1 } }),
       doc && h(
@@ -530,7 +681,7 @@ function Studio({ projectId, call }) {
           "aria-label": "导出格式",
           "data-plot-guide": "panel-export",
           value: fmt,
-          onChange: (e) => format(e.target.value)
+          onChange: (e) => format2(e.target.value)
         },
         options(["png", "pdf", "svg", "tiff"].map((v) => [v, v.toUpperCase()]))
       ),
@@ -540,7 +691,7 @@ function Studio({ projectId, call }) {
           "生成导出文件",
           async () => download(await rpc({ ...current, op: "export", format: fmt }), doc.name)
         ),
-        dirty,
+        blocked,
         true
       )
     ),
@@ -549,7 +700,17 @@ function Studio({ projectId, call }) {
       { "aria-live": "polite", className: error ? "err" : "note" },
       error || busy || (dirty ? "精修尚未应用，画布显示已保存版本。请应用或取消后再继续。" : doc?.preview.warning)
     ),
-    !doc ? h(
+    candidate ? h(Review, { doc, candidate, btn, accept, cancel }) : page ? h(Versions, {
+      doc,
+      page,
+      btn,
+      inspect,
+      more: history,
+      close: () => {
+        warn("");
+        versions(null);
+      }
+    }) : !doc ? h(
       "div",
       { className: "empty", "data-plot-guide": "panel-empty" },
       h("strong", null, projectId ? "从实验数据开始" : "请先选择项目"),
@@ -601,7 +762,15 @@ function Studio({ projectId, call }) {
       h(
         "section",
         null,
-        h(PlotCanvas, { key: doc.id + ":" + doc.revision, doc, draft, setDraft, target, select, busy }),
+        h(PlotCanvas, {
+          key: doc.id + ":" + doc.revision,
+          doc,
+          draft,
+          setDraft,
+          target,
+          select,
+          busy
+        }),
         h(
           "div",
           { className: "ai", "data-plot-guide": "panel-ai" },
@@ -611,14 +780,14 @@ function Studio({ projectId, call }) {
             disabled: !!busy,
             maxLength: 1200,
             onChange: (e) => type(e.target.value),
-            placeholder: names.has(target) ? "例如，字号改为 12 pt" : selected ? "例如，改成橙色散点，点径 5 pt" : doc.revision === 1 ? "例如，以 " + doc.header[0] + " 为 X，仅画 " + doc.header[1] + "，使用蓝色点线图" : "例如，反转 X 轴并隐藏网格"
+            placeholder: names.has(target) ? "例如，字号改为 12 pt" : selected ? "例如，改成橙色散点，点径 5 pt" : doc.canPlan ? "例如，以 " + doc.header[0] + " 为 X，仅画 " + doc.header[1] + "，使用蓝色点线图" : "例如，反转 X 轴并隐藏网格"
           }),
           h(
             "div",
             { className: "bar" },
-            h("small", null, "默认模型接收指令、列名与图表设置，不上传数据行。"),
+            h("small", null, "先预览，确认后保存。模型接收指令、列名与图表设置，不上传数据行。"),
             btn(
-              target ? "AI 局部修改" : doc.revision === 1 ? "AI 绘图" : "AI 修改",
+              target ? "AI 局部修改" : doc.canPlan ? "AI 绘图" : "AI 修改",
               ai,
               dirty || !prompt.trim(),
               true
@@ -698,6 +867,12 @@ var css = `
 .pym1 .paper .object{position:absolute;cursor:move;touch-action:none;background:transparent;border:1px solid transparent;border-radius:3px;padding:0;min-height:0;min-width:0}
 .pym1 .paper .object:is(:hover,:focus-visible,.picked){outline:2px solid #008578;outline-offset:2px;background:#00bbaa14}
 @container(max-width:960px){.pym1 .layout{grid-template-columns:minmax(0,1fr) 230px}.pym1 .objects{grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap}.pym1 .objects small{margin:0 0 0 6px}}
+.pym1 .review{background:white;padding:16px;border:1px solid #dae4e7;border-radius:12px;overflow-wrap:anywhere}
+.pym1 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:14px}
+.pym1 .pair img{margin-top:8px;border:1px solid #e4edef}
+.pym1 .review ul{max-height:180px;overflow:auto;padding-inline-start:22px}
+.pym1 .revision{display:grid;grid-template-columns:50px 1fr 1fr auto;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e4edef}
+@container(max-width:720px){.pym1 .pair{grid-template-columns:1fr}}
 @container(max-width:720px){.pym1 .layout{grid-template-columns:minmax(0,1fr)}}
 `;
 
