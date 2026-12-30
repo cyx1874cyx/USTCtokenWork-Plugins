@@ -43,6 +43,9 @@ async function version(dir, n) {
   if (n === 1) return (await load(join(dir, 'source.json'), 16 * 1024 ** 2)).first;
   return load(join(dir, versionFile(n)), 65536);
 }
+// A cursor points to the edit being displayed. A redo link points to the
+// immutable state before an undo, which also holds the rest of the redo chain.
+const cursor = (state) => state.cursor ?? state.revision;
 function summary(data, state) {
   return {
     id: data.id,
@@ -51,10 +54,19 @@ function summary(data, state) {
     rows: data.rows,
     spec: state.spec,
     revision: state.revision,
+    canUndo: cursor(state) > 1,
+    canRedo: !!state.redo,
+    canPlan: cursor(state) === 1 || state.canPlan === true,
   };
 }
 
+const conflict = () => Error('REVISION_CONFLICT · 图稿已变化，请重新打开后修改');
+const previewHash = (spec, preview) => digest([spec, preview.base64]);
+const expired = () => Error('预览已失效，请重新生成后确认');
 export function studio({ workspace, worker, ask }) {
+  // Retain only validated settings, never raw model messages or image buffers.
+  const proposals = new Map();
+  const inflight = new Map();
   return async (input) => {
     const parsed = requestSchema.safeParse(input);
     if (!parsed.success) throw Error('请求参数无效，请检查文件大小、颜色、数值和文本');
@@ -98,7 +110,7 @@ export function studio({ workspace, worker, ask }) {
         preview.warning = '图例过大已隐藏，请缩短系列名再显示。';
       }
       await mkdir(sub);
-      const first = { spec, revision: 1 };
+      const first = { spec, revision: 1, time: Date.now() };
       const data = {
         id: req.id,
         name: req.name,
@@ -137,6 +149,20 @@ export function studio({ workspace, worker, ask }) {
     const spec = validate(state.spec, data.header);
     if (req.op === 'read') return { ...summary(data, state), preview: await render(spec, data.columns) };
     const fingerprint = digest(req);
+    const scoped = (token) => digest([sub, req.revision, token]);
+    // The user approves an individual rendering, not a reusable generation request.
+    const proposalKey =
+      req.proposalId && [...proposals].find(([, p]) => p.scope === scoped(req.proposalId))?.[0];
+    if (req.op === 'discard') {
+      proposals.delete(proposalKey);
+      return { discarded: true };
+    }
+    async function snapshot(n) {
+      if (!Number.isSafeInteger(n) || n < 1 || n > current) throw Error('无效历史版本');
+      const item = n === 1 ? data.first : await version(sub, n);
+      if (item.revision !== n) throw Error('工程版本无效');
+      return item;
+    }
     if (req.revision !== current) {
       if (req.requestId && req.revision < current) {
         const saved = await version(sub, req.revision + 1);
@@ -150,23 +176,118 @@ export function studio({ workspace, worker, ask }) {
       const result = await render(spec, data.columns, req.format);
       return { revision: current, base64: result.base64, format: req.format };
     }
-    let next;
-    if (req.op === 'edit') next = change(spec, req.patch, null, data.header);
-    else {
-      const first = current === 1 && !req.target;
-      const suggestion = await ask(promptFor(req, data.header, spec, first));
-      if (typeof suggestion?.error === 'string') throw Error(suggestion.error.slice(0, 160));
-      try {
-        next = first
-          ? createSpec(data.header, data.name, suggestion)
-          : change(spec, suggestion, req.target, data.header);
-      } catch {
-        throw Error('AI 返回的修改不符合图表约束，未改变原图。请明确列名、目标和样式。');
+    if (req.op === 'history') {
+      const end = Math.min(current, (req.before ?? current + 1) - 1);
+      const entries = [];
+      for (let n = end; n > 0 && n > end - 20; n--) {
+        const s = await snapshot(n);
+        entries.push({
+          revision: n,
+          kind: s.kind ?? (n === 1 ? 'upload' : 'legacy'),
+          time: s.time ?? null,
+          source: s.source ?? null,
+        });
       }
+      return { entries, more: end > 20 };
+    }
+    if (req.op === 'inspect' || req.op === 'restore') {
+      if (req.source >= current) throw Error('请选择较早版本');
+    }
+    if (req.op === 'propose') {
+      const key = scoped(req.requestId);
+      async function propose() {
+        let entry = proposals.get(key);
+        if (entry && entry.expires <= Date.now()) {
+          proposals.delete(key);
+          entry = null;
+        }
+        if (entry && entry.fingerprint !== fingerprint) throw Error('预览请求标识已使用');
+        let next = entry?.spec;
+        if (!entry) {
+          const first = summary(data, state).canPlan && !req.target;
+          const suggestion = await ask(promptFor(req, data.header, spec, first));
+          if (typeof suggestion?.error === 'string') throw Error(suggestion.error.slice(0, 160));
+          try {
+            next = first
+              ? createSpec(data.header, data.name, suggestion)
+              : change(spec, suggestion, req.target, data.header);
+          } catch {
+            throw Error('AI 返回的修改不符合图表约束，未改变原图。请明确列名、目标和样式。');
+          }
+        }
+        const preview = await render(next, data.columns);
+        if ((await head(sub)) !== current) throw conflict();
+        const hash = previewHash(next, preview);
+        if (entry && entry.hash !== hash) throw expired();
+        if (!entry) {
+          while (proposals.size >= 64) proposals.delete(proposals.keys().next().value);
+          const proposalId = randomUUID();
+          entry = {
+            proposalId,
+            scope: scoped(proposalId),
+            fingerprint,
+            hash,
+            spec: next,
+            expires: Date.now() + 15 * 60 * 1000,
+          };
+          proposals.set(key, entry);
+        }
+        return { proposalId: entry.proposalId, revision: current, spec: next, preview };
+      }
+      const running = inflight.get(key);
+      if (running) {
+        if (running.fingerprint !== fingerprint) throw Error('预览请求标识已使用');
+        return running.task;
+      }
+      const task = propose().finally(() => inflight.delete(key));
+      inflight.set(key, { fingerprint, task });
+      return task;
+    }
+    let next, expected;
+    const meta = { parent: cursor(state), kind: req.op, time: Date.now() };
+    if (req.op === 'edit') next = change(spec, req.patch, null, data.header);
+    else if (req.op === 'confirm') {
+      const proposal = proposals.get(proposalKey);
+      if (!proposal || proposal.expires <= Date.now()) throw expired();
+      next = validate(proposal.spec, data.header);
+      expected = proposal.hash;
+      meta.kind = 'ai';
+    } else {
+      let source;
+      if (req.op === 'undo') {
+        if (cursor(state) <= 1) throw Error('没有可撤销的操作');
+        const edit = await snapshot(cursor(state));
+        source = await snapshot(edit.parent ?? edit.revision - 1);
+        meta.redo = current;
+      } else if (req.op === 'redo') {
+        if (!state.redo) throw Error('没有可重做的操作');
+        source = await snapshot(state.redo);
+        if (source.redo) meta.redo = source.redo;
+      } else {
+        source = await snapshot(req.source);
+        expected = req.previewHash;
+      }
+      next = validate(source.spec, data.header);
+      if (req.op === 'inspect') {
+        const preview = await render(next, data.columns);
+        return {
+          source: req.source,
+          revision: current,
+          spec: next,
+          preview,
+          previewHash: previewHash(next, preview),
+        };
+      }
+      meta.source = source.revision;
+      if (req.op !== 'restore') meta.cursor = cursor(source);
+      meta.canPlan = summary(data, source).canPlan;
     }
     const preview = await render(next, data.columns);
-    const saved = { spec: next, revision: current + 1, requestId: req.requestId, fingerprint };
+    if (expected && expected !== previewHash(next, preview)) throw expired();
+    if (req.op === 'confirm' && proposals.get(proposalKey)?.proposalId !== req.proposalId) throw expired();
+    const saved = { ...meta, spec: next, revision: current + 1, requestId: req.requestId, fingerprint };
     await commit(sub, versionFile(saved.revision), saved);
+    if (req.op === 'confirm') proposals.delete(proposalKey);
     return { ...summary(data, saved), preview };
   };
 }
