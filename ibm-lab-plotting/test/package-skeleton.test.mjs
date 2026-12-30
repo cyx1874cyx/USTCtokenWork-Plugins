@@ -159,7 +159,7 @@ test("包入口已切换到 E8 三步流程阶段", async () => {
 	assert.match(source("./src/plot/artifacts.js"), /buildArtifactIndex/);
 	assert.match(source("./src/plot/onboarding.js"), /PLOT_GUIDE_STAGES/);
 	assert.match(source("./lib/plot-workspace.js"), /plotArtifactIndex/);
-	assert.match(source("./client/src/components-plotting.js"), /export function PlottingPanel/);
+	assert.match(source("./client/src/studio/view.js"), /export function PlottingPanel/);
 	assert.match(source("./client/src/components-plotting.js"), /PlotStageProgress/);
 	assert.match(source("./client/src/plot-startup-diagnostics.js"), /startOriginDiagnostics/);
 	assert.match(source("./client/src/plot-output-panel.js"), /PlotOutputPanel/);

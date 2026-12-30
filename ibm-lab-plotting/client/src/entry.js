@@ -1,9 +1,6 @@
 import { injectStyle, registerProjectPanel, registerWorkbenchModule } from "dsh-lab-agent/client-sdk";
-import { PlottingPanel } from "./components-plotting.js";
-import { plottingCss } from "./plotting.css.js";
-import { plotProgressCss } from "./plot-progress.css.js";
-import { plotOutputCss } from "./plot-output.css.js";
-import { plotGuideCss } from "./plot-guide.css.js";
+import { PlottingPanel } from "./studio/view.js";
+import { css } from "./studio/style.js";
 
 export const inject = [];
 
@@ -17,10 +14,7 @@ function PlottingWorkbenchSeat() {
 }
 
 export function apply(ctx) {
-	ctx.effect(() => injectStyle("ib-plotting-plugin-styles", plottingCss), "plotting.css");
-	ctx.effect(() => injectStyle("ib-plotting-progress-styles", plotProgressCss), "plotting.progress.css");
-	ctx.effect(() => injectStyle("ib-plotting-output-styles", plotOutputCss), "plotting.output.css");
-	ctx.effect(() => injectStyle("ib-plotting-guide-styles", plotGuideCss), "plotting.guide.css");
+	ctx.effect(() => injectStyle("ib-plotting-plugin-styles", css), "plotting.css");
 	ctx.effect(() => registerProjectPanel({
 		id: "plotting",
 		pluginId: "plotting",
@@ -32,7 +26,7 @@ export function apply(ctx) {
 		pluginId: "plotting",
 		label: "科研绘图",
 		icon: "chart",
-		caption: "科研数据可视化、Origin 绘图与产物归档",
+		caption: "Python 科研绘图、AI 局部修改与导出",
 		order: 50,
 		override: true,
 		render: PlottingWorkbenchSeat

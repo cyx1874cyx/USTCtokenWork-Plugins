@@ -30,7 +30,7 @@ export const OVERVIEW_TOOLS = [
 	{ id: 'knowledge', plugin: 'knowledge', title: 'RAG 知识库', desc: '项目内索引与带来源的问答', icon: 'layers' },
 	{ id: 'reagents', plugin: 'reagents', title: '试剂管理', desc: 'Excel 试剂清单检索与选择', icon: 'flask' },
 	{ id: 'characterization', plugin: 'nmr', title: '核磁解析', desc: 'Mnova 处理、标峰与模拟谱', icon: 'wave' },
-	{ id: 'plotting', plugin: 'plotting', title: '科研绘图', desc: 'Origin 图稿生成与编辑', icon: 'chart' },
+	{ id: 'plotting', plugin: 'plotting', title: '科研绘图', desc: 'Python 科研绘图、AI 局部修改与导出', icon: 'chart' },
 	{ id: 'polishing', plugin: 'polishing', title: '论文润色', desc: '润色工作台', icon: 'pen', dev: true }
 ];
 

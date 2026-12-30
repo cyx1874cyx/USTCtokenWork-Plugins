@@ -40,14 +40,14 @@ test("引导阶段覆盖列表、向导、模板、版面和图片，锚点唯�
 
 test("每个引导锚点都能在客户端源码中找到，防止锚点漂移", async () => {
 	const { PLOT_GUIDE_STAGES } = await import("../src/plot/onboarding.js");
-	const text = clientSources();
+	const text = clientSources() + source("client/src/studio/view.js");
 	for (const stage of Object.values(PLOT_GUIDE_STAGES)) {
 		for (const item of stage.steps) {
 			const name = /data-plot-guide="([a-z0-9-]+)"/.exec(item.target)?.[1];
 			assert.ok(name, item.id);
 			if (name.startsWith("output-tab-")) assert.ok(text.includes("output-tab-"), `${item.id} 缺少输出页签锚点`);
 			else assert.ok(
-				text.includes(`'data-plot-guide':'${name}'`) ||
+				text.includes(`'data-plot-guide':'${name}'`) || text.includes(`'data-plot-guide': '${name}'`) ||
 				text.includes(`"data-plot-guide": "${name}"`) ||
 				text.includes(`data-plot-guide="${name}"`) ||
 				text.includes(`guideTarget:'${name}'`) ||
@@ -81,7 +81,7 @@ test("可见步骤过滤保留兜底锚点，全部不可见时居中降级", as
 	const { resolvePlotGuideSteps } = await import("../src/plot/onboarding.js");
 	const visible = resolvePlotGuideSteps("panel", (selector) => selector.includes("panel-new") || selector.includes("panel-empty"));
 	assert.equal(visible.some((item) => item.id === "panel-new"), true);
-	assert.equal(visible.some((item) => item.id === "panel-layout"), false);
+	assert.equal(visible.some((item) => item.id === "panel-ai"), false);
 	const allHidden = resolvePlotGuideSteps("panel", () => false);
 	assert.equal(allHidden.length, 3);
 });

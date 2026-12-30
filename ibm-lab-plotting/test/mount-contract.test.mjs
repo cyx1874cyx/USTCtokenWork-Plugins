@@ -25,11 +25,11 @@ test("plotting-tool 暴露 Cordis 导出形状并注册三个绘图工具", () =
 	}
 });
 
-test("绘图面板对 characterization_list 失败降级为空列表", () => {
-	assert.match(
-		source("client/src/components-plotting.js"),
-		/characterization_list[\s\S]{0,80}\.catch\(\(\)\s*=>\s*\(\{\s*tasks:\s*\[\]\s*\}\)\)/
-	);
+test("绘图面板只装配 Python 工作台，不挂载旧图稿或表征列表", () => {
+	const entry = source("client/src/entry.js");
+	assert.match(entry, /from "\.\/studio\/view\.js"/);
+	assert.doesNotMatch(entry, /components-plotting|plot-guide|plot-output/);
+	assert.doesNotMatch(source("client/index.js"), /characterization_list|plot_records_list|onLegacy/);
 });
 
 test("CI matrix 覆盖 nmr 与 plotting", () => {

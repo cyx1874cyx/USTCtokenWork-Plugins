@@ -5063,7 +5063,7 @@ var OVERVIEW_TOOLS = [
   { id: "knowledge", plugin: "knowledge", title: "RAG 知识库", desc: "项目内索引与带来源的问答", icon: "layers" },
   { id: "reagents", plugin: "reagents", title: "试剂管理", desc: "Excel 试剂清单检索与选择", icon: "flask" },
   { id: "characterization", plugin: "nmr", title: "核磁解析", desc: "Mnova 处理、标峰与模拟谱", icon: "wave" },
-  { id: "plotting", plugin: "plotting", title: "科研绘图", desc: "Origin 图稿生成与编辑", icon: "chart" },
+  { id: "plotting", plugin: "plotting", title: "科研绘图", desc: "Python 科研绘图、AI 局部修改与导出", icon: "chart" },
   { id: "polishing", plugin: "polishing", title: "论文润色", desc: "润色工作台", icon: "pen", dev: true }
 ];
 function folderBase(path) {
@@ -6347,7 +6347,7 @@ var WORKBENCH_MODULES = [
   { id: "knowledge", label: "RAG 知识库", icon: "layers", caption: "基于知识库资料回答，支持连续追问与来源核对" },
   { id: "reagents", label: "试剂管理", icon: "flask", caption: "化学试剂、生物试剂与细胞清单检索" },
   { id: "characterization", label: "核磁解析", icon: "wave", caption: "核磁数据、结构与谱图解析" },
-  { id: "plotting", label: "科研绘图", icon: "chart", caption: "科研数据可视化、Origin 绘图与产物归档" },
+  { id: "plotting", label: "科研绘图", icon: "chart", caption: "Python 科研绘图、AI 局部修改与导出" },
   { id: "polishing", label: "论文润色", icon: "pen", caption: "功能规划中" }
 ];
 var paths = {

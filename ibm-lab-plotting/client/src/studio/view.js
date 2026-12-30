@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
 import { h } from 'dsh-lab-agent/client-sdk';
-import { css } from './style.js';
 
 function download(file, name) {
   const url = URL.createObjectURL(
@@ -16,7 +15,11 @@ function download(file, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-export function Studio({ projectId, call, onLegacy }) {
+export function PlottingPanel({ projectId, call }) {
+  return h(Studio, { key: projectId, projectId, call });
+}
+
+export function Studio({ projectId, call }) {
   const [list, setList] = useState([]);
   const [{ doc, draft }, update] = useState({ doc: null, draft: null });
   const setDraft = (draft) => update({ doc, draft });
@@ -166,14 +169,12 @@ export function Studio({ projectId, call, onLegacy }) {
   return h(
     'div',
     { className: 'pym1' },
-    h('style', null, css),
     h(
       'header',
-      null,
+      { 'data-plot-guide': 'panel-new' },
       h('strong', null, '科研绘图'),
       h('small', null, 'Python · Matplotlib'),
       h('span', { style: { flex: 1 } }),
-      btn('历史 Origin 图稿', onLegacy, dirty),
       h('input', {
         ref: picker,
         type: 'file',
@@ -214,7 +215,12 @@ export function Studio({ projectId, call, onLegacy }) {
       doc &&
         h(
           'select',
-          { 'aria-label': '导出格式', value: fmt, onChange: (e) => format(e.target.value) },
+          {
+            'aria-label': '导出格式',
+            'data-plot-guide': 'panel-export',
+            value: fmt,
+            onChange: (e) => format(e.target.value),
+          },
           options(['png', 'pdf', 'svg', 'tiff'].map((v) => [v, v.toUpperCase()])),
         ),
       doc &&
@@ -238,7 +244,7 @@ export function Studio({ projectId, call, onLegacy }) {
     !doc
       ? h(
           'div',
-          { className: 'empty' },
+          { className: 'empty', 'data-plot-guide': 'panel-empty' },
           h('strong', null, projectId ? '从实验数据开始' : '请先选择项目'),
           h('p', null, 'UTF-8 CSV · 首行为列名 · 2–13 列纯数字 · 最大 2 MiB'),
           h('p', null, '默认用首列作 X，其余列作 Y。上传后可让 AI 重新选列、设定图型与配色。'),
@@ -295,7 +301,7 @@ export function Studio({ projectId, call, onLegacy }) {
             ),
             h(
               'div',
-              { className: 'ai' },
+              { className: 'ai', 'data-plot-guide': 'panel-ai' },
               h('strong', null, selected ? '仅修改 · ' + selected.label : 'AI · 整张图'),
               h('textarea', {
                 value: prompt,
