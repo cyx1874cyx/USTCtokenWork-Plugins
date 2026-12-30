@@ -2,7 +2,7 @@ import { link, lstat, mkdir, readFile, readdir, realpath, unlink, writeFile } fr
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { renderSpec } from '../../src/studio/catalog.js';
-import { change, changeAI, createSpec, id, promptFor, requestSchema, validate } from './domain.js';
+import { sheet, change, changeAI, createSpec, id, promptFor, requestSchema, validate } from './domain.js';
 
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 async function directory(base, name) {
@@ -32,6 +32,24 @@ async function commit(dir, file, value) {
     await unlink(tmp).catch(() => {});
   }
 }
+function checkSource(data, figureId) {
+  if (
+    data.id !== figureId ||
+    typeof data.name !== 'string' ||
+    data.name.length > 100 ||
+    !Array.isArray(data.header) ||
+    data.header.length < 2 ||
+    data.header.length > 13 ||
+    !data.header.every((h) => typeof h === 'string' && h.length <= 160) ||
+    !Number.isInteger(data.rows) ||
+    data.rows < 2 ||
+    data.rows > 50000 ||
+    !Array.isArray(data.columns) ||
+    data.columns.length !== data.header.length ||
+    !data.columns.every((c) => Array.isArray(c) && c.length === data.rows && c.every(Number.isFinite))
+  )
+    throw Error('工程标识或数据无效');
+}
 const versionFile = (n) => 'r' + n + '.json';
 async function head(dir) {
   let latest = 1;
@@ -51,8 +69,9 @@ function summary(data, state) {
   return {
     id: data.id,
     name: data.name,
-    header: data.header,
-    rows: data.rows,
+    kind: data.kind ?? 'single',
+    header: data.header ?? [],
+    rows: data.rows ?? 0,
     spec: state.spec,
     revision: state.revision,
     canUndo: cursor(state) > 1,
@@ -83,6 +102,7 @@ export function studio({ workspace, worker, ask }) {
           const meta = await load(join(sub, 'meta.json'), 2048);
           figures.push({
             id: f.name,
+            kind: meta.kind === 'sheet' ? 'sheet' : 'single',
             name: String(meta.name).slice(0, 100),
             created: Number(meta.created) || 0,
             revision: await head(sub),
@@ -94,13 +114,72 @@ export function studio({ workspace, worker, ask }) {
       return { figures: figures.sort((a, b) => b.created - a.created) };
     }
     const sub = join(dir, req.id);
-    function render(spec, columns, format = 'preview') {
+    async function sheetInput(layout, format, withData = false) {
+      const panels = [],
+        columns = [],
+        sources = [];
+      let cells = 0;
+      for (const ref of layout.panels) {
+        const folder = join(dir, ref.id);
+        const stat = await lstat(folder);
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw Error('无效面板来源');
+        const source = await load(join(folder, 'source.json'), 16 * 1024 ** 2);
+        if (source.kind === 'sheet') throw Error('不能嵌套组图');
+        checkSource(source, ref.id);
+        cells += source.rows * source.header.length;
+        if (cells > 1800000) throw Error('组图总数据量超过 180 万个数值，请减少面板或数据量');
+        const pinned = ref.revision === 1 ? source.first : await version(folder, ref.revision);
+        if (pinned.revision !== ref.revision) throw Error('来源版本不匹配');
+        const item = validate(pinned.spec, source.header);
+        panels.push({
+          ...ref,
+          plan: renderSpec(item, source.rows, format),
+          name: source.name,
+          analysisHash: pinned.analysisHash,
+        });
+        columns.push(source.columns);
+        if (withData) sources.push({ text: source.text, header: source.header });
+      }
+      return { spec: { ...layout, panels }, columns, ...(withData ? { sources } : {}) };
+    }
+    async function render(spec, columns, format = 'preview') {
+      if (spec.kind === 'sheet') {
+        const input = await sheetInput(spec, format);
+        const result = await worker.execute({ op: 'draw', ...input, format });
+        input.spec.panels.forEach((panel, i) => {
+          if (!panel.analysisHash) return;
+          const prefix = 'p' + (i + 1) + '-';
+          const report = Object.fromEntries(
+            Object.entries(result.analysis)
+              .filter(([key]) => key.startsWith(prefix))
+              .map(([key, value]) => [key.slice(prefix.length), value]),
+          );
+          if (digest(report) !== panel.analysisHash)
+            throw Error('面板 ' + (i + 1) + ' 的分析结果与来源版本不一致，请核对分析环境');
+        });
+        return result;
+      }
       return worker.execute({
         op: 'draw',
         spec: renderSpec(spec, columns[0].length, format),
         columns,
         format,
       });
+    }
+    if (req.op === 'compose') {
+      const preview = await render(req.spec);
+      const first = {
+        revision: 1,
+        spec: req.spec,
+        kind: 'compose',
+        time: Date.now(),
+        analysisHash: digest(preview.analysis ?? {}),
+      };
+      const data = { id: req.id, kind: 'sheet', name: req.name, first };
+      await mkdir(sub);
+      await commit(sub, 'source.json', data);
+      await commit(sub, 'meta.json', { name: req.name, created: first.time, kind: 'sheet' });
+      return { ...summary(data, first), preview };
     }
     if (req.op === 'upload') {
       if (Buffer.byteLength(req.text) > 2 * 1024 ** 2) throw Error('CSV 上限 2 MiB');
@@ -133,26 +212,19 @@ export function studio({ workspace, worker, ask }) {
     const stat = await lstat(sub);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw Error('无法访问该图稿');
     const data = await load(join(sub, 'source.json'), 16 * 1024 ** 2);
-    if (
-      data.id !== req.id ||
-      typeof data.name !== 'string' ||
-      data.name.length > 100 ||
-      !Array.isArray(data.header) ||
-      data.header.length < 2 ||
-      data.header.length > 13 ||
-      !data.header.every((h) => typeof h === 'string' && h.length <= 160) ||
-      !Number.isInteger(data.rows) ||
-      data.rows < 2 ||
-      data.rows > 50000 ||
-      !Array.isArray(data.columns) ||
-      data.columns.length !== data.header.length ||
-      !data.columns.every((c) => Array.isArray(c) && c.length === data.rows && c.every(Number.isFinite))
-    )
-      throw Error('工程标识或数据无效');
+    const group = data.kind === 'sheet';
+    if (group) {
+      if (data.id !== req.id || typeof data.name !== 'string') throw Error('组图文件无效');
+      if (['edit', 'confirm', 'propose'].includes(req.op)) throw Error('请在源图稿中修改单图');
+    } else {
+      checkSource(data, req.id);
+      if (req.op === 'layout') throw Error('请选择组图');
+    }
+    const validateState = (value) => (group ? sheet.parse(value) : validate(value, data.header));
     const current = await head(sub);
     const state = current === 1 ? data.first : await version(sub, current);
     if (state.revision !== current) throw Error('工程版本无效');
-    const spec = validate(state.spec, data.header);
+    const spec = validateState(state.spec);
     async function currentView() {
       const preview = await render(spec, data.columns);
       if (state.analysisHash && state.analysisHash !== digest(preview.analysis)) {
@@ -188,12 +260,16 @@ export function studio({ workspace, worker, ask }) {
     if (req.op === 'bundle') {
       const result = await worker.execute({
         op: 'bundle',
-        spec: renderSpec(spec, data.rows, 'png'),
+        ...(group
+          ? await sheetInput(spec, 'png', true)
+          : {
+              spec: renderSpec(spec, data.rows, 'png'),
+              columns: data.columns,
+              header: data.header,
+              text: data.text,
+            }),
         document: spec,
         revision: current,
-        columns: data.columns,
-        header: data.header,
-        text: data.text,
       });
       if (state.analysisHash && state.analysisHash !== digest(result.analysis))
         throw Error('计算结果与已保存版本不一致，无法导出工程');
@@ -274,7 +350,11 @@ export function studio({ workspace, worker, ask }) {
     }
     let next, expected;
     const meta = { parent: cursor(state), kind: req.op, time: Date.now() };
-    if (req.op === 'edit') next = change(spec, req.patch, null, data.header);
+    if (req.op === 'layout') {
+      if (req.spec.panels.length !== spec.panels.length) throw Error('改变面板数量请新建组图');
+      if (digest(req.spec) === digest(spec)) throw Error('版式没有变化');
+      next = req.spec;
+    } else if (req.op === 'edit') next = change(spec, req.patch, null, data.header);
     else if (req.op === 'confirm') {
       const proposal = proposals.get(proposalKey);
       if (!proposal || proposal.expires <= Date.now()) throw expired();
@@ -296,7 +376,7 @@ export function studio({ workspace, worker, ask }) {
         source = await snapshot(req.source);
         expected = req.previewHash;
       }
-      next = validate(source.spec, data.header);
+      next = validateState(source.spec);
       if (req.op === 'inspect') {
         const preview = await render(next, data.columns);
         return {

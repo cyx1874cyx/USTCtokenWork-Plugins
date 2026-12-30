@@ -107,7 +107,30 @@ const doc = { ...base, id };
 const version = { ...doc, revision: z.int().positive() };
 const editing = { ...version, requestId: id };
 const instruction = z.string().trim().min(1).max(1200);
+const panel = z.strictObject({
+  id,
+  revision: z.int().positive().max(999999999),
+  label: z
+    .string()
+    .trim()
+    .max(12)
+    .regex(/^[^\p{Cc}]*$/u),
+  x: z.number().min(0),
+  y: z.number().min(0),
+  w: z.number().min(34),
+  h: z.number().min(32),
+});
+export const sheet = z
+  .strictObject({
+    kind: z.literal('sheet'),
+    width: z.number().min(85).max(250),
+    height: z.number().min(55).max(300),
+    panels: z.array(panel).min(2).max(6),
+  })
+  .refine((s) => s.panels.every((p) => p.x + p.w <= s.width + 0.001 && p.y + p.h <= s.height + 0.001));
 export const requestSchema = z.discriminatedUnion('op', [
+  z.strictObject({ ...doc, op: z.literal('compose'), name: label, spec: sheet }),
+  z.strictObject({ ...editing, op: z.literal('layout'), spec: sheet }),
   z.strictObject({ ...base, op: z.literal('list') }),
   z.strictObject({
     ...base,
