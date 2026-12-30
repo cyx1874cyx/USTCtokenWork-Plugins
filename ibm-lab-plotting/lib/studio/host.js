@@ -31,9 +31,18 @@ export async function suggest(ctx, { system, text }) {
 
 export function mount(ctx) {
   const worker = new RenderWorker(() => ctx.get('ibmRuntime')?.python());
-  ctx.effect(() => () => worker.dispose(), 'plotStudio.dispose');
+  const origin = new RenderWorker(
+    () => process.env.DSH_PLOT_ORIGIN_PYTHON || ctx.get('ibmRuntime')?.python(),
+    180000,
+    true,
+  );
+  ctx.effect(() => () => {
+    worker.dispose();
+    origin.dispose();
+  }, 'plotStudio.dispose');
   const execute = studio({
     worker,
+    origin,
     ask: (input) => suggest(ctx, input),
     workspace: async (projectId) => {
       const core = ctx.get('ibmCore');

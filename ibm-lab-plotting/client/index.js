@@ -160,7 +160,7 @@ function injectStyle(id, css2) {
 }
 
 // client/src/studio/view.js
-var import_react11 = require("react");
+var import_react12 = require("react");
 
 // client/src/studio/analysis.js
 var methods = ["描述统计", "线性拟合", "二次拟合"];
@@ -786,8 +786,119 @@ function Versions({ doc, page, btn, inspect, more, close }) {
   );
 }
 
-// client/src/studio/canvas.js
+// client/src/studio/origin.js
 var import_react10 = require("react");
+function OriginExport({ current, name, rpc, run, btn, download: download2, busy }) {
+  const [check, setCheck] = (0, import_react10.useState)(null);
+  const [file, setFile] = (0, import_react10.useState)(null);
+  const [source, consent] = (0, import_react10.useState)(false);
+  const [snapshot, accept] = (0, import_react10.useState)(false);
+  function inspect() {
+    run("正在检查 Origin 环境和图形支持范围", async () => {
+      setCheck(null);
+      setFile(null);
+      consent(false);
+      accept(false);
+      setCheck(await rpc({ ...current, op: "originCheck" }));
+    });
+  }
+  function build() {
+    run("正在生成 OPJU、重开并验证数据联动", async () => {
+      setFile(null);
+      const result = await rpc({
+        ...current,
+        op: "origin",
+        includeSource: source,
+        allowSnapshot: snapshot
+      });
+      setFile(result);
+      consent(false);
+      accept(false);
+      download2(result, name);
+    });
+  }
+  const box = (label, checked, change) => h(
+    "label",
+    null,
+    h("input", {
+      type: "checkbox",
+      checked,
+      disabled: !!busy,
+      onChange: (e) => change(e.target.checked)
+    }),
+    label
+  );
+  const mm = (n) => n == null ? "未测" : n + " mm";
+  const v = file?.visual, p = file?.integrity;
+  return h(
+    "section",
+    { className: "bundle" },
+    h("strong", null, "Origin 可编辑工程 · v" + current.revision + " "),
+    btn(check ? "重新检查" : "检查兼容性", inspect),
+    check && h(
+      "div",
+      null,
+      check.problem && h("p", { className: "err" }, check.problem),
+      ...[
+        ["native", "原生"],
+        ["snapshot", "快照"],
+        ["unsupported", "暂不支持"]
+      ].map(
+        ([key2, title]) => check[key2].length > 0 && h("p", { key: key2 }, h("b", null, title + "　"), check[key2].join("；"))
+      ),
+      !check.problem && !check.unsupported.length && h(
+        "div",
+        null,
+        box("确认导出完整数值工作表，含隐藏列和分析排除行。", source, consent),
+        check.snapshot.length > 0 && box("接受静态快照，修改源数据后需返回 Python 重新计算。", snapshot, accept),
+        btn("生成并下载 OPJU", build, !source || check.snapshot.length > 0 && !snapshot, true)
+      )
+    ),
+    file && h(
+      "div",
+      { "aria-live": "polite" },
+      h(
+        "p",
+        null,
+        "工程完整性　",
+        p.books + " 张表 · " + p.plots + " 条曲线 · 数值和 Y 列绑定已核对 · ",
+        p.linked ? "逐条修改绘图列和重开验证通过" : "有曲线改值或重开未验证通过，请复核"
+      ),
+      h(
+        "p",
+        null,
+        "视觉对照　彩色轮廓 RMSE " + mm(v.contourRmseMm) + "，最大 " + mm(v.contourMaxMm) + "，未测颜色 " + v.unmeasuredColors + " 组。可匹配字符最大偏差 " + mm(v.glyphMaxMm) + "，缺失或多出 " + (v.missingGlyphs + v.extraGlyphs) + " 个字符，无法解码 " + v.unreadableGlyphs + " 个。请对照 PDF 复核。"
+      ),
+      btn("再次下载工程", () => download2(file, name)),
+      btn("重开后的 PDF", () => download2({ ...current, format: "origin.pdf", base64: file.pdf }, name)),
+      btn(
+        "验证报告",
+        () => download2(
+          {
+            ...current,
+            format: "origin.json",
+            base64: btoa(
+              Array.from(
+                new TextEncoder().encode(
+                  JSON.stringify(
+                    { ...current, capabilities: file.capabilities, visual: v, integrity: p },
+                    null,
+                    2
+                  )
+                ),
+                (c) => String.fromCharCode(c)
+              ).join("")
+            )
+          },
+          name
+        )
+      )
+    )
+  );
+}
+
+// client/src/studio/canvas.js
+var import_react11 = require("react");
 
 // client/src/studio/geometry.js
 var names = /* @__PURE__ */ new Map([
@@ -858,8 +969,8 @@ function drag(id, preview, draft, saved, dx, dy) {
 
 // client/src/studio/canvas.js
 function Highlight({ hits, mask }) {
-  const canvas = (0, import_react10.useRef)(null);
-  (0, import_react10.useEffect)(() => {
+  const canvas = (0, import_react11.useRef)(null);
+  (0, import_react11.useEffect)(() => {
     const ctx = canvas.current?.getContext("2d");
     if (!ctx) return;
     const pixels = ctx.createImageData(hits.width, hits.height);
@@ -874,7 +985,7 @@ function Highlight({ hits, mask }) {
 function PlotCanvas({ doc, draft, setDraft, target, select, busy }) {
   const { preview, spec } = doc;
   const { hits } = preview;
-  const cache = (0, import_react10.useRef)(null), paper = (0, import_react10.useRef)(null), gesture = (0, import_react10.useRef)(null);
+  const cache = (0, import_react11.useRef)(null), paper = (0, import_react11.useRef)(null), gesture = (0, import_react11.useRef)(null);
   function getMasks() {
     if (cache.current?.hits !== hits) cache.current = { hits, masks: planes(hits) };
     return cache.current.masks;
@@ -963,18 +1074,18 @@ function PlottingPanel({ projectId, call }) {
   return h(Studio, { key: projectId, projectId, call });
 }
 function Studio({ projectId, call }) {
-  const [list, setList] = (0, import_react11.useState)([]);
-  const [{ doc, draft }, update] = (0, import_react11.useState)({ doc: null, draft: null });
+  const [list, setList] = (0, import_react12.useState)([]);
+  const [{ doc, draft }, update] = (0, import_react12.useState)({ doc: null, draft: null });
   const setDraft = (draft2) => update({ doc, draft: draft2 });
-  const [target, select] = (0, import_react11.useState)(""), [prompt, type] = (0, import_react11.useState)(""), [fmt, format2] = (0, import_react11.useState)("png");
-  const [busy, status] = (0, import_react11.useState)(""), [error, warn] = (0, import_react11.useState)("");
-  const [candidate, review] = (0, import_react11.useState)(null), [page, versions] = (0, import_react11.useState)(null);
-  const [includeSource, authorize] = (0, import_react11.useState)(false);
-  const retry = (0, import_react11.useRef)(null);
-  const locked = (0, import_react11.useRef)(false), picker = (0, import_react11.useRef)(null);
+  const [target, select] = (0, import_react12.useState)(""), [prompt, type] = (0, import_react12.useState)(""), [fmt, format2] = (0, import_react12.useState)("png");
+  const [busy, status] = (0, import_react12.useState)(""), [error, warn] = (0, import_react12.useState)("");
+  const [candidate, review] = (0, import_react12.useState)(null), [page, versions] = (0, import_react12.useState)(null);
+  const [includeSource, authorize] = (0, import_react12.useState)(false);
+  const retry = (0, import_react12.useRef)(null);
+  const locked = (0, import_react12.useRef)(false), picker = (0, import_react12.useRef)(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(doc.spec);
   const rpc = (request) => call("plot_studio", { request: { ...request, projectId } });
-  const [creating, createMode] = (0, import_react11.useState)(false);
+  const [creating, createMode] = (0, import_react12.useState)(false);
   const sources = list.filter((s) => s.kind !== "sheet");
   const blocked = dirty || !!candidate || !!page || creating;
   function create(name, spec) {
@@ -1013,7 +1124,7 @@ function Studio({ projectId, call }) {
       status("");
     }
   }
-  (0, import_react11.useEffect)(() => {
+  (0, import_react12.useEffect)(() => {
     if (projectId) run("读取图稿", async () => setList((await rpc({ op: "list" })).figures));
   }, [projectId]);
   function show(next, reset = false) {
@@ -1296,9 +1407,13 @@ function Studio({ projectId, call }) {
             format2(e.target.value);
           }
         },
-        options([...formats.map((v) => [v, v.toUpperCase()]), ["zip", "可复现工程 ZIP"]])
+        options([
+          ...formats.map((v) => [v, v.toUpperCase()]),
+          ["zip", "可复现工程 ZIP"],
+          ["opju", "Origin 工程 OPJU"]
+        ])
       ),
-      doc && btn(
+      doc && fmt !== "opju" && btn(
         "导出 v" + doc.revision,
         () => run("生成导出文件", async () => {
           const file = await rpc(
@@ -1311,6 +1426,17 @@ function Studio({ projectId, call }) {
         true
       )
     ),
+    doc && fmt === "opju" && !blocked && h(OriginExport, {
+      key: doc.id + ":" + doc.revision,
+      current,
+      name: doc.name,
+      rpc,
+      run,
+      btn,
+      download,
+      busy
+    }),
+    doc && fmt === "opju" && blocked && h("small", null, "请先完成编辑并返回已保存图稿"),
     doc && fmt === "zip" && !blocked && h(
       "label",
       { className: "bundle" },

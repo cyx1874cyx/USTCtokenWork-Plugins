@@ -6,7 +6,8 @@ const script = fileURLToPath(new URL('./renderer.py', import.meta.url));
 
 // A single outstanding frame per pipe. Kill and replace the pipe after a timeout.
 export class RenderWorker {
-  constructor(python, timeout = 45000) {
+  constructor(python, timeout = 45000, origin = false) {
+    this.script = origin ? fileURLToPath(new URL('./origin_worker.py', import.meta.url)) : script;
     this.python = python;
     this.timeout = timeout;
     this.queue = Promise.resolve();
@@ -26,7 +27,7 @@ export class RenderWorker {
   start() {
     const exe = this.python();
     if (!exe || !isAbsolute(exe)) throw Error('请先配置母插件 Python 环境');
-    const child = spawn(exe, ['-I', '-u', '-X', 'utf8', script], {
+    const child = spawn(exe, ['-I', '-u', '-X', 'utf8', this.script], {
       cwd: fileURLToPath(new URL('.', import.meta.url)),
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],

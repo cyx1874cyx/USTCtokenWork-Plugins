@@ -159,6 +159,13 @@ export const requestSchema = z.discriminatedUnion('op', [
     instruction,
     target: z.union([seriesId, z.enum([...scopes.keys()])]).optional(),
   }),
+  z.strictObject({ ...version, op: z.literal('originCheck') }),
+  z.strictObject({
+    ...version,
+    op: z.literal('origin'),
+    includeSource: z.literal(true),
+    allowSnapshot: z.boolean(),
+  }),
   z.strictObject({ ...version, op: z.literal('bundle'), includeSource: z.literal(true) }),
   z.strictObject({ ...version, op: z.literal('export'), format: z.enum(['png', 'pdf', 'svg', 'tiff']) }),
 ]);
