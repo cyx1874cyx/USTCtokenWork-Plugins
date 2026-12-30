@@ -38,11 +38,22 @@ export const css = `
 .pym1 .series-result{border-top:1px solid #c6dedb;margin-top:8px;padding-top:8px}
 .pym1 .series-result code{color:#08554c;white-space:normal}
 .pym1 label.bundle{justify-content:flex-start;cursor:pointer}
+.pym1 .sheet-editor{display:grid;grid-template-columns:minmax(0,1fr) 235px;gap:14px}
+.pym1 .sheet-paper{position:relative;background:white;isolation:isolate}
+.pym1 .sheet-paper img{width:100%;height:100%;user-select:none;pointer-events:none}
+.pym1 .frame{position:absolute;padding:0;border:1px dashed #799f9a;border-radius:0;background:transparent;touch-action:none;cursor:move;min-height:0}
+.pym1 .frame.active{outline:2px solid #018a80;z-index:1}
+.pym1 .frame span{position:absolute;bottom:-2px;right:-2px;background:#018a80;width:14px;height:14px;cursor:nwse-resize}
+.pym1 .frame b{background:white;padding:3px}
+.pym1 .qc{margin:8px 0;padding:10px;background:white;border:1px solid #d5e2e4;border-radius:8px}
+.pym1 .qc summary{font-weight:600;cursor:pointer}
+.pym1 .qc div{color:#884309}
+.pym1 .new-sheet label{justify-content:flex-start}
 .pym1 .review{background:white;padding:16px;border:1px solid #dae4e7;border-radius:12px;overflow-wrap:anywhere}
 .pym1 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:14px}
 .pym1 .pair img{margin-top:8px;border:1px solid #e4edef}
 .pym1 .review ul{max-height:180px;overflow:auto;padding-inline-start:22px}
 .pym1 .revision{display:grid;grid-template-columns:50px 1fr 1fr auto;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e4edef}
 @container(max-width:720px){.pym1 .pair{grid-template-columns:1fr}}
-@container(max-width:720px){.pym1 .layout{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:720px){.pym1 .sheet-editor,.pym1 .layout{grid-template-columns:minmax(0,1fr)}}
 `;

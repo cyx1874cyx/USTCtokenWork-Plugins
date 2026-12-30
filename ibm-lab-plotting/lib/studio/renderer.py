@@ -12,6 +12,7 @@ from pathlib import Path
 # The host invokes Python in isolated mode, without importing from the current directory.
 root = Path(__file__).resolve().parent
 evaluate = runpy.run_path(str(root / "calculations.py"))["evaluate"]
+panels = runpy.run_path(str(root / "panels.py"))
 package = runpy.run_path(str(root / "package.py"))
 
 import numpy as np
@@ -126,15 +127,7 @@ def series_artists(ax, spec, columns):
     return groups, handles
 
 
-def draw(spec, columns, fmt):
-    if fmt not in ("preview", "png", "svg", "pdf", "tiff"):
-        raise ValueError("不支持该格式")
-    size = np.asarray(spec.get("mm", [203.2, 127]))/25.4
-    # Keep the interactive canvas sharp even for narrow print columns.
-    preview_dpi = 880 / size[0]
-    fig = Figure(figsize=size, dpi=preview_dpi, layout="constrained")
-    FigureCanvasAgg(fig)
-    ax = fig.subplots()
+def populate(ax,spec,columns):
     ax.tick_params(labelsize=spec.get("tickSize", 10))
     groups, handles = series_artists(ax, spec, columns)
     reports, outputs = evaluate(spec, columns)
@@ -175,9 +168,11 @@ def draw(spec, columns, fmt):
                            bbox_to_anchor=(spec["lx"], 1-spec["ly"]), borderaxespad=0)
         legend.set_in_layout(False)
         legend.set_gid("legend")
-    fig.canvas.draw()
-    # Freeze the same axes rectangle for raster and vector backends.
-    fig.set_layout_engine("none")
+        objects["legend"] = legend
+    return groups,objects,reports
+
+
+def position(fig,ax,spec,objects):
     # Explicit y prevents Matplotlib from lifting a manually moved title above the axes.
     ax.set_title(spec["title"], y=ax.title.get_position()[1], fontsize=spec.get("titleSize", 12))
     for key, artist in objects.items():
@@ -186,13 +181,31 @@ def draw(spec, columns, fmt):
             offset = ScaledTranslation(dx/72, -dy/72, fig.dpi_scale_trans)
             artist.set_transform(artist.get_transform() + offset)
     if spec["legend"]:
+        legend = objects["legend"]
         bounds = legend.get_window_extent(fig.canvas.get_renderer())
         if bounds.width > ax.bbox.width or bounds.height > ax.bbox.height:
             raise ValueError("图例过大，请缩短系列名或隐藏图例")
         lx = max(spec["lx"], bounds.width / ax.bbox.width)
         ly = min(spec["ly"], 1 - bounds.height / ax.bbox.height)
         legend.set_bbox_to_anchor((lx, 1-ly))
-        objects["legend"] = legend
+        return [lx,ly]
+
+
+def draw(spec, columns, fmt):
+    if spec.get("kind")=="sheet":
+        return panels["draw_sheet"](spec,columns,fmt,populate,position,fonts)
+    if fmt not in ("preview", "png", "svg", "pdf", "tiff"):
+        raise ValueError("不支持该格式")
+    size = np.asarray(spec.get("mm", [203.2, 127]))/25.4
+    # Keep the interactive canvas sharp even for narrow print columns.
+    preview_dpi = 880 / size[0]
+    fig = Figure(figsize=size, dpi=preview_dpi, layout="constrained")
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
+    groups,objects,reports=populate(ax,spec,columns)
+    fig.canvas.draw()
+    fig.set_layout_engine("none")
+    anchor=position(fig,ax,spec,objects)
     left, bottom, width, height = ax.get_position().bounds
     box = [left, 1-bottom-height, width, height]
     if fmt == "preview":
@@ -205,11 +218,12 @@ def draw(spec, columns, fmt):
         fig.savefig(data, format=fmt, dpi=300, **options)
     if data.tell() > 16 * 1024**2:
         raise ValueError("输出超过 16 MiB，请减少数据点或改用 PNG")
-    result = {"base64": base64.b64encode(data.getvalue()).decode(), "box": box, "anchor": [lx, ly] if spec["legend"] else None,
+    result = {"base64": base64.b64encode(data.getvalue()).decode(), "box": box, "anchor": anchor,
               "warning": "" if fonts or not any("\u3400" <= c <= "\u9fff" for c in json.dumps(spec, ensure_ascii=False)) else "未检测到中文字体，请检查文字显示"}
     result["analysis"] = reports
     if fmt == "preview":
         result["hits"] = hits
+        result["issues"] = panels["quality"](fig,ax,objects,groups,spec,columns)
         for x, y, w, h in hits["boxes"].values():
             if min(x, y, 1-x-w, 1-y-h) < -0.001:
                 result["warning"] = "文字可能超出画布，请调小字号或重置位置。"

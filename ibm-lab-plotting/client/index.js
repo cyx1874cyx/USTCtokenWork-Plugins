@@ -160,7 +160,7 @@ function injectStyle(id, css2) {
 }
 
 // client/src/studio/view.js
-var import_react10 = require("react");
+var import_react11 = require("react");
 
 // client/src/studio/analysis.js
 var methods = ["描述统计", "线性拟合", "二次拟合"];
@@ -305,6 +305,288 @@ function Results({ spec, preview }) {
   );
 }
 
+// client/src/studio/panels.js
+var import_react9 = require("react");
+
+// src/studio/layout.js
+function grid(panels, cols = 2, width = 180, height = 140) {
+  const rows = Math.ceil(panels.length / cols);
+  const gap = 3, stepX = (width - gap) / cols, stepY = (height - gap) / rows;
+  return {
+    kind: "sheet",
+    width,
+    height,
+    panels: panels.map(({ id, revision, label }, i) => ({
+      id,
+      revision,
+      label: label ?? String.fromCharCode(97 + i),
+      x: gap + i % cols * stepX,
+      y: gap + Math.floor(i / cols) * stepY,
+      w: stepX - gap,
+      h: stepY - gap
+    }))
+  };
+}
+var clamp = (n, min, max) => Math.min(Math.max(Math.round(n * 10) / 10, min), max);
+function adjust(layout, index, patch) {
+  const p = { ...layout.panels[index], ...patch };
+  if ("w" in patch) p.w = clamp(p.w, 34, layout.width);
+  if ("h" in patch) p.h = clamp(p.h, 32, layout.height);
+  if ("x" in patch || "w" in patch) p.x = clamp(p.x, 0, layout.width - p.w);
+  if ("y" in patch || "h" in patch) p.y = clamp(p.y, 0, layout.height - p.h);
+  return { ...layout, panels: layout.panels.map((old, i) => i === index ? p : old) };
+}
+function resize(layout, width, height) {
+  const panels = layout.panels.map((p) => ({
+    ...p,
+    x: p.x * width / layout.width,
+    y: p.y * height / layout.height,
+    w: p.w * width / layout.width,
+    h: p.h * height / layout.height
+  }));
+  return panels.reduce((s, p, i) => adjust(s, i, p), { ...layout, width, height, panels });
+}
+
+// client/src/studio/panels.js
+function Quality({ preview }) {
+  if (!preview.issues) return null;
+  const issues = preview.issues;
+  return h(
+    "details",
+    { className: "qc", open: !!issues.length },
+    h(
+      "summary",
+      null,
+      issues.length ? "图稿检查 · " + issues.length + " 项请复核" : "图稿检查 · 未发现异常"
+    ),
+    ...issues.map((item, i) => h("div", { key: i }, item.message)),
+    h("small", null, "按预览检查文字边界、重叠、图例区域、非柱状原始曲线的最高点和线型。提示不阻止导出。")
+  );
+}
+function NewSheet({ sources, create, cancel, busy }) {
+  const [ids, pick2] = (0, import_react9.useState)([]), [name, rename] = (0, import_react9.useState)("组合图");
+  return h(
+    "fieldset",
+    { disabled: busy, className: "new-sheet" },
+    h("strong", null, "从项目单图创建组图"),
+    h(
+      "label",
+      null,
+      "图稿名",
+      h("input", { value: name, maxLength: 100, onChange: (e) => rename(e.target.value) })
+    ),
+    h("small", null, "按选择顺序排列 2–6 张图，固定所选版本。后续可更换面板来源。"),
+    ...sources.map(
+      (item) => h(
+        "label",
+        { key: item.id },
+        h("input", {
+          type: "checkbox",
+          checked: ids.includes(item.id),
+          disabled: ids.length === 6 && !ids.includes(item.id),
+          onChange: (e) => pick2(e.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))
+        }),
+        ids.includes(item.id) ? ids.indexOf(item.id) + 1 + " · " : "",
+        item.name + " · v" + item.revision
+      )
+    ),
+    h(
+      "div",
+      { className: "bar" },
+      h("button", { onClick: cancel }, "取消"),
+      h(
+        "button",
+        {
+          className: "accent",
+          disabled: !name.trim() || ids.length < 2,
+          onClick: () => create(
+            name,
+            grid(
+              ids.map((id) => sources.find((item) => item.id === id)),
+              2,
+              180,
+              Math.ceil(ids.length / 2) * 70
+            )
+          )
+        },
+        "创建组图"
+      )
+    )
+  );
+}
+function Measure({ label, value, apply: apply2, min, max }) {
+  return h(
+    "label",
+    null,
+    label,
+    h("input", {
+      type: "number",
+      min,
+      max,
+      step: 0.1,
+      key: value,
+      defaultValue: +value.toFixed(2),
+      onKeyDown: (e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      },
+      onBlur: (e) => {
+        const n = e.target.valueAsNumber;
+        if (Number.isFinite(n) && n >= min && n <= max && n !== +value.toFixed(2)) apply2(n);
+        else e.target.value = +value.toFixed(2);
+      }
+    })
+  );
+}
+function SheetEditor({ doc, draft, setDraft, sources, save, busy, dirty, btn, cancel }) {
+  const [index, select] = (0, import_react9.useState)(0);
+  const sheet = (0, import_react9.useRef)(null), gesture = (0, import_react9.useRef)(null);
+  const { panels, width, height } = draft, p = panels[index];
+  const origin = sources.find((s) => s.id === p.id);
+  const update = (patch) => setDraft(adjust(draft, index, patch));
+  function down(e, i) {
+    if (busy || !e.isPrimary || e.button !== 0) return;
+    select(i);
+    gesture.current = {
+      i,
+      draft,
+      startX: e.clientX,
+      startY: e.clientY,
+      rect: sheet.current.getBoundingClientRect(),
+      resize: e.target.tagName === "SPAN"
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function move(e) {
+    const g = gesture.current;
+    if (!g || busy || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const dx = (e.clientX - g.startX) * width / g.rect.width, dy = (e.clientY - g.startY) * height / g.rect.height;
+    const start = g.draft.panels[g.i];
+    const patch = g.resize ? { w: Math.min(width - start.x, start.w + dx), h: Math.min(height - start.y, start.h + dy) } : { x: start.x + dx, y: start.y + dy };
+    setDraft(adjust(g.draft, g.i, patch));
+  }
+  function end(e) {
+    if (gesture.current && !busy && e.type !== "pointerup") setDraft(gesture.current.draft);
+    gesture.current = null;
+  }
+  const size = (label, value, apply2, min, max) => h(Measure, { key: label + index, label, value, apply: apply2, min, max });
+  return h(
+    "div",
+    { className: "sheet-editor" },
+    h(
+      "section",
+      null,
+      h(
+        "div",
+        { className: "bar" },
+        h("strong", null, "组合排版"),
+        ...[1, 2, 3].filter(
+          (c) => c <= panels.length && width >= 37 * c + 3 && height >= 35 * Math.ceil(panels.length / c) + 3
+        ).map((c) => btn(c + " 列", () => setDraft(grid(panels, c, width, height)))),
+        btn(
+          "横排",
+          () => setDraft(grid(panels, Math.min(3, panels.length), 210, Math.ceil(panels.length / 3) * 70))
+        ),
+        btn(
+          "竖排",
+          () => setDraft(
+            grid(
+              panels,
+              panels.length > 3 ? 2 : 1,
+              panels.length > 3 ? 180 : 100,
+              Math.min(295, Math.ceil(panels.length / (panels.length > 3 ? 2 : 1)) * 74)
+            )
+          )
+        )
+      ),
+      h(
+        "div",
+        { className: "sheet-paper", ref: sheet, style: { aspectRatio: width + "/" + height } },
+        h("img", {
+          draggable: false,
+          style: { opacity: dirty ? 0.36 : 1 },
+          src: "data:image/png;base64," + doc.preview.base64,
+          alt: "已保存的组图"
+        }),
+        ...panels.map(
+          (v, i) => h(
+            "button",
+            {
+              type: "button",
+              key: i,
+              disabled: busy,
+              "aria-label": "面板 " + (i + 1),
+              "aria-pressed": i === index,
+              className: "frame" + (i === index ? " active" : ""),
+              style: {
+                left: v.x / width * 100 + "%",
+                top: v.y / height * 100 + "%",
+                width: v.w / width * 100 + "%",
+                height: v.h / height * 100 + "%"
+              },
+              onClick: () => select(i),
+              onPointerDown: (e) => down(e, i),
+              onPointerMove: move,
+              onPointerUp: end,
+              onPointerCancel: end,
+              onLostPointerCapture: end
+            },
+            dirty && h("b", null, v.label || i + 1),
+            h("span", { title: "拖动调整大小" })
+          )
+        )
+      ),
+      h("small", null, "拖动边框移动面板，拖动右下角缩放。应用排版后重绘，边框不会导出。"),
+      h(Quality, { preview: doc.preview })
+    ),
+    h(
+      "fieldset",
+      { disabled: busy },
+      h("strong", null, "画布 · mm"),
+      size("宽度", width, (n) => setDraft(resize(draft, n, height)), 85, 250),
+      size("高度", height, (n) => setDraft(resize(draft, width, n)), 55, 300),
+      h(
+        "label",
+        null,
+        "选择面板",
+        h(
+          "select",
+          { value: index, onChange: (e) => select(Number(e.target.value)) },
+          ...panels.map((v, i) => h("option", { key: i, value: i }, i + 1 + " · " + v.label))
+        )
+      ),
+      h(
+        "label",
+        null,
+        "来源",
+        h(
+          "select",
+          {
+            value: p.id,
+            onChange: (e) => {
+              const s = sources.find((row) => row.id === e.target.value);
+              update({ id: s.id, revision: s.revision });
+            }
+          },
+          ...sources.map((s) => h("option", { key: s.id, value: s.id }, s.name))
+        )
+      ),
+      h("small", null, "引用 v" + p.revision + " · 图稿更新不会自动替换此版本"),
+      origin && origin.revision !== p.revision && btn("更新到 v" + origin.revision, () => update({ revision: origin.revision })),
+      h(
+        "label",
+        null,
+        "编号",
+        h("input", { value: p.label, maxLength: 12, onChange: (e) => update({ label: e.target.value }) })
+      ),
+      size("左边距", p.x, (x) => update({ x }), 0, width - p.w + 0.01),
+      size("上边距", p.y, (y) => update({ y }), 0, height - p.h + 0.01),
+      size("面板宽", p.w, (w) => update({ w }), 34, width),
+      size("面板高", p.h, (h2) => update({ h: h2 }), 32, height),
+      h("div", { className: "bar" }, btn("取消", cancel, !dirty), btn("应用排版", save, !dirty, true))
+    )
+  );
+}
+
 // src/studio/catalog.js
 var formats = ["png", "pdf", "svg", "tiff"];
 function chart(label, line, points, errorY, limit = 5e4) {
@@ -361,6 +643,8 @@ function applyPalette(spec, palette) {
 // client/src/studio/review.js
 var operations = new Map(
   Object.entries({
+    compose: "新建组图",
+    layout: "组合排版",
     upload: "导入数据",
     edit: "人工精修",
     ai: "AI 绘图",
@@ -404,6 +688,18 @@ function format(value) {
 }
 function differences(before, after, header) {
   const lines = [];
+  if (after.kind === "sheet") {
+    if (before.width !== after.width || before.height !== after.height)
+      lines.push("画布尺寸 · " + after.width + " × " + after.height + " mm");
+    after.panels.forEach((p, i) => {
+      const prior = before.panels[i];
+      if (JSON.stringify(prior) !== JSON.stringify(p))
+        lines.push(
+          "面板 " + (i + 1) + " · " + p.label + " · " + (prior?.id !== p.id ? "换源 · " : "") + "v" + p.revision + " · 位置 " + p.x + ", " + p.y + " · " + p.w + " × " + p.h + " mm"
+        );
+    });
+    return lines;
+  }
   function display(key2, value) {
     if (key2 === "errorY") return value == null ? "无" : header[value];
     if (key2 === "template") return templates[value ?? "standard"].name;
@@ -458,7 +754,7 @@ function Review({ doc, candidate, btn, accept, cancel }) {
       picture("当前 · v" + doc.revision, doc.preview),
       picture(ai ? "AI 预览 · 未保存" : "历史版本 · v" + candidate.source, candidate.preview)
     ),
-    h(Results, { spec: candidate.spec, preview: candidate.preview }),
+    candidate.spec.kind !== "sheet" && h(Results, { spec: candidate.spec, preview: candidate.preview }),
     candidate.preview.warning && h("p", { className: "err" }, candidate.preview.warning),
     h("strong", null, changes.length ? "改动明细" : "图表设置相同"),
     h("ul", null, ...changes.map((line, i) => h("li", { key: i }, line))),
@@ -491,7 +787,7 @@ function Versions({ doc, page, btn, inspect, more, close }) {
 }
 
 // client/src/studio/canvas.js
-var import_react9 = require("react");
+var import_react10 = require("react");
 
 // client/src/studio/geometry.js
 var names = /* @__PURE__ */ new Map([
@@ -500,7 +796,7 @@ var names = /* @__PURE__ */ new Map([
   ["ylabel", "Y 轴"],
   ["legend", "图例"]
 ]);
-var clamp = (x, lo, hi) => Math.min(Math.max(lo, x), Math.max(lo, hi));
+var clamp2 = (x, lo, hi) => Math.min(Math.max(lo, x), Math.max(lo, hi));
 function point(e, rect) {
   return [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height];
 }
@@ -533,8 +829,8 @@ function shift(id, preview, draft, saved) {
   const [x, y, w, h2] = preview.hits.boxes[id];
   if (id === "legend") {
     const [ax, ay, aw, ah] = preview.box;
-    const left = draft.lx === saved.lx ? x : clamp(ax + draft.lx * aw - w, ax, ax + aw - w);
-    const top = draft.ly === saved.ly ? y : clamp(ay + draft.ly * ah, ay, ay + ah - h2);
+    const left = draft.lx === saved.lx ? x : clamp2(ax + draft.lx * aw - w, ax, ax + aw - w);
+    const top = draft.ly === saved.ly ? y : clamp2(ay + draft.ly * ah, ay, ay + ah - h2);
     return [left, top, w, h2];
   }
   return [
@@ -549,21 +845,21 @@ function drag(id, preview, draft, saved, dx, dy) {
   if (id === "legend") {
     const [ax, ay, aw, ah] = preview.box;
     return {
-      lx: clamp((x + dx + w - ax) / aw, Math.min(w / aw, 1), 1),
-      ly: clamp((y + dy - ay) / ah, 0, 1 - h2 / ah)
+      lx: clamp2((x + dx + w - ax) / aw, Math.min(w / aw, 1), 1),
+      ly: clamp2((y + dy - ay) / ah, 0, 1 - h2 / ah)
     };
   }
-  const pt = (key2, n) => clamp(Math.round(((draft[id + key2] ?? 0) + n) * 10) / 10, -576, 576);
+  const pt = (key2, n) => clamp2(Math.round(((draft[id + key2] ?? 0) + n) * 10) / 10, -576, 576);
   return {
-    [id + "X"]: pt("X", (clamp(x + dx, 3e-3, 0.997 - w) - x) * (preview.hits.points?.[0] ?? 576)),
-    [id + "Y"]: pt("Y", (clamp(y + dy, 3e-3, 0.997 - h2) - y) * (preview.hits.points?.[1] ?? 360))
+    [id + "X"]: pt("X", (clamp2(x + dx, 3e-3, 0.997 - w) - x) * (preview.hits.points?.[0] ?? 576)),
+    [id + "Y"]: pt("Y", (clamp2(y + dy, 3e-3, 0.997 - h2) - y) * (preview.hits.points?.[1] ?? 360))
   };
 }
 
 // client/src/studio/canvas.js
 function Highlight({ hits, mask }) {
-  const canvas = (0, import_react9.useRef)(null);
-  (0, import_react9.useEffect)(() => {
+  const canvas = (0, import_react10.useRef)(null);
+  (0, import_react10.useEffect)(() => {
     const ctx = canvas.current?.getContext("2d");
     if (!ctx) return;
     const pixels = ctx.createImageData(hits.width, hits.height);
@@ -578,7 +874,7 @@ function Highlight({ hits, mask }) {
 function PlotCanvas({ doc, draft, setDraft, target, select, busy }) {
   const { preview, spec } = doc;
   const { hits } = preview;
-  const cache = (0, import_react9.useRef)(null), paper = (0, import_react9.useRef)(null), gesture = (0, import_react9.useRef)(null);
+  const cache = (0, import_react10.useRef)(null), paper = (0, import_react10.useRef)(null), gesture = (0, import_react10.useRef)(null);
   function getMasks() {
     if (cache.current?.hits !== hits) cache.current = { hits, masks: planes(hits) };
     return cache.current.masks;
@@ -667,18 +963,30 @@ function PlottingPanel({ projectId, call }) {
   return h(Studio, { key: projectId, projectId, call });
 }
 function Studio({ projectId, call }) {
-  const [list, setList] = (0, import_react10.useState)([]);
-  const [{ doc, draft }, update] = (0, import_react10.useState)({ doc: null, draft: null });
+  const [list, setList] = (0, import_react11.useState)([]);
+  const [{ doc, draft }, update] = (0, import_react11.useState)({ doc: null, draft: null });
   const setDraft = (draft2) => update({ doc, draft: draft2 });
-  const [target, select] = (0, import_react10.useState)(""), [prompt, type] = (0, import_react10.useState)(""), [fmt, format2] = (0, import_react10.useState)("png");
-  const [busy, status] = (0, import_react10.useState)(""), [error, warn] = (0, import_react10.useState)("");
-  const [candidate, review] = (0, import_react10.useState)(null), [page, versions] = (0, import_react10.useState)(null);
-  const [includeSource, authorize] = (0, import_react10.useState)(false);
-  const retry = (0, import_react10.useRef)(null);
-  const locked = (0, import_react10.useRef)(false), picker = (0, import_react10.useRef)(null);
+  const [target, select] = (0, import_react11.useState)(""), [prompt, type] = (0, import_react11.useState)(""), [fmt, format2] = (0, import_react11.useState)("png");
+  const [busy, status] = (0, import_react11.useState)(""), [error, warn] = (0, import_react11.useState)("");
+  const [candidate, review] = (0, import_react11.useState)(null), [page, versions] = (0, import_react11.useState)(null);
+  const [includeSource, authorize] = (0, import_react11.useState)(false);
+  const retry = (0, import_react11.useRef)(null);
+  const locked = (0, import_react11.useRef)(false), picker = (0, import_react11.useRef)(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(doc.spec);
   const rpc = (request) => call("plot_studio", { request: { ...request, projectId } });
-  const blocked = dirty || !!candidate || !!page;
+  const [creating, createMode] = (0, import_react11.useState)(false);
+  const sources = list.filter((s) => s.kind !== "sheet");
+  const blocked = dirty || !!candidate || !!page || creating;
+  function create(name, spec) {
+    run("绘制组图", async () => {
+      const result = await rpc({ op: "compose", id: crypto.randomUUID(), name, spec });
+      createMode(false);
+      show(result, true);
+    });
+  }
+  function layout() {
+    run("应用排版", async () => show(await command({ ...current, op: "layout", spec: draft })));
+  }
   async function command(request) {
     const key2 = JSON.stringify(request);
     if (retry.current?.key !== key2) retry.current = { key: key2, id: crypto.randomUUID() };
@@ -687,7 +995,7 @@ function Studio({ projectId, call }) {
     return result;
   }
   const current = { id: doc?.id, revision: doc?.revision };
-  const selected = draft?.series.find((s) => s.id === target);
+  const selected = draft?.series?.find((s) => s.id === target);
   const errors = errorColumns(draft?.series ?? []);
   const chart2 = selected && charts[selected.kind];
   const usedFor = selected ? draft.series.filter((s) => s.errorY === selected.y) : [];
@@ -705,12 +1013,12 @@ function Studio({ projectId, call }) {
       status("");
     }
   }
-  (0, import_react10.useEffect)(() => {
+  (0, import_react11.useEffect)(() => {
     if (projectId) run("读取图稿", async () => setList((await rpc({ op: "list" })).figures));
   }, [projectId]);
   function show(next, reset = false) {
     authorize(false);
-    if (!reset && target && !names.has(target) && !next.spec.series.some((s) => s.id === target))
+    if (!reset && target && !names.has(target) && !next.spec.series?.some((s) => s.id === target))
       select("");
     review(null);
     versions(null);
@@ -721,7 +1029,8 @@ function Studio({ projectId, call }) {
       type("");
     }
     setList(
-      (items) => [next, ...items.filter((x) => x.id !== next.id)].map(({ id, name, revision }) => ({
+      (items) => [next, ...items.filter((x) => x.id !== next.id)].map(({ id, name, revision, kind }) => ({
+        kind,
         id,
         name,
         revision
@@ -929,6 +1238,14 @@ function Studio({ projectId, call }) {
           e.target.value = "";
         }
       }),
+      btn(
+        "新建组图",
+        () => run("读取项目单图", async () => {
+          setList((await rpc({ op: "list" })).figures);
+          createMode(true);
+        }),
+        blocked || !projectId
+      ),
       btn("＋ 上传 CSV", () => picker.current.click(), blocked || !projectId, true)
     ),
     h(
@@ -946,17 +1263,26 @@ function Studio({ projectId, call }) {
           }
         },
         h("option", { value: "", disabled: true }, "项目图稿 · " + list.length),
-        options(list.map((f) => [f.id, f.name + " · v" + f.revision]))
+        options(
+          list.map((f) => [f.id, (f.kind === "sheet" ? "[组图] " : "") + f.name + " · v" + f.revision])
+        )
       ),
       doc && btn(
         "重新打开",
-        () => run("打开图稿", async () => show(await rpc({ op: "read", id: doc.id }), true)),
-        dirty
+        () => run("打开图稿", async () => {
+          setList((await rpc({ op: "list" })).figures);
+          show(await rpc({ op: "read", id: doc.id }), true);
+        }),
+        dirty || creating
       ),
-      doc && !page && !candidate && btn("撤销", () => navigate("undo"), dirty || !doc.canUndo),
-      doc && !page && !candidate && btn("重做", () => navigate("redo"), dirty || !doc.canRedo),
-      doc && !page && !candidate && btn("版本历史", history, dirty),
-      doc && h("small", null, doc.rows + " 行 · " + doc.header.length + " 列"),
+      doc && !creating && !page && !candidate && btn("撤销", () => navigate("undo"), dirty || !doc.canUndo),
+      doc && !creating && !page && !candidate && btn("重做", () => navigate("redo"), dirty || !doc.canRedo),
+      doc && !creating && !page && !candidate && btn("版本历史", history, dirty),
+      doc && h(
+        "small",
+        null,
+        doc.kind === "sheet" ? doc.spec.panels.length + " 个面板" : doc.rows + " 行 · " + doc.header.length + " 列"
+      ),
       h("span", { style: { flex: 1 } }),
       doc && h(
         "select",
@@ -1001,7 +1327,15 @@ function Studio({ projectId, call }) {
       { "aria-live": "polite", className: error ? "err" : "note" },
       error || busy || (dirty ? "精修尚未应用，画布显示已保存版本。请应用或取消后再继续。" : doc?.preview.warning)
     ),
-    candidate ? h(Review, { doc, candidate, btn, accept, cancel }) : page ? h(Versions, {
+    creating ? h(NewSheet, {
+      sources,
+      busy: !!busy,
+      create,
+      cancel: () => {
+        createMode(false);
+        warn("");
+      }
+    }) : candidate ? h(Review, { doc, candidate, btn, accept, cancel }) : page ? h(Versions, {
       doc,
       page,
       btn,
@@ -1018,7 +1352,21 @@ function Studio({ projectId, call }) {
       h("p", null, "UTF-8 CSV · 首行为列名 · 2–13 列纯数字 · 最大 2 MiB"),
       h("p", null, "默认用首列作 X，其余列作 Y。上传后可让 AI 重新选列、设定图型与配色。"),
       btn("选择数据文件", () => picker.current.click(), !projectId, true)
-    ) : h(
+    ) : doc.kind === "sheet" ? h(SheetEditor, {
+      key: doc.id,
+      doc,
+      draft,
+      setDraft,
+      sources,
+      save: layout,
+      busy: !!busy,
+      dirty,
+      btn,
+      cancel: () => {
+        setDraft(doc.spec);
+        warn("");
+      }
+    }) : h(
       "div",
       { className: "layout" },
       h(
@@ -1072,6 +1420,7 @@ function Studio({ projectId, call }) {
           select,
           busy
         }),
+        h(Quality, { preview: doc.preview }),
         h(Results, { spec: doc.spec, preview: doc.preview }),
         h(
           "div",
@@ -1087,7 +1436,11 @@ function Studio({ projectId, call }) {
           h(
             "div",
             { className: "bar" },
-            h("small", null, "先预览，确认后保存。模型接收指令、列名与图表设置，不上传数据行。"),
+            h(
+              "small",
+              null,
+              "先预览，确认后保存。模型接收指令、列名与图表设置，不上传数据行。"
+            ),
             btn(
               target ? "AI 局部修改" : doc.canPlan ? "AI 绘图" : "AI 修改",
               ai,
@@ -1122,7 +1475,9 @@ function Studio({ projectId, call }) {
             series: selected,
             update: (analysis) => setDraft({
               ...draft,
-              series: draft.series.map((s) => s === selected ? { ...s, analysis } : s)
+              series: draft.series.map(
+                (s) => s === selected ? { ...s, analysis } : s
+              )
             })
           })
         ] : [
@@ -1195,13 +1550,24 @@ var css = `
 .pym1 .series-result{border-top:1px solid #c6dedb;margin-top:8px;padding-top:8px}
 .pym1 .series-result code{color:#08554c;white-space:normal}
 .pym1 label.bundle{justify-content:flex-start;cursor:pointer}
+.pym1 .sheet-editor{display:grid;grid-template-columns:minmax(0,1fr) 235px;gap:14px}
+.pym1 .sheet-paper{position:relative;background:white;isolation:isolate}
+.pym1 .sheet-paper img{width:100%;height:100%;user-select:none;pointer-events:none}
+.pym1 .frame{position:absolute;padding:0;border:1px dashed #799f9a;border-radius:0;background:transparent;touch-action:none;cursor:move;min-height:0}
+.pym1 .frame.active{outline:2px solid #018a80;z-index:1}
+.pym1 .frame span{position:absolute;bottom:-2px;right:-2px;background:#018a80;width:14px;height:14px;cursor:nwse-resize}
+.pym1 .frame b{background:white;padding:3px}
+.pym1 .qc{margin:8px 0;padding:10px;background:white;border:1px solid #d5e2e4;border-radius:8px}
+.pym1 .qc summary{font-weight:600;cursor:pointer}
+.pym1 .qc div{color:#884309}
+.pym1 .new-sheet label{justify-content:flex-start}
 .pym1 .review{background:white;padding:16px;border:1px solid #dae4e7;border-radius:12px;overflow-wrap:anywhere}
 .pym1 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:14px}
 .pym1 .pair img{margin-top:8px;border:1px solid #e4edef}
 .pym1 .review ul{max-height:180px;overflow:auto;padding-inline-start:22px}
 .pym1 .revision{display:grid;grid-template-columns:50px 1fr 1fr auto;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e4edef}
 @container(max-width:720px){.pym1 .pair{grid-template-columns:1fr}}
-@container(max-width:720px){.pym1 .layout{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:720px){.pym1 .sheet-editor,.pym1 .layout{grid-template-columns:minmax(0,1fr)}}
 `;
 
 // client/src/entry.js

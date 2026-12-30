@@ -4,6 +4,8 @@ import { h } from 'dsh-lab-agent/client-sdk';
 
 const operations = new Map(
   Object.entries({
+    compose: '新建组图',
+    layout: '组合排版',
     upload: '导入数据',
     edit: '人工精修',
     ai: 'AI 绘图',
@@ -47,6 +49,34 @@ function format(value) {
 }
 export function differences(before, after, header) {
   const lines = [];
+  if (after.kind === 'sheet') {
+    if (before.width !== after.width || before.height !== after.height)
+      lines.push('画布尺寸 · ' + after.width + ' × ' + after.height + ' mm');
+    after.panels.forEach((p, i) => {
+      const prior = before.panels[i];
+      if (JSON.stringify(prior) !== JSON.stringify(p))
+        lines.push(
+          '面板 ' +
+            (i + 1) +
+            ' · ' +
+            p.label +
+            ' · ' +
+            (prior?.id !== p.id ? '换源 · ' : '') +
+            'v' +
+            p.revision +
+            ' · 位置 ' +
+            p.x +
+            ', ' +
+            p.y +
+            ' · ' +
+            p.w +
+            ' × ' +
+            p.h +
+            ' mm',
+        );
+    });
+    return lines;
+  }
   function display(key, value) {
     if (key === 'errorY') return value == null ? '无' : header[value];
     if (key === 'template') return templates[value ?? 'standard'].name;
@@ -101,7 +131,7 @@ export function Review({ doc, candidate, btn, accept, cancel }) {
       picture('当前 · v' + doc.revision, doc.preview),
       picture(ai ? 'AI 预览 · 未保存' : '历史版本 · v' + candidate.source, candidate.preview),
     ),
-    h(Results, { spec: candidate.spec, preview: candidate.preview }),
+    candidate.spec.kind !== 'sheet' && h(Results, { spec: candidate.spec, preview: candidate.preview }),
     candidate.preview.warning && h('p', { className: 'err' }, candidate.preview.warning),
     h('strong', null, changes.length ? '改动明细' : '图表设置相同'),
     h('ul', null, ...changes.map((line, i) => h('li', { key: i }, line))),
