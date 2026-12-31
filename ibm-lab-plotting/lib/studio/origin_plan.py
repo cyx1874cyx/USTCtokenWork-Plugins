@@ -1,6 +1,7 @@
 """Resolve a frozen studio drawing into physical coordinates. No Origin imports."""
 
 import itertools
+import math
 import re
 
 
@@ -31,12 +32,10 @@ def plan(request, draw, fonts, evaluate):
             for name, axis in zip("xy", (ax.xaxis, ax.yaxis)):
                 ticks = axis.get_majorticklocs()
                 values = [t.get_text() for t in axis.get_ticklabels()]
-                if (
-                    axis.get_offset_text().get_text()
-                    or len(ticks) < 2
-                    or any(not re.fullmatch(r"-?\d+(?:\.\d+)?", t) for t in values)
+                if len(ticks) < 2 or any(
+                    not re.fullmatch(r"-?\d+(?:\.\d+)?", t) for t in values
                 ):
-                    unsupported.append(prefix + name + " 轴科学计数或偏移量，请先换算单位")
+                    unsupported.append(prefix + name + " 轴刻度格式不支持")
                     continue
                 layer[name] = {
                     "limits": axis.get_view_interval().tolist(),
@@ -45,6 +44,29 @@ def plan(request, draw, fonts, evaluate):
                     "pt": axis.get_ticklabels()[0].get_fontsize(),
                 }
 
+                note = axis.get_offset_text()
+                if note.get_text():
+                    fmt = axis.get_major_formatter()
+                    offset = float(fmt.offset)
+                    scale = 10.0 ** int(fmt.orderOfMagnitude)
+                    if not math.isfinite(offset) or not 1e-15 <= scale <= 1e15:
+                        unsupported.append(prefix + name + " 轴数量级超出支持范围")
+                        continue
+                    layer[name].update(offset=offset, scale=scale)
+                    layer["labels"].append(
+                        {
+                            "text": note.get_text(),
+                            "pos": center(note),
+                            "pt": note.get_fontsize(),
+                            "rotation": 0,
+                            "font": "DejaVu Sans",
+                        }
+                    )
+                    native.append(
+                        prefix
+                        + name
+                        + " 轴刻度公式及独立可编辑的偏移标记，修改轴时请同步检查"
+                    )
             layer["xIndex"] = spec["x"]
             table = (
                 request["columns"][index]

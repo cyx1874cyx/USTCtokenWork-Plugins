@@ -29,6 +29,10 @@ matplotlib.rcParams.update({
     "font.family": ["DejaVu Sans", *fonts], "text.parse_math": False,
     "axes.unicode_minus": False, "pdf.fonttype": 42, "svg.fonttype": "path",
     "text.usetex": False, "path.simplify": False,
+    "axes.linewidth": 1, "lines.solid_capstyle": "round",
+    "xtick.major.width": 1, "ytick.major.width": 1,
+    "xtick.major.size": 6, "ytick.major.size": 6,
+    "xtick.major.pad": 1, "ytick.major.pad": 1,
 })
 
 
@@ -195,10 +199,23 @@ def populate(ax,spec,columns):
         legend.set_in_layout(False)
         legend.set_gid("legend")
         objects["legend"] = legend
+    # Native labels advance by glyph widths without pair kerning. Older
+    # Matplotlib builds without OpenType feature controls keep their defaults.
+    for artist in [ax.title, ax.xaxis.label, ax.yaxis.label,
+                   *(legend.get_texts() if spec["legend"] else [])]:
+        if hasattr(artist, "set_fontfeatures"):
+            artist.set_fontfeatures(("-kern",))
     return groups,objects,reports
 
 
 def position(fig,ax,spec,objects):
+    # Origin stores layer dimensions in 600 dpi page units. Matching extents
+    # avoids accumulating phase differences across long dashed paths.
+    x, y, w, h = ax.get_position().bounds
+    units = fig.get_size_inches() * 600
+    width, height = np.rint(np.array([w,h]) * units) / units
+    if width > 0 and height > 0:
+        ax.set_position([x+(w-width)/2, y+(h-height)/2, width, height])
     # Explicit y prevents Matplotlib from lifting a manually moved title above the axes.
     ax.set_title(spec["title"], y=ax.title.get_position()[1], fontsize=spec.get("titleSize", 12))
     for key, artist in objects.items():

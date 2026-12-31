@@ -105,11 +105,36 @@ def runs(pdf):
             yield text, np.array([c[2] for c in chars]) * 25.4 / 72
 
 
+def unmapped_runs(pdf):
+    # Type 3 CJK fonts sometimes expose positions without Unicode. These
+    # anchors are only for translating the existing native text object.
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        for span in doc[0].get_texttrace():
+            chars = span["chars"]
+            if len(chars) >= 2 and all(c[0] == 65533 for c in chars):
+                yield span["font"], span["size"], np.array([c[2] for c in chars]) * 25.4 / 72
+
+
+def cjk_anchor(label, target, spans):
+    if label["rotation"] or not all("\u4e00" <= c <= "\u9fff" for c in label["text"]):
+        return None
+    family = label["font"].replace(" ", "").casefold()
+    candidates = [
+        pts for font, size, pts in spans
+        if font.replace(" ", "").casefold() == family
+        and abs(size-label["pt"]) < 0.05 and pts.shape == target.shape
+        and np.linalg.norm(pts.mean(0)-target.mean(0)) < 0.7
+        and np.ptp(pts-target, axis=0).max() < 0.06
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def text_shifts(reference, trial, layers):
     # Only pair unambiguous readable runs. Never translate an object to
     # compensate for a stretched or substituted font.
     targets = list(runs(reference))
     observed = list(runs(trial))
+    unmapped = list(unmapped_runs(trial))
     for i, layer in enumerate(layers, 1):
         for n, label in enumerate(layer["labels"]):
 
@@ -123,6 +148,8 @@ def text_shifts(reference, trial, layers):
                 return candidates[0] if len(candidates) == 1 else None
 
             a, b = match(targets), match(observed)
+            if a is not None and b is None and unmapped:
+                b = cjk_anchor(label, a, unmapped)
             if a is None or b is None:
                 continue
             delta = a - b
@@ -173,7 +200,9 @@ def tick_shifts(reference, trial, layers):
             # misrepresent data coordinates.
             distance = np.median(deltas, axis=0)[1 if axis == "x" else 0]
             step = round(distance * 7200 / 25.4 / layer[axis]["pt"])
-            if step and abs(step) <= 52:
+            # On native axes very small offsets can jump by five percent
+            # of an em. Leave an already aligned tick row in place.
+            if 2 < abs(step) <= 52:
                 yield i, axis, 37 - step if axis == "x" else 35 + step
 
 
