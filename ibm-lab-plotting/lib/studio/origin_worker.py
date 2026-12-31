@@ -412,17 +412,23 @@ class Project:
         import numpy as np
 
         metrics = runpy.run_path(str(Path(__file__).with_name("origin_metrics.py")))
-        shifts = []
-        if any("key" in label for layer in self.layers for label in layer["labels"]):
-            trial = self.pdf("trial")
-            shifts = list(metrics["key_shifts"](reference, trial, self.layers))
-            for layer, index, dx, dy in shifts:
-                name = f"sym{index}"
-                self.lt(f"layer -s {layer};{name}.left+={dx};{name}.top+={dy};")
+        trial = self.pdf("trial")
+        shifts = list(metrics["key_shifts"](reference, trial, self.layers))
+        labels = list(metrics["text_shifts"](reference, trial, self.layers))
+        ticks = list(metrics["tick_shifts"](reference, trial, self.layers))
+        for layer, axis, value in ticks:
+            direction = "V" if axis == "x" else "H"
+            self.lt(f"layer -s {layer};layer.{axis}.label.offset{direction}={value};")
+        for prefix, corrections in (("sym", shifts), ("txt", labels)):
+            for layer, index, dx, dy in corrections:
+                name = f"{prefix}{index}"
+                self.lt(f"layer -s {layer};{name}.left={name}.left+({dx});{name}.top={name}.top+({dy});")
         project = self.reopen("original")
         pdf = self.pdf("reopened")
         visual = metrics["compare"](reference, pdf, self.layers)
         visual["adjustedKeys"] = len(shifts)
+        visual["adjustedLabels"] = len(labels)
+        visual["adjustedAxes"] = len(ticks)
         outline = self.portable_pdf(
             metrics, reference, pdf, visual, 16 * 1024**2 - len(pdf) - len(project)
         )

@@ -80,6 +80,32 @@ def picking(fig, groups, objects):
             "points": (fig.get_size_inches()*72).tolist()}
 
 
+def calibrated_line(ax, *args, **options):
+    # Physical dash table (pt) from horizontal native strokes at 7200 dpi.
+    # Entries are ink, period, dot ink, dot period, dash-dot ink and both intervals.
+    kind = options.get("linestyle", options.get("ls"))
+    if kind not in ("--",":","-.","dashed","dotted","dashdot"):
+        return ax.plot(*args, **options)
+    width = float(options.get("linewidth",options.get("lw")))
+    table = {
+        .6: (1.29,2.74,.43,1.30,2.16,3.31,1.59),
+        1.: (2.16,4.57,.72,2.17,3.60,5.52,2.65),
+        1.2:(2.01,5.48,.01,2.32,3.74,6.62,2.90),
+        1.3:(2.18,5.92,.01,2.51,4.05,7.16,3.13),
+        1.5:(2.52,6.85,.01,2.90,4.68,8.28,3.62),
+        1.6:(2.68,7.30,.01,3.09,4.99,8.83,3.86),
+        1.8:(3.02,8.20,.01,3.47,5.61,9.92,4.33),
+        2.: (3.36,9.13,.01,3.86,6.24,11.04,4.82),
+    }
+    sample = min(table,key=lambda w:abs(w-width))
+    a,b,c,d,e,f,g = (v/sample for v in table[sample])
+    # Local scope retains the public Matplotlib style names and legend semantics.
+    with matplotlib.rc_context({"lines.dashed_pattern":[a,b-a],"lines.dotted_pattern":[c,d-c],
+                                "lines.dashdot_pattern":[e,f-e,c,g-c],"lines.scale_dashes":True,
+                                "lines.dash_capstyle":"round"}):
+        return ax.plot(*args,**options)
+
+
 def series_artists(ax, spec, columns):
     x = np.asarray(columns[spec["x"]], dtype=float)
     bars = sum(s["kind"] == "bar" for s in spec["series"])
@@ -106,7 +132,7 @@ def series_artists(ax, spec, columns):
             if kind == "area":
                 artists.append(ax.fill_between(x, y, 0, color=color, alpha=.24, linewidth=0,
                                                zorder=options["zorder"]))
-            handle, = ax.plot(x, y, **options,
+            handle, = calibrated_line(ax, x, y, **options,
                               marker="o" if kind in ("linePoints", "scatter") else "",
                               markersize=s["size"], markeredgewidth=0, linewidth=s["width"],
                               drawstyle="steps-post" if kind=="step" else "default",
@@ -139,7 +165,7 @@ def populate(ax,spec,columns):
         results = outputs[key]
         color = config.get("color", s["color"])
         if "smooth" in results:
-            curve, = ax.plot(*results["smooth"], color=color, ls=":", lw=1.6, zorder=3)
+            curve, = calibrated_line(ax, *results["smooth"], color=color, ls=":", lw=1.6, zorder=3)
             curve.set_gid(key+"-mean")
             groups[key].append(curve)
             handles.append(curve)
@@ -149,7 +175,7 @@ def populate(ax,spec,columns):
             if config.get("band", True):
                 band = ax.fill_between(x, low, high, color=color, alpha=.14, lw=0, zorder=1.1)
                 band.set_gid(key+"-ci95")
-            curve, = ax.plot(x, y, color=color, ls="--", lw=1.5, zorder=3.2)
+            curve, = calibrated_line(ax, x, y, color=color, ls="--", lw=1.5, zorder=3.2)
             curve.set_gid(key+"-fit")
             groups[key].append(curve)
             handles.append(curve)
