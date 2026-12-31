@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { studio } from '../lib/studio/service.js';
 
-async function fixture(t) {
+async function fixture(t, baseline = 0) {
   const dir = await mkdtemp(join(tmpdir(), 'origin-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const calls = [],
@@ -19,7 +19,7 @@ async function fixture(t) {
     header: ['Time', 'Y', 'Other'],
     columns: [
       [1, 1, 2],
-      [2, 2, 4],
+      [baseline + 2, baseline + 2, baseline + 4],
       [4, 3, 4],
     ],
   };
@@ -45,7 +45,8 @@ async function fixture(t) {
   const run = studio({ workspace: async () => dir, worker, origin });
   const id = randomUUID();
   const call = (req) => run({ projectId: 'm7', id, ...req });
-  await call({ op: 'upload', name: 'a.csv', text: 'Time,Y,Other\n1,2,4\n1,2,3\n2,4,4' });
+  const lines = data.columns[0].map((_, i) => data.columns.map((col) => col[i]).join(','));
+  await call({ op: 'upload', name: 'a.csv', text: [data.header.join(','), ...lines].join('\n') });
   return { call, calls, capabilities, data, worker, plots, recalculated, layer, integrity };
 }
 const build = { op: 'origin', revision: 1, includeSource: true, allowSnapshot: false };
@@ -83,6 +84,21 @@ test('无法绕过版本、数据授权、快照及能力检查，也不能传�
   await call({ ...build, allowSnapshot: true });
   assert.equal(calls[0].op, 'build');
 });
+test('科学计数和偏移量仅作用于轴显示，适配器接收已保存的原始数值', async (t) => {
+  const { call, calls, layer, capabilities } = await fixture(t, 1e9);
+  const y = { limits: [1e9, 1e9 + 6], offset: 1e9, scale: 1, digits: 0, step: 2, pt: 10 };
+  layer.y = { ...y };
+  layer.labels = [{ text: '+1e9', rotation: 0, pos: [12, 8], pt: 10, font: 'DejaVu Sans' }];
+  capabilities.native.push('y 轴刻度公式及偏移标记');
+  const report = await call({ op: 'originCheck', revision: 1 });
+  assert.deepEqual(report.native, capabilities.native);
+  await call(build);
+  const file = calls.at(-1);
+  assert.deepEqual(file.layout.layers[0].y, y);
+  assert.equal(file.layout.layers[0].labels[0].text, '+1e9');
+  assert.deepEqual(file.tables[0][1], [1000000002, 1000000002, 1000000004]);
+});
+
 test('重算结果变化时拒绝生成工程', async (t) => {
   const { call, calls, worker } = await fixture(t);
   worker.execute = async () => ({ analysis: { s1: { slope: 1 } }, base64: 'normal' });

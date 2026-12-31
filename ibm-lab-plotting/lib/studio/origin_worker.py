@@ -179,6 +179,19 @@ class Project:
                 f"{f}.label.font=font(DejaVu Sans);{f}.label.pt={axis['pt']};"
                 f"{f}.label.numFormat=1;{f}.label.decPlaces={axis['digits']};{f}.grid={int(layer['grid'])};"
             )
+            if "scale" in axis:
+                offset, scale = float(axis["offset"]), float(axis["scale"])
+                check(
+                    math.isfinite(offset) and 1e-15 <= scale <= 1e15, "轴刻度参数异常"
+                )
+                if offset:
+                    formula = f"(x-({offset:.17g}))/({scale:.17g})"
+                    self.lt(
+                        f'{f}.label.formula$="{formula}";{f}.label.numFormat=8;'
+                        f"{f}.label.decPlaces={axis['digits']};"
+                    )
+                else:
+                    self.lt(f"{f}.label.divideBy={scale:.17g};")
         # Offsets use percent of the native tick font size.
         self.lt("layer.x.label.offsetV=37;layer.y.label.offsetH=35;layer.y.label.offsetV=-10;")
         self.lt("legend -r;legend.show=0;xb.show=0;yl.show=0;")
@@ -426,6 +439,28 @@ class Project:
         project = self.reopen("original")
         pdf = self.pdf("reopened")
         visual = metrics["compare"](reference, pdf, self.layers)
+        for i, layer in enumerate(self.layers, 1):
+            for key in "xy":
+                axis = layer[key]
+                if "scale" not in axis:
+                    continue
+                self.lt(f"layer -s {i};")
+                prop = f"layer.{key}.label."
+                if axis["offset"]:
+                    expected = f"(x-({axis['offset']:.17g}))/({axis['scale']:.17g})"
+                    check(
+                        self.app.LTStr(prop + "formula$") == expected,
+                        "重开后轴偏移公式不一致",
+                    )
+                else:
+                    check(
+                        math.isclose(
+                            self.app.LTVar(prop + "divideBy"),
+                            axis["scale"],
+                            rel_tol=1e-10,
+                        ),
+                        "重开后轴倍率不一致",
+                    )
         visual["adjustedKeys"] = len(shifts)
         visual["adjustedLabels"] = len(labels)
         visual["adjustedAxes"] = len(ticks)
