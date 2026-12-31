@@ -48,6 +48,8 @@ class Project:
         self.layers = layout["layers"]
         self.w, self.h = layout["mm"]
         self.books = {}
+        self.dynamic = {}
+        self.formula = runpy.run_path(str(Path(__file__).with_name("origin_formula.py")))
 
     def lt(self, command):
         check(time.monotonic() < self.deadline, "Origin 导出超时，请减少面板或系列")
@@ -72,7 +74,12 @@ class Project:
             source = self.book(list(map(list, zip(*tables[i - 1]))), headers[i - 1])
             for j, plot in enumerate(layer["plots"], 1):
                 if "points" in plot:
-                    plot.update(book=self.book(plot["points"], ["X", "Snapshot"]), x=0, y=1)
+                    rule = plot.get("rule")
+                    book = self.book(plot["points"], ["X", rule["mode"] if rule else "Snapshot"])
+                    plot.update(book=book, x=0, y=1)
+                    if rule:
+                        self.formula["install"](self, source, book, rule)
+                        self.dynamic[book] = (source, rule)
                 else:
                     plot["book"] = source
                 if i > 1 and j == 1:
@@ -138,7 +145,19 @@ class Project:
                 b.get("bold"),
             )
             if "key" in b:
-                self.label(f"sym{n}", f"\\l({int(b['key'])})", *b["handle"], 9, "DejaVu Sans", 0, False)
+                sx, sy = b["handle"]
+                # A native legend sample spans 2.33 em vs Matplotlib's 2 em.
+                key_pt = b["pt"] * 2 / 2.33
+                self.label(
+                    f"sym{n}",
+                    f"\\l({int(b['key'])})",
+                    sx - 0.035 * b["pt"],
+                    sy + 0.019 * b["pt"],
+                    key_pt,
+                    "DejaVu Sans",
+                    0,
+                    False,
+                )
 
     def label(self, name, text, x, y, pt, font, angle, bold):
         font = {"Microsoft YaHei": "微软雅黑", "SimHei": "黑体", "SimSun": "宋体"}.get(font, font)
@@ -171,9 +190,17 @@ class Project:
         check(self.app.Load(str(path)), "Origin 重开失败")
         for book, (sheet, rows, headers) in self.books.items():
             values = np.asarray(self.app.GetWorksheet(sheet), dtype=float)
-            check(
-                values.shape == rows.shape and np.array_equal(values, rows), "重开后工作表数值或行序变化"
-            )
+            if book in self.dynamic:
+                self.check_result(values, rows, book)
+                if name == "original":
+                    # Compare the edited table to the actual COM baseline, not the
+                    # slightly different Python floating-point approximation.
+                    rows[:] = values
+            else:
+                check(
+                    values.shape == rows.shape and np.array_equal(values, rows),
+                    "重开后工作表数值或行序变化",
+                )
             self.lt(f"win -a {book};")
             for j, header in enumerate(headers, 1):
                 self.lt(f"string hdr$=wks.col{j}.lname$;")
@@ -187,32 +214,90 @@ class Project:
                 check(plots(j).Name == p["book"] + "_" + chr(65 + p["y"]), "曲线绑定不一致")
         return path.read_bytes()
 
+    @staticmethod
+    def check_result(values, expected, book):
+        import numpy as np
+
+        check(
+            values.shape == expected.shape and np.allclose(values, expected, rtol=1e-10, atol=1e-12),
+            book + " 的自动重算结果与 Python 不一致，请检查数值范围或 Origin 设置",
+        )
+
     def verify(self, reference):
+        import numpy as np
+
         metrics = runpy.run_path(str(Path(__file__).with_name("origin_metrics.py")))
+        shifts = []
+        if any("key" in label for layer in self.layers for label in layer["labels"]):
+            trial = self.pdf("trial")
+            shifts = list(metrics["key_shifts"](reference, trial, self.layers))
+            for layer, index, dx, dy in shifts:
+                name = f"sym{index}"
+                self.lt(f"layer -s {layer};{name}.left+={dx};{name}.top+={dy};")
         project = self.reopen("original")
         pdf = self.pdf("reopened")
         visual = metrics["compare"](reference, pdf, self.layers)
+        visual["adjustedKeys"] = len(shifts)
         previous = metrics["pixels"](pdf)
         changes = []
         bindings = []
+        recalculated = []
+        tested = set()
         # Leave time to close COM and clean up before the host hard timeout.
         for layer in self.layers:
             lo, hi = layer["y"]["limits"]
             for p in layer["plots"]:
-                sheet, rows, _ = self.books[p["book"]]
-                row, col = len(rows) // 2, p["y"]
+                book = p["book"]
+                source, rule = self.dynamic.get(book, (book, p))
+                _, rows, _ = self.books[source]
+                row, col = len(rows) // 2, rule["y"]
+                if (source, col) in tested:
+                    continue
+                tested.add((source, col))
                 value = lo + (hi - lo) * (0.8 if rows[row, col] < (lo + hi) / 2 else 0.2)
-                check(self.app.PutWorksheet(sheet, [[value]], row, col), "联动测试写入失败")
-                rows[row, col] = value
+                self.lt(f"win -a {source};col({chr(65 + col)})[{row + 1}]={value:.17g};doc -uw;")
+                actual = float(self.app.GetWorksheet(self.books[source][0])[row][col])
+                check(
+                    actual != rows[row, col]
+                    and math.isclose(actual, value, rel_tol=1e-12, abs_tol=1e-15),
+                    "联动测试写入失败",
+                )
+                rows[row, col] = actual
+                for target, (origin, calc) in self.dynamic.items():
+                    if origin != source or calc["y"] != col:
+                        continue
+                    dest, prior, _ = self.books[target]
+                    expected = self.formula["evaluate"](rows, calc)
+                    # The COM call returns before Origin finishes its dependent columns.
+                    until = min(self.deadline, time.monotonic() + 5)
+                    while True:
+                        values = np.asarray(self.app.GetWorksheet(dest), dtype=float)
+                        if (
+                            not np.array_equal(values, prior)
+                            and values.shape == expected.shape
+                            and np.allclose(values, expected, rtol=1e-10, atol=1e-12)
+                        ):
+                            break
+                        check(time.monotonic() < until, target + " 自动重算超时或数值偏差过大")
+                        time.sleep(0.1)
+                    prior[:] = expected
+                    recalculated.append(
+                        {
+                            "source": source,
+                            "book": target,
+                            "method": calc["mode"],
+                            "maxAbsError": float(np.max(np.abs(values - expected))),
+                        }
+                    )
                 current = metrics["pixels"](self.pdf("change" + str(len(changes))))
                 changes.append(int((previous != current).any(axis=2).sum()))
                 bindings.append(
                     {
-                        "book": p["book"],
-                        "xColumn": p["x"] + 1,
+                        "book": source,
+                        "xColumn": rule["x"] + 1,
                         "yColumn": col + 1,
                         "testRow": row + 1,
-                        "snapshot": "points" in p,
+                        "snapshot": "points" in p and "rule" not in p,
                     }
                 )
                 previous = current
@@ -222,11 +307,12 @@ class Project:
         integrity = {
             "books": len(self.books),
             "rows": [len(v[1]) for v in self.books.values()],
-            "plots": len(changes),
+            "plots": sum(len(layer["plots"]) for layer in self.layers),
+            "recalculated": recalculated,
             "changedPixels": changes,
             "bindings": bindings,
             "editedReopenStable": stable,
-            "linked": stable and all(changes),
+            "linked": stable and all(changes) and len(recalculated) == len(self.dynamic),
         }
         return {
             "base64": base64.b64encode(project).decode(),

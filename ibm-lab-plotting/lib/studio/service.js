@@ -276,6 +276,16 @@ export function studio({ workspace, worker, ask, origin }) {
       if (capabilities.unsupported.length) throw Error(capabilities.unsupported.join('；'));
       if (capabilities.snapshot.length && !req.allowSnapshot) throw Error('请确认接受静态快照');
       const file = await origin.execute({ op: 'build', layout, tables, headers, base64 });
+      const expected = layout.layers.flatMap((layer) =>
+        layer.plots.filter((p) => p.rule).map((p) => p.rule.mode),
+      );
+      const checked = file.integrity.recalculated;
+      if (
+        checked.length !== expected.length ||
+        checked.some((item) => !Number.isFinite(item.maxAbsError) || item.maxAbsError < 0) ||
+        digest(checked.map((item) => item.method).sort()) !== digest(expected.sort())
+      )
+        throw Error('自动重算验证报告不完整，请重新导出');
       return { revision: current, format: 'opju', ...file, capabilities };
     }
     if (req.op === 'bundle') {

@@ -50,12 +50,10 @@ def plan(request, draw, fonts):
                     unsupported.append(desc + " · 暂不支持误差棒、面积或柱图")
                     continue
                 if s["kind"] == "step":
-                    snapshot.append(desc + " · 阶梯展开坐标")
+                    native.append(desc + " · 阶梯展开自动重算")
                 else:
                     kind = {"line": "折线", "linePoints": "点线", "scatter": "散点"}
                     native.append(desc + " · " + kind[s["kind"]])
-                if s.get("analysis"):
-                    snapshot.append(desc + " · 工程不含 Python 统计报告、排除规则和重算公式")
                 if (s.get("analysis") or {}).get("degree") and s["analysis"].get("band", True):
                     unsupported.append(desc + " · 请先关闭置信带")
             for line in ax.lines:
@@ -72,10 +70,35 @@ def plan(request, draw, fonts):
                 elif source and source["kind"] == "step":
                     plot.update(kind="line", points=line.get_path().vertices.tolist())
                 elif gid.endswith(("-fit", "-mean")):
-                    snapshot.append(prefix + gid + " · 计算曲线")
+                    source = next(s for s in spec["series"] if s["id"] == gid.split("-")[0])
                     plot.update(kind="line", points=line.get_xydata().tolist())
                 else:
                     continue
+                if "points" in plot:
+                    config = source.get("analysis") or {}
+                    mode = (
+                        "step"
+                        if gid == source["id"]
+                        else "mean"
+                        if gid.endswith("-mean")
+                        else ("linear" if config["degree"] == 1 else "quadratic")
+                    )
+                    if mode != "step" and config.get("exclude"):
+                        snapshot.append(prefix + gid + " · 含排除行的计算曲线")
+                    else:
+                        plot["rule"] = {
+                            "mode": mode,
+                            "x": spec["x"],
+                            "y": source["y"],
+                            "window": config.get("window", 0),
+                        }
+                        if mode != "step":
+                            label_name = {
+                                "mean": "移动平均",
+                                "linear": "线性拟合",
+                                "quadratic": "二次拟合",
+                            }[mode]
+                            native.append(prefix + source["label"] + " · " + label_name + "自动重算")
                 layer["plots"].append(plot)
             if len(layer["plots"]) < len(spec["series"]):
                 unsupported.append(prefix + "存在未转换的系列")

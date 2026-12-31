@@ -9,7 +9,9 @@ import { studio } from '../lib/studio/service.js';
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'origin-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const calls = [];
+  const calls = [],
+    plots = [],
+    recalculated = [];
   const capabilities = { native: ['line'], snapshot: [], unsupported: [] };
   const data = {
     header: ['Time', 'Y', 'Other'],
@@ -23,21 +25,26 @@ async function fixture(t) {
     execute: async (input) => {
       if (input.op === 'parse') return data;
       if (input.op === 'originPlan')
-        return { capabilities, layout: { mm: input.spec.mm }, analysis: {}, base64: 'reference' };
+        return {
+          capabilities,
+          layout: { mm: input.spec.mm, layers: [{ plots }] },
+          analysis: {},
+          base64: 'reference',
+        };
       return { analysis: {}, base64: 'normal' };
     },
   };
   const origin = {
     execute: async (input) => {
       calls.push(input);
-      return input.op === 'probe' ? { problem: '' } : { base64: 'file' };
+      return input.op === 'probe' ? { problem: '' } : { base64: 'file', integrity: { recalculated } };
     },
   };
   const run = studio({ workspace: async () => dir, worker, origin });
   const id = randomUUID();
   const call = (req) => run({ projectId: 'm7', id, ...req });
   await call({ op: 'upload', name: 'a.csv', text: 'Time,Y,Other\n1,2,4\n1,2,3\n2,4,4' });
-  return { call, calls, capabilities, data, worker };
+  return { call, calls, capabilities, data, worker, plots, recalculated };
 }
 const build = { op: 'origin', revision: 1, includeSource: true, allowSnapshot: false };
 test('OPJU 按需启动，预检只向适配器发送探测请求，导出从已保存版本读取全部列与重复行', async (t) => {
@@ -81,4 +88,18 @@ test('重算结果变化时拒绝生成工程', async (t) => {
   worker.execute = async () => ({ analysis: { s1: { slope: 2 } } });
   await assert.rejects(call({ ...build, revision: 2 }), /计算结果/);
   assert.equal(calls.length, 0);
+});
+
+test('原生公式无需接受快照，每条计算曲线均需返回对应且有效的验证结果', async (t) => {
+  const { call, plots, recalculated } = await fixture(t);
+  plots.push({ rule: { mode: 'quadratic' } }, { rule: { mode: 'mean' } });
+  await assert.rejects(call(build), /重算验证/);
+  recalculated.push({ method: 'mean', maxAbsError: 0 }, { method: 'linear', maxAbsError: 1e-14 });
+  await assert.rejects(call(build), /重算验证/);
+  recalculated[1].method = 'quadratic';
+  recalculated[1].maxAbsError = Infinity;
+  await assert.rejects(call(build), /重算验证/);
+  recalculated[1].maxAbsError = 1e-14;
+  const result = await call(build);
+  assert.deepEqual(result.integrity.recalculated, recalculated);
 });
