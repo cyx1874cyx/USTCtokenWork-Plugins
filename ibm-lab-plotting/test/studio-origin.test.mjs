@@ -13,6 +13,8 @@ async function fixture(t) {
     plots = [],
     recalculated = [];
   const capabilities = { native: ['line'], snapshot: [], unsupported: [] };
+  const layer = { plots };
+  const integrity = { recalculated, errors: 0, errorChecks: [], bands: 0, appended: [] };
   const data = {
     header: ['Time', 'Y', 'Other'],
     columns: [
@@ -27,7 +29,7 @@ async function fixture(t) {
       if (input.op === 'originPlan')
         return {
           capabilities,
-          layout: { mm: input.spec.mm, layers: [{ plots }] },
+          layout: { mm: input.spec.mm, layers: [layer] },
           analysis: {},
           base64: 'reference',
         };
@@ -37,14 +39,14 @@ async function fixture(t) {
   const origin = {
     execute: async (input) => {
       calls.push(input);
-      return input.op === 'probe' ? { problem: '' } : { base64: 'file', integrity: { recalculated } };
+      return input.op === 'probe' ? { problem: '' } : { base64: 'file', integrity };
     },
   };
   const run = studio({ workspace: async () => dir, worker, origin });
   const id = randomUUID();
   const call = (req) => run({ projectId: 'm7', id, ...req });
   await call({ op: 'upload', name: 'a.csv', text: 'Time,Y,Other\n1,2,4\n1,2,3\n2,4,4' });
-  return { call, calls, capabilities, data, worker, plots, recalculated };
+  return { call, calls, capabilities, data, worker, plots, recalculated, layer, integrity };
 }
 const build = { op: 'origin', revision: 1, includeSource: true, allowSnapshot: false };
 test('OPJU 按需启动，预检只向适配器发送探测请求，导出从已保存版本读取全部列与重复行', async (t) => {
@@ -102,4 +104,22 @@ test('原生公式无需接受快照，每条计算曲线均需返回对应且�
   recalculated[1].maxAbsError = 1e-14;
   const result = await call(build);
   assert.deepEqual(result.integrity.recalculated, recalculated);
+});
+
+test('误差列索引为零、置信带和可追加面板都需分别验证', async (t) => {
+  const { call, plots, layer, integrity } = await fixture(t);
+  layer.append = true;
+  plots.push({ error: 0 }, { rule: { mode: 'linear', band: true }, band: true });
+  await assert.rejects(call(build), /追加行/);
+  integrity.errors = 1;
+  integrity.errorChecks.push({ changedPixels: 312 });
+  integrity.bands = 1;
+  await assert.rejects(call(build), /追加行/);
+  integrity.appended.push({ changedPixels: 534 });
+  integrity.recalculated.push({ method: 'linear', maxAbsError: 1e-7 });
+  await assert.rejects(call(build), /自动重算/);
+  integrity.recalculated[0].band = true;
+  assert.deepEqual((await call(build)).integrity, integrity);
+  integrity.appended[0].changedPixels = -1;
+  await assert.rejects(call(build), /追加行/);
 });

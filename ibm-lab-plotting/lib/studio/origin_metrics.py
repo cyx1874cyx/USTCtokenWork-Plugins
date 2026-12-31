@@ -13,6 +13,17 @@ def pixels(pdf, dpi=144):
         return np.frombuffer(image.samples, np.uint8).reshape(image.height, image.width, 3)
 
 
+def page_error(reference, output):
+    # Compare at the same physical scale. PDF page rounding can add a border.
+    a, b = pixels(reference, 216), pixels(output, 216)
+    h, w = np.maximum(a.shape[:2], b.shape[:2])
+    a, b = (
+        np.pad(v, ((0, h - v.shape[0]), (0, w - v.shape[1]), (0, 0)), constant_values=255)
+        for v in (a, b)
+    )
+    return round(float(np.abs(a.astype(np.int16) - b).mean() / 255), 7)
+
+
 def glyphs(pdf):
     with fitz.open(stream=pdf, filetype="pdf") as doc:
         return [

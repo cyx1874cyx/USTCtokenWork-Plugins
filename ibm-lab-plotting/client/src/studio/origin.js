@@ -68,7 +68,11 @@ export function OriginExport({ current, name, rpc, run, btn, download, busy }) {
           h(
             'div',
             null,
-            h('p', null, '自动重算适用于原表已有行。新增行、统计报告和分析设置请回到 Python 工作台处理。'),
+            h(
+              'p',
+              null,
+              '在源表末尾追加完整行时请保持 X 顺序和柱图间距。轴范围固定，超出范围后需调整坐标轴。',
+            ),
             box('确认导出完整数值工作表，含隐藏列和分析排除行。', source, consent),
             check.snapshot.length > 0 &&
               box('接受静态快照，修改源数据后需返回 Python 重新计算。', snapshot, accept),
@@ -85,6 +89,9 @@ export function OriginExport({ current, name, rpc, run, btn, download, busy }) {
           '工程完整性　',
           p.books + ' 张表 · ' + p.plots + ' 条曲线 · 数值和 Y 列绑定已核对 · ',
           p.linked ? '逐列改值和重开验证通过' : '有曲线改值或重开未验证通过，请复核',
+          p.appended.length > 0 && ' · ' + p.appended.length + ' 个面板已验证追加一行',
+          p.errors > 0 && ' · ' + p.errors + ' 组误差棒',
+          p.bands > 0 && ' · ' + p.bands + ' 条置信带',
           p.recalculated.length > 0 &&
             ' · ' +
               p.recalculated.length +
@@ -116,6 +123,21 @@ export function OriginExport({ current, name, rpc, run, btn, download, busy }) {
             'Origin 回读 PDF 字距约为 Python 的 ' +
               v.spacingRatio +
               ' 倍，请核对文字是否越界。建议用 Python PDF 交稿。',
+          ),
+        file.outline &&
+          h(
+            'p',
+            null,
+            '跨设备 PDF 将文字转为矢量轮廓，无法搜索文字。整页像素平均绝对误差（归一化）从 ' +
+              v.pageError +
+              ' 变为 ' +
+              v.outlineError +
+              '。' +
+              (v.preferOutline ? '此版更接近 Python 原图。' : '建议优先使用原始回读 PDF。'),
+          ),
+        file.outline &&
+          btn('跨设备 PDF', () =>
+            download({ ...current, format: 'origin.outline.pdf', base64: file.outline }, name),
           ),
         btn('再次下载工程', () => download(file, name)),
         btn('重开后的 PDF', () => download({ ...current, format: 'origin.pdf', base64: file.pdf }, name)),

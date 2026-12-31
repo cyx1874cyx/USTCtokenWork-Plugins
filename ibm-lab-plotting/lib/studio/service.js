@@ -279,9 +279,21 @@ export function studio({ workspace, worker, ask, origin }) {
       const expected = layout.layers.flatMap((layer) =>
         layer.plots.filter((p) => p.rule).map((p) => p.rule.mode),
       );
-      const checked = file.integrity.recalculated;
+      const { recalculated: checked, errors, errorChecks, bands, appended } = file.integrity;
+      const plots = layout.layers.flatMap((layer) => layer.plots);
+      if (
+        errors !== plots.filter((p) => p.error != null).length ||
+        errorChecks?.length !== errors ||
+        bands !== plots.filter((p) => p.band).length ||
+        appended?.length !== layout.layers.filter((layer) => layer.append).length ||
+        [...errorChecks, ...appended].some(
+          (item) => !Number.isSafeInteger(item.changedPixels) || item.changedPixels < 0,
+        )
+      )
+        throw Error('误差棒、置信带或追加行验证报告不完整，请重新导出');
       if (
         checked.length !== expected.length ||
+        checked.filter((item) => item.band).length !== plots.filter((p) => p.rule?.band).length ||
         checked.some((item) => !Number.isFinite(item.maxAbsError) || item.maxAbsError < 0) ||
         digest(checked.map((item) => item.method).sort()) !== digest(expected.sort())
       )
