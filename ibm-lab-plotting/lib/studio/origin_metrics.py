@@ -57,7 +57,7 @@ def legend_segments(pdf):
             if path["color"]
             and len(path["color"]) == 3
             and (r := path["rect"]).height < 0.01
-            and r.width >= 6
+            and r.width >= 0
         ]
 
 
@@ -68,24 +68,113 @@ def key_shifts(reference, trial, layers):
             if "key" not in b:
                 continue
             plot = layer["plots"][b["key"] - 1]
-            if plot["style"] != "-":
+            if plot["style"] in ("none", "None"):
                 continue
             color = np.array(list(bytes.fromhex(plot["color"][1:]))) / 255
             anchors = []
             for paths in segments:
-                found = [
-                    center
-                    for center, width, rgb in paths
-                    if abs(width - 2 * b["pt"]) < 1.2
-                    and np.linalg.norm(center - b["handle"]) < 0.9
-                    and np.max(abs(rgb - color)) < 0.015
-                ]
-                if len(found) == 1:
-                    anchors.append(found[0])
+                # Origin splits a dashed key into strokes, Matplotlib stores a single
+                # dashed path. Align the first ink edge, not the last truncated dash.
+                found = []
+                for center, width, rgb in paths:
+                    if np.max(abs(rgb - color)) >= 0.015:
+                        continue
+                    if plot["style"] == "-":
+                        if abs(width - 2 * b["pt"]) >= 1.2:
+                            continue
+                        anchor = center
+                    else:
+                        anchor = center + np.array([(b["pt"] - width / 2) * 25.4 / 72, 0])
+                    if np.linalg.norm(anchor - b["handle"]) < 0.9:
+                        found.append(anchor)
+                if found and np.ptp([p[1] for p in found]) < 0.03:
+                    anchors.append(min(found, key=lambda p: p[0]))
             if len(anchors) == 2 and np.linalg.norm(anchors[0] - anchors[1]) < 0.8:
                 dx, dy = np.rint((anchors[0] - anchors[1]) * 600 / 25.4).astype(int)
                 if dx or dy:
                     yield i, n, int(dx), int(dy)
+
+
+def runs(pdf):
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        for span in doc[0].get_texttrace():
+            chars = span["chars"]
+            text = "".join(chr(c) for c, *_ in chars)
+            if not text.strip() or not text.isprintable() or "�" in text:
+                continue
+            yield text, np.array([c[2] for c in chars]) * 25.4 / 72
+
+
+def text_shifts(reference, trial, layers):
+    # Only pair unambiguous readable runs. Never translate an object to
+    # compensate for a stretched or substituted font.
+    targets = list(runs(reference))
+    observed = list(runs(trial))
+    for i, layer in enumerate(layers, 1):
+        for n, label in enumerate(layer["labels"]):
+
+            def match(items, label=label):
+                candidates = [
+                    pts
+                    for s, pts in items
+                    if s == label["text"]
+                    and np.linalg.norm(pts.mean(0) - label["pos"]) < max(3, label["pt"] * 0.32)
+                ]
+                return candidates[0] if len(candidates) == 1 else None
+
+            a, b = match(targets), match(observed)
+            if a is None or b is None:
+                continue
+            delta = a - b
+            residual = np.ptp(delta, axis=0).max()
+            # A single kerning jump can exceed .28 mm. Keep the label editable
+            # as one object and minimize its worst baseline error.
+            if residual > 0.8 or (
+                residual > 0.28
+                and (len(delta) < 4 or np.median(np.linalg.norm(np.diff(delta, axis=0), axis=1)) > 0.08)
+            ):
+                continue
+            shift = (delta.min(0) + delta.max(0)) / 2
+            if np.linalg.norm(shift) > 1.5:
+                continue
+            dx, dy = np.rint(shift * 600 / 25.4).astype(int)
+            if dx or dy:
+                yield i, n, int(dx), int(dy)
+
+
+def tick_shifts(reference, trial, layers):
+    targets = list(runs(reference))
+    candidates = list(runs(trial))
+    for i, layer in enumerate(layers, 1):
+        x, y, w, h = layer["rect"]
+        for axis in "xy":
+            deltas = []
+            for text, points in targets:
+                if not text.lstrip("-").replace(".", "", 1).isdigit():
+                    continue
+                cx, cy = points.mean(axis=0)
+                within = (
+                    (x - 1 < cx < x + w + 1 and y + h < cy < y + h + 9)
+                    if axis == "x"
+                    else (x - 15 < cx < x and y - 1 < cy < y + h + 3)
+                )
+                if not within:
+                    continue
+                nearby = [
+                    points - other
+                    for s, other in candidates
+                    if s == text and np.linalg.norm(points.mean(axis=0) - other.mean(axis=0)) < 1.6
+                ]
+                if len(nearby) == 1 and np.ptp(nearby[0], axis=0).max() < 0.18:
+                    deltas.append(nearby[0].mean(axis=0))
+            if len(deltas) < 2:
+                continue
+            # Only adjust perpendicular placement. Along-axis changes could
+            # misrepresent data coordinates.
+            distance = np.median(deltas, axis=0)[1 if axis == "x" else 0]
+            step = round(distance * 7200 / 25.4 / layer[axis]["pt"])
+            if step and abs(step) <= 52:
+                yield i, axis, 37 - step if axis == "x" else 35 + step
 
 
 def spacing(pdf):
