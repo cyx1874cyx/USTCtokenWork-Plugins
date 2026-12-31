@@ -317,10 +317,12 @@ class Project:
                     "误差列写入失败",
                 )
                 rows[row, col] = actual
-                if plot.get("rule"):
-                    book = plot["book"]
+                # Several grouped bars may depend on the same error column.
+                for book, (origin, dependent) in self.dynamic.items():
+                    if origin != source or dependent.get("error") != col:
+                        continue
                     prior = self.books[book][1]
-                    expected = self.formula["evaluate"](rows, rule)
+                    expected = self.formula["evaluate"](rows, dependent)
                     self.wait_result(book, expected, prior)
                     prior[:] = expected
                 after = metrics["pixels"](self.pdf("error" + str(len(report))))

@@ -39,11 +39,14 @@ async function exportDoc(doc, name, snapshot = false) {
   assert.equal(file.integrity.errorChecks.length, file.integrity.errors);
   assert.ok(file.outline && Number.isFinite(file.visual.outlineError));
   assert.equal(file.integrity.appended.length, snapshot ? 0 : name === 'sheet' ? 2 : 1);
-  assert.equal(file.integrity.errors, name === 'grouped' ? 2 : ['bar', 'linear'].includes(name) ? 1 : 0);
+  assert.equal(
+    file.integrity.errors,
+    ['shared', 'grouped'].includes(name) ? 2 : ['bar', 'linear'].includes(name) ? 1 : 0,
+  );
   assert.equal(file.integrity.bands, ['linear', 'band'].includes(name) ? 1 : 0);
   assert.equal(
     file.integrity.recalculated.length,
-    { scatter: 1, sheet: 1, dynamic: 2, grouped: 2, band: 2, linear: 1 }[name] ?? 0,
+    { scatter: 1, sheet: 1, dynamic: 2, grouped: 2, shared: 2, band: 2, linear: 1 }[name] ?? 0,
   );
   assert.equal(
     file.integrity.bindings.some((b) => b.snapshot),
@@ -54,10 +57,17 @@ async function exportDoc(doc, name, snapshot = false) {
   assert.equal(file.visual.unmeasuredColors, 0);
 }
 try {
-  for (const name of ['grouped', 'linear', 'band', 'bar']) {
+  for (const name of ['shared', 'grouped', 'linear', 'band', 'bar']) {
     const id = randomUUID();
-    const grouped = name === 'grouped';
-    const header = grouped ? 'Time,A,B,EA,EB' : name === 'band' ? 'Time,A' : 'Time,A,EA';
+    const grouped = ['shared', 'grouped'].includes(name);
+    const header =
+      name === 'shared'
+        ? 'Time,A,B,E'
+        : grouped
+          ? 'Time,A,B,EA,EB'
+          : name === 'band'
+            ? 'Time,A'
+            : 'Time,A,EA';
     const rows = [1, 4, 2, 6, 3, 5].map((v, i) =>
       [i, v, grouped ? 7 - v : 0.3, 0.3, 0.5].slice(0, header.split(',').length).join(','),
     );
@@ -65,7 +75,7 @@ try {
     const series = grouped
       ? [
           { id: 's1', kind: 'bar', errorY: 3 },
-          { id: 's2', kind: 'bar', errorY: 4 },
+          { id: 's2', kind: 'bar', errorY: name === 'shared' ? 3 : 4 },
         ]
       : [
           {
