@@ -36,10 +36,14 @@ async function exportDoc(doc, name, snapshot = false) {
   }
   assert.ok(file.integrity.linked);
   assert.equal(
+    file.integrity.recalculated.length,
+    { scatter: 1, sheet: 1, step: 1, dynamic: 2 }[name] ?? 0,
+  );
+  assert.equal(
     file.integrity.bindings.some((b) => b.snapshot),
     snapshot,
   );
-  assert.equal(file.integrity.rows[0], name === 'step' ? 4 : 6);
+  assert.equal(file.integrity.rows[0], ['step', 'dynamic', 'excluded'].includes(name) ? 4 : 6);
   assert.ok(file.visual.contourRmseMm !== null && file.visual.contourRmseMm < 0.3);
   assert.equal(file.visual.unmeasuredColors, 0);
 }
@@ -69,10 +73,10 @@ try {
       },
     });
     sources.push({ id, revision: doc.revision });
-    await exportDoc(doc, kind, kind === 'scatter');
+    await exportDoc(doc, kind);
   }
   const sheet = await call({ op: 'compose', id: randomUUID(), spec: grid(sources), name: '组图' });
-  await exportDoc(sheet, 'sheet', true);
+  await exportDoc(sheet, 'sheet');
   const id = randomUUID();
   await call({ op: 'upload', id, text: 'x,y\n0,0\n1,2\n2,1\n3,3', name: 'step.csv' });
   const edit = (kind, revision) =>
@@ -85,11 +89,27 @@ try {
     /面积/,
   );
   const step = await edit('step', 2);
+  await exportDoc(step, 'step');
+  const analyse = (revision, extra) =>
+    call({
+      op: 'edit',
+      id,
+      revision,
+      requestId: randomUUID(),
+      patch: {
+        series: [
+          { id: 's1', kind: 'line', analysis: { version: 1, band: false, degree: 2, window: 3, ...extra } },
+        ],
+      },
+    });
+  const dynamic = await analyse(3, {});
+  await exportDoc(dynamic, 'dynamic');
+  const excluded = await analyse(4, { degree: 1, window: 0, exclude: [2], reason: 'outlier' });
   await assert.rejects(
-    call({ op: 'origin', id, revision: step.revision, includeSource: true, allowSnapshot: false }),
+    call({ op: 'origin', id, revision: excluded.revision, includeSource: true, allowSnapshot: false }),
     /快照/,
   );
-  await exportDoc(step, 'step', true);
+  await exportDoc(excluded, 'excluded', true);
 } finally {
   origin.dispose();
   worker.dispose();

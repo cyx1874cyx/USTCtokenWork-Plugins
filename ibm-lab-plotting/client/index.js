@@ -849,6 +849,7 @@ function OriginExport({ current, name, rpc, run, btn, download: download2, busy 
       !check.problem && !check.unsupported.length && h(
         "div",
         null,
+        h("p", null, "自动重算适用于原表已有行。新增行、统计报告和分析设置请回到 Python 工作台处理。"),
         box("确认导出完整数值工作表，含隐藏列和分析排除行。", source, consent),
         check.snapshot.length > 0 && box("接受静态快照，修改源数据后需返回 Python 重新计算。", snapshot, accept),
         btn("生成并下载 OPJU", build, !source || check.snapshot.length > 0 && !snapshot, true)
@@ -862,12 +863,18 @@ function OriginExport({ current, name, rpc, run, btn, download: download2, busy 
         null,
         "工程完整性　",
         p.books + " 张表 · " + p.plots + " 条曲线 · 数值和 Y 列绑定已核对 · ",
-        p.linked ? "逐条修改绘图列和重开验证通过" : "有曲线改值或重开未验证通过，请复核"
+        p.linked ? "逐列改值和重开验证通过" : "有曲线改值或重开未验证通过，请复核",
+        p.recalculated.length > 0 && " · " + p.recalculated.length + " 条计算曲线已核对，最大绝对误差 " + Math.max(...p.recalculated.map((item) => item.maxAbsError)).toExponential(2)
       ),
       h(
         "p",
         null,
         "视觉对照　彩色轮廓 RMSE " + mm(v.contourRmseMm) + "，最大 " + mm(v.contourMaxMm) + "，未测颜色 " + v.unmeasuredColors + " 组。可匹配字符最大偏差 " + mm(v.glyphMaxMm) + "，缺失或多出 " + (v.missingGlyphs + v.extraGlyphs) + " 个字符，无法解码 " + v.unreadableGlyphs + " 个。请对照 PDF 复核。"
+      ),
+      v.spacingRatio != null && Math.abs(v.spacingRatio - 1) > 0.15 && h(
+        "p",
+        { className: "err" },
+        "Origin 回读 PDF 字距约为 Python 的 " + v.spacingRatio + " 倍，请核对文字是否越界。建议用 Python PDF 交稿。"
       ),
       btn("再次下载工程", () => download2(file, name)),
       btn("重开后的 PDF", () => download2({ ...current, format: "origin.pdf", base64: file.pdf }, name)),
