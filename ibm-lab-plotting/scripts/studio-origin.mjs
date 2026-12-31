@@ -14,7 +14,7 @@ const root = await mkdtemp(join(tmpdir(), 'plot-origin-'));
 const worker = new RenderWorker(() => python);
 const origin = new RenderWorker(() => process.env.DSH_PLOT_ORIGIN_PYTHON || python, 180000, true);
 const run = studio({ workspace: async () => root, worker, origin });
-const call = (req) => run({ projectId: 'm7', ...req });
+const call = (req) => run({ projectId: 'm9', ...req });
 const sources = [];
 async function exportDoc(doc, name, snapshot = false) {
   const current = { id: doc.id, revision: doc.revision };
@@ -30,14 +30,23 @@ async function exportDoc(doc, name, snapshot = false) {
     for (const [suffix, data] of [
       ['.opju', file.base64],
       ['.pdf', file.pdf],
+      ...(file.outline ? [['-outlined.pdf', file.outline]] : []),
       ['-python.pdf', ref.base64],
     ])
       await writeFile(join(process.argv[3], name + suffix), Buffer.from(data, 'base64'));
   }
   assert.ok(file.integrity.linked);
+  assert.equal(file.integrity.errorChecks.length, file.integrity.errors);
+  assert.ok(file.outline && Number.isFinite(file.visual.outlineError));
+  assert.equal(file.integrity.appended.length, snapshot ? 0 : name === 'sheet' ? 2 : 1);
+  assert.equal(
+    file.integrity.errors,
+    ['shared', 'grouped'].includes(name) ? 2 : ['bar', 'linear'].includes(name) ? 1 : 0,
+  );
+  assert.equal(file.integrity.bands, ['linear', 'band'].includes(name) ? 1 : 0);
   assert.equal(
     file.integrity.recalculated.length,
-    { scatter: 1, sheet: 1, step: 1, dynamic: 2 }[name] ?? 0,
+    { scatter: 1, sheet: 1, dynamic: 2, grouped: 2, shared: 2, band: 2, linear: 1 }[name] ?? 0,
   );
   assert.equal(
     file.integrity.bindings.some((b) => b.snapshot),
@@ -48,6 +57,46 @@ async function exportDoc(doc, name, snapshot = false) {
   assert.equal(file.visual.unmeasuredColors, 0);
 }
 try {
+  for (const name of ['shared', 'grouped', 'linear', 'band', 'bar']) {
+    const id = randomUUID();
+    const grouped = ['shared', 'grouped'].includes(name);
+    const header =
+      name === 'shared'
+        ? 'Time,A,B,E'
+        : grouped
+          ? 'Time,A,B,EA,EB'
+          : name === 'band'
+            ? 'Time,A'
+            : 'Time,A,EA';
+    const rows = [1, 4, 2, 6, 3, 5].map((v, i) =>
+      [i, v, grouped ? 7 - v : 0.3, 0.3, 0.5].slice(0, header.split(',').length).join(','),
+    );
+    await call({ op: 'upload', id, name: name + '.csv', text: [header, ...rows].join('\n') });
+    const series = grouped
+      ? [
+          { id: 's1', kind: 'bar', errorY: 3 },
+          { id: 's2', kind: 'bar', errorY: name === 'shared' ? 3 : 4 },
+        ]
+      : [
+          {
+            id: 's1',
+            kind: name === 'bar' ? 'bar' : 'linePoints',
+            ...(name !== 'band' ? { errorY: 2 } : {}),
+            ...(name !== 'bar'
+              ? {
+                  analysis: {
+                    degree: name === 'linear' ? 1 : 2,
+                    version: 1,
+                    window: name === 'linear' ? 0 : 3,
+                    band: true,
+                  },
+                }
+              : {}),
+          },
+        ];
+    const doc = await call({ op: 'edit', id, revision: 1, requestId: randomUUID(), patch: { series } });
+    await exportDoc(doc, name);
+  }
   for (const kind of ['line', 'scatter']) {
     const id = randomUUID();
     await call({

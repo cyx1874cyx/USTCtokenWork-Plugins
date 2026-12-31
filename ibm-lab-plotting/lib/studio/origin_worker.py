@@ -72,38 +72,93 @@ class Project:
         self.app.NewProject()
         for i, layer in enumerate(self.layers, 1):
             source = self.book(list(map(list, zip(*tables[i - 1]))), headers[i - 1])
-            for j, plot in enumerate(layer["plots"], 1):
+            layer["source"] = source
+            # Keep graph slots separate from logical series. A Y-error consumes
+            # another slot, and the two CI boundaries must be adjacent.
+            bands = []
+            for plot in layer["plots"]:
                 if "points" in plot:
                     rule = plot.get("rule")
-                    book = self.book(plot["points"], ["X", rule["mode"] if rule else "Snapshot"])
+                    names = ["X", rule["mode"] if rule else "Snapshot"]
+                    if plot.get("band"):
+                        names += ["Lower95", "Upper95"]
+                    elif plot.get("error") is not None:
+                        names.append("Error")
+                    book = self.book(plot["points"], names)
                     plot.update(book=book, x=0, y=1)
                     if rule:
                         self.formula["install"](self, source, book, rule)
                         self.dynamic[book] = (source, rule)
+                    if plot.get("band"):
+                        for col in (2, 3):
+                            bands.append(
+                                {
+                                    "kind": "boundary",
+                                    "book": book,
+                                    "x": 0,
+                                    "y": col,
+                                    "color": plot["color"],
+                                }
+                            )
                 else:
                     plot["book"] = source
+            slots = layer["slots"] = []
+            for plot in bands + layer["plots"]:
+                j = len(slots) + 1
+                plot["slot"] = j
                 if i > 1 and j == 1:
                     self.lt("win -a Graph1;layadd type:=0;")
                 if j > 1:
                     self.lt(f"win -a Graph1;layer -s {i};")
                 target = "<new template:=origin>" if i == j == 1 else str(i)
-                kind = {"line": 200, "scatter": 201, "linePoints": 202}[plot["kind"]]
+                kind = {
+                    "line": 200,
+                    "scatter": 201,
+                    "linePoints": 202,
+                    "bar": 203,
+                    "step": 200,
+                    "boundary": 200,
+                }[plot["kind"]]
                 sheet = self.books[plot["book"]][0]
                 pair = f"{plot['x'] + 1},{plot['y'] + 1}"
+                slots.append((plot["book"], plot["y"]))
+                err = plot.get("error")
+                if err is not None:
+                    pair += f",{err + 1}"
+                    slots.append((plot["book"], err))
                 self.lt(f"plotxy iy:={sheet}!({pair}) plot:={kind} ogl:={target};")
                 if i == j == 1:
                     check(self.app.LTStr("%H") == "Graph1", "请检查 Origin 默认图模板")
                     self.lt(
                         f"page.kar=0;page.width={round(self.w * 600 / 25.4)};page.height={round(self.h * 600 / 25.4)};"
                     )
-                rgb = ",".join(str(int(plot["color"][k : k + 2], 16)) for k in (1, 3, 5))
+                channels = list(bytes.fromhex(plot["color"][1:]))
+                rgb = ",".join(map(str, channels))
                 r = f"p{i}q{j}"
                 self.lt(f"layer -s {i};range {r}=!{j};set {r} -c color({rgb});")
-                if kind != 201:
+                if plot["kind"] == "boundary":
+                    self.lt(f"set {r} -w 0;")
+                    if plot["y"] == 3:
+                        # White paper, same 14% tint as the renderer, drawn behind data.
+                        fill = ",".join(str(round(255 * 0.86 + c * 0.14)) for c in channels)
+                        lower = f"p{i}q{j - 1}"
+                        self.lt(f"set {lower} -pf 1;set {lower} -pfv 8;set {lower} -cf color({fill});")
+                    continue
+                if kind == 203:
+                    self.lt(f"set {r} -cf color({rgb});set {r} -w 0;set {r} -vg {plot['gap']};")
+                if kind in (200, 202):
+                    if plot["kind"] == "step":
+                        self.lt(f"set {r} -l 11;")
                     dash = {"-": 0, "--": 5, ":": 6, "-.": 7}[plot["style"]]
                     self.lt(f"set {r} -w {round(500 * plot['width'])};set {r} -d {dash};")
-                if kind != 200:
+                if kind in (201, 202):
                     self.lt(f"set {r} -k 2;set {r} -kf 0;set {r} -z {plot['size'] / 1.161:.4f};")
+                if err is not None:
+                    er = f"err{i}q{j}"
+                    color = "36,43,54" if kind == 203 else rgb
+                    self.lt(
+                        f"range {er}=!{j + 1};set {er} -c color({color});set {er} -erwc 6;set {er} -erw 1;"
+                    )
             self.decorate(layer)
 
     def decorate(self, layer):
@@ -148,9 +203,10 @@ class Project:
                 sx, sy = b["handle"]
                 # A native legend sample spans 2.33 em vs Matplotlib's 2 em.
                 key_pt = b["pt"] * 2 / 2.33
+                slot = layer["plots"][b["key"] - 1]["slot"]
                 self.label(
                     f"sym{n}",
-                    f"\\l({int(b['key'])})",
+                    f"\\l({slot})",
                     sx - 0.035 * b["pt"],
                     sy + 0.019 * b["pt"],
                     key_pt,
@@ -189,7 +245,7 @@ class Project:
         self.app.NewProject()
         check(self.app.Load(str(path)), "Origin 重开失败")
         for book, (sheet, rows, headers) in self.books.items():
-            values = np.asarray(self.app.GetWorksheet(sheet), dtype=float)
+            values = self.values(book)
             if book in self.dynamic:
                 self.check_result(values, rows, book)
                 if name == "original":
@@ -209,19 +265,148 @@ class Project:
         check(layers.Count == len(self.layers), "图层数不一致")
         for i, layer in enumerate(self.layers):
             plots = layers(i).DataPlots
-            check(plots.Count == len(layer["plots"]), "曲线数不一致")
-            for j, p in enumerate(layer["plots"]):
-                check(plots(j).Name == p["book"] + "_" + chr(65 + p["y"]), "曲线绑定不一致")
+            check(plots.Count == len(layer["slots"]), "曲线数不一致")
+            for j, (book, col) in enumerate(layer["slots"]):
+                check(plots(j).Name == book + "_" + chr(65 + col), "曲线绑定不一致")
         return path.read_bytes()
 
-    @staticmethod
-    def check_result(values, expected, book):
+    def values(self, book):
         import numpy as np
 
+        rows = self.app.GetWorksheet(self.books[book][0])
+        if book in self.dynamic and self.dynamic[book][1]["mode"] == "mean":
+            # Full-column formulas return missing values beyond the valid window.
+            while rows and all(v is None or v == "" for v in rows[-1]):
+                rows = rows[:-1]
+        return np.asarray(rows, dtype=float)
+
+    def check_result(self, values, expected, book):
         check(
-            values.shape == expected.shape and np.allclose(values, expected, rtol=1e-10, atol=1e-12),
+            self.formula["matches"](values, expected),
             book + " 的自动重算结果与 Python 不一致，请检查数值范围或 Origin 设置",
         )
+
+    def wait_result(self, target, expected, prior):
+        import numpy as np
+
+        until = min(self.deadline, time.monotonic() + 30)
+        while True:
+            values = self.values(target)
+            if not np.array_equal(values, prior) and self.formula["matches"](values, expected):
+                return values
+            check(time.monotonic() < until, target + " 自动重算超时或数值偏差过大")
+            time.sleep(0.1)
+
+    def error_test(self, metrics, previous):
+        report = []
+        for layer in self.layers:
+            source = layer["source"]
+            _, rows, _ = self.books[source]
+            lo, hi = layer["y"]["limits"]
+            for plot in layer["plots"]:
+                if plot.get("error") is None:
+                    continue
+                rule = plot.get("rule", plot)
+                col = rule["error"]
+                row = len(rows) // 2
+                size = abs(hi - lo) * (0.05 if rows[row, col] > abs(hi - lo) * 0.1 else 0.15)
+                self.lt(f"win -a {source};col({chr(65 + col)})[{row + 1}]={size:.17g};doc -uw;")
+                actual = self.values(source)[row, col]
+                check(
+                    actual != rows[row, col] and math.isclose(actual, size, rel_tol=1e-12),
+                    "误差列写入失败",
+                )
+                rows[row, col] = actual
+                # Several grouped bars may depend on the same error column.
+                for book, (origin, dependent) in self.dynamic.items():
+                    if origin != source or dependent.get("error") != col:
+                        continue
+                    prior = self.books[book][1]
+                    expected = self.formula["evaluate"](rows, dependent)
+                    self.wait_result(book, expected, prior)
+                    prior[:] = expected
+                after = metrics["pixels"](self.pdf("error" + str(len(report))))
+                report.append(
+                    {
+                        "book": source,
+                        "column": col + 1,
+                        "changedPixels": int((after != previous).any(axis=2).sum()),
+                    }
+                )
+                previous = after
+        return report, previous
+
+    def append_test(self, metrics):
+        """Exercise appended rows on the edited copy only. Keep delivery axes fixed."""
+        import numpy as np
+
+        results = []
+        for i, layer in enumerate(self.layers, 1):
+            if not layer["append"]:
+                continue
+            book = layer["source"]
+            sheet, rows, headers = self.books[book]
+            x = layer["xIndex"]
+            new = rows[-1].copy()
+            delta = rows[-1, x] - rows[-2, x]
+            if not delta:
+                delta = np.ptp(rows[:, x]) / len(rows) or 1
+            new[x] += delta
+            low, high = layer["y"]["limits"]
+            for plot in layer["plots"]:
+                rule = plot.get("rule", plot)
+                col = rule["y"]
+                new[col] = low + (high - low) * (0.75 if rows[-1, col] < (high + low) / 2 else 0.25)
+            start, end = layer["x"]["limits"]
+            gap = abs(delta) * 0.6
+            limits = sorted(
+                [min(start, end, new[x] - gap), max(start, end, new[x] + gap)], reverse=start > end
+            )
+            self.lt(f"win -a Graph1;layer -s {i};layer.x.from={limits[0]};layer.x.to={limits[1]};")
+            before = metrics["pixels"](self.pdf(f"baseline{i}"))
+            check(self.app.PutWorksheet(sheet, [new.tolist()], len(rows), 0), "无法追加测试行")
+            self.lt("doc -uw;")
+            expanded = np.vstack([rows, new])
+            self.books[book] = (sheet, expanded, headers)
+            for target, (origin, rule) in self.dynamic.items():
+                if book != origin:
+                    continue
+                dest, prior, names = self.books[target]
+                expected = self.formula["evaluate"](expanded, rule)
+                self.wait_result(target, expected, prior)
+                self.books[target] = (dest, expected, names)
+            after = metrics["pixels"](self.pdf(f"append{i}"))
+            results.append(
+                {
+                    "book": book,
+                    "rows": len(expanded),
+                    "changedPixels": int((before != after).any(axis=2).sum()),
+                }
+            )
+        if results:
+            self.reopen("appended")
+            check(
+                np.array_equal(metrics["pixels"](self.pdf("appendSaved")), after), "追加后重开图形变化"
+            )
+        return results
+
+    def portable_pdf(self, metrics, reference, pdf, visual, remaining):
+        # Keep Origin's normal export intact. Only the companion PDF uses
+        # vector outlines. Never persist a different text mode in the project.
+        visual["pageError"] = metrics["page_error"](reference, pdf)
+        old = int(self.app.LTVar("@TO"))
+        try:
+            self.lt("@TO=2;")
+            candidate = self.pdf("outlined")
+        except (ValueError, OSError):
+            return None
+        finally:
+            self.lt(f"@TO={old};")
+        if len(candidate) > remaining or metrics["glyphs"](candidate):
+            return None
+        visual["outlineError"] = metrics["page_error"](reference, candidate)
+        visual["preferOutline"] = visual["outlineError"] < visual["pageError"]
+        return base64.b64encode(candidate).decode()
 
     def verify(self, reference):
         import numpy as np
@@ -238,6 +423,10 @@ class Project:
         pdf = self.pdf("reopened")
         visual = metrics["compare"](reference, pdf, self.layers)
         visual["adjustedKeys"] = len(shifts)
+        outline = self.portable_pdf(
+            metrics, reference, pdf, visual, 16 * 1024**2 - len(pdf) - len(project)
+        )
+        counts = [len(v[1]) for v in self.books.values()]
         previous = metrics["pixels"](pdf)
         changes = []
         bindings = []
@@ -266,26 +455,16 @@ class Project:
                 for target, (origin, calc) in self.dynamic.items():
                     if origin != source or calc["y"] != col:
                         continue
-                    dest, prior, _ = self.books[target]
+                    _dest, prior, _ = self.books[target]
                     expected = self.formula["evaluate"](rows, calc)
-                    # The COM call returns before Origin finishes its dependent columns.
-                    until = min(self.deadline, time.monotonic() + 5)
-                    while True:
-                        values = np.asarray(self.app.GetWorksheet(dest), dtype=float)
-                        if (
-                            not np.array_equal(values, prior)
-                            and values.shape == expected.shape
-                            and np.allclose(values, expected, rtol=1e-10, atol=1e-12)
-                        ):
-                            break
-                        check(time.monotonic() < until, target + " 自动重算超时或数值偏差过大")
-                        time.sleep(0.1)
+                    values = self.wait_result(target, expected, prior)
                     prior[:] = expected
                     recalculated.append(
                         {
                             "source": source,
                             "book": target,
                             "method": calc["mode"],
+                            "band": calc.get("band", False),
                             "maxAbsError": float(np.max(np.abs(values - expected))),
                         }
                     )
@@ -301,23 +480,33 @@ class Project:
                     }
                 )
                 previous = current
+        error_checks, previous = self.error_test(metrics, previous)
         self.reopen("edited")
         stable = bool((metrics["pixels"](self.pdf("saved")) == previous).all())
         check(len(pdf) + len(project) < 16 * 1024**2, "工程与预览超过 16 MiB，请减少数据量")
+        appended = self.append_test(metrics)
         integrity = {
+            "appended": appended,
+            "errorChecks": error_checks,
+            "errors": sum(p.get("error") is not None for layer in self.layers for p in layer["plots"]),
+            "bands": sum(bool(p.get("band")) for layer in self.layers for p in layer["plots"]),
             "books": len(self.books),
-            "rows": [len(v[1]) for v in self.books.values()],
+            "rows": counts,
             "plots": sum(len(layer["plots"]) for layer in self.layers),
             "recalculated": recalculated,
             "changedPixels": changes,
             "bindings": bindings,
             "editedReopenStable": stable,
-            "linked": stable and all(changes) and len(recalculated) == len(self.dynamic),
+            "linked": stable
+            and all(a["changedPixels"] for a in appended + error_checks)
+            and all(changes)
+            and len(recalculated) == len(self.dynamic),
         }
         return {
             "base64": base64.b64encode(project).decode(),
             "pdf": base64.b64encode(pdf).decode(),
             "visual": visual,
+            "outline": outline,
             "integrity": integrity,
         }
 

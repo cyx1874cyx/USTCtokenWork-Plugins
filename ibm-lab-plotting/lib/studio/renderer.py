@@ -236,7 +236,7 @@ def draw(spec, columns, fmt, capture=None):
 
 def execute(request):
     if request["op"] == "originPlan":
-        return runpy.run_path(str(root / "origin_plan.py"))["plan"](request, draw, fonts)
+        return runpy.run_path(str(root / "origin_plan.py"))["plan"](request, draw, fonts, evaluate)
     if request["op"] == "parse":
         return parse(request["text"])
     if request["op"] == "bundle":

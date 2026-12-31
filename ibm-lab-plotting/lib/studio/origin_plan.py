@@ -1,9 +1,10 @@
 """Resolve a frozen studio drawing into physical coordinates. No Origin imports."""
 
+import itertools
 import re
 
 
-def plan(request, draw, fonts):
+def plan(request, draw, fonts, evaluate):
     native, snapshot, unsupported = [], [], []
     layout = {"layers": []}
 
@@ -44,64 +45,110 @@ def plan(request, draw, fonts):
                     "pt": axis.get_ticklabels()[0].get_fontsize(),
                 }
 
+            layer["xIndex"] = spec["x"]
+            table = (
+                request["columns"][index]
+                if request["spec"].get("kind") == "sheet"
+                else request["columns"]
+            )
+            _, outputs = evaluate(spec, table)
+            raw = layer["plots"]
+            derived = []
+            bars = [s for s in spec["series"] if s["kind"] == "bar"]
+            if bars:
+                x = table[spec["x"]]
+                step = x[1] - x[0]
+                if any(abs(b - a - step) > abs(step) * 1e-8 for a, b in itertools.pairwise(x)):
+                    unsupported.append(prefix + "柱图需按等间隔 X 排列")
             for s in spec["series"]:
                 desc = prefix + s["label"]
-                if s.get("errorY") is not None or s["kind"] in ("area", "bar"):
-                    unsupported.append(desc + " · 暂不支持误差棒、面积或柱图")
+                kind = s["kind"]
+                if kind == "area":
+                    unsupported.append(desc + " · 暂不支持面积图")
                     continue
-                if s["kind"] == "step":
-                    native.append(desc + " · 阶梯展开自动重算")
-                else:
-                    kind = {"line": "折线", "linePoints": "点线", "scatter": "散点"}
-                    native.append(desc + " · " + kind[s["kind"]])
-                if (s.get("analysis") or {}).get("degree") and s["analysis"].get("band", True):
-                    unsupported.append(desc + " · 请先关闭置信带")
-            for line in ax.lines:
-                gid = line.get_gid().removeprefix(f"p{index + 1}-")
-                source = next((s for s in spec["series"] if s["id"] == gid), None)
-                plot = {
-                    "color": line.get_color(),
-                    "width": line.get_linewidth(),
-                    "style": line.get_linestyle(),
-                    "size": line.get_markersize(),
-                }
-                if source and source["kind"] in ("line", "linePoints", "scatter"):
-                    plot.update(kind=source["kind"], x=spec["x"], y=source["y"])
-                elif source and source["kind"] == "step":
-                    plot.update(kind="line", points=line.get_path().vertices.tolist())
-                elif gid.endswith(("-fit", "-mean")):
-                    source = next(s for s in spec["series"] if s["id"] == gid.split("-")[0])
-                    plot.update(kind="line", points=line.get_xydata().tolist())
-                else:
-                    continue
-                if "points" in plot:
-                    config = source.get("analysis") or {}
-                    mode = (
-                        "step"
-                        if gid == source["id"]
-                        else "mean"
-                        if gid.endswith("-mean")
-                        else ("linear" if config["degree"] == 1 else "quadratic")
+                if kind in ("step", "line", "linePoints", "bar", "scatter"):
+                    style = {"solid": "-", "dashed": "--", "dotted": ":", "dashdot": "-."}[
+                        s.get("stroke", "solid")
+                    ]
+                    raw.append(
+                        {
+                            "kind": kind,
+                            "x": spec["x"],
+                            "y": s["y"],
+                            "width": s["width"],
+                            "style": "none" if kind in ("scatter", "bar") else style,
+                            "size": s["size"],
+                            "color": s["color"],
+                            "error": s.get("errorY"),
+                        }
                     )
-                    if mode != "step" and config.get("exclude"):
-                        snapshot.append(prefix + gid + " · 含排除行的计算曲线")
+                    if kind == "bar":
+                        count = len(bars)
+                        raw[-1]["gap"] = round(100 - 80 / count)
+                        if count > 1:
+                            offset = (bars.index(s) - (count - 1) / 2) * 0.8 * abs(step) / count
+                            err = s.get("errorY")
+                            raw[-1]["rule"] = {
+                                "mode": "group",
+                                "x": spec["x"],
+                                "y": s["y"],
+                                "offset": offset,
+                                "error": err,
+                            }
+                            raw[-1]["points"] = [
+                                [v + offset, table[s["y"]][r]]
+                                + ([table[err][r]] if err is not None else [])
+                                for r, v in enumerate(x)
+                            ]
+                            if err is not None:
+                                raw[-1]["error"] = 2
+                    name = {
+                        "line": "折线",
+                        "linePoints": "点线",
+                        "scatter": "散点",
+                        "bar": "柱图",
+                        "step": "阶梯图",
+                    }[kind]
+                    native.append(
+                        desc + " · " + name + ("及对称 Y 误差棒" if s.get("errorY") is not None else "")
+                    )
+                cfg = s.get("analysis") or {}
+                for operation, values in outputs.get(s["id"], {}).items():
+                    if operation not in ("smooth", "fit"):
+                        continue
+                    fit = operation == "fit"
+                    mode = ("linear" if cfg["degree"] == 1 else "quadratic") if fit else "mean"
+                    band = fit and cfg.get("band", True)
+                    name = {"mean": "移动平均", "linear": "线性拟合", "quadratic": "二次拟合"}[mode]
+                    if band:
+                        name += "及 95% 置信带"
+                    plot = {
+                        "kind": "line",
+                        "color": cfg.get("color", s["color"]),
+                        "width": 1.5 if fit else 1.6,
+                        "style": "--" if fit else ":",
+                        "band": band,
+                        "points": [list(row) for row in zip(*values[: 4 if band else 2])],
+                    }
+                    if cfg.get("exclude"):
+                        snapshot.append(desc + " · 含排除行的" + name)
                     else:
+                        native.append(desc + " · " + name + "自动重算")
                         plot["rule"] = {
                             "mode": mode,
                             "x": spec["x"],
-                            "y": source["y"],
-                            "window": config.get("window", 0),
+                            "y": s["y"],
+                            "window": cfg.get("window", 0),
+                            "band": band,
                         }
-                        if mode != "step":
-                            label_name = {
-                                "mean": "移动平均",
-                                "linear": "线性拟合",
-                                "quadratic": "二次拟合",
-                            }[mode]
-                            native.append(prefix + source["label"] + " · " + label_name + "自动重算")
-                layer["plots"].append(plot)
-            if len(layer["plots"]) < len(spec["series"]):
-                unsupported.append(prefix + "存在未转换的系列")
+                    derived.append(plot)
+            raw.extend(derived)
+            if any("points" in p and "rule" not in p for p in raw):
+                native.append(prefix + "包含固定长度计算表，追加数据请重新导出")
+                layer["append"] = False
+            else:
+                layer["append"] = True
+                native.append(prefix + "支持末尾追加完整数值行，轴范围固定")
 
             def label(artist, layer=layer, **extra):
                 value = artist.get_text()
