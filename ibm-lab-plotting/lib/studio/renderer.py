@@ -263,7 +263,14 @@ def position(fig,ax,spec,objects):
         left = x+(w-width)/2
         if calibrated_frame(spec):
             left = round(left*units[0])/units[0]
-        ax.set_position([left, y+(h-height)/2, width, height])
+        bottom = y+(h-height)/2
+        if calibrated_frame(spec):
+            # PDF uses whole-point media bounds and a 600 dpi graph page.
+            # Round the distance from the media bottom, independent of preview DPI.
+            points = units[1]*72/600
+            border = (math.ceil(round(points, 5))-points)*600/72
+            bottom = (round(bottom*units[1]+border)-border)/units[1]
+        ax.set_position([left, bottom, width, height])
     # Explicit y prevents Matplotlib from lifting a manually moved title above the axes.
     ax.set_title(spec["title"], y=ax.title.get_position()[1], fontsize=spec.get("titleSize", 12))
     for key, artist in objects.items():

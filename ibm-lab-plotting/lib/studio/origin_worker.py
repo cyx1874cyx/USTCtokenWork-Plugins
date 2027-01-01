@@ -166,8 +166,8 @@ class Project:
         # Origin rounds PDF page height up to a whole point.
         y -= (math.ceil(round(self.h * 72 / 25.4, 5)) - self.h * 72 / 25.4) * 25.4 / 72
         self.lt(
-            f"layer.unit=3;layer.fixed=0;layer.width={w / 10};layer.height={h / 10};"
-            f"layer.left={x / 10};layer.top={y / 10};layer.factor=1;"
+            f"layer.unit=2;layer.fixed=0;layer.width={w / 25.4};layer.height={h / 25.4};"
+            f"layer.top={y / 25.4};layer.left={x / 25.4};layer.factor=1;"
         )
         for key in "xy":
             axis = layer[key]
@@ -494,7 +494,7 @@ class Project:
         try:
             budget = 16 * 1024**2 - len(project) - len(pdf)
             budget -= sum(len(base64.b64decode(item or "")) for item in (outline, searchable))
-            corrected = metrics["display_pdf"](pdf, reference, budget, visual)
+            corrected = metrics["readable_display"](pdf, reference, budget, visual)
             if corrected:
                 display = base64.b64encode(corrected).decode()
         except (ValueError, RuntimeError, OSError, OverflowError):

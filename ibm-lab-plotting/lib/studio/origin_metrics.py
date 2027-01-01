@@ -81,6 +81,20 @@ def display_pdf(pdf, reference, remaining, visual):
     return candidate
 
 
+def readable_display(pdf, reference, remaining, visual):
+    """Prefer a searchable display copy when both repairs apply."""
+    corrected = display_pdf(pdf, reference, remaining, visual)
+    if corrected and visual.get("unreadableGlyphs"):
+        try:
+            mapped = searchable_pdf(corrected, remaining)
+        except (ValueError, RuntimeError, OSError, OverflowError):
+            return corrected
+        if mapped:
+            visual["displayMapped"] = True
+            return mapped
+    return corrected
+
+
 def glyphs(pdf):
     with fitz.open(stream=pdf, filetype="pdf") as doc:
         return [
