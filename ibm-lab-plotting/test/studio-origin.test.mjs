@@ -99,8 +99,8 @@ test('科学计数和偏移量仅作用于轴显示，适配器接收已保存�
   assert.deepEqual(file.tables[0][1], [1000000002, 1000000002, 1000000004]);
 });
 
-test('补充 Unicode 的 PDF 与原生 PDF、转轮廓 PDF 和工程分别返回', async (t) => {
-  const outputs = { pdf: 'raw', searchable: 'unicode', outline: 'paths' };
+test('显示校正、补充 Unicode、原生、转轮廓 PDF 和工程分别返回', async (t) => {
+  const outputs = { pdf: 'raw', searchable: 'unicode', outline: 'paths', display: 'corrected' };
   const { call } = await fixture(t, 0, outputs);
   const result = await call(build);
   assert.equal(result.base64, 'file');
