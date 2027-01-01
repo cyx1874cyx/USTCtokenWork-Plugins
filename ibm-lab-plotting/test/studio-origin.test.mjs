@@ -107,6 +107,16 @@ test('显示校正、补充 Unicode、原生、转轮廓 PDF 和工程分别返�
   for (const [key, value] of Object.entries(outputs)) assert.equal(result[key], value);
 });
 
+test('显示校正副本可以同时带中文映射，保留原始回读指标', async (t) => {
+  const visual = { unreadableGlyphs: 2, spacingRatio: 3.161, displayMapped: true, displaySpacingRatio: 1 };
+  const { call } = await fixture(t, 0, { pdf: 'raw', display: 'combined', visual });
+  const result = await call(build);
+  assert.deepEqual(result.visual, visual);
+  assert.equal(result.pdf, 'raw');
+  assert.equal(result.display, 'combined');
+  assert.equal(result.searchable, undefined);
+});
+
 test('重算结果变化时拒绝生成工程', async (t) => {
   const { call, calls, worker } = await fixture(t);
   worker.execute = async () => ({ analysis: { s1: { slope: 1 } }, base64: 'normal' });
