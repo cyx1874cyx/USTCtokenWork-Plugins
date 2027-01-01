@@ -103,6 +103,25 @@ def calibrated_line(ax, *args, **options):
     }
     sample = min(table,key=lambda w:abs(w-width))
     a,b,c,d,e,f,g = (v/sample for v in table[sample])
+    # Median cumulative phase drift per 10,000 pt, estimated by projecting
+    # native dash starts onto the control polylines. Only correct bends.
+    if len(args) >= 2 and len(args[0]) >= 3:
+        xy = np.column_stack(args[:2]).astype(float)
+        span = np.ptp(xy, axis=0)
+        if np.all(np.isfinite(span)) and np.all(span > 0):
+            delta = np.diff(xy, axis=0) / span
+            turn = delta[:-1,0]*delta[1:,1] - delta[:-1,1]*delta[1:,0]
+            if np.any(np.abs(turn) > 1e-10):
+                # Cap total correction for dense spectra and untested widths.
+                drift = {1.0:(.6,1.9,.7), 1.3:(2.1,2.7,-1.3),
+                         1.6:(-1.7,3.5,.1), 2.0:(5,4,5)}.get(width,(0,0,0))
+                extent = ax.figure.get_size_inches()*72
+                path = np.linalg.norm(delta*extent, axis=1).sum()
+                factor = np.clip(np.array(drift)/10000, -.5/path, .5/path)
+                b *= 1+factor[0]
+                d *= 1+factor[1]
+                f *= 1+factor[2]
+                g *= 1+factor[2]
     # Local scope retains the public Matplotlib style names and legend semantics.
     with matplotlib.rc_context({"lines.dashed_pattern":[a,b-a],"lines.dotted_pattern":[c,d-c],
                                 "lines.dashdot_pattern":[e,f-e,c,g-c],"lines.scale_dashes":True,
@@ -149,12 +168,26 @@ def series_artists(ax, spec, columns):
             err = ax.errorbar(position, y, yerr=errors, fmt="none", capsize=3,
                               ecolor="#242b36" if kind == "bar" else color,
                               elinewidth=1, zorder=options["zorder"]+.001)
+            # Origin's 5 pt cap path has round 0.5 pt ends (6 pt visible).
+            from matplotlib.markers import MarkerStyle
+            for cap in err.lines[1]:
+                cap.set_marker(MarkerStyle("_", capstyle="round"))
+                cap.set_markersize(5)
+                cap.set_markeredgewidth(1)
             artists.extend(err.lines[1])
             artists.extend(err.lines[2])
         for j, artist in enumerate(artists):
             artist.set_gid(s["id"] if j == 0 else f'{s["id"]}-{j}')
         handles.append(handle)
     return groups, handles
+
+
+def calibrated_frame(spec):
+    # Preserve existing plain-line layouts: these have no shaped keys,
+    # marker pairs, error caps or dash phases to align.
+    return any(s["kind"] != "line" or s.get("stroke", "solid") != "solid"
+               or s.get("errorY") is not None or s.get("analysis")
+               for s in spec["series"])
 
 
 def populate(ax,spec,columns):
@@ -193,9 +226,21 @@ def populate(ax,spec,columns):
         ax.invert_xaxis()
     ax.grid(spec["grid"])
     if spec["legend"]:
-        legend = ax.legend(handles=handles, labels=labels,
+        # Native key fonts are quantized to half points. Match the actual
+        # span, including the clipped last dash, without changing the data.
+        pt = spec.get("legendSize",10)
+        span = round(4*pt/2.33)*2.33/2 if calibrated_frame(spec) else 2*pt
+        legend = ax.legend(handles=handles, labels=labels, handlelength=span/pt,
                            frameon=False, loc="upper right", fontsize=spec.get("legendSize", 10),
                            bbox_to_anchor=(spec["lx"], 1-spec["ly"]), borderaxespad=0)
+        # Native column keys are one em tall. Match their height while
+        # retaining the row center and the editable series link.
+        from matplotlib.patches import Rectangle
+        for patch in legend.legend_handles:
+            if isinstance(patch, Rectangle):
+                height = patch.get_width() / 2
+                patch.set_y(patch.get_y() + (patch.get_height() - height) / 2)
+                patch.set_height(height)
         legend.set_in_layout(False)
         legend.set_gid("legend")
         objects["legend"] = legend
@@ -215,7 +260,10 @@ def position(fig,ax,spec,objects):
     units = fig.get_size_inches() * 600
     width, height = np.rint(np.array([w,h]) * units) / units
     if width > 0 and height > 0:
-        ax.set_position([x+(w-width)/2, y+(h-height)/2, width, height])
+        left = x+(w-width)/2
+        if calibrated_frame(spec):
+            left = round(left*units[0])/units[0]
+        ax.set_position([left, y+(h-height)/2, width, height])
     # Explicit y prevents Matplotlib from lifting a manually moved title above the axes.
     ax.set_title(spec["title"], y=ax.title.get_position()[1], fontsize=spec.get("titleSize", 12))
     for key, artist in objects.items():

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { studio } from '../lib/studio/service.js';
 
-async function fixture(t, baseline = 0) {
+async function fixture(t, baseline = 0, companions = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'origin-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const calls = [],
@@ -39,7 +39,7 @@ async function fixture(t, baseline = 0) {
   const origin = {
     execute: async (input) => {
       calls.push(input);
-      return input.op === 'probe' ? { problem: '' } : { base64: 'file', integrity };
+      return input.op === 'probe' ? { problem: '' } : { base64: 'file', integrity, ...companions };
     },
   };
   const run = studio({ workspace: async () => dir, worker, origin });
@@ -97,6 +97,14 @@ test('科学计数和偏移量仅作用于轴显示，适配器接收已保存�
   assert.deepEqual(file.layout.layers[0].y, y);
   assert.equal(file.layout.layers[0].labels[0].text, '+1e9');
   assert.deepEqual(file.tables[0][1], [1000000002, 1000000002, 1000000004]);
+});
+
+test('补充 Unicode 的 PDF 与原生 PDF、转轮廓 PDF 和工程分别返回', async (t) => {
+  const outputs = { pdf: 'raw', searchable: 'unicode', outline: 'paths' };
+  const { call } = await fixture(t, 0, outputs);
+  const result = await call(build);
+  assert.equal(result.base64, 'file');
+  for (const [key, value] of Object.entries(outputs)) assert.equal(result[key], value);
 });
 
 test('重算结果变化时拒绝生成工程', async (t) => {

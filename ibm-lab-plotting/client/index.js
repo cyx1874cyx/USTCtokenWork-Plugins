@@ -892,6 +892,10 @@ function OriginExport({ current, name, rpc, run, btn, download: download2, busy 
         "跨设备 PDF",
         () => download2({ ...current, format: "origin.outline.pdf", base64: file.outline }, name)
       ),
+      file.searchable && btn(
+        "补全中文映射的 PDF",
+        () => download2({ ...current, format: "origin.unicode.pdf", base64: file.searchable }, name)
+      ),
       btn("再次下载工程", () => download2(file, name)),
       btn("重开后的 PDF", () => download2({ ...current, format: "origin.pdf", base64: file.pdf }, name)),
       btn(
