@@ -1,5 +1,6 @@
 """Diagnostics, not an A-grade certification. Physical origin is the page top left."""
 
+import re
 from collections import Counter
 
 import fitz
@@ -47,6 +48,63 @@ def ink(image, rect, color):
     return np.argwhere(mask & ~binary_erosion(mask))
 
 
+def cjk_map(encoding):
+    # Origin writes one-byte Type 3 codes as /s<decimal Unicode scalar>.
+    # Only accept contiguous CJK-only tables, never infer text from positions.
+    match = re.search(r"/Differences\s*\[\s*(\d{1,3})((?:\s*/s\d{5})+)\s*\]", encoding)
+    if not match:
+        return None
+    first = int(match[1])
+    codes = [int(n) for n in re.findall(r"/s(\d+)", match[2])]
+    if first + len(codes) > 256 or not all(0x4E00 <= c <= 0x9FFF for c in codes):
+        return None
+    lines = [
+        "/CIDInit /ProcSet findresource begin", "12 dict begin", "begincmap",
+        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+        "/CMapName /OriginCJK def", "/CMapType 2 def",
+        "1 begincodespacerange", "<00> <FF>", "endcodespacerange",
+    ]
+    for start in range(0, len(codes), 100):
+        part = codes[start:start+100]
+        lines.append(f"{len(part)} beginbfchar")
+        lines.extend(f"<{i:02X}> <{code:04X}>" for i, code in enumerate(part, first+start))
+        lines.append("endbfchar")
+    lines.extend(["endcmap", "CMapName currentdict /CMap defineresource pop", "end", "end"])
+    return "\n".join(lines).encode("ascii")
+
+
+def searchable_pdf(pdf, remaining):
+    if len(pdf) > remaining:
+        return None
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        changed = False
+        for xref, _, kind, *_ in doc[0].get_fonts():
+            if kind != "Type3" or doc.xref_get_key(xref, "ToUnicode")[0] != "null":
+                continue
+            key, value = doc.xref_get_key(xref, "Encoding")
+            if key != "xref":
+                continue
+            mapping = cjk_map(doc.xref_object(int(value.split()[0])))
+            if mapping:
+                new = doc.get_new_xref()
+                doc.update_object(new, "<<>>")
+                doc.update_stream(new, mapping)
+                doc.xref_set_key(xref, "ToUnicode", f"{new} 0 R")
+                changed = True
+        if not changed:
+            return None
+        result = doc.tobytes()
+    if len(result) > remaining:
+        return None
+    old, new = glyphs(pdf), glyphs(result)
+    if len(old) != len(new) or not any(a == "�" and b != a for (a,_),(b,_) in zip(old,new)):
+        return None
+    if any(a != b and (a != "�" or not "\u4e00" <= b <= "\u9fff")
+           for (a,_),(b,_) in zip(old,new)):
+        return None
+    return result if np.array_equal(pixels(pdf,216), pixels(result,216)) else None
+
+
 def legend_segments(pdf):
     # Native PDF exporters can shift keys relative to their text. Restrict
     # matching to horizontal strokes with a unique local candidate.
@@ -61,14 +119,53 @@ def legend_segments(pdf):
         ]
 
 
+def filled_keys(pdf):
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        for path in doc[0].get_drawings():
+            rect, fill = path["rect"], path["fill"]
+            if fill and len(fill) == 3 and rect.width > 0 and rect.height > 0:
+                yield (np.array([rect.x0+rect.x1, rect.y0+rect.y1])*25.4/144,
+                       rect.width, rect.height, np.array(fill))
+
+
+def shape_shift(shapes, plot, label):
+    scatter = plot["kind"] == "scatter"
+    width = plot["size"] if scatter else 2 * label["pt"]
+    height = width if scatter else width / 2
+    rgb = np.array(list(bytes.fromhex(plot["color"][1:]))) / 255
+    centers = []
+    for paths in shapes:
+        hits = [
+            point for point, w, h, color in paths
+            # Native circles use about 1/15 of their diameter for the outline.
+            if abs(w-width) < max(.7,.08*width)
+            and abs(h-height) < max(.7,.08*height)
+            and np.max(abs(rgb-color)) < .015
+            and np.linalg.norm(point-label["handle"]) < 1.3
+        ]
+        if len(hits) != 1:
+            return
+        centers.append(hits[0])
+    delta = centers[0]-centers[1]
+    if np.linalg.norm(delta) < 1.1:
+        return np.rint(delta*600/25.4).astype(int)
+
+
 def key_shifts(reference, trial, layers):
     segments = legend_segments(reference), legend_segments(trial)
+    shapes = None
     for i, layer in enumerate(layers, 1):
         for n, b in enumerate(layer["labels"]):
             if "key" not in b:
                 continue
             plot = layer["plots"][b["key"] - 1]
             if plot["style"] in ("none", "None"):
+                if plot["kind"] in ("bar", "scatter"):
+                    if shapes is None:
+                        shapes = list(filled_keys(reference)), list(filled_keys(trial))
+                    shift = shape_shift(shapes, plot, b)
+                    if shift is not None and np.any(shift):
+                        yield i, n, int(shift[0]), int(shift[1])
                 continue
             color = np.array(list(bytes.fromhex(plot["color"][1:]))) / 255
             anchors = []

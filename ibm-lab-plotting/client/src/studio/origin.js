@@ -139,6 +139,10 @@ export function OriginExport({ current, name, rpc, run, btn, download, busy }) {
           btn('跨设备 PDF', () =>
             download({ ...current, format: 'origin.outline.pdf', base64: file.outline }, name),
           ),
+        file.searchable &&
+          btn('补全中文映射的 PDF', () =>
+            download({ ...current, format: 'origin.unicode.pdf', base64: file.searchable }, name),
+          ),
         btn('再次下载工程', () => download(file, name)),
         btn('重开后的 PDF', () => download({ ...current, format: 'origin.pdf', base64: file.pdf }, name)),
         btn('验证报告', () =>

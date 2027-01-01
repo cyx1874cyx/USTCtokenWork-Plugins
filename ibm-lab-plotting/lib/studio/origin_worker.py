@@ -145,7 +145,7 @@ class Project:
                         self.lt(f"set {lower} -pf 1;set {lower} -pfv 8;set {lower} -cf color({fill});")
                     continue
                 if kind == 203:
-                    self.lt(f"set {r} -cf color({rgb});set {r} -w 0;set {r} -vg {plot['gap']};")
+                    self.lt(f"set {r} -cf color({rgb});set {r} -pbw 0.01;set {r} -vg {plot['gap']};")
                 if kind in (200, 202):
                     if plot["kind"] == "step":
                         self.lt(f"set {r} -l 11;")
@@ -157,7 +157,7 @@ class Project:
                     er = f"err{i}q{j}"
                     color = "36,43,54" if kind == 203 else rgb
                     self.lt(
-                        f"range {er}=!{j + 1};set {er} -c color({color});set {er} -erwc 6;set {er} -erw 1;"
+                        f"range {er}=!{j + 1};set {er} -c color({color});set {er} -erwc 4.86;set {er} -erw 1;"
                     )
             self.decorate(layer)
 
@@ -422,9 +422,11 @@ class Project:
         return base64.b64encode(candidate).decode()
 
     def verify(self, reference):
-        import numpy as np
-
         metrics = runpy.run_path(str(Path(__file__).with_name("origin_metrics.py")))
+        project, pdf, visual = self.calibrate(reference, metrics)
+        return self.check_engineering(reference, metrics, project, pdf, visual)
+
+    def calibrate(self, reference, metrics):
         trial = self.pdf("trial")
         shifts = list(metrics["key_shifts"](reference, trial, self.layers))
         labels = list(metrics["text_shifts"](reference, trial, self.layers))
@@ -464,9 +466,23 @@ class Project:
         visual["adjustedKeys"] = len(shifts)
         visual["adjustedLabels"] = len(labels)
         visual["adjustedAxes"] = len(ticks)
+        return project, pdf, visual
+
+    def check_engineering(self, reference, metrics, project, pdf, visual):
+        import numpy as np
+
         outline = self.portable_pdf(
             metrics, reference, pdf, visual, 16 * 1024**2 - len(pdf) - len(project)
         )
+        searchable = None
+        if visual["unreadableGlyphs"]:
+            budget = 16 * 1024**2 - len(pdf) - len(project) - len(base64.b64decode(outline or ""))
+            try:
+                readable = metrics["searchable_pdf"](pdf, budget)
+                if readable:
+                    searchable = base64.b64encode(readable).decode()
+            except (ValueError, RuntimeError, OSError):
+                pass  # Optional companion. Preserve the raw PDF and editable project.
         counts = [len(v[1]) for v in self.books.values()]
         previous = metrics["pixels"](pdf)
         changes = []
@@ -548,6 +564,7 @@ class Project:
             "pdf": base64.b64encode(pdf).decode(),
             "visual": visual,
             "outline": outline,
+            "searchable": searchable,
             "integrity": integrity,
         }
 
