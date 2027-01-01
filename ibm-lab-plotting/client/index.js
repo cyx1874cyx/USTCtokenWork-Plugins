@@ -892,6 +892,12 @@ function OriginExport({ current, name, rpc, run, btn, download: download2, busy 
         "跨设备 PDF",
         () => download2({ ...current, format: "origin.outline.pdf", base64: file.outline }, name)
       ),
+      v.pageScaleCorrection && h("p", { className: "err" }, "检测到 Origin 整页缩放异常，建议用 Python PDF 交稿。"),
+      file.display && h("p", null, "校正副本仅调整 PDF 页缩放或字距，整页误差从 " + v.pageError + " 降到 " + v.displayError + "。工程和原生导出保持原样。"),
+      file.display && btn(
+        "显示校正 PDF",
+        () => download2({ ...current, format: "origin.display.pdf", base64: file.display }, name)
+      ),
       file.searchable && btn(
         "补全中文映射的 PDF",
         () => download2({ ...current, format: "origin.unicode.pdf", base64: file.searchable }, name)

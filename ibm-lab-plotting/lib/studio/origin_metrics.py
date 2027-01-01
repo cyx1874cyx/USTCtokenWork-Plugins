@@ -25,6 +25,62 @@ def page_error(reference, output):
     return round(float(np.abs(a.astype(np.int16) - b).mean() / 255), 7)
 
 
+def display_pdf(pdf, reference, remaining, visual):
+    """Recover Origin's 7200 dpi page and explicit glyph advances in a copy only."""
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        if len(doc) != 1 or len(doc[0].get_contents()) != 1:
+            return None
+        page = doc[0]
+        stream = page.read_contents()
+        # Origin starts with a device matrix and a clipped, inverted plotting space.
+        match = re.search(
+            rb"(?m)^([\d.]+) 0 0 +([\d.]+) 0 0 cm\n0 0 ([\d.]+) ([\d.]+) re W\* n\n",
+            stream[:512],
+        )
+        if not match:
+            return None
+        inner = re.search(rb"(?m)^([\d.]+) 0 0 -([\d.]+) 0 ([\d.]+) cm$", stream[:16384])
+        if not inner:
+            return None
+        x, y, w, h = map(float, match.groups())
+        u, v, top = map(float, inner.groups())
+        if min(x, y, u, v) <= 0 or max(abs(top-h), abs(w*x-page.rect.width),
+                                        abs(h*y-page.rect.height)) > 1:
+            return None
+        # 7200 device dots per inch, 72 PDF points per inch.
+        sx, sy = 0.01 / (x*u), 0.01 / (y*v)
+        advance = v/u
+        if not (0.25 <= sx <= 4 and abs(sx-sy) < 0.002 and 0.1 <= advance <= 10):
+            return None
+        zoom = round((sx+sy)/2, 3) if abs(sx-1) > 0.02 else 1
+        if zoom != 1:
+            visual["pageScaleCorrection"] = zoom
+        if abs(advance-1) > 0.02:
+            # Only Origin's single-character Tj runs with explicit horizontal deltas.
+            stream = re.sub(
+                rb"(?m)^(-?\d+) 0 Td (?=\()",
+                lambda m: f"{int(m[1])*advance:.4f} 0 Td ".encode("ascii"),
+                stream,
+            )
+        elif zoom == 1:
+            return None
+        if zoom != 1:
+            prefix = f"q\n{zoom} 0 0 {zoom} 0 {(1-zoom)*top*y:.6f} cm\n"
+            stream = prefix.encode("ascii") + stream + b"\nQ"
+        doc.update_stream(page.get_contents()[0], stream)
+        candidate = doc.tobytes()
+    if len(candidate) > remaining:
+        return None
+    ratio = spacing_ratio(reference, candidate)
+    if ratio is None or abs(ratio-1) > 0.03:
+        return None
+    error = page_error(reference, candidate)
+    if error >= (visual["pageError"] if "pageError" in visual else page_error(reference, pdf)):
+        return None
+    visual.update(displayError=error, displaySpacingRatio=ratio)
+    return candidate
+
+
 def glyphs(pdf):
     with fitz.open(stream=pdf, filetype="pdf") as doc:
         return [

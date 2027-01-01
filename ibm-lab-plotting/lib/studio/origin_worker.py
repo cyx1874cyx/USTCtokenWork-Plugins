@@ -428,6 +428,12 @@ class Project:
 
     def calibrate(self, reference, metrics):
         trial = self.pdf("trial")
+        try:
+            normalized = metrics["display_pdf"](trial, reference, 16 * 1024**2, {})
+        except (ValueError, RuntimeError, OSError, OverflowError):
+            normalized = None
+        if normalized:
+            trial = normalized
         shifts = list(metrics["key_shifts"](reference, trial, self.layers))
         labels = list(metrics["text_shifts"](reference, trial, self.layers))
         ticks = list(metrics["tick_shifts"](reference, trial, self.layers))
@@ -463,6 +469,7 @@ class Project:
                         ),
                         "重开后轴倍率不一致",
                     )
+        visual["normalizedTrial"] = normalized is not None
         visual["adjustedKeys"] = len(shifts)
         visual["adjustedLabels"] = len(labels)
         visual["adjustedAxes"] = len(ticks)
@@ -483,6 +490,15 @@ class Project:
                     searchable = base64.b64encode(readable).decode()
             except (ValueError, RuntimeError, OSError):
                 pass  # Optional companion. Preserve the raw PDF and editable project.
+        display = None
+        try:
+            budget = 16 * 1024**2 - len(project) - len(pdf)
+            budget -= sum(len(base64.b64decode(item or "")) for item in (outline, searchable))
+            corrected = metrics["display_pdf"](pdf, reference, budget, visual)
+            if corrected:
+                display = base64.b64encode(corrected).decode()
+        except (ValueError, RuntimeError, OSError, OverflowError):
+            pass  # No fallback substitution for raw exports.
         counts = [len(v[1]) for v in self.books.values()]
         previous = metrics["pixels"](pdf)
         changes = []
@@ -565,6 +581,7 @@ class Project:
             "visual": visual,
             "outline": outline,
             "searchable": searchable,
+            "display": display,
             "integrity": integrity,
         }
 
