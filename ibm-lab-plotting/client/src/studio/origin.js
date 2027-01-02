@@ -146,6 +146,8 @@ export function OriginExport({ current, name, rpc, run, btn, download, busy }) {
             ' 降到 ' + v.displayError + '。' + (v.displayMapped ? '此副本也补充了中文字符映射。' : '') +
             (v.dashPaths ? '使用 Origin 连续路径重新绘制了 ' + v.dashPaths + ' 处虚线（含图例）。' : '') +
             (v.deviceFactors ? '已校正页面比例舍入误差。' : '') +
+            (v.mediaTrimPt?.some(n => n > 0) ? '页面尺寸已对齐 Python 原图。' : '') +
+            (v.phasePaths ? '已对齐 ' + v.phasePaths + ' 条虚线路径的末端相位。' : '') +
             (v.errorStems ? '已按原端帽位置连接 ' + v.errorStems + ' 条误差棒。' : '') +
             '工程和原生导出保持原样。'),
         file.display &&

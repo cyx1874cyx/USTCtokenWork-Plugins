@@ -1,5 +1,6 @@
 """Diagnostics, not an A-grade certification. Physical origin is the page top left."""
 
+import itertools
 import re
 from collections import Counter
 
@@ -253,6 +254,103 @@ def geometry_display(pdf, reference, layers, remaining, visual):
         return None
     visual.update(displayError=error, deviceFactors=[sx, sy], errorStems=count)
     return candidate
+
+
+def dash_vertices(path):
+    items = path["items"]
+    if len(items) < 2 or any(item[0] != "l" for item in items):
+        return None
+    if any(a[2] != b[1] for a, b in itertools.pairwise(items)):
+        return None
+    return np.asarray([items[0][1], *(item[2] for item in items)], dtype=float)
+
+
+def phase_stream(page, target, expected):
+    """Keep the same number of periods along matched native polylines."""
+    stream = page.read_contents()
+    commands = list(re.finditer(rb"(?m)^q\n\[([\d. ]+)\] 0 d\n", stream))
+    if not expected or len(commands) != expected:
+        return stream, 0
+
+    def dashed(pdf_page):
+        return [p for p in pdf_page.get_drawings() if p["type"] == "s"
+                and (p["dashes"] or "").startswith("[") and not p["dashes"].startswith("[]")]
+
+    paths = dashed(page)
+    if len(paths) != expected:
+        return stream, 0
+    refs = [(p, dash_vertices(p)) for p in dashed(target)]
+    replacements = []
+    for command, path in zip(commands, paths, strict=True):
+        points = dash_vertices(path)
+        if points is None:
+            continue
+        values = np.fromstring(command[1].decode("ascii"), sep=" ")
+        actual = np.fromstring(path["dashes"].split("]")[0][1:], sep=" ")
+        if len(values) != len(actual) or len(values) not in (2, 4):
+            return stream, 0
+        # PyMuPDF 1.25 reports widths and dash lengths in device units,
+        # while newer versions apply the PDF current transformation matrix.
+        unit = 100 if np.allclose(values, actual, atol=0.0001) else 1
+        actual = actual / unit
+        if not np.allclose(values / 100, actual, atol=0.0001):
+            return stream, 0
+        matches = []
+        for ref, coords in refs:
+            if coords is None or coords.shape != points.shape or not ref["color"] or not path["color"]:
+                continue
+            if (abs(ref["width"] - path["width"] / unit) > 0.01
+                    or not np.allclose(ref["color"], path["color"], atol=0.006)
+                    or np.max(np.abs(coords - points)) > 0.09):
+                continue
+            pattern = np.fromstring(ref["dashes"].split("]")[0][1:], sep=" ")
+            if pattern.shape == actual.shape and np.allclose(pattern, actual, atol=0.0001):
+                matches.append(coords)
+        if len(matches) != 1:
+            continue
+        length = np.linalg.norm(np.diff(points, axis=0), axis=1).sum()
+        desired = np.linalg.norm(np.diff(matches[0], axis=0), axis=1).sum()
+        if desired <= 0 or not (0.9995 <= length / desired <= 1.0005):
+            continue
+        pattern = " ".join(f"{v * length / desired:.9f}" for v in values)
+        replacements.append((*command.span(1), pattern.encode("ascii")))
+    for start, end, value in reversed(replacements):
+        stream = stream[:start] + value + stream[end:]
+    return stream, len(replacements)
+
+
+def finish_display(pdf, reference, remaining, visual):
+    """Align rounded page dimensions from the top left without resizing artwork."""
+    if len(pdf) > remaining or visual.get("pageScaleCorrection"):
+        return None
+    with fitz.open(stream=pdf, filetype="pdf") as doc, fitz.open(stream=reference, filetype="pdf") as ref:
+        if len(doc) != 1 or len(ref) != 1:
+            return None
+        page, target = doc[0], ref[0]
+        if (len(page.get_contents()) != 1 or any(p.rotation or p.rect != p.mediabox
+                                                or p.cropbox != p.mediabox for p in (page, target))):
+            return None
+        dx = page.rect.width - target.rect.width
+        dy = page.rect.height - target.rect.height
+        if not (0 <= dx < 1 and 0 <= dy < 1):
+            return None
+        stream, count = phase_stream(page, target, visual.get("dashPaths"))
+        if not count and dx == dy == 0:
+            return None
+        if dx or dy:
+            page.set_mediabox(target.mediabox)
+            stream = f"q\n1 0 0 1 0 {-dy:.8f} cm\n".encode("ascii") + stream + b"\nQ"
+        doc.update_stream(page.get_contents()[0], stream)
+        output = doc.tobytes()
+    if len(output) > remaining:
+        return None
+    error = page_error(reference, output)
+    # Subpixel rounding at the bottom edge can change antialiasing by a
+    # fraction of a gray level. Still require a strict gain over the raw file.
+    if error > visual.get("displayError", visual["pageError"]) + 0.01 / 255 or error >= visual["pageError"]:
+        return None
+    visual.update(displayError=error, mediaTrimPt=[dx, dy], phasePaths=count)
+    return output
 
 
 def glyphs(pdf):
@@ -533,14 +631,14 @@ def tick_shifts(reference, trial, layers):
                 yield i, axis, 37 - step if axis == "x" else 35 + step
 
 
-def spacing(pdf):
+def spacing(pdf, minimum=3):
     # Use the distance between baseline origins, independent of embedded font metrics.
     widths = {}
     with fitz.open(stream=pdf, filetype="pdf") as doc:
         for span in doc[0].get_texttrace():
             chars = span["chars"]
             text = "".join(chr(item[0]) for item in chars)
-            if len(text) < 3 or not text.isprintable() or "�" in text:
+            if len(text) < minimum or not text.isprintable() or "�" in text:
                 continue
             width = np.linalg.norm(np.subtract(chars[-1][2], chars[0][2]))
             if width > 0:
@@ -551,7 +649,14 @@ def spacing(pdf):
 def spacing_ratio(reference, reopened):
     a, b = spacing(reference), spacing(reopened)
     ratios = [np.median(b[key]) / np.median(a[key]) for key in a.keys() & b.keys()]
-    return round(float(np.median(ratios)), 3) if ratios else None
+    if not ratios:
+        # Small panels may have only one-letter axis titles and short ticks.
+        # Require multiple distinct two-glyph anchors before inferring spacing.
+        a, b = spacing(reference, 2), spacing(reopened, 2)
+        ratios = [np.median(b[key]) / np.median(a[key]) for key in a.keys() & b.keys()]
+        if len(ratios) < 2 or np.ptp(ratios) > 0.03 * np.median(ratios):
+            return None
+    return round(float(np.median(ratios)), 3)
 
 
 def compare(reference, reopened, layers):
