@@ -39,7 +39,7 @@ const SELF_SPECIFIERS = [
 
 test("包身份与版本", () => {
 	assert.equal(pkg.name, PACKAGE_NAME);
-	assert.equal(pkg.version, "0.1.25");
+	assert.equal(pkg.version, "0.2.0");
 	assert.equal(pkg.private, true);
 	assert.equal(pkg.type, "module");
 	assert.equal(pkg.main, "./lib/index.js");
@@ -47,7 +47,7 @@ test("包身份与版本", () => {
 });
 
 test("peerDependencies 锁定母插件与宿主运行时兼容范围", () => {
-	assert.equal(pkg.peerDependencies["dsh-lab-agent"], ">=0.10.0-preview.16 <=0.10.0-rc.0");
+	assert.equal(pkg.peerDependencies["dsh-lab-agent"], ">=0.10.0-preview.18 <=0.10.0-rc.0");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/cordis"], "^4.0.4");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-tools"], "*");
 	assert.equal(pkg.peerDependencies["@deepseek-ai/dsh-llm"], "*");
@@ -124,12 +124,13 @@ test("客户端产物符合单文件注册契约", () => {
 	assert.ok(bundle.includes("exports.inject = inject"));
 });
 
-test("包入口已切换到 E8 三步流程阶段", async () => {
+test("包入口版本与 Python 工作台一致", async () => {
 	const entry = await import("../lib/index.js");
 	assert.equal(entry.name, "lab-plotting");
 	assert.deepEqual(entry.inject, []);
 	assert.equal(typeof entry.apply, "function");
-	assert.equal(entry.PLOTTING_PACKAGE.stage, "E9-auto-arrange");
+	assert.equal(entry.PLOTTING_PACKAGE.stage, "M18-plot-studio");
+	assert.equal(entry.PLOTTING_PACKAGE.version, pkg.version);
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/origin-diagnostics"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot/progress"));
 	assert.ok(entry.PLANNED_ENTRIES.includes("@ibm-lab/plotting/plot-runtime-progress"));
