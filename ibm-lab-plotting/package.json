@@ -1,7 +1,7 @@
 {
   "name": "@ibm-lab/plotting",
-  "version": "0.1.25",
-  "description": "iBM Lab 科研绘图子插件：Origin 图稿生成、编辑与多面板排版。",
+  "version": "0.2.0",
+  "description": "iBM Lab 科研绘图子插件：Python 绘图工作台、AI 修改、多面板排版与可选 Origin 工程导出。",
   "private": true,
   "type": "module",
   "main": "./lib/index.js",
@@ -25,6 +25,7 @@
     "test",
     "scripts",
     "cordis.patch.yml",
+    "STUDIO.md",
     "LICENSE"
   ],
   "scripts": {
@@ -38,7 +39,7 @@
     "@deepseek-ai/dsh-mcp-client": "*",
     "@deepseek-ai/dsh-storage-domain": "*",
     "@deepseek-ai/dsh-tools": "*",
-    "dsh-lab-agent": ">=0.10.0-preview.16 <=0.10.0-rc.0"
+    "dsh-lab-agent": ">=0.10.0-preview.18 <=0.10.0-rc.0"
   },
   "dsh": {
     "bundle": {
