@@ -117,6 +117,16 @@ test('显示校正副本可以同时带中文映射，保留原始回读指标',
   assert.equal(result.searchable, undefined);
 });
 
+test('虚线副本与原生结果独立返回，不覆盖原生轮廓诊断', async (t) => {
+  const visual = { dashPaths: 6, contourMaxMm: 0.583, pageError: 0.015, displayError: 0.004 };
+  const { call } = await fixture(t, 0, { pdf: 'raw', display: 'strokes', visual });
+  const result = await call(build);
+  assert.equal(result.base64, 'file');
+  assert.equal(result.pdf, 'raw');
+  assert.equal(result.display, 'strokes');
+  assert.deepEqual(result.visual, visual);
+});
+
 test('重算结果变化时拒绝生成工程', async (t) => {
   const { call, calls, worker } = await fixture(t);
   worker.execute = async () => ({ analysis: { s1: { slope: 1 } }, base64: 'normal' });
