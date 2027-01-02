@@ -177,3 +177,13 @@ test('误差列索引为零、置信带和可追加面板都需分别验证', as
   integrity.appended[0].changedPixels = -1;
   await assert.rejects(call(build), /追加行/);
 });
+
+test('页面尺寸校正和虚线末端相位不替换原生字距与导出', async t => {
+  const visual = { mediaTrimPt: [0.244, 0.63], phasePaths: 3, spacingRatio: 3.163, displaySpacingRatio: 1 };
+  const { call } = await fixture(t, 0, { pdf: 'raw', display: 'aligned', visual });
+  const result = await call(build);
+  assert.deepEqual(result.visual, visual);
+  assert.equal(result.pdf, 'raw');
+  assert.equal(result.display, 'aligned');
+  assert.equal(result.base64, 'file');
+});

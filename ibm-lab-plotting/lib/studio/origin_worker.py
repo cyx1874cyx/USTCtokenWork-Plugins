@@ -54,10 +54,36 @@ def device_matrix(pdf):
         return tuple(map(float, match.groups())) if match else None
 
 
+@contextmanager
+def pdf_session(deadline):
+    """Origin instances share export preferences within a Windows session."""
+    import win32event
+
+    handle = win32event.CreateMutex(None, False, r"Local\IBMPlotOriginPDFv1")
+    try:
+        wait_ms = max(0, min(30000, int((deadline - time.monotonic()) * 1000)))
+        result = win32event.WaitForSingleObject(handle, wait_ms)
+        check(result in (0, 0x80), "其他 Origin 导出仍在运行，请稍后重试")
+        try:
+            yield
+        finally:
+            win32event.ReleaseMutex(handle)
+    finally:
+        handle.Close()
+
+
+def font_modes(pdf):
+    import fitz
+
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        return frozenset((font.split("+")[-1], kind) for _, _, kind, font, *_ in doc[0].get_fonts())
+
+
 class Project:
     def __init__(self, app, folder, layout):
         self.deadline = time.monotonic() + 140
         self.device = None
+        self.fonts = None
         self.app = app
         self.folder = folder
         self.layers = layout["layers"]
@@ -262,8 +288,27 @@ class Project:
         top = round(y * 600 / 25.4 - self.app.LTVar(name + ".height") / 2)
         self.lt(f"{name}.left={left};{name}.top={top};")
 
-    def pdf(self, name):
+    def pdf(self, name, *, outline=False):
         self.lt("win -a Graph1;layer -s 1;doc -uw;")
+        with pdf_session(self.deadline):
+            old = int(self.app.LTVar("@TO"))
+            mode = 2 if outline else 0
+            try:
+                if old != mode:
+                    self.lt(f"@TO={mode};")
+                data = self._write_pdf(name)
+                if not outline:
+                    modes = font_modes(data)
+                    if self.fonts is not None and modes != self.fonts:
+                        raise DisplayChanged
+                    self.fonts = modes
+                return data
+            finally:
+                if old != mode:
+                    # Restore even after the export deadline has expired.
+                    check(self.app.Execute(f"@TO={old};"), "恢复 Origin 文字模式失败")
+
+    def _write_pdf(self, name):
         self.lt(
             "expGraph -sw type:=pdf tr.advanced.dpi:=7200 tr2.PDF.Fonts.Embed:=1 "
             f'path:="{self.folder}" filename:="{name}" overwrite:=replace;'
@@ -309,7 +354,7 @@ class Project:
                 check(plots(j).Name == book + "_" + chr(65 + col), "曲线绑定不一致")
         return path.read_bytes()
 
-    def values(self, book):
+    def values(self, book, *, pending=False):
         import numpy as np
 
         rows = self.app.GetWorksheet(self.books[book][0])
@@ -317,6 +362,10 @@ class Project:
             # Full-column formulas return missing values beyond the valid window.
             while rows and all(v is None or v == "" for v in rows[-1]):
                 rows = rows[:-1]
+        # A COM read can land between extension of the output table and
+        # calculation of the new cells. Only the bounded recalc loop may wait.
+        if pending and any(v is None or v == "" for row in rows for v in row):
+            return None
         return np.asarray(rows, dtype=float)
 
     def check_result(self, values, expected, book):
@@ -330,8 +379,9 @@ class Project:
 
         until = min(self.deadline, time.monotonic() + 30)
         while True:
-            values = self.values(target)
-            if not np.array_equal(values, prior) and self.formula["matches"](values, expected):
+            values = self.values(target, pending=True)
+            if (values is not None and not np.array_equal(values, prior)
+                    and self.formula["matches"](values, expected)):
                 return values
             check(time.monotonic() < until, target + " 自动重算超时或数值偏差过大")
             time.sleep(0.1)
@@ -433,14 +483,10 @@ class Project:
         # Keep Origin's normal export intact. Only the companion PDF uses
         # vector outlines. Never persist a different text mode in the project.
         visual["pageError"] = metrics["page_error"](reference, pdf)
-        old = int(self.app.LTVar("@TO"))
         try:
-            self.lt("@TO=2;")
-            candidate = self.pdf("outlined")
-        except (ValueError, OSError):
+            candidate = self.pdf("outlined", outline=True)
+        except OSError:
             return None
-        finally:
-            self.lt(f"@TO={old};")
         if len(candidate) > remaining or metrics["glyphs"](candidate):
             return None
         visual["outlineError"] = metrics["page_error"](reference, candidate)
@@ -630,6 +676,14 @@ class Project:
                     display = base64.b64encode(candidate).decode()
             except (ValueError, RuntimeError, OSError, OverflowError):
                 pass  # Keep the earlier copy and raw engineering checks.
+        if budget > 0 and self.deadline - time.monotonic() > 5:
+            try:
+                source = base64.b64decode(display) if display else pdf
+                candidate = metrics["finish_display"](source, reference, budget, visual)
+                if candidate:
+                    display = base64.b64encode(candidate).decode()
+            except (ValueError, RuntimeError, OSError, OverflowError):
+                pass  # Preserve verified files when the PDF layout is unfamiliar.
         return {
             "base64": base64.b64encode(project).decode(),
             "pdf": base64.b64encode(pdf).decode(),
@@ -672,7 +726,7 @@ def execute(req):
             return export_once(req, pythoncom, win32com.client, deadline)
         except DisplayChanged:
             if attempt or deadline - time.monotonic() < 30:
-                raise ValueError("显示环境在导出期间发生变化，请在显示设置稳定后重新导出") from None
+                raise ValueError("显示环境或字体模式在导出期间发生变化，请在显示设置稳定后重新导出") from None
 
 
 def export_once(req, pythoncom, client, deadline):
