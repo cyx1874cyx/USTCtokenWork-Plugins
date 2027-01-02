@@ -95,6 +95,86 @@ def readable_display(pdf, reference, remaining, visual):
     return corrected
 
 
+# Only the simple m/l/S paths written by Origin's 7200 dpi exporter.
+_STROKE = re.compile(
+    rb"(?m)^(\d+) w\n([\d.]+ [\d.]+ [\d.]+) SC\n"
+    rb"((?:-?[\d.]+ -?[\d.]+ [ml]\n|S\n)+)"
+)
+
+
+def dash_stream(raw, solid, layers):
+    # A colour may be shared by several curves. Never guess between patterns.
+    styles = {}
+    for layer in layers:
+        for plot in layer["plots"]:
+            if "dashPt" not in plot:
+                continue
+            pattern = tuple(plot["dashPt"])
+            if len(pattern) not in (2, 4) or not all(0 < n <= 1000 for n in pattern):
+                return None
+            color = bytes.fromhex(plot["color"][1:])
+            key = round(plot["width"]*100), tuple(round(c/255, 2) for c in color)
+            styles.setdefault(key, set()).add(pattern)
+    # Require identical page commands outside the paired strokes, including
+    # transforms, clipping, colour, line width, text, symbols and draw order.
+    if not styles:
+        return None
+    parts, pos, src_pos, changes = [], 0, 0, 0
+    before = _STROKE.finditer(raw)
+    after = _STROKE.finditer(solid)
+    for old, new in zip(before, after, strict=True):
+        if raw[pos:old.start()] != solid[src_pos:new.start()]:
+            return None
+        src_pos = new.end()
+        if (old[1], old[2]) != (new[1], new[2]):
+            return None
+        parts.append(raw[pos:old.start()])
+        pos = old.end()
+        if old[3] == new[3]:
+            parts.append(old[0])
+            continue
+        key = int(old[1]), tuple(map(float, old[2].split()))
+        choices = styles.get(key, set())
+        if (len(choices) != 1 or old[3].split(b"\n", 1)[0] != new[3].split(b"\n", 1)[0]
+                or not new[3].endswith(b" l\nS\n") or new[3].count(b" m\n") != 1
+                or new[3].count(b"S\n") != 1 or old[3].count(b"S\n") < 2):
+            return None
+        values = " ".join(f"{v*100:.6f}" for v in next(iter(choices)))
+        parts.extend([raw[old.start():old.start(3)], f"q\n[{values}] 0 d\n".encode("ascii"),
+                      new[3], b"Q\n"])
+        changes += 1
+    if raw[pos:] != solid[src_pos:]:
+        return None
+    parts.append(raw[pos:])
+    return (b"".join(parts), changes) if changes else None
+
+
+def dash_display(pdf, solid, layers, reference, remaining, visual):
+    """Re-stroke only native paths from a second, disposable Origin export."""
+    with fitz.open(stream=pdf, filetype="pdf") as doc, fitz.open(stream=solid, filetype="pdf") as src:
+        if any(len(d) != 1 or len(d[0].get_contents()) != 1 for d in (doc, src)):
+            return None
+        result = dash_stream(doc[0].read_contents(), src[0].read_contents(), layers)
+        if not result:
+            return None
+        stream, changes = result
+        doc.update_stream(doc[0].get_contents()[0], stream)
+        dashed = doc.tobytes()
+    info = {"unreadableGlyphs": visual["unreadableGlyphs"]}
+    candidate = readable_display(dashed, reference, remaining, info) or dashed
+    if len(candidate) > remaining:
+        return None
+    error = page_error(reference, candidate)
+    if error >= visual.get("displayError", visual["pageError"]):
+        return None
+    if visual.get("displayMapped") and not info.get("displayMapped"):
+        return None
+    if "displaySpacingRatio" in visual and "displaySpacingRatio" not in info:
+        return None
+    visual.update(info, displayError=error, dashPaths=changes)
+    return candidate
+
+
 def glyphs(pdf):
     with fitz.open(stream=pdf, filetype="pdf") as doc:
         return [

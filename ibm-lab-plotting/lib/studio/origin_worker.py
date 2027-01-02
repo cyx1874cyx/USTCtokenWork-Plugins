@@ -1,6 +1,7 @@
 """Optional isolated Windows adapter. Only accepts plans from the trusted renderer."""
 
 import base64
+import copy
 import importlib.util
 import json
 import math
@@ -40,9 +41,23 @@ def caption(value):
     return value
 
 
+class DisplayChanged(RuntimeError):
+    """Cannot compare exports that use different Origin device transforms."""
+
+
+def device_matrix(pdf):
+    import fitz
+
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        match = re.search(rb"(?m)^([0-9.]+) 0 0 +([0-9.]+) 0 0 cm\r?$",
+                          doc[0].read_contents()[:512])
+        return tuple(map(float, match.groups())) if match else None
+
+
 class Project:
     def __init__(self, app, folder, layout):
         self.deadline = time.monotonic() + 140
+        self.device = None
         self.app = app
         self.folder = folder
         self.layers = layout["layers"]
@@ -247,7 +262,12 @@ class Project:
             "expGraph -sw type:=pdf tr.advanced.dpi:=7200 tr2.PDF.Fonts.Embed:=1 "
             f'path:="{self.folder}" filename:="{name}" overwrite:=replace;'
         )
-        return (self.folder / (name + ".pdf")).read_bytes()
+        data = (self.folder / (name + ".pdf")).read_bytes()
+        current = device_matrix(data)
+        if self.device is not None and current != self.device:
+            raise DisplayChanged
+        self.device = current
+        return data
 
     def reopen(self, name):
         import numpy as np
@@ -475,6 +495,18 @@ class Project:
         visual["adjustedAxes"] = len(ticks)
         return project, pdf, visual
 
+    def solid_export(self):
+        # After all engineering checks, discard the edited test state and load
+        # the saved project. Never save this second, solid-line rendering.
+        self.app.NewProject()
+        check(self.app.Load(str(self.folder / "original.opju")), "无法回读虚线路径")
+        for i, layer in enumerate(self.layers, 1):
+            for plot in layer["plots"]:
+                if "dashPt" in plot:
+                    slot = plot["slot"]
+                    self.lt(f"win -a Graph1;layer -s {i};range m15s= !{slot};set m15s -d 0;")
+        return self.pdf("solid")
+
     def check_engineering(self, reference, metrics, project, pdf, visual):
         import numpy as np
 
@@ -575,6 +607,15 @@ class Project:
             and all(changes)
             and len(recalculated) == len(self.dynamic),
         }
+        has_dashes = any("dashPt" in p for layer in self.layers for p in layer["plots"])
+        if has_dashes and budget > 0 and self.deadline - time.monotonic() > 20:
+            try:
+                solid = self.solid_export()
+                candidate = metrics["dash_display"](pdf, solid, self.layers, reference, budget, visual)
+                if candidate:
+                    display = base64.b64encode(candidate).decode()
+            except Exception:  # noqa: BLE001 - optional COM pass must not discard the verified project
+                visual["dashUnavailable"] = True
         return {
             "base64": base64.b64encode(project).decode(),
             "pdf": base64.b64encode(pdf).decode(),
@@ -611,13 +652,24 @@ def execute(req):
     import pythoncom
     import win32com.client
 
+    deadline = time.monotonic() + 140
+    for attempt in range(2):
+        try:
+            return export_once(req, pythoncom, win32com.client, deadline)
+        except DisplayChanged:
+            if attempt or deadline - time.monotonic() < 30:
+                raise ValueError("显示环境在导出期间发生变化，请在显示设置稳定后重新导出") from None
+
+
+def export_once(req, pythoncom, client, deadline):
     with workspace() as folder:
         check(re.fullmatch(r"[a-zA-Z]:[\\\w .\-]+", folder), "请使用无特殊字符的本地临时目录")
         pythoncom.CoInitialize()
         try:
-            app = win32com.client.DispatchEx("Origin.Application")
+            app = client.DispatchEx("Origin.Application")
             try:
-                project = Project(app, Path(folder), req["layout"])
+                project = Project(app, Path(folder), copy.deepcopy(req["layout"]))
+                project.deadline = deadline
                 project.build(req["tables"], req["headers"])
                 return project.verify(base64.b64decode(req["base64"]))
             finally:

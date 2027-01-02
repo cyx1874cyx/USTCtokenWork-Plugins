@@ -75,6 +75,19 @@ def plan(request, draw, fonts, evaluate):
             )
             _, outputs = evaluate(spec, table)
             raw = layer["plots"]
+
+            gid_prefix = f"p{index + 1}-" if request["spec"].get("kind") == "sheet" else ""
+
+            def dash(plot, gid, ax=ax, gid_prefix=gid_prefix):
+                gid = gid_prefix + gid
+                # Share Matplotlib's actual scaled pattern, including phase tuning.
+                if plot["kind"] != "line" or plot["style"] not in ("--", ":", "-."):
+                    return
+                matches = [line for line in ax.lines if line.get_gid() == gid]
+                if len(matches) == 1:
+                    offset, pattern = getattr(matches[0], "_dash_pattern", (None, None))
+                    if offset == 0 and pattern and len(pattern) in (2, 4):
+                        plot["dashPt"] = [float(n) for n in pattern]
             derived = []
             bars = [s for s in spec["series"] if s["kind"] == "bar"]
             if bars:
@@ -104,6 +117,7 @@ def plan(request, draw, fonts, evaluate):
                             "error": s.get("errorY"),
                         }
                     )
+                    dash(raw[-1], s["id"])
                     if kind == "bar":
                         count = len(bars)
                         raw[-1]["gap"] = round(100 - 80 / count)
@@ -163,6 +177,7 @@ def plan(request, draw, fonts, evaluate):
                             "window": cfg.get("window", 0),
                             "band": band,
                         }
+                    dash(plot, s["id"] + ("-fit" if fit else "-mean"))
                     derived.append(plot)
             raw.extend(derived)
             if any("points" in p and "rule" not in p for p in raw):
