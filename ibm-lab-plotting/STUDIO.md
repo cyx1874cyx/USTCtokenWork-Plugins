@@ -206,6 +206,18 @@ M15 本机竖屏盲测使用 NOAA 2024 年的 192 个独立站号。工程 48/48
 
 排查参考 [Origin 论坛字距案例](https://my.originlab.com/forum/topic.asp?TOPIC_ID=19130)、[文字失真 FAQ](https://docs.originlab.com/quick-help/textdistorted-in-expgraph/zh/) 和 [System.Dash](https://docs.originlab.com/labtalk/ref/system-dash-obj/)。本机切换 @SZ 和虚线绘制来源没有恢复正常原生字距。
 
+## M16 柱图、误差棒和负刻度
+
+当普通柱图使用自动线性纵轴且顶部图例将遮挡柱子时，保留图例锚点，在纵轴上方增加空间。仅在图例留白后还能保留至少六成绘图区时启用。含计算曲线、显式固定纵轴及手动移至中下部的图例均不调整。Python 与 Origin 共用更新后的轴范围。
+
+按照 [Origin 负号设置说明](https://docs.originlab.com/quick-help/add-real-minus-to-tick-labels/)，在所有图层创建后对当前图页设置短负号，与 Python 的 axes.unicode_minus=False 一致。该设置不会修改系统默认值。由显示环境引起的原生字距异常仍需另行处理。
+
+对已知的 7200 dpi 导出结构，显示副本可校正两次矩阵变换累积的微小比例误差。在点线和散点图中，只有在同色的对称纵向误差棒两端帽配对且宽度符合已知格式时，才连接两端帽的中心。保持端帽原坐标，不重算误差值。页面整体误差没有下降、超过返回预算或剩余时间不足时保留此前结果。此步骤只影响显示副本，不回写 OPJU。
+
+运行 `python -I scripts/check-fidelity-m16.py` 验证端帽配对、几何异常拒绝以及顶部图例留白。[M16 留出测试协议](scripts/studio-m16.md)保留原生主评分。同批对照共享图例位置和负号设置，仅开关最后的几何校正。
+
+本机竖屏留出测试，48 份四联图工程全部通过联动检查。原生导出字距倍数中位数 3.163，原生双 A 0/192。显示副本双 A 181/192（94.27%，Wilson 95% 下界 90.03%），四联图 37/48。几何校正的同批对照从 173 提至 181，9 个转为通过，1 个散点面板退步。误差棒从 4/12 提至 11/12，分组柱保持 11/12。尚未达到稳定双 A。
+
 ## 开发验证
 
 在绘图包下执行 `npm test` 和 `npm run check:client`。安装宿主对等依赖后，执行 `node scripts/studio-smoke.mjs`，也可追加 Python 解释器绝对路径。该脚本使用临时项目、模拟模型流、真实宿主消息组装器与本地 Matplotlib，检查无效输入、中文、选列、预览确认、局部编辑、撤销重做、恢复、重开与四种导出。执行 `node scripts/studio-matrix.mjs` 可覆盖六种图型、三种版式和四种格式的 72 个输出组合，检查文件签名、PNG 和 SVG 尺寸、图例和系列命中区域。执行 `python -I scripts/check-analysis.py` 检查已知数值、区间、缓存命中和退化输入。执行 `node scripts/studio-replay.mjs` 检查 ZIP 解压独立回放、原始文件变更拒绝及导出一致性。执行 `python -I scripts/check-panels.py` 检查人为制造的偏差，`node scripts/studio-panels.mjs` 检查四联图对齐、来源锁定、导出和回放。`node scripts/studio-layout-bench.mjs` 分别测量小图、密集光谱和四联图，每类记录首次请求和 30 次热运行的工作进程往返时间。真实宿主窗口中的模型调用和文件下载仍需集成验收。
