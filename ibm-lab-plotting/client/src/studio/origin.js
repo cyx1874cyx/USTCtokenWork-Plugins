@@ -145,6 +145,8 @@ export function OriginExport({ current, name, rpc, run, btn, download, busy }) {
           h('p', null, '显示校正 PDF 的整页误差从 ' + v.pageError +
             ' 降到 ' + v.displayError + '。' + (v.displayMapped ? '此副本也补充了中文字符映射。' : '') +
             (v.dashPaths ? '使用 Origin 连续路径重新绘制了 ' + v.dashPaths + ' 处虚线（含图例）。' : '') +
+            (v.deviceFactors ? '已校正页面比例舍入误差。' : '') +
+            (v.errorStems ? '已按原端帽位置连接 ' + v.errorStems + ' 条误差棒。' : '') +
             '工程和原生导出保持原样。'),
         file.display &&
           btn(v.displayMapped ? '显示校正 PDF（含中文映射）' : '显示校正 PDF', () =>

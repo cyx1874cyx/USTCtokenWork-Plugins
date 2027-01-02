@@ -175,6 +175,86 @@ def dash_display(pdf, solid, layers, reference, remaining, visual):
     return candidate
 
 
+def error_stems(stream, layers):
+    # Only the paired Y errors emitted for our line+marker or scatter plots.
+    # Keep both original caps; replace the split stems by a single butt-ended
+    # segment joining their centres. No data positions come from the reference.
+    colors = {
+        tuple(round(v / 255, 2) for v in bytes.fromhex(p["color"][1:]))
+        for layer in layers for p in layer["plots"]
+        if p["kind"] in ("linePoints", "scatter") and p.get("error") is not None
+    }
+    if not colors:
+        return stream, 0
+    changed = 0
+
+    def repair(match):
+        nonlocal changed
+        if match[1] != b"100" or tuple(map(float, match[2].split())) not in colors:
+            return match[0]
+        lines = match[3].splitlines()
+        if len(lines) % 12:
+            return match[0]
+        paths = []
+        for k in range(0, len(lines), 12):
+            group = lines[k:k+12]
+            if any(not a.endswith(b" m") or not b.endswith(b" l") or c != b"S"
+                   for a, b, c in zip(group[::3], group[1::3], group[2::3], strict=True)):
+                return match[0]
+            points = [line.split()[:2] for line in group if line != b"S"]
+            xy = [tuple(map(float, p)) for p in points]
+            for j in (0, 4):
+                (x, y), (end, _), (left, top), (right, bottom) = xy[j:j+4]
+                if (x != end or x != xy[0][0] or top != y or bottom != y
+                        or abs(right-left-500) > 1 or abs(right+left-2*x) > 2):
+                    return match[0]
+            if xy[4][1] < xy[0][1]:
+                return match[0]
+            paths.extend([b"q", b"0 J", group[0], b" ".join(points[4]) + b" l", b"S", b"Q",
+                          *group[3:6], *group[9:12]])
+        changed += len(lines)//12
+        return match[0][:match.start(3)-match.start()] + b"\n".join(paths) + b"\n"
+
+    result = _STROKE.sub(repair, stream)
+    return result, changed
+
+
+def geometry_display(pdf, reference, layers, remaining, visual):
+    """Undo subpixel rounding in Origin's 7200 dpi device-to-page transform."""
+    if visual.get("pageScaleCorrection") or len(pdf) > remaining:
+        return None
+    with fitz.open(stream=pdf, filetype="pdf") as doc:
+        if len(doc) != 1 or len(doc[0].get_contents()) != 1:
+            return None
+        page = doc[0]
+        data = page.read_contents()
+        outer = re.search(rb"(?m)^([\d.]+) 0 0 +([\d.]+) 0 0 cm\n0 0 [\d.]+ [\d.]+ re W\* n\n",
+                          data[:512])
+        inner = re.search(rb"(?m)^([\d.]+) 0 0 -([\d.]+) 0 [\d.]+ cm$", data[:16384])
+        if not outer or not inner:
+            return None
+        x, y = map(float, outer.groups())
+        u, v = map(float, inner.groups())
+        if min(x, y, u, v) <= 0:
+            return None
+        sx, sy = 0.01/(x*u), 0.01/(y*v)
+        if max(abs(sx-1), abs(sy-1)) > 0.0002:
+            return None
+        stream, count = error_stems(data, layers)
+        if count == 0 and max(abs(sx-1), abs(sy-1)) < 1e-7:
+            return None
+        prefix = f"q\n{sx:.10f} 0 0 {sy:.10f} 0 0 cm\n".encode("ascii")
+        doc.update_stream(page.get_contents()[0], prefix + stream + b"\nQ")
+        candidate = doc.tobytes()
+    if len(candidate) > remaining:
+        return None
+    error = page_error(reference, candidate)
+    if error >= visual.get("displayError", visual["pageError"]):
+        return None
+    visual.update(displayError=error, deviceFactors=[sx, sy], errorStems=count)
+    return candidate
+
+
 def glyphs(pdf):
     with fitz.open(stream=pdf, filetype="pdf") as doc:
         return [

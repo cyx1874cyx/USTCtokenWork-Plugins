@@ -175,6 +175,9 @@ class Project:
                         f"range {er}=!{j + 1};set {er} -c color({color});set {er} -erwc 4.86;set {er} -erw 1;"
                     )
             self.decorate(layer)
+        # Adding a template layer may restore its default long minus.
+        # Match Python's axes.unicode_minus=False on this graph only.
+        self.lt("win -a Graph1;layer -s 1;page.longminus=0;doc -uw;")
 
     def decorate(self, layer):
         x, y, w, h = layer["rect"]
@@ -616,6 +619,14 @@ class Project:
                     display = base64.b64encode(candidate).decode()
             except Exception:  # noqa: BLE001 - optional COM pass must not discard the verified project
                 visual["dashUnavailable"] = True
+        if budget > 0 and self.deadline - time.monotonic() > 8:
+            try:
+                source = base64.b64decode(display) if display else pdf
+                candidate = metrics["geometry_display"](source, reference, self.layers, budget, visual)
+                if candidate:
+                    display = base64.b64encode(candidate).decode()
+            except (ValueError, RuntimeError, OSError, OverflowError):
+                pass  # Keep the earlier copy and raw engineering checks.
         return {
             "base64": base64.b64encode(project).decode(),
             "pdf": base64.b64encode(pdf).decode(),

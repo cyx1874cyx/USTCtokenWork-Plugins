@@ -253,6 +253,28 @@ def populate(ax,spec,columns):
     return groups,objects,reports
 
 
+def reserve_bar_legend(ax, spec, bounds, lx, ly):
+    # Keep a user-positioned legend anchored. For automatic linear Y limits
+    # only, leave room above bars crossing the legend's horizontal footprint.
+    if (ly > 0.1 or not ax.get_autoscaley_on() or ax.get_yscale() != "linear"
+            or any(s["kind"] != "bar" or s.get("analysis") for s in spec["series"])):
+        return
+    fraction = 1 - ly - bounds.height / ax.bbox.height - 0.02
+    low, high = ax.get_ylim()
+    if fraction < 0.6 or low >= high:
+        return
+    right = ax.bbox.x0 + lx * ax.bbox.width
+    left = right - bounds.width
+    top = ax.bbox.y0 + fraction * ax.bbox.height
+    for patch in ax.patches:
+        box = patch.get_window_extent()
+        if box.x0 < right and box.x1 > left and box.y1 > top:
+            upper = low + (ax.dataLim.ymax - low) / fraction
+            if np.isfinite(upper) and upper > high:
+                ax.set_ylim(low, upper)
+            break
+
+
 def position(fig,ax,spec,objects):
     # Origin stores layer dimensions in 600 dpi page units. Matching extents
     # avoids accumulating phase differences across long dashed paths.
@@ -285,6 +307,7 @@ def position(fig,ax,spec,objects):
             raise ValueError("图例过大，请缩短系列名或隐藏图例")
         lx = max(spec["lx"], bounds.width / ax.bbox.width)
         ly = min(spec["ly"], 1 - bounds.height / ax.bbox.height)
+        reserve_bar_legend(ax, spec, bounds, lx, ly)
         legend.set_bbox_to_anchor((lx, 1-ly))
         return [lx,ly]
 

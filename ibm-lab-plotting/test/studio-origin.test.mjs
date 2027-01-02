@@ -127,6 +127,16 @@ test('虚线副本与原生结果独立返回，不覆盖原生轮廓诊断', as
   assert.deepEqual(result.visual, visual);
 });
 
+test('误差棒与页面校正仅用于显示副本并保留原始诊断', async (t) => {
+  const visual = { errorStems: 36, deviceFactors: [0.99997, 1.00008], pageError: 0.014, displayError: 0.003 };
+  const { call } = await fixture(t, 0, { pdf: 'raw', display: 'caps', visual });
+  const result = await call(build);
+  assert.equal(result.base64, 'file');
+  assert.equal(result.pdf, 'raw');
+  assert.equal(result.display, 'caps');
+  assert.deepEqual(result.visual, visual);
+});
+
 test('重算结果变化时拒绝生成工程', async (t) => {
   const { call, calls, worker } = await fixture(t);
   worker.execute = async () => ({ analysis: { s1: { slope: 1 } }, base64: 'normal' });
