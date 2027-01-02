@@ -254,10 +254,10 @@ def populate(ax,spec,columns):
 
 
 def reserve_bar_legend(ax, spec, bounds, lx, ly):
-    # Keep a user-positioned legend anchored. For automatic linear Y limits
-    # only, leave room above bars crossing the legend's horizontal footprint.
-    if (ly > 0.1 or not ax.get_autoscaley_on() or ax.get_yscale() != "linear"
-            or any(s["kind"] != "bar" or s.get("analysis") for s in spec["series"])):
+    # Keep the anchor fixed. Check the final display coordinates, including
+    # reversed X, step segments, confidence polygons and disconnected markers.
+    from matplotlib.transforms import Bbox
+    if ly > 0.1 or not ax.get_autoscaley_on() or ax.get_yscale() != "linear":
         return
     fraction = 1 - ly - bounds.height / ax.bbox.height - 0.02
     low, high = ax.get_ylim()
@@ -266,13 +266,34 @@ def reserve_bar_legend(ax, spec, bounds, lx, ly):
     right = ax.bbox.x0 + lx * ax.bbox.width
     left = right - bounds.width
     top = ax.bbox.y0 + fraction * ax.bbox.height
-    for patch in ax.patches:
-        box = patch.get_window_extent()
-        if box.x0 < right and box.x1 > left and box.y1 > top:
-            upper = low + (ax.dataLim.ymax - low) / fraction
-            if np.isfinite(upper) and upper > high:
-                ax.set_ylim(low, upper)
-            break
+    region = Bbox.from_extents(left, top, right, ax.bbox.y1)
+
+    def intersects():
+        if any(region.overlaps(p.get_window_extent()) for p in ax.patches):
+            return True
+        for line in ax.lines:
+            marker = line.get_marker() not in ("", "None", None)
+            size = line.get_markersize() if marker else line.get_linewidth()
+            box = region.padded(size * ax.figure.dpi / 144)
+            path = line.get_transform().transform_path(line.get_path())
+            if line.get_linestyle() != "None":
+                if path.intersects_bbox(box, filled=False):
+                    return True
+            elif marker:
+                x, y = path.vertices.T
+                if np.any((x >= box.x0) & (x <= box.x1) & (y >= box.y0) & (y <= box.y1)):
+                    return True
+        for collection in ax.collections:
+            transform = collection.get_transform()
+            for path in collection.get_paths():
+                if transform.transform_path(path).intersects_bbox(region, filled=path.codes is not None):
+                    return True
+        return False
+
+    if intersects():
+        upper = low + (ax.dataLim.ymax - low) / fraction
+        if np.isfinite(upper) and upper > high:
+            ax.set_ylim(low, upper)
 
 
 def position(fig,ax,spec,objects):

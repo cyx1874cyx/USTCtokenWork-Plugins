@@ -210,6 +210,9 @@ class Project:
                     )
                 else:
                     self.lt(f"{f}.label.divideBy={scale:.17g};")
+        if any(plot["kind"] == "bar" for plot in layer["plots"]):
+            # Origin column templates can draw a second axis through negative bars.
+            self.lt("layer.x.postype=0;")
         # Offsets use percent of the native tick font size.
         self.lt("layer.x.label.offsetV=37;layer.y.label.offsetH=35;layer.y.label.offsetV=-10;")
         self.lt("legend -r;legend.show=0;xb.show=0;yl.show=0;")
